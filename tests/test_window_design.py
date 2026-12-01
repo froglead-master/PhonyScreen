@@ -1,0 +1,265 @@
+"""v0.1.0 window design: real iPhone shapes, sizes and sharp snaps, the rail / panel layout (it must
+fit a 13-14" laptop at 125-150 %), the settings panel, setup flow, battery, screenshots and
+recordings."""
+
+import os
+import threading
+import time
+
+import pytest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+import pygame  # noqa: E402
+
+from phonyscreen import capture, chrome, models, sizing, viewer  # noqa: E402
+from phonyscreen import panel as setpanel  # noqa: E402
+from phonyscreen.setupwin import SetupError, SetupFlow  # noqa: E402
+
+FRAME = (1216, 2656, 1206, 2622)  # iPhone 17 stream: coded size, visible size
+
+
+# -- real iPhone shapes ---------------------------------------------------------------------------
+def test_corner_radius_comes_from_the_model():
+    assert models.corner_fraction((1206, 2622)) == pytest.approx(62 * 3 / 1206)  # iPhone 17: 62 pt
+    assert models.corner_fraction((1179, 2556)) == pytest.approx(55 * 3 / 1179)  # iPhone 15 / 16: 55 pt
+    assert models.corner_fraction((2622, 1206)) == models.corner_fraction((1206, 2622))  # either orientation
+    unknown = models.corner_fraction((1300, 2800))
+    assert unknown == pytest.approx(models.corner_fraction((1206, 2622)))  # newest family's proportions
+
+
+def test_screen_radius_follows_the_connected_phone():
+    models.set_display((1170, 2532))  # iPhone 12-14: 47.33 pt
+    try:
+        assert viewer.screen_radius(390, 844) == pytest.approx(47.33, abs=0.05)
+    finally:
+        models.set_display(models.DEFAULT_DISPLAY)
+    assert viewer.screen_radius(402, 874) == pytest.approx(62.0, abs=0.05)
+
+
+def test_physical_size():
+    assert models.screen_height_inches((1206, 2622)) == pytest.approx(2622 / 460)
+    assert sizing.actual_height(None) is None
+    assert sizing.actual_height(166.0, (1206, 2622)) == round(2622 / 460 * 166)  # 14" 1920x1200 laptop
+
+
+# -- sizes ----------------------------------------------------------------------------------------
+def test_sharp_plan_is_an_exact_fraction_of_the_phone_pixels():
+    for k in (1, 2, 3):
+        out_w, out_h, vw, vh, sharp = sizing.plan(*FRAME, round(2622 / k))
+        assert sharp and vh == round(2622 / k) and vw == round(1206 / k)
+    out_w, out_h, vw, vh, sharp = sizing.plan(*FRAME, 700)
+    assert not sharp and abs(vh - 700) <= 3 and out_w % 2 == 0
+    assert vw / vh == pytest.approx(1206 / 2622, abs=0.004)
+
+
+def test_free_sizes_are_fine_grained():
+    heights = {sizing.plan(*FRAME, h)[3] for h in range(600, 700)}
+    assert len(heights) >= 20  # ~4-5 px steps (even widths), not the old 64 px width steps (~140 px)
+
+
+def test_snaps_and_targets():
+    avail, actual = 996, sizing.actual_height(166.0, (1206, 2622))
+    targets = sizing.snap_targets(2622, avail, actual)
+    modes = [t[0] for t in targets]
+    assert modes == ["sharp3", "sharp4", "actual", "fit"]  # 1:1 and 1/2 (1311 px) don't fit a 1080p screen
+    assert [t[0] for t in sizing.snap_targets(2622, 1392, actual)][:2] == ["sharp2", "sharp3"]  # 1440p
+    assert sizing.snap(880, targets, 1.0)[:2] == (874, "sharp3")
+    assert sizing.snap(855, targets, 1.0)[1] == ""  # too far: free size
+    assert sizing.snap(855, targets, 1.5)[1] == "sharp3"  # the snap distance scales with Windows' scaling
+    assert sizing.target_height("sharp3", 0.7, 2622, avail, actual) == 874
+    assert sizing.target_height("medium", 0.3, 2622, avail, actual) == round(avail * 0.7)
+    assert sizing.target_height("actual", 0.7, 2622, avail, None) == round(avail * 0.7)  # no size known: free
+    assert sizing.target_height("", 5.0, 2622, avail, actual) == avail  # never bigger than the monitor
+
+
+# -- layout ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("work,ui", [((1920, 1032), 1.5), ((1920, 1152), 1.5), ((1920, 1032), 1.25),
+                                     ((1366, 728), 1.0), ((2560, 1552), 1.5)])
+def test_panel_open_fits_a_laptop_screen(work, ui):
+    """13-14" laptops at 125-150 % (and a small 1366x768 one): phone at the default size, panel open."""
+    avail = sizing.available(work[1], 0, 15)
+    h = sizing.target_height("medium", 0.7, 2622, avail, None)
+    _ow, _oh, vw, vh, _ = sizing.plan(*FRAME, h)
+    bz = viewer.bezel_width(vw, vh)
+    lay = chrome.compute((vw, vh), bz, ui, panel_open=True)
+    assert lay.size[0] <= work[0] and lay.size[1] <= work[1]
+    lay_land = chrome.compute((vh, vw), bz, ui, panel_open=True)
+    assert lay_land.size[0] <= work[0] + 200 * ui  # landscape at the default size: about the screen width
+
+
+def test_portrait_rail_beside_landscape_bar_above():
+    p = chrome.compute((420, 912), 15, 1.0)
+    assert p.portrait and p.y0 == 0 and p.rail.left > p.frame.right and p.rail.h == p.frame.h
+    q = chrome.compute((912, 420), 15, 1.0)
+    assert not q.portrait and q.y0 > 0 and q.rail.bottom <= q.frame.top and q.rail.w == q.frame.w
+    assert chrome.compute((420, 912), 15, 1.0, panel_open=True).panel.left > p.rail.right
+
+
+def test_rail_items_and_keypad_only_while_locked():
+    lay = chrome.compute((420, 912), 15, 1.0)
+    st = chrome.RailState()
+    items = chrome.rail_items(lay, st)
+    for name in ("home", "switcher", "screenshot", "record", "battery", "settings", "more", "close", "minimize"):
+        assert name in items
+    assert "keypad" not in items and "rotate" not in items  # rotate lives in the "⋯" menu
+    st.locked = True
+    assert "keypad" in chrome.rail_items(lay, st)
+    rects = chrome.rail_rects(lay, st)
+    for name, r in rects.items():
+        assert lay.rail.contains(r), name
+        if name not in ("~",):
+            assert chrome.rail_hit(lay, st, r.center) in (name, "drag")
+
+
+@pytest.mark.parametrize("disp,ui", [((208, 454), 1.0), ((180, 392), 1.5), ((420, 912), 2.0)])
+def test_rail_buttons_fit_a_small_window(disp, ui):
+    lay = chrome.compute(disp, viewer.bezel_width(*disp), ui)
+    st = chrome.RailState(locked=True)
+    rects = chrome.rail_rects(lay, st)
+    ordered = sorted((r for k, r in rects.items()), key=lambda r: r.top)
+    assert all(lay.rail.contains(r) for r in ordered)
+    assert all(a.bottom <= b.top for a, b in zip(ordered, ordered[1:]))
+
+
+def test_menu_rotates():
+    lay = chrome.compute((420, 912), 15, 1.0)
+    st = chrome.RailState(menu_on=True)
+    box, rows = chrome.menu_rects(lay, st)
+    assert lay.screen.contains(box)  # inside the window shape
+    assert chrome.menu_hit(lay, st, rows["rotate"].center) == "rotate"
+
+
+# -- settings panel ---------------------------------------------------------------------------------
+def _drawn_panel(page="General", h=640, ui=1.0):
+    pygame.init()
+    sp = setpanel.SettingsPanel(page=page)
+    rect = pygame.Rect(0, 0, round(chrome.PANEL_W * ui), h)
+    surf = pygame.Surface(rect.size, pygame.SRCALPHA)
+    settings = dict(viewer.DEFAULT_SETTINGS)
+    info = {"connection": [("Status", "Connected")], "status_short": "Connected · USB", "connected": True,
+            "actual_ok": True, "captures": "C:\\x", "version": "0.1.0"}
+    sp.draw(surf, rect, ui, settings, info)
+    return sp, settings
+
+
+def test_panel_toggles_slides_and_pages():
+    sp, settings = _drawn_panel("Touch")
+    track, row = sp._sliders["scroll"]
+    acts = sp.press((track.x + track.w // 2, track.centery))
+    assert acts == [("set", "scroll", 0.5)]
+    assert sp.motion((track.right + 50, track.centery), held=True) == [("set", "scroll", 1.0)]
+    assert sp.release()
+    sp.press(sp._hits["page:Sound"].center)
+    assert sp.page == "Sound"
+    sp2, _ = _drawn_panel("Sound")
+    assert sp2.press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
+    sp3, _ = _drawn_panel("General")
+    assert sp3.press(sp3._hits["seg:actual"].center) == [("set", "size_mode", "actual")]
+
+
+def test_panel_scrolls_when_short():
+    sp, _ = _drawn_panel("Touch", h=300, ui=1.5)
+    assert sp._content_h > 300
+    sp.wheel(-5, 1.5)
+    assert sp.scroll > 0
+
+
+def test_gesture_cheat_sheet_is_in_the_panel():
+    rows = setpanel.page_rows("Touch", {})
+    assert sum(1 for r in rows if r.kind == "gesture") >= 6
+    assert any(r.kind == "info" for r in setpanel.page_rows("Connection", {"connection": [("Status", "x")]}))
+
+
+# -- setup flow -------------------------------------------------------------------------------------
+def test_setup_flow_ticks_steps_off_as_they_get_done():
+    state = {"devmode": 0}
+
+    def devmode():
+        state["devmode"] += 1
+        return state["devmode"] >= 3, "On" if state["devmode"] >= 3 else "Waiting"
+
+    checks = {k: (lambda: (True, "ok")) for k in ("admin", "apple", "phone", "trust", "image", "wifi", "firewall")}
+    checks["devmode"] = devmode
+    flow = SetupFlow(checks, poll=0.01)
+    assert [s.key for s in flow.steps][:2] == ["admin", "apple"]
+    flow.start()
+    for _ in range(300):
+        if flow.finished:
+            break
+        time.sleep(0.01)
+    assert flow.finished and all(s.state == "done" for s in flow.steps)
+    assert state["devmode"] == 3
+    dm = next(s for s in flow.steps if s.key == "devmode")
+    assert "turn Developer Mode off again later" in dm.note
+
+
+def test_setup_stops_on_a_phone_too_old():
+    def phone():
+        raise SetupError("needs iOS 27")
+
+    flow = SetupFlow({"phone": phone}, poll=0.01)
+    flow.start()
+    time.sleep(0.2)
+    assert flow.error == "needs iOS 27" and flow.current.key == "phone" and not flow.finished
+
+
+# -- battery ------------------------------------------------------------------------------------------
+def test_parse_battery():
+    assert viewer.parse_battery({"CurrentCapacity": 82, "MaxCapacity": 100, "IsCharging": False}) == (82, False)
+    assert viewer.parse_battery({"CurrentCapacity": 50, "ExternalConnected": True}) == (50, True)
+    assert viewer.parse_battery({"CurrentCapacity": 100, "ExternalConnected": True, "FullyCharged": True}) == (100, False)
+    assert viewer.parse_battery({}) is None
+
+
+# -- screenshots and recordings -------------------------------------------------------------------------
+def _gradient(w, h):
+    return bytes((x * 255 // w) for _y in range(h) for x in range(w) for _c in range(3))
+
+
+def test_screenshot_is_full_resolution_and_turned(tmp_path, monkeypatch):
+    av = pytest.importorskip("av")
+    from PIL import Image
+    import io
+
+    import numpy as np
+
+    frame = av.VideoFrame.from_ndarray(np.zeros((40, 24, 3), np.uint8), format="rgb24")
+    png = capture.screenshot_png(frame, (20, 36), 90)
+    img = Image.open(io.BytesIO(png))
+    assert img.size == (36, 20)  # visible part only, turned for landscape
+    monkeypatch.setattr(capture, "pictures_dir", lambda: tmp_path / "pics")
+    path, copied = capture.save_screenshot(frame, (20, 36), 0, lambda png: True)
+    assert path.exists() and copied and path.suffix == ".png"
+
+
+def test_recording_writes_a_playable_mp4(tmp_path):
+    av = pytest.importorskip("av")
+    rec = capture.Recorder(tmp_path / "rec.mp4")
+    rec.start()
+    w, h = 128, 96
+    data = _gradient(w, h)
+    pcm = bytes(480 * 4)  # 10 ms of silence, s16 stereo
+    t_end = time.perf_counter() + 0.6
+    while time.perf_counter() < t_end:
+        rec.add_picture(data, w, h, 120, 90)
+        rec.add_sound(pcm)
+        time.sleep(0.01)
+    path = rec.stop()
+    assert path is not None and path.exists()
+    with av.open(str(path)) as c:
+        kinds = {s.type for s in c.streams}
+        assert kinds == {"video", "audio"}
+        v = c.streams.video[0]
+        assert (v.codec_context.width, v.codec_context.height) == (120, 90)
+        assert sum(1 for _ in c.decode(video=0)) >= 5
+
+
+def test_recorder_drops_pictures_not_the_mirror():
+    rec = capture.Recorder()
+    rec._started = True  # not running: the queue only fills
+    threading.Thread(target=lambda: None).start()
+    for _ in range(200):
+        rec._last_pic_t = -1
+        rec.add_picture(b"\0" * 12, 2, 2, 2, 2)
+    assert rec._pictures == capture.QUEUE_PICTURES

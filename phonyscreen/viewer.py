@@ -47,7 +47,9 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import appicon, logsetup, phoneclip, style
+from phonyscreen import appicon, capture, chrome, logsetup, models, phoneclip, sizing, style, winwindow
+from phonyscreen import __version__
+from phonyscreen import panel as setpanel
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -177,6 +179,19 @@ class Stats:
         return sum(d) / len(d) if d else 0.0
 
 
+BATTERY_EVERY = 60.0  # seconds between battery readings
+
+
+def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
+    """(percent, charging) from the IOPMPowerSource registry entry, or None."""
+    cur, top = info.get("CurrentCapacity"), info.get("MaxCapacity")
+    if not isinstance(cur, (int, float)):
+        return None
+    pct = round(100 * cur / top) if isinstance(top, (int, float)) and top > 0 and top != 100 else round(cur)
+    charging = bool(info.get("IsCharging")) or (bool(info.get("ExternalConnected")) and not info.get("FullyCharged"))
+    return max(0, min(100, int(pct))), charging
+
+
 class LeanDecoder:
     """Drop-in for pymobiledevice3's HevcToBgraTranscoder (feed/close/width/height)."""
 
@@ -185,7 +200,8 @@ class LeanDecoder:
         self.width = st.pic_width_in_luma_samples
         self.height = st.pic_height_in_luma_samples
         self._server = server
-        self.out_w, self.out_h, self.view_w, self.view_h = server.plan_scale(self.width, self.height)
+        self._planned_for = -1
+        self._replan()
         self._codec: Any = av.codec.CodecContext.create("hevc", "r")
         # The stream uses wavefront (WPP) coding, so slice threading parallelises
         # each frame without the extra frames of delay that frame threading adds.
@@ -198,6 +214,15 @@ class LeanDecoder:
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="lean-hevc", daemon=True)
         self._thread.start()
+
+    def _replan(self) -> None:
+        """Output size for the window's current target height. Called again whenever it changes, so
+        resizing the window never restarts the stream (each restart shows iOS's "viewed remotely" banner)."""
+        srv = self._server
+        self._planned_for = srv.target_height
+        self.out_w, self.out_h, self.view_w, self.view_h, sharp = srv.plan_scale(self.width, self.height)
+        self._interp = "AREA" if sharp and self.out_w < self.width else "FAST_BILINEAR"
+        srv.frame_geometry = (self.width, self.height) + vs.content_size(self.width, self.height, srv._display_size)
 
     def feed(self, annexb: bytes) -> None:
         now = time.perf_counter()
@@ -238,6 +263,7 @@ class LeanDecoder:
             if not frames:
                 self._server._on_decode_error_from_worker()
                 continue
+            self._server.last_av_frame = frames[-1]  # full resolution, for screenshots
             # Every AU must be decoded (later frames reference it), but only the
             # newest one needs converting for display -- yet show one at least every
             # 0.1 s, or a decoder that's behind never shows anything.
@@ -247,7 +273,9 @@ class LeanDecoder:
                 continue
             self._last_shown = t1
             frame = frames[-1]
-            rgb = frame.reformat(width=self.out_w, height=self.out_h, format="rgb24", interpolation="FAST_BILINEAR")
+            if self._server.target_height != self._planned_for:
+                self._replan()
+            rgb = frame.reformat(width=self.out_w, height=self.out_h, format="rgb24", interpolation=self._interp)
             plane = rgb.planes[0]
             data = bytes(plane)
             row, pitch, surf_w = self.out_w * 3, plane.line_size, self.out_w
@@ -274,6 +302,10 @@ class LeanMirror(vs.VncStreamServer):
             # to ~64 s for a Notes copy (pasteboard only, not video); otherwise it never arrives.
             self._clipboard_monitor._allow_full_pull = True
         self.target_height = target_height
+        self.frame_geometry: Optional[tuple[int, int, int, int]] = None  # stream frame w, h, visible w, h
+        self.last_av_frame: Any = None  # newest decoded frame (screenshots)
+        self.recorder: Optional[capture.Recorder] = None
+        self.battery: Optional[tuple[int, bool]] = None  # (percent, charging), polled every BATTERY_EVERY s
         self.last_frame_t = time.perf_counter()  # last picture handed to the window
         self.feed_since = self.last_frame_t  # when video data last started flowing after a pause
         self.backlight: Optional[str] = None  # the phone's screen state, once known (see _apply_display)
@@ -324,17 +356,10 @@ class LeanMirror(vs.VncStreamServer):
         self._link_errors_logged = 0.0  # rate limit for one-line error reports
 
     # -- decode side ---------------------------------------------------------
-    def plan_scale(self, w: int, h: int) -> tuple[int, int, int, int]:
-        """Scale so the visible part of the frame (minus encoder padding) fits the window height."""
+    def plan_scale(self, w: int, h: int) -> tuple[int, int, int, int, bool]:
+        """Scale so the visible part of the frame (minus encoder padding) is the window's height."""
         cw, ch = vs.content_size(w, h, self._display_size)
-        s = min(1.0, self.target_height / ch)
-        # Width a multiple of 64 px -> RGB rows need no alignment padding.
-        out_w = min(w // 64 * 64 or w, max(64, round(w * s / 64) * 64))
-        s = out_w / w  # keep the aspect ratio exact
-        out_h = max(2, int(h * s) // 2 * 2)
-        view_w = min(out_w, round(cw * s))
-        view_h = min(out_h, round(ch * s))
-        return out_w, out_h, view_w, view_h
+        return sizing.plan(w, h, cw, ch, int(self.target_height))
 
     def _new_transcoder(self, vps: bytes, sps: bytes, pps: bytes) -> Any:
         return LeanDecoder(self, vps, sps, pps)
@@ -371,6 +396,9 @@ class LeanMirror(vs.VncStreamServer):
             self.slot = (data, w, h, vw, vh, t_in, self.frame_seq)
         if lab.MOTION is not None:
             lab.MOTION.offer(data, w, h, vw, vh, t_in, self.frame_seq)
+        rec = self.recorder
+        if rec is not None:
+            rec.add_picture(data, w, h, vw, vh)
         loop = self._loop
         if loop is not None:
             # Keeps the base class's keyframe-recovery bookkeeping and pointer
@@ -563,7 +591,11 @@ class LeanMirror(vs.VncStreamServer):
             if data[0] & 0x10:
                 off += 4 + 4 * int.from_bytes(data[off + 2 : off + 4], "big")
             try:
-                player.push(decoder.decode(data[off:]))
+                pcm = decoder.decode(data[off:])
+                player.push(pcm)
+                rec = self.recorder
+                if rec is not None:
+                    rec.add_sound(pcm)
                 errors = 0
             except Exception as e:
                 errors += 1
@@ -825,6 +857,25 @@ class LeanMirror(vs.VncStreamServer):
                 self._lose(f"the phone stopped answering ({why})")
                 return
 
+    async def _battery_loop(self) -> None:
+        """The phone's battery for the rail: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
+        every BATTERY_EVERY s. Never essential: failures only make the rail show "–"."""
+        from pymobiledevice3.services.diagnostics import DiagnosticsService
+
+        while self.lost is None:
+            try:
+                async with DiagnosticsService(self._rsd) as diag:
+                    info = await asyncio.wait_for(diag.ioregistry(ioclass="IOPMPowerSource"), 10.0) or {}
+                level = parse_battery(info)
+                if level is not None and level != self.battery:
+                    logger.info("iPhone battery: %d%%%s", level[0], " (charging)" if level[1] else "")
+                self.battery = level
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.debug("battery unavailable: %s", describe(e))
+            await asyncio.sleep(BATTERY_EVERY)
+
     async def _start_video(self) -> None:
         """Stale media sessions on the phone (left by a connection that died) can make it refuse a new
         stream; "camera or microphone in use" is what it then says. On a connection's first start, stop
@@ -942,6 +993,7 @@ class LeanMirror(vs.VncStreamServer):
                 asyncio.create_task(self._watchdog()),
                 asyncio.create_task(self.pump.run()),
                 asyncio.create_task(self._health_loop()),
+                asyncio.create_task(self._battery_loop()),
             ]
             await self.stop_event.wait()
         except Exception as e:
@@ -1156,9 +1208,6 @@ def run_backend(
 
 
 # -- window chrome -----------------------------------------------------------------
-BAR_H = 30  # floating pill bar above the phone
-BAR_GAP = 6
-CORNER_FRACTION = 0.135  # iPhone screen corner radius as a fraction of its short side
 EDGE_MARGIN = 0.03  # touches starting this close to an edge snap to it (fraction of size)
 BEZEL_FRACTION = 0.035  # dark frame around the screen, as a fraction of its short side ...
 BEZEL_MIN, BEZEL_MAX = 12, 20  # ... in pixels
@@ -1172,43 +1221,25 @@ WAIT_SECONDS = 10.0  # screen on but no video this long -> "Waiting for your iPh
 IDLE_SECONDS = 5.0  # backlight unknown: no video this long -> locked-phone view
 BLACK_SECONDS = 2.0  # backlight unknown: only pure-black frames this long -> screen off -> locked-phone view
 DARK_LEVEL = 14  # average byte value below which a frame counts as "screen off"
-PILL_LEFT = ("home", "switcher", "rotate", "keypad", "settings")
 DEFAULT_SETTINGS = {
-    "size": 0.70, "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True, "clipboard": True,
-    "on_top": False, "stats": False,
+    # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
+    # sharp<k> / fit, or "" for the free size (sizing.py)
+    "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
+    "clipboard": True, "on_top": False, "stats": False,
 }
-SETTING_ROWS = (  # (key, label, kind, min, max, step)
-    ("size", "Phone size", "pct", 0.35, 0.95, 0.05),
-    ("scroll", "Scroll speed", "pct", 0.0, 1.0, 0.05),
-    ("pinch_speed", "Pinch speed", "pct", 0.1, 2.0, 0.1),
-    ("sound", "Sound on this PC", "bool", 0, 0, 0),
-    ("mute_phone", "Mute iPhone speaker", "bool", 0, 0, 0),
-    ("clipboard", "Share clipboard", "bool", 0, 0, 0),
-    ("on_top", "Keep PhonyScreen on top", "bool", 0, 0, 0),
-    ("stats", "Show stats", "bool", 0, 0, 0),
-)
-PILL_RIGHT = ("minimize", "close")
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
 
+_ORIGIN_Y = 0  # top of the phone frame in the window: 0 with the rail beside it (portrait), below the bar in landscape
+
+
 def phone_origin_y() -> int:
-    return BAR_H + BAR_GAP
+    return _ORIGIN_Y
 
 
-def pill_rect(win_w: int) -> pygame.Rect:
-    pw = min(win_w, max(270, int(win_w * 0.6)))
-    return pygame.Rect((win_w - pw) // 2, 0, pw, BAR_H)
-
-
-def pill_buttons(win_w: int) -> dict[str, pygame.Rect]:
-    pr = pill_rect(win_w)
-    out: dict[str, pygame.Rect] = {}
-    for i, name in enumerate(PILL_LEFT):
-        out[name] = pygame.Rect(pr.left + 6 + i * BAR_H, 0, BAR_H, BAR_H)
-    for i, name in enumerate(reversed(PILL_RIGHT)):
-        out[name] = pygame.Rect(pr.right - 6 - (i + 1) * BAR_H, 0, BAR_H, BAR_H)
-    return out
-
+def set_phone_origin_y(y: int) -> None:
+    global _ORIGIN_Y
+    _ORIGIN_Y = int(y)
 
 
 def bezel_width(w: int, h: int) -> int:
@@ -1217,7 +1248,8 @@ def bezel_width(w: int, h: int) -> int:
 
 
 def screen_radius(w: int, h: int) -> float:
-    return max(4.0, min(w, h) * CORNER_FRACTION)
+    """The phone screen's corner radius at this picture size (the connected model's own; models.py)."""
+    return max(4.0, min(w, h) * models.corner_fraction())
 
 
 def window_to_picture(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> tuple[int, int]:
@@ -1360,7 +1392,7 @@ def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
         # cut the screen out: subtracting an opaque shape leaves alpha 0 there (soft at the curve)
         s.blit(style.round_rect(w, h, r, (0, 0, 0)), (b, b), special_flags=pygame.BLEND_RGBA_SUB)
 
-    screen.blit(cached_overlay(("bezel", w, h, b), w + 2 * b, h + 2 * b, build), (0, y0))
+    screen.blit(cached_overlay(("bezel", w, h, b, round(screen_radius(w, h), 1)), w + 2 * b, h + 2 * b, build), (0, y0))
 
 
 def snap_to_edges(x: int, y: int, w: int, h: int) -> tuple[int, int]:
@@ -1416,35 +1448,6 @@ def keypad_layout(w: int, h: int) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
     return panel, keys
 
 
-def _settings_metrics(h: int) -> tuple[int, int, int]:
-    """(row height, header height, footer height): roomy in portrait, compact in a short window."""
-    n = len(SETTING_ROWS)
-    if 60 + 54 * n + 70 + 16 <= h:
-        return 54, 60, 70
-    return max(30, min(54, (h - 16 - 44 - 52) // n)), 44, 52
-
-
-def settings_layout(w: int, h: int) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
-    """Settings panel in phone-picture coordinates: panel rect and hit rects ('<key>-'/'<key>+'/'<key>', 'done')."""
-    row_h, head, foot = _settings_metrics(h)
-    ph = head + row_h * len(SETTING_ROWS) + foot
-    pw = min(int(w * 0.86), 520)
-    panel = pygame.Rect((w - pw) // 2, max(8, (h - ph) // 2), pw, ph)
-    b = min(38, row_h - 4)  # +/- button size
-    hits: dict[str, pygame.Rect] = {}
-    for i, (key, _label, kind, *_rest) in enumerate(SETTING_ROWS):
-        cy = panel.top + head + i * row_h + row_h // 2
-        if kind == "pct":
-            hits[key + "-"] = pygame.Rect(panel.right - 150, cy - b // 2, b, b)
-            hits[key + "+"] = pygame.Rect(panel.right - 14 - b, cy - b // 2, b, b)
-        else:
-            th = min(34, row_h - 6)
-            hits[key] = pygame.Rect(panel.right - 100, cy - th // 2, 2 * th, th)
-    dh = min(40, foot - 12)
-    hits["done"] = pygame.Rect(panel.centerx - 60, panel.bottom - foot + (foot - dh) // 2, 120, dh)
-    return panel, hits
-
-
 SCROLL_MIN, SCROLL_MAX = 0.10, 0.50  # what 0% and 100% on the Scroll speed row mean
 
 
@@ -1459,19 +1462,6 @@ def load_settings(saved: Optional[dict]) -> dict:
         saved["scroll"] = round(min(1.0, max(0.0, (old - SCROLL_MIN) / (SCROLL_MAX - SCROLL_MIN))) / 0.05) * 0.05
     saved.pop("scroll_speed", None)
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
-
-
-def apply_setting(settings: dict, hit: str) -> bool:
-    """Change a setting for a click on ``hit``; True if something changed."""
-    for key, _label, kind, lo, hi, step in SETTING_ROWS:
-        if kind == "pct" and hit in (key + "-", key + "+"):
-            delta = step if hit.endswith("+") else -step
-            settings[key] = round(min(hi, max(lo, settings[key] + delta)), 2)
-            return True
-        if kind == "bool" and hit == key:
-            settings[key] = not settings[key]
-            return True
-    return False
 
 
 _OVERLAYS: dict[tuple, pygame.Surface] = {}
@@ -1493,47 +1483,6 @@ def cached_overlay(key: tuple, w: int, h: int, build: Callable[[pygame.Surface],
 def text_size(h: int) -> int:
     """Body text size for a phone picture h px tall."""
     return max(14, h // 62)
-
-
-def draw_settings(screen: pygame.Surface, y0: int, w: int, h: int, settings: dict) -> None:
-    key = ("settings", w, h, tuple(sorted(settings.items())))
-    screen.blit(cached_overlay(key, w, h, lambda s: _build_settings(s, w, h, settings)), (0, y0))
-
-
-def _build_settings(s: pygame.Surface, w: int, h: int, settings: dict) -> None:
-    panel, hits = settings_layout(w, h)
-    row_h, head, _foot = _settings_metrics(h)
-    ts = text_size(h)
-    s.fill((0, 0, 0, 130))
-    s.blit(style.round_rect(panel.w, panel.h, 20, style.PANEL), panel.topleft)
-    s.blit(style.round_rect(panel.w, panel.h, 20, style.PANEL_EDGE, 1), panel.topleft)
-    title = style.text("Settings", ts + 4, style.TEXT, "semibold")
-    s.blit(title, (panel.left + 20, panel.top + (head - title.get_height()) // 2))
-    for i, (key, label, kind, *_rest) in enumerate(SETTING_ROWS):
-        top = panel.top + head + i * row_h
-        cy = top + row_h // 2
-        if i:
-            pygame.draw.line(s, style.HAIRLINE, (panel.left + 20, top), (panel.right - 20, top))
-        img = style.text(label, ts, style.TEXT)
-        s.blit(img, (panel.left + 20, cy - img.get_height() // 2))
-        if kind == "pct":
-            for sign, name in (("-", "minus"), ("+", "plus")):
-                r = hits[key + sign]
-                style.blit_center(s, style.circle(r.width, style.CONTROL), r.center)
-                style.blit_center(s, style.icon(name, int(r.width * 0.5), style.TEXT), r.center)
-            mid = (hits[key + "-"].right + hits[key + "+"].left) // 2
-            style.blit_center(s, style.text(f"{round(settings[key] * 100)}%", ts, style.MUTED), (mid, cy))
-        else:
-            r = hits[key]
-            on = bool(settings[key])
-            s.blit(style.round_rect(r.w, r.h, r.h / 2, style.GREEN if on else style.CONTROL_OFF), r.topleft)
-            kd = r.h - 6
-            kx = r.right - 3 - kd / 2 if on else r.left + 3 + kd / 2
-            style.blit_center(s, style.circle(kd + 2, (0, 0, 0, 70)), (kx, cy + 1))  # knob shadow
-            style.blit_center(s, style.circle(kd, (255, 255, 255)), (kx, cy))
-    d = hits["done"]
-    s.blit(style.round_rect(d.w, d.h, d.h / 2, style.ACCENT), d.topleft)
-    style.blit_center(s, style.text("Done", ts, (255, 255, 255), "semibold"), d.center)
 
 
 def phone_pt_per_px(mirror: Any, disp: tuple[int, int]) -> float:
@@ -1784,24 +1733,11 @@ def pointer_in_window(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
         return None
 
 
-def apply_window_shape(win_w: int, phone_w: int, phone_h: int, bezel: int = 0) -> None:
-    """Rounded, iPhone-shaped window (screen plus its ``bezel``) and the floating pill (Windows only)."""
-    if sys.platform != "win32":
-        return
+def apply_window_shape(lay: "chrome.Layout") -> None:
+    """Window shape: the rounded phone (screen plus frame), the rail and the open settings panel."""
     with contextlib.suppress(Exception):
-        import ctypes
-
         hwnd = pygame.display.get_wm_info()["window"]
-        gdi32, user32 = ctypes.windll.gdi32, ctypes.windll.user32
-        y0 = phone_origin_y()
-        d = max(8, int(2 * (screen_radius(phone_w, phone_h) + bezel)))
-        ow, oh = phone_w + 2 * bezel, phone_h + 2 * bezel
-        phone = gdi32.CreateRoundRectRgn(0, y0, ow + 1, y0 + oh + 1, d, d)
-        pr = pill_rect(win_w)
-        pill = gdi32.CreateRoundRectRgn(pr.left, pr.top, pr.right + 1, pr.bottom + 1, BAR_H, BAR_H)
-        gdi32.CombineRgn(phone, phone, pill, 2)  # RGN_OR
-        gdi32.DeleteObject(pill)
-        user32.SetWindowRgn(hwnd, phone, True)  # Windows now owns the region
+        winwindow.set_shape(hwnd, chrome.shape_rects(lay, screen_radius(*lay.disp)))
 
 
 def set_always_on_top(on: bool) -> None:
@@ -1849,39 +1785,6 @@ def position_on_screen(x: int, y: int) -> bool:
         vx, vy, vw, vh = gsm(76), gsm(77), gsm(78), gsm(79)  # virtual screen (all monitors)
         return vx <= x <= vx + vw - 100 and vy <= y <= vy + vh - 100
     return False
-
-
-PILL_TIPS = {
-    "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "rotate": "Rotate", "keypad": "Passcode keypad",
-    "settings": "Settings", "minimize": "Minimize", "close": "Close",
-}
-
-
-def draw_pill(screen: pygame.Surface, win_w: int, hover: Optional[str], keypad_on: bool, settings_on: bool = False) -> None:
-    pr = pill_rect(win_w)
-    key = ("pill", win_w, hover, keypad_on, settings_on)
-    screen.blit(cached_overlay(key, pr.w, pr.h, lambda s: _build_pill(s, win_w, hover, keypad_on, settings_on)), pr.topleft)
-    tip = PILL_TIPS.get(hover or "")
-    if tip:  # over the top of the phone picture, below the Dynamic Island (~0.1 of the width deep)
-        img = style.toast(tip, 13, bg=(18, 18, 20, 235))
-        x = min(max(8, pill_buttons(win_w)[hover].centerx - img.get_width() // 2), win_w - img.get_width() - 8)  # type: ignore[index]
-        screen.blit(img, (x, phone_origin_y() + int(win_w * 0.12)))
-
-
-def _build_pill(s: pygame.Surface, win_w: int, hover: Optional[str], keypad_on: bool, settings_on: bool) -> None:
-    pr = pill_rect(win_w)
-    s.blit(style.round_rect(pr.w, pr.h, pr.h / 2, style.PILL), (0, 0))
-    btns = pill_buttons(win_w)
-    for name, r in btns.items():
-        center = (r.centerx - pr.left, r.centery)
-        active = (name == "keypad" and keypad_on) or (name == "settings" and settings_on)
-        bg = (style.CLOSE_HOVER if name == "close" else style.PILL_HOVER) if hover == name else style.PILL_ACTIVE if active else None
-        if bg:
-            style.blit_center(s, style.circle(BAR_H - 6, bg), center)
-        style.blit_center(s, style.icon(name, 18, style.TEXT), center)
-    gx = (btns[PILL_LEFT[-1]].right + btns["minimize"].left) // 2 - pr.left  # grip: drag elsewhere on the pill to move
-    for i in (-1, 0, 1):
-        style.blit_center(s, style.circle(4, (112, 112, 118)), (gx + i * 7, pr.h / 2))
 
 
 KEYPAD_LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"}
@@ -2028,26 +1931,50 @@ def main(
     os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")  # touchscreen handled as real fingers
 
     pygame.init()
-    y0 = phone_origin_y()
-    screen_h = pygame.display.Info().current_h
-    max_h = max(400, screen_h - y0 - 40)
+    style.reset()
+    info = pygame.display.Info()
+    screen_wh = (info.current_w if info.current_w > 0 else 1920, info.current_h if info.current_h > 0 else 1080)
     settings = load_settings(cfg.get("settings"))
-    target_h = args.height or int((screen_h - y0) * float(settings["size"]))
-    target_h = min(max(target_h, 400), max_h)
-    placeholder = (int(target_h * 0.46), target_h)
     if args.lab:
         lab.start(settings)
-    bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
-    win_size = (placeholder[0] + 2 * bz, y0 + placeholder[1] + 2 * bz)
-    screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
+    # A first window to learn the monitor (DPI, work area), then the real size
+    screen = pygame.display.set_mode((400, 800), pygame.NOFRAME)
     pygame.display.set_caption("PhonyScreen")
     with contextlib.suppress(Exception):
         pygame.display.set_icon(app_icon(64))
-    apply_window_shape(win_size[0], *placeholder, bz)
+    hwnd: Optional[int] = None
+    with contextlib.suppress(Exception):
+        hwnd = pygame.display.get_wm_info()["window"]
+    ui = winwindow.ui_scale(hwnd)
+
+    def room() -> tuple[int, int, Optional[int]]:
+        """(phone heights that fit, the phone's full height in px, Actual size) on the window's monitor."""
+        wa = winwindow.work_area(hwnd, screen_wh)
+        work_h = wa[3] - wa[1]
+        bz_guess = bezel_width(int(work_h * 0.33), work_h)
+        avail = sizing.available(work_h, 0, bz_guess)
+        g = box.get("mirror").frame_geometry if box.get("mirror") is not None else None
+        content_h = int(g[3]) if g else models.display()[1]
+        return avail, content_h, sizing.actual_height(winwindow.raw_dpi(hwnd), models.display())
+
+    def size_from_settings() -> int:
+        avail, content_h, actual = room()
+        return sizing.target_height(str(settings.get("size_mode", "")), float(settings["size"]), content_h, avail, actual)
+
+    box: dict[str, Any] = {}
+    target_h = args.height or size_from_settings()
+    placeholder = (int(target_h * 0.46), target_h)
+    bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
+    lay = chrome.compute(placeholder, bz, ui)
+    set_phone_origin_y(lay.y0)
+    y0 = lay.y0
+    win_size = lay.size
+    screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
+    apply_window_shape(lay)
     set_always_on_top(bool(settings["on_top"]))
 
-    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
-                           "userspace_wifi": args.userspace_wifi}
+    box.update({"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
+                "userspace_wifi": args.userspace_wifi})
     ready = threading.Event()
     rsd_addr = (args.rsd[0], int(args.rsd[1])) if args.rsd else None
     backend = threading.Thread(
@@ -2070,11 +1997,18 @@ def main(
     pressed_keysyms: dict[int, int] = {}
     touch_down = False  # the left mouse button holds a finger on the phone
     mouse_home = tc.HomeSwipe()
-    hover: Optional[str] = None
     keypad_on = False
     keypad_last = 0.0
     keypad_digits = 0
-    resize_at = 0.0
+    rail = chrome.RailState()
+    spanel = setpanel.SettingsPanel()
+    menu_on = False
+    menu_hover: Optional[str] = None
+    panel_cache: dict[str, Any] = {}
+    grip: Optional[dict[str, Any]] = None  # resize drag from the rail's grip
+    toast: Optional[tuple[str, float]] = None  # (message, until)
+    flash_until = 0.0  # screenshot flash
+    panel_shift = 0  # how far the window moved left so the open panel fits the monitor
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
     wheel = tc.WheelScroll()
     geom: dict[str, Any] = {"disp": disp, "bz": bz, "hwnd": None, "blocked": True}  # read by the touchpad thread
@@ -2126,17 +2060,60 @@ def main(
             x, y = snap_to_edges(x, y, disp[0], disp[1])
         return x, y
 
-    def pill_hit(pos: tuple[int, int]) -> Optional[str]:
-        if pos[1] >= BAR_H or not pill_rect(win_size[0]).collidepoint(pos):
+    def relayout(force: bool = False) -> None:
+        """Window size and shape for the current picture size, orientation and panel."""
+        nonlocal lay, y0, win_size, screen, panel_shift
+        new = chrome.compute(disp, bz, ui, settings_on)
+        opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None
+        if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
+            lay = new
+            return
+        lay = new
+        set_phone_origin_y(lay.y0)
+        y0 = lay.y0
+        if lay.size != win_size:
+            win_size = lay.size
+            screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
+        apply_window_shape(lay)
+        set_always_on_top(bool(settings["on_top"]))
+        wr, wa = winwindow.window_rect(hwnd), winwindow.work_area(hwnd, screen_wh)
+        if opening and wr is not None:  # keep the panel on the monitor
+            over = min(wr[2] - wa[2], wr[0] - wa[0])
+            if over > 0:
+                panel_shift = over
+                winwindow.move_window(hwnd, wr[0] - over, wr[1])
+        elif closing and panel_shift and wr is not None:
+            winwindow.move_window(hwnd, wr[0] + panel_shift, wr[1])
+            panel_shift = 0
+
+    def predicted_disp(m: Any, rot: int) -> Optional[tuple[int, int]]:
+        """The picture size the decoder makes for the current target height (rotated as shown)."""
+        g = getattr(m, "frame_geometry", None)
+        if not g:
             return None
-        for name, r in pill_buttons(win_size[0]).items():
-            if r.collidepoint(pos):
-                return name
-        return "drag"
+        _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(m.target_height))
+        return (vh, vw) if rot in (90, 270) else (vw, vh)
+
+    def set_target(h: int, save_mode: Optional[str] = None) -> None:
+        """New phone height: the decoder rescales (no stream restart); the window follows."""
+        nonlocal target_h
+        avail, _content_h, _actual = room()
+        target_h = max(sizing.MIN_H, min(avail, int(h)))
+        box["target_h"] = target_h
+        m = box.get("mirror")
+        if m is not None:
+            m.target_height = target_h
+        if save_mode is not None:
+            settings["size_mode"] = save_mode
+            settings["size"] = round(target_h / max(1, avail), 3)
+            update_config(settings=settings)
+
+    def px_ui(v: float) -> int:
+        return max(1, round(v * ui))
 
     def in_phone(pos: tuple[int, int]) -> bool:
         """Over the phone (screen or frame)?"""
-        return 0 <= pos[0] < disp[0] + 2 * bz
+        return lay.frame.collidepoint(pos)
 
     def keypad_hit(pos: tuple[int, int]) -> Optional[str]:
         if not keypad_on:
@@ -2176,9 +2153,11 @@ def main(
 
     running = True
     while running:
-        busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or resize_at or (box.get("mirror") and box["mirror"].phone_clip
+        busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
+        recording = box.get("mirror") is not None and box["mirror"].recorder is not None
+        busy = busy or grip is not None or recording or toast is not None or time.perf_counter() < flash_until
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -2270,50 +2249,195 @@ def main(
             threading.Thread(target=send_picture, daemon=True, name="clipboard-picture").start()
             return then_paste
 
-        def settings_click(pos: tuple[int, int]) -> bool:
-            """Handle a click while the settings panel is open; True if it was consumed."""
-            nonlocal settings_on, show_stats, target_h, resize_at
-            panel, hits = settings_layout(*disp)
-            p = (pos[0] - bz, pos[1] - y0 - bz)
-            for hit, r in hits.items():
-                if r.collidepoint(p):
-                    if hit == "done":
-                        settings_on = False
-                    elif apply_setting(settings, hit):
-                        show_stats = bool(settings["stats"])
-                        if hit.startswith("size"):
-                            target_h = min(max(int((screen_h - y0) * settings["size"]), 400), max_h)
-                            resize_at = now + 0.35
-                        if hit == "sound" and mirror is not None:
-                            mirror.set_sound(bool(settings["sound"]))
-                        if hit == "mute_phone" and mirror is not None:
-                            mirror.set_mute_phone(bool(settings["mute_phone"]))
-                        if hit == "on_top":
-                            set_always_on_top(bool(settings["on_top"]))
-                        update_config(settings=settings)
-                    return True
-            if not panel.collidepoint(p):
-                settings_on = False
-            return True
+        def panel_info() -> dict[str, Any]:
+            m = mirror
+            st = (m.status if m is not None else box.get("status", "")) or ("Connected" if m is not None else "")
+            rows: list[tuple[str, str]] = [("Status", st or "Connecting")]
+            mode = getattr(prepare, "mode", None) or ("wifi" if args.userspace_wifi else "usb" if args.userspace else None)
+            mode_name = {"usb": "USB", "wifi": "Wi-Fi"}.get(str(mode), str(mode)) if mode else ""
+            if mode_name:
+                rows.append(("Connection", mode_name))
+            if m is not None:
+                rows.append(("iPhone", models.family()))
+                ver = getattr(getattr(m, "_rsd", None), "product_version", None)
+                if ver:
+                    rows.append(("iOS", str(ver)))
+                if m.battery:
+                    rows.append(("Battery", f"{m.battery[0]}%" + (", charging" if m.battery[1] else "")))
+                with m.stats.lock:
+                    fps = sum(1 for t in m.stats.shown if now - t <= 2.0) / 2.0
+                rows.append(("Video", f"{fps:.0f} fps · {m.stats.restarts} restarts"))
+                if m.frame_geometry:
+                    rows.append(("Picture", f"{disp[0]} × {disp[1]} px"))
+            connected = m is not None and not m.status
+            short = ("Connected" if connected else (st or "Connecting")) + (f" · {mode_name}" if connected and mode_name else "")
+            return {"connection": rows, "status_short": short, "connected": connected,
+                    "actual_ok": room()[2] is not None, "captures": str(capture.pictures_dir()), "version": __version__}
 
-        def pill_action(hit: str) -> None:
-            nonlocal running, rot_manual, keypad_on, keypad_last, keypad_digits, settings_on
+        def panel_actions(actions: list[tuple]) -> None:
+            nonlocal show_stats
+            for act in actions:
+                if act[0] == "set" and act[1] == "size_mode":
+                    avail, content_h, actual = room()
+                    mode = act[2]
+                    if mode == "actual" and actual is None:
+                        continue
+                    settings["size_mode"] = mode
+                    set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
+                    update_config(settings=settings)
+                elif act[0] == "set":
+                    settings[act[1]] = act[2]
+                elif act[0] == "toggle":
+                    key = act[1]
+                    settings[key] = not settings[key]
+                    show_stats = bool(settings["stats"])
+                    if key == "sound" and mirror is not None:
+                        mirror.set_sound(bool(settings["sound"]))
+                    if key == "mute_phone" and mirror is not None:
+                        mirror.set_mute_phone(bool(settings["mute_phone"]))
+                    if key == "on_top":
+                        set_always_on_top(bool(settings["on_top"]))
+                    update_config(settings=settings)
+                elif act[0] == "button" and act[1] == "open_captures":
+                    capture.open_folder(capture.pictures_dir())
+
+        def take_screenshot() -> None:
+            nonlocal toast, flash_until
+            m = mirror
+            frame = getattr(m, "last_av_frame", None) if m is not None else None
+            g = getattr(m, "frame_geometry", None)
+            if frame is None or not g:
+                toast = ("No picture to save yet", now + 2.0)
+                return
+            flash_until = now + 0.25
+            hwnd_now, rot_now, share = hwnd, rot_shown, bool(settings["clipboard"]) or True
+
+            def clip(png: bytes) -> bool:
+                from phonyscreen import winclip
+
+                formats = winclip.image_formats(png)
+                ok = bool(formats) and winclip.set_formats(formats, hwnd_now)
+                box["clip_seqno"] = winclip.sequence_number()  # ours: don't send it to the phone
+                return ok
+
+            def work() -> None:
+                try:
+                    _path, copied = capture.save_screenshot(frame, (g[2], g[3]), rot_now, clip if share else None)
+                    box["toast"] = "Screenshot saved" + (" and copied" if copied else "")
+                except Exception as e:
+                    logger.warning("screenshot failed: %s", describe(e))
+                    box["toast"] = "Couldn't save the screenshot"
+                with contextlib.suppress(Exception):
+                    pygame.event.post(pygame.event.Event(NEWFRAME))
+
+            threading.Thread(target=work, daemon=True, name="screenshot").start()
+
+        def toggle_recording() -> None:
+            nonlocal toast
+            m = mirror
+            if m is None:
+                return
+            if m.recorder is None:
+                rec = capture.Recorder()
+                try:
+                    rec.start()
+                except Exception as e:
+                    toast = (f"Couldn't record: {describe(e)}", now + 3.0)
+                    return
+                m.recorder = rec
+                if not settings["sound"]:
+                    toast = ("Recording without sound: Sound on this PC is off", now + 3.0)
+            else:
+                rec, m.recorder = m.recorder, None
+                toast = ("Saving the recording…", now + 10.0)
+
+                def finish() -> None:
+                    path = rec.stop()
+                    box["toast"] = "Recording saved in Videos > PhonyScreen" if path else "Recording failed"
+                    with contextlib.suppress(Exception):
+                        pygame.event.post(pygame.event.Event(NEWFRAME))
+
+                threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
+
+        def rail_action(hit: str) -> None:
+            nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, grip
             if hit == "close":
                 running = False
             elif hit == "minimize":
                 pygame.display.iconify()
-            elif hit == "rotate":
-                rot_manual = (rot_manual + 90) % 360
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
             elif hit == "settings":
                 settings_on = not settings_on
+                relayout()
+            elif hit == "more":
+                menu_on = not menu_on
             elif hit == "home" and mirror is not None:
                 mirror.post_input("button", vs._BTN_HOME)
             elif hit == "switcher" and mirror is not None:
                 mirror.post_input("app_switcher")
+            elif hit == "screenshot":
+                take_screenshot()
+            elif hit == "record":
+                toggle_recording()
+            elif hit == "grip" and mirror is not None:
+                cur = winwindow.cursor_pos() or DEV.get("cursor")
+                if cur is not None:
+                    grip = {"start": cur, "h": target_h, "portrait": lay.portrait, "label": None, "mode": "", "t": 0.0}
             elif hit == "drag":
                 start_window_drag()
+
+        def menu_action(hit: Optional[str]) -> None:
+            nonlocal menu_on, rot_manual
+            menu_on = False
+            if hit == "rotate":
+                rot_manual = (rot_manual + 90) % 360
+            elif hit == "lock" and mirror is not None:
+                mirror.post_input("button", vs._BTN_LOCK)
+
+        def press_chrome(pos: tuple[int, int]) -> bool:
+            """A press on the rail, the "⋯" menu or the panel; True if it was theirs."""
+            if menu_on:
+                h = chrome.menu_hit(lay, rail, pos)
+                if h != "box":
+                    menu_action(h)
+                if h is not None or not lay.rail.collidepoint(pos):
+                    return True
+            h = chrome.rail_hit(lay, rail, pos)
+            if h:
+                rail_action(h)
+                return True
+            if lay.panel is not None and lay.panel.collidepoint(pos):
+                panel_actions(spanel.press(pos))
+                return True
+            return False
+
+        def grip_move() -> None:
+            """Resize while the grip is dragged: snaps to sharp sizes, Actual size and Fit height (Alt: free)."""
+            if grip is None:
+                return
+            cur = winwindow.cursor_pos() or DEV.get("cursor")
+            if cur is None:
+                return
+            delta = (cur[1] - grip["start"][1]) if grip["portrait"] else (cur[0] - grip["start"][0])
+            avail, content_h, actual = room()
+            h = max(sizing.MIN_H, min(avail, grip["h"] + delta))
+            if not pygame.key.get_mods() & pygame.KMOD_ALT:
+                h, grip["mode"], grip["label"] = sizing.snap(h, sizing.snap_targets(content_h, avail, actual), ui)
+            else:
+                grip["mode"], grip["label"] = "", None
+            if h != target_h and now - grip["t"] >= 0.03:  # at most ~30 window resizes a second
+                grip["t"] = now
+                set_target(h)
+
+        def grip_end() -> None:
+            nonlocal grip
+            if grip is None:
+                return
+            grip_move()
+            set_target(target_h, save_mode=grip["mode"])
+            logger.info("phone size %d px (%s)", target_h, grip["label"] or "free")
+            grip = None
 
         if lab.REC is not None:
             lab.REC.paused = keypad_on  # never record passcode taps
@@ -2333,13 +2457,11 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
-            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and pill_hit(ev.pos):
-                pill_action(pill_hit(ev.pos))  # type: ignore[arg-type]
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
-            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and ev.pos[1] >= y0 and in_phone(ev.pos):
-                if settings_on:
-                    settings_click(ev.pos)
-                    redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
+                if menu_on:
+                    menu_on, redraw = False, True
                     continue
                 if mirror is None:
                     continue
@@ -2368,6 +2490,11 @@ def main(
                     fx, fy = to_fb(ev.pos, snap=True)
                     mirror.post_input("touch", "mouse", "down", fx, fy, now)
                     mouse_home.down(fy, disp[1], now)
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (grip is not None or spanel.dragging):
+                grip_end()
+                if spanel.release():
+                    update_config(settings=settings)
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and bezel.release("mouse"):
                 pass  # a tap on the frame: nothing
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and system.owns("mouse"):
@@ -2387,7 +2514,16 @@ def main(
                     logger.info("bottom-edge swipe up and hold -> App Switcher")
                     lab.rec("decide", what="app_switcher", src="pointer")
                     mirror.post_input("app_switcher", 0.12)
+            elif ev.type == pygame.MOUSEMOTION and grip is not None:
+                grip_move()
+                redraw = True
             elif ev.type == pygame.MOUSEMOTION:
+                if lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging):
+                    before = spanel.hover
+                    panel_actions(spanel.motion(ev.pos, bool(ev.buttons[0])))
+                    redraw = redraw or spanel.dragging is not None or spanel.hover != before
+                elif spanel.hover is not None:
+                    spanel.hover, redraw = None, True
                 if bezel.waiting("mouse") and mirror is not None:
                     from_bottom = bezel.system("mouse")
                     edge = bezel.move("mouse", ev.pos) if ev.buttons[0] else None
@@ -2408,12 +2544,21 @@ def main(
                     fx, fy = to_fb(ev.pos)
                     mirror.post_input("touch", "mouse", "move", fx, fy, now)
                     mouse_home.move(fy, now)
-                new_hover = pill_hit(ev.pos)
-                if new_hover != hover:
-                    hover, redraw = new_hover, True
+                new_hover = chrome.rail_hit(lay, rail, ev.pos)
+                new_hover = None if new_hover == "drag" else new_hover
+                if new_hover != rail.hover:
+                    rail.hover, redraw = new_hover, True
+                if menu_on:
+                    mh = chrome.menu_hit(lay, rail, ev.pos)
+                    if mh != menu_hover:
+                        menu_hover, redraw = mh, True
             elif ev.type == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
-                if mirror is None or touch_down or mpos[1] < y0 or not in_phone(mpos) or idle or settings_on:
+                if lay.panel is not None and lay.panel.collidepoint(mpos):
+                    spanel.wheel(float(getattr(ev, "precise_y", ev.y)), ui)
+                    redraw = True
+                    continue
+                if mirror is None or touch_down or not in_phone(mpos) or idle:
                     continue
                 if pad.owns_wheel(now):
                     continue  # the raw touchpad contacts drive the phone (and this may be Windows' coasting)
@@ -2441,16 +2586,14 @@ def main(
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
+                if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
+                    redraw = True
+                    continue
                 if mirror is None:
                     continue
                 if ev.type == pygame.FINGERDOWN:
-                    if pill_hit((wx, wy)):
-                        pill_action(pill_hit((wx, wy)))  # type: ignore[arg-type]
-                        redraw = True
-                        continue
-                    if settings_on:
-                        settings_click((wx, wy))
-                        redraw = True
+                    if menu_on:
+                        menu_on, redraw = False, True
                         continue
                     k = keypad_hit((wx, wy))
                     if k:
@@ -2516,22 +2659,26 @@ def main(
                 if ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT | pygame.KMOD_MODE) and ev.key not in MODIFIER_KEYS:
                     logger.debug("key %s mod 0x%04X altgr=%s", pygame.key.name(ev.key), ev.mod, altgr)  # not plain typing
                 if ev.key == pygame.K_ESCAPE:
-                    if settings_on:
+                    if menu_on:
+                        menu_on, redraw = False, True
+                    elif settings_on:
                         settings_on, redraw = False, True
+                        relayout()
                     elif keypad_on:
                         keypad_on, redraw = False, True
                     else:
                         running = False
                 elif ctrl and ev.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_MINUS,
                                          pygame.K_KP_MINUS, pygame.K_0, pygame.K_KP0):
+                    avail, content_h, actual = room()
                     if ev.key in (pygame.K_0, pygame.K_KP0):
-                        settings["size"] = DEFAULT_SETTINGS["size"]
+                        settings["size_mode"] = DEFAULT_SETTINGS["size_mode"]
+                        set_target(sizing.target_height(settings["size_mode"], float(settings["size"]), content_h, avail, actual))
+                        update_config(settings=settings)
                     else:
                         grow = ev.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS)
-                        apply_setting(settings, "size+" if grow else "size-")
-                    target_h = min(max(int((screen_h - y0) * settings["size"]), 400), max_h)
-                    update_config(settings=settings)
-                    resize_at = now + 0.35  # apply once the key presses settle
+                        set_target(target_h + (1 if grow else -1) * round(avail * 0.06), save_mode="")
+                    redraw = True
                 elif mirror is None:
                     continue
                 elif ev.key == pygame.K_F1:
@@ -2543,6 +2690,12 @@ def main(
                 elif ev.key == pygame.K_F3:
                     show_stats = settings["stats"] = not show_stats
                     update_config(settings=settings)
+                    redraw = True
+                elif ev.key == pygame.K_F5:
+                    take_screenshot()
+                    redraw = True
+                elif ev.key == pygame.K_F6:
+                    toggle_recording()
                     redraw = True
                 else:
                     if ev.key in MODIFIER_KEYSYMS:
@@ -2611,14 +2764,27 @@ def main(
                 ok = bool(formats) and winclip.set_formats(formats, pygame.display.get_wm_info().get("window"))
                 last_clip_seqno = winclip.sequence_number()
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
-        geom.update(disp=disp, bz=bz, blocked=bool(idle or settings_on or keypad_on or mirror is None or touch_down))
+        geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down or grip is not None))
         if geom["hwnd"] is None:
             with contextlib.suppress(Exception):
                 geom["hwnd"] = pygame.display.get_wm_info()["window"]
-        if resize_at and now >= resize_at and mirror is not None:
-            resize_at = 0.0
-            mirror.target_height = box["target_h"] = target_h
-            mirror.request_restart("resize")
+        if mirror is not None:
+            models.set_display(getattr(mirror, "_display_size", None))
+            if mirror.target_height != target_h:  # a new connection starts with the size it was given
+                mirror.target_height = target_h
+        msg = box.pop("toast", None)
+        if msg:
+            toast, redraw = (msg, now + 2.5), True
+        if "clip_seqno" in box:
+            last_clip_seqno = box.pop("clip_seqno")
+        if toast is not None and now > toast[1]:
+            toast, redraw = None, True
+        if grip is not None or now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
+            redraw = True
+        rail.locked = bool(idle or keypad_on)
+        rail.keypad_on, rail.settings_on, rail.menu_on = keypad_on, settings_on, menu_on
+        rail.recording = mirror is not None and mirror.recorder is not None
+        rail.battery = mirror.battery if mirror is not None else None
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
 
@@ -2660,19 +2826,16 @@ def main(
             picture = pygame.image.frombuffer(data, (w, h), "RGB").subsurface(pygame.Rect(0, 0, vw, vh))
             if rot:
                 picture = pygame.transform.rotate(picture, -rot)  # clockwise
-            new_disp = picture.get_size()
+            new_disp = (predicted_disp(mirror, rot) if mirror is not None else None) or picture.get_size()
+            if picture.get_size() != new_disp:  # a frame from before a resize: scaled until new ones come
+                picture = pygame.transform.smoothscale(picture, new_disp)
             if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
                 disp, rot_shown, remap = new_disp, rot, False
                 signed = -90 if rot == 270 else rot
                 mirror.display_map = (disp[0], disp[1], signed)  # type: ignore[union-attr]
                 mirror._fb_width, mirror._fb_height, mirror._fb_rotation = disp[0], disp[1], signed  # type: ignore[union-attr]
                 bz = bezel_width(*disp)
-                new_size = (disp[0] + 2 * bz, y0 + disp[1] + 2 * bz)
-                if new_size != win_size:
-                    win_size = new_size
-                    screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
-                apply_window_shape(win_size[0], *disp, bz)
-                set_always_on_top(bool(settings["on_top"]))
+                relayout(force=True)
                 if lab.REC is not None:
                     lab.rec("display", disp=disp, rot=rot, win=win_size, bezel=bz, dpi=lab.window_dpi(),
                             phone=getattr(mirror, "_display_size", None))
@@ -2695,10 +2858,41 @@ def main(
             draw_locked(view, y0, disp[0], disp[1], title)
         if keypad_on and picture is not None:
             draw_keypad(view, y0, disp[0], disp[1])
-        if settings_on:
-            draw_settings(view, y0, disp[0], disp[1], settings)
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
-        draw_pill(screen, win_size[0], hover, keypad_on, settings_on)
+        if lay.disp != disp or lay.bz != bz:
+            relayout()
+        chrome.draw_rail(screen, lay, rail)
+        if lay.panel is not None:
+            info = panel_info()
+            pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
+                    tuple(info["connection"]), info["status_short"])
+            if panel_cache.get("key") != pkey:
+                surf = pygame.Surface(win_size, pygame.SRCALPHA)
+                spanel.draw(surf, lay.panel, ui, settings, info)
+                panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
+            screen.blit(panel_cache["surf"], lay.panel.topleft)
+        if menu_on:
+            chrome.draw_menu(screen, lay, rail, menu_hover)
+        else:
+            chrome.draw_tip(screen, lay, rail)
+        notes: list[tuple[str, tuple]] = []
+        if grip is not None:
+            notes.append((grip["label"] or f"{disp[0]} × {disp[1]}", (18, 18, 20, 235)))
+        if mirror is not None and mirror.recorder is not None:
+            secs = int(mirror.recorder.seconds)
+            notes.append((f"●  Recording  {secs // 60}:{secs % 60:02d}", (120, 20, 20, 230)))
+        if toast is not None:
+            notes.append((toast[0], (18, 18, 20, 235)))
+        ny = lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))
+        for text_, bg in notes:
+            img = style.toast(text_, max(12, round(13 * ui)), bg=bg)
+            screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
+            ny += img.get_height() + px_ui(6)
+        if now < flash_until:  # screenshot taken
+            a = int(200 * (flash_until - now) / 0.25)
+            fl = pygame.Surface(disp, pygame.SRCALPHA)
+            fl.fill((255, 255, 255, max(0, min(255, a))))
+            screen.blit(fl, lay.screen.topleft)
 
         lines: list[str] = []
         if status and picture is not None and not reconnecting:  # without a picture, the connecting screen shows it
@@ -2712,13 +2906,17 @@ def main(
                     f"decode {Stats.avg(st.decode_ms):4.1f} ms | convert {Stats.avg(st.convert_ms):4.1f} ms"
                     f" | restarts {st.restarts}"
                 )
-        y = y0 + max(44, int(disp[1] * 0.065))  # below the rounded corners and the camera cut-out
+        y = y0 + max(44, int(disp[1] * 0.065)) + (len(notes) * px_ui(34))  # below the corners, the camera and the notes
         for line in lines:
             img = style.toast(line, max(13, disp[1] // 66))
             view.blit(img, ((disp[0] - img.get_width()) // 2, y))
             y += img.get_height() + 6
         pygame.display.flip()
 
+    m_last = box.get("mirror")
+    if m_last is not None and m_last.recorder is not None:
+        rec, m_last.recorder = m_last.recorder, None
+        rec.stop()
     box["quit"] = True  # the backend stops reconnecting
     wp = window_position()
     with contextlib.suppress(Exception):

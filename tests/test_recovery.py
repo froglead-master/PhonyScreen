@@ -331,6 +331,7 @@ class WindowMirror:
         self._rotation = 0
         self._display_size = (1206, 2622)
         self.target_height = self.H
+        self.recorder = self.battery = self.frame_geometry = self.last_av_frame = None
         self.slot = (bytes([shade]) * (self.PAD_W * self.H * 3), self.PAD_W, self.H, self.W, self.H,
                      time.perf_counter(), 1)
 
