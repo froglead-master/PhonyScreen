@@ -1,4 +1,4 @@
-"""Raw touchpad contacts (Windows Precision Touchpad) for the gesture lab.
+"""Raw touchpad contacts (Windows Precision Touchpad): the source of touchpad gestures (touch.PadGesture).
 
 Two-finger scrolling reaches the app only as wheel events, and Windows keeps sending
 wheel events after the fingers lift (its own inertia), so the wheel stream alone can't
@@ -7,7 +7,7 @@ Input on a hidden message-only window (its own thread, RIDEV_INPUTSINK so it doe
 need focus) and calls ``on_report(contacts, count)`` per report, with contacts as
 ``(contact id, tip down, x mm, y mm)``.
 
-Dev-only: nothing here runs in a normal session. Every failure leaves it off.
+Every failure leaves it off; touchpad scrolling then falls back to wheel events.
 """
 
 from __future__ import annotations
