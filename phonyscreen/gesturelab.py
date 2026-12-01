@@ -3,7 +3,7 @@
 Mirrors the phone as usual, plus:
   * records every input event, every touch / button we send to the phone, and the gesture
     code's decisions to a JSONL file (one object per line, "t" = ms since start, µs resolution)
-  * reads the touchpad's raw contacts (padraw) so finger lift is known, not guessed
+  * the touchpad's raw contacts (the viewer reads them with padraw and records them here)
   * estimates how far the phone's content moved between video frames (phase correlation
     on downscaled grayscale frames; numpy needed, otherwise off)
 
@@ -81,7 +81,7 @@ def rec(kind: str, **fields: Any) -> None:
         r.write(kind, fields)
 
 
-POSTED_KINDS = ("move", "pointer", "multi", "button", "swipe_up", "app_switcher")
+POSTED_KINDS = ("touch", "button", "swipe_up", "app_switcher")
 
 
 def on_post(event: tuple) -> None:
@@ -92,7 +92,8 @@ def on_post(event: tuple) -> None:
     with r.lock:
         r.post_seq += 1
         n = r.post_seq
-        r.pending[id(event)] = n
+        if event[0] != "touch":  # touches go straight to the pump, never through the queue
+            r.pending[id(event)] = n
     r.write("post", {"n": n, "e": list(event)})
 
 
@@ -242,7 +243,6 @@ class MotionTracker:
 
 
 # -- start / stop ------------------------------------------------------------------------------------------
-_pad_reader: Any = None
 MOTION: Optional[MotionTracker] = None
 
 
@@ -254,7 +254,7 @@ def lab_dir() -> Path:
 
 def start(settings: dict) -> Path:
     """Start recording (dev mode). Returns the recording's path."""
-    global REC, MOTION, _pad_reader
+    global REC, MOTION
     path = lab_dir() / time.strftime("lab-%Y%m%d-%H%M%S.jsonl")
     REC = Recorder(path)
     from phonyscreen import __version__
@@ -265,30 +265,15 @@ def start(settings: dict) -> Path:
         MOTION = MotionTracker()
     except ImportError:
         logger.warning("gesture lab: numpy missing, content motion is off")
-    if sys.platform == "win32":
-        try:
-            from phonyscreen.padraw import TouchpadReader
-
-            def on_report(dev: int, contacts: list, count: int, size_mm: list) -> None:
-                rec("pad", d=dev, n=count, c=contacts, size=size_mm)
-
-            _pad_reader = TouchpadReader(on_report)
-            if not _pad_reader.start():
-                _pad_reader = None
-        except Exception:
-            logger.exception("gesture lab: touchpad raw input")
     logger.info("gesture lab: recording to %s", path)
     return path
 
 
 def stop() -> None:
-    global REC, MOTION, _pad_reader
+    global REC, MOTION
     if MOTION is not None:
         MOTION.stop()
         MOTION = None
-    if _pad_reader is not None:
-        _pad_reader.stop()
-        _pad_reader = None
     if REC is not None:
         rec("session_end")
         REC.close()

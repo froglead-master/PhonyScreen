@@ -48,6 +48,7 @@ from pymobiledevice3.tunneld.api import get_tunneld_devices
 
 from phonyscreen import appicon, phoneclip, style
 from phonyscreen import gesturelab as lab
+from phonyscreen import touch as tc
 
 logger = logging.getLogger("phonyscreen.viewer")
 
@@ -55,10 +56,10 @@ STALL_SECONDS = 6.0  # no video for this long -> restart the stream
 RESTART_BACKOFF = 5.0  # min gap between "no video" restart attempts
 STEADY_SECONDS = 10.0  # video still arriving this long after a restart -> back-off resets
 FROZEN_SECONDS = 3.0  # video data still arriving but no picture this long -> restart the stream
-TOUCH_INTERVAL = 0.016  # min gap between drag samples sent to the phone (finger-like cadence)
-HOME_SWIPE_EDGE = 0.05  # a drag starting in the bottom 5% of the screen ...
-HOME_SWIPE_DISTANCE = 0.10  # ... and going up at least 10% of it is a Home swipe
-HOME_SWIPE_PAUSE = 0.3  # ... lifted within this of the last move: Home; held still longer first: App Switcher
+TOUCH_INTERVAL = 0.016  # gap between the samples of the scripted swipe up to the passcode screen
+HOME_SWIPE_EDGE = tc.HOME_SWIPE_EDGE
+HOME_SWIPE_DISTANCE = tc.HOME_SWIPE_DISTANCE
+HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
@@ -264,7 +265,7 @@ class LeanMirror(vs.VncStreamServer):
         self.display_map: Optional[tuple[int, int, int]] = None
         # The base server only runs keyframe recovery while a client is attached.
         self.client = vs._VncClient(None, None)  # type: ignore[arg-type]
-        self._touch_last: Optional[tuple[int, int, float]] = None  # last drag sample (x, y, time)
+        self.pump: Optional[tc.TouchPump] = None  # plays the virtual fingers to the phone (touch.py)
         self.phone_clip: Optional[tuple[int, str]] = None  # (sequence, text) last copied on the phone
         self.phone_image: Optional[tuple[int, bytes]] = None  # (sequence, PNG/JPEG...) picture copied on the phone
         self._pushed_images: set[str] = set()  # hashes of pictures sent from Windows (not phone copies)
@@ -348,8 +349,13 @@ class LeanMirror(vs.VncStreamServer):
         if lab.REC is not None:
             lab.on_post(event)
         loop = self._loop
-        if loop is not None and self.input_evt is not None:
-            loop.call_soon_threadsafe(self._push_input, event)
+        if loop is None or self.input_evt is None:
+            return
+        if event[0] == "touch":  # straight to the pump: not queued behind slow events (typing, buttons)
+            if self.pump is not None:
+                loop.call_soon_threadsafe(self.pump.feed, *event[1:])
+            return
+        loop.call_soon_threadsafe(self._push_input, event)
 
     def _push_input(self, event: tuple[Any, ...]) -> None:
         self.input_buf.append(event)
@@ -365,38 +371,18 @@ class LeanMirror(vs.VncStreamServer):
                 await self.input_evt.wait()
                 continue
             ev = buf.popleft()
-            # Coalesce drag moves: skip a move only when the next queued event is a
-            # newer move, so the last position before a release is always sent.
-            if ev[0] == "move" and buf and buf[0][0] == "move":
-                if lab.REC is not None:
-                    lab.on_dequeue(ev, True)
-                continue
-            # Same for multi-finger moves: skip if the next report has the same fingers, all still down.
-            if (
-                ev[0] == "multi"
-                and buf
-                and buf[0][0] == "multi"
-                and all(c[3] for c in ev[1])
-                and all(c[3] for c in buf[0][1])
-                and [c[0] for c in ev[1]] == [c[0] for c in buf[0][1]]
-            ):
-                if lab.REC is not None:
-                    lab.on_dequeue(ev, True)
-                continue
             if lab.REC is not None:
                 lab.on_dequeue(ev, False)
             try:
-                if ev[0] in ("move", "pointer"):
-                    await self._paced_pointer(ev[1], ev[2], ev[3])
-                elif ev[0] == "key":
+                if ev[0] == "key":
                     await self._handle_key(self.client, ev[1], ev[2])
-                elif ev[0] == "multi":
-                    await self._send_multi(ev[1])
                 elif ev[0] == "phone_mute_sync":
                     await self._sync_phone_mute()
                 elif ev[0] == "swipe_up":
                     await self._swipe_up_from_bottom(ev[1])
                 elif ev[0] == "app_switcher":
+                    if len(ev) > 1 and ev[1]:
+                        await asyncio.sleep(ev[1])  # after the touch that asked for it has lifted
                     await self._open_app_switcher()
                 elif ev[0] == "type_text":
                     text = ev[1]
@@ -416,42 +402,39 @@ class LeanMirror(vs.VncStreamServer):
                         await self._clipboard_set_done()
                 elif ev[0] == "button":
                     page, code = ev[1]
+                    if len(ev) > 2 and ev[2]:
+                        await asyncio.sleep(ev[2])  # after the touch that asked for it has lifted
                     await self._send_hid_button(page, code, down=True)
                     await asyncio.sleep(0.05)
                     await self._send_hid_button(page, code, down=False)
             except Exception:
                 logger.exception("input event failed: %r", ev[0])
 
-    async def _paced_pointer(self, mask: int, x: int, y: int) -> None:
-        """Send a pointer sample so drags look like a finger to iOS: samples at least ~16 ms
-        apart, and big jumps filled in with intermediate points. pymobiledevice3's own swipe
-        synthesis does the same (10 samples / ~200 ms); faster bursts are misread as flicks,
-        which is why the Home swipe from the bottom edge didn't register."""
-        last = self._touch_last
-        if last is not None and (mask & 1 or self.client.pressed):
-            lx, ly, lt = last
-            step = max(4.0, self._fb_height * 0.02)
-            n = min(12, int(max(abs(x - lx), abs(y - ly)) / step))
-            for i in range(1, n):
-                await self._wait_until(lt + TOUCH_INTERVAL)
-                xi, yi = round(lx + (x - lx) * i / n), round(ly + (y - ly) * i / n)
-                self._lab_interp = True
-                await self._handle_pointer(self.client, mask | 1, xi, yi)
-                self._lab_interp = False
-                lt = time.perf_counter()
-            await self._wait_until(lt + TOUCH_INTERVAL)
-        was_pressed = self.client.pressed
-        await self._handle_pointer(self.client, mask, x, y)
-        self._touch_last = (x, y, time.perf_counter()) if mask & 1 else None
-        await self._track_home_swipe(mask, x, y, was_pressed)
-
-    _lab_interp = False  # the next _handle_pointer is a filled-in sample (gesture lab)
-
     async def _handle_pointer(self, client: Any, button_mask: int, x: int, y: int) -> None:
         if lab.REC is not None:
-            lab.rec("touch", x=x, y=y, m=button_mask, was=client.pressed, interp=self._lab_interp,
+            lab.rec("touch", x=x, y=y, m=button_mask, was=client.pressed, interp=False,
                     fb=(self._fb_width, self._fb_height))
         await super()._handle_pointer(client, button_mask, x, y)
+
+    async def _send_touch(self, contacts: list[tuple[int, int, int, bool]]) -> None:
+        """One mainTouchscreen report: (identity 0..4, u, v 0..65535, touching) per finger."""
+        await self._ensure_hid()
+        assert self._uhs is not None and self._touch_service_id is not None
+        report = hs.build_multitouch_report([TouchscreenContact(*c) for c in contacts])
+        await self._uhs.send_report(self._touch_service_id, report)
+
+    async def _send_touch_safe(self, contacts: list) -> None:
+        try:
+            await self._send_touch(contacts)
+        except Exception:
+            logger.exception("touch report failed")
+
+    def _to_unit(self, x: float, y: float) -> tuple[float, float]:
+        return vs.framebuffer_to_display(x, y, max(2, self._fb_width), max(2, self._fb_height), self._fb_rotation)
+
+    def _lab_touch_sent(self, report: list) -> None:
+        if lab.REC is not None:
+            lab.rec("touchrep", c=report, fb=(self._fb_width, self._fb_height), rot=self._fb_rotation)
 
     async def _send_hid_button(self, page: int, code: int, *, down: bool) -> None:
         if lab.REC is not None:
@@ -471,7 +454,6 @@ class LeanMirror(vs.VncStreamServer):
             await self._handle_pointer(self.client, 1, x, y)
             await asyncio.sleep(TOUCH_INTERVAL)
         await self._handle_pointer(self.client, 0, x, y)
-        self._touch_last = None
         await asyncio.sleep(0.5)  # let the passcode field appear before digits arrive
 
     async def _open_app_switcher(self) -> None:
@@ -482,67 +464,6 @@ class LeanMirror(vs.VncStreamServer):
             await self._send_hid_button(*HOME_BUTTON, down=True)
             await asyncio.sleep(0.05)
             await self._send_hid_button(*HOME_BUTTON, down=False)
-
-    async def _track_home_swipe(self, mask: int, x: int, y: int, was_pressed: bool) -> None:
-        """iOS doesn't act on the Home swipe from these injected touches, so recognize it here:
-        a drag that starts at the bottom edge and goes up quickly also presses Home on release;
-        one that holds still before letting go opens the App Switcher (iOS's own gesture)."""
-        h = max(1, self._fb_height)
-        now = time.perf_counter()
-        if mask & 1 and not was_pressed:
-            self._swipe = [y / h, y / h, now, now, y]  # start v, min v, start t, last move t, last y
-            if lab.REC is not None and y / h >= 1.0 - HOME_SWIPE_EDGE:
-                lab.rec("decide", what="home_swipe_candidate", y=y, h=h)
-            return
-        sw = getattr(self, "_swipe", None)
-        if sw is None:
-            return
-        if mask & 1:
-            if abs(y - sw[4]) >= 2:
-                sw[3], sw[4] = now, y
-            sw[1] = min(sw[1], y / h)
-            return
-        self._swipe = None
-        start_v, end_v = sw[0], y / h
-        if lab.REC is not None and start_v >= 1.0 - HOME_SWIPE_EDGE:
-            lab.rec("decide", what="home_swipe_end", start_v=round(start_v, 4), end_v=round(end_v, 4),
-                    held=round(now - sw[3], 3), dur=round(now - sw[2], 3))
-        if not (was_pressed and start_v >= 1.0 - HOME_SWIPE_EDGE and start_v - end_v >= HOME_SWIPE_DISTANCE):
-            return
-        if now - sw[3] > HOME_SWIPE_PAUSE:
-            logger.info("bottom-edge swipe up and hold -> App Switcher")
-            lab.rec("decide", what="app_switcher", src="pointer")
-            await asyncio.sleep(0.12)
-            await self._open_app_switcher()
-        elif now - sw[2] <= 1.5:
-            logger.info("bottom-edge swipe up -> Home")
-            lab.rec("decide", what="home", src="pointer")
-            await asyncio.sleep(0.12)
-            await self._send_hid_button(*HOME_BUTTON, down=True)
-            await asyncio.sleep(0.05)
-            await self._send_hid_button(*HOME_BUTTON, down=False)
-
-    @staticmethod
-    async def _wait_until(t: float) -> None:
-        delay = t - time.perf_counter()
-        if delay > 0:
-            await asyncio.sleep(delay)
-
-    async def _send_multi(self, contacts: list[tuple[int, int, int, bool]]) -> None:
-        """contacts: (identity 0..4, x, y, touching) in window-picture pixels."""
-        if self._fb_width <= 0 or self._fb_height <= 0:
-            return
-        await self._ensure_hid()
-        assert self._uhs is not None and self._touch_service_id is not None
-        if lab.REC is not None:
-            lab.rec("multi", c=contacts, fb=(self._fb_width, self._fb_height))
-        out = []
-        for ident, x, y, touching in contacts[:5]:
-            u, v = vs.framebuffer_to_display(x, y, self._fb_width, self._fb_height, self._fb_rotation)
-            out.append(
-                TouchscreenContact(ident, max(0, min(65535, int(u * 65535))), max(0, min(65535, int(v * 65535))), touching)
-            )
-        await self._uhs.send_multitouch(out, service_id=self._touch_service_id)
 
     async def _start_lean_audio(self) -> None:
         """Ask the phone for its system audio (paired with the video session, as Xcode does),
@@ -853,10 +774,12 @@ class LeanMirror(vs.VncStreamServer):
         # Note: the base class's _decoder_refresh_loop is deliberately NOT started --
         # its periodic "refresh" pauses decoding and waits for a keyframe the phone
         # rarely sends (that was the 7-second freeze).
+        self.pump = tc.TouchPump(self._send_touch_safe, self._to_unit, on_sent=self._lab_touch_sent)
         tasks = [
             asyncio.create_task(self._display_monitor_loop()),
             asyncio.create_task(self._input_worker()),
             asyncio.create_task(self._watchdog()),
+            asyncio.create_task(self.pump.run()),
         ]
         try:
             await self.stop_event.wait()
@@ -1278,8 +1201,26 @@ def _build_settings(s: pygame.Surface, w: int, h: int, settings: dict) -> None:
     style.blit_center(s, style.text("Done", ts, (255, 255, 255), "semibold"), d.center)
 
 
+def phone_pt_per_px(mirror: Any, disp: tuple[int, int]) -> float:
+    """Phone points per picture pixel (iPhone screens are 3x: 1206 px = 402 pt)."""
+    ds = getattr(mirror, "_display_size", None) or (1206, 2622)
+    return (min(ds) / 3.0) / max(1, min(disp))
+
+
+def scroll_gain(settings: dict) -> float:
+    """"Scroll speed" as a multiplier for the touchpad and the mouse wheel: 0.5x .. 1.5x (default 0.95x)."""
+    return 0.5 + float(settings["scroll"])
+
+
+PAD_SCREENS = 1.0  # a two-finger stroke across the whole touchpad height moves the content one phone screen (at 1x)
+PAD_WHEEL_QUIET = 1.2  # Windows keeps sending wheel events this long after the fingers lift (its own coasting)
+
+
 class ScrollGesture:
-    """Turns mouse-wheel / touchpad scrolling into a one-finger drag on the phone.
+    """Touchpad scrolling when only wheel events arrive (no raw touchpad contacts): a one-finger drag
+    on the phone that follows the wheel deltas and lifts RELEASE_AFTER after they stop. Windows' own
+    coasting arrives as more deltas, and the finger then rests before lifting, so nothing flings
+    twice.
 
     One exception: two fingers swiping UP with the pointer on the bottom frame (below the screen)
     press Home. Only the frame: with the old zone (bottom 6 % of the screen too), scrolling a list
@@ -1290,25 +1231,26 @@ class ScrollGesture:
     HOME_QUIET = 1.0  # after Home, swallow the rest of that swipe (Windows' own coasting) this long
 
     def __init__(self, up_sign: int = -1) -> None:
-        self.active = False
-        self.pos = (0.0, 0.0)
+        self.stroke: Optional[tc.Stroke] = None
         self.last = 0.0
         self.up_sign = up_sign  # sign of dy when the fingers move up (Windows' scroll direction setting)
         self.home: Optional[list] = None  # [fingers-up px so far, Home sent] during a swipe on the bottom frame
         self.home_quiet_until = 0.0
 
+    @property
+    def active(self) -> bool:
+        return self.stroke is not None or self.home is not None
+
     def feed(self, start: tuple[int, int], dx: float, dy: float, w: int, h: int, now: float,
-             home_bar: bool = False) -> list[tuple]:
-        """``home_bar``: the pointer is on the bottom frame. Returns input events: ('pointer'|'move',
-        mask, x, y), or ('button', HOME_BUTTON) for a swipe up on the bottom frame."""
-        # stay well clear of iOS's edge-gesture zones (Home, Notification/Control Center, Back)
-        mx, my = max(14, round(w * 0.05)), max(14, round(h * 0.05))
-        events: list[tuple] = []
+             home_bar: bool = False, pt: float = 1.0) -> list[tuple]:
+        """``home_bar``: the pointer is on the bottom frame. Returns ("touch", ...) events, or
+        ('button', HOME_BUTTON) for a swipe up on the bottom frame."""
+        out: list[tuple] = []
         if not self.active and now < self.home_quiet_until:
             self.home_quiet_until = now + self.HOME_QUIET  # still coasting: keep swallowing
-            return []
+            return out
         if not self.active and home_bar and abs(dy) >= abs(dx) and dy * self.up_sign > 0:
-            self.active, self.home = True, [0.0, False]
+            self.home = [0.0, False]
             lab.rec("decide", what="scroll_home_start", start=start)
         if self.home is not None:
             self.last = now
@@ -1321,38 +1263,34 @@ class ScrollGesture:
                 logger.info("touchpad swipe up on the bottom frame -> Home")
                 lab.rec("decide", what="home", src="wheel")
                 return [("button", HOME_BUTTON)]
-            return []  # no touches during a swipe on the bottom frame
-        if not self.active:
-            x = min(max(start[0], mx), w - 1 - mx)
-            y = min(max(start[1], my), h - 1 - my)
-            self.pos, self.active = (float(x), float(y)), True
-            lab.rec("decide", what="scroll_start", start=start, at=(x, y), margin=(mx, my))
-            events.append(("pointer", 1, x, y))
-        nx, ny = self.pos[0] + dx, self.pos[1] + dy
-        if not (mx <= nx <= w - 1 - mx and my <= ny <= h - 1 - my):
-            # reached the edge of the screen: lift, and the next tick starts a new drag
-            events.append(("pointer", 0, int(self.pos[0]), int(self.pos[1])))
-            self.active = False
-            lab.rec("decide", what="scroll_edge_lift", at=self.pos, wanted=(nx, ny))
-            return events
-        self.pos, self.last = (nx, ny), now
-        events.append(("move", 1, int(nx), int(ny)))
-        return events
+            return out  # no touches during a swipe on the bottom frame
+        if not dx and not dy:
+            return out
+        if self.stroke is None:
+            scr = tc.Screen(w, h, pt)
+            self.stroke = tc.Stroke("scroll", scr, start, tc.axis_lock(dx, dy), (dx, dy), now, out, timeshift=True)
+            lab.rec("decide", what="scroll_start", start=start, at=self.stroke.pos)
+        self.stroke.move(dx, dy, now, out)
+        self.last = now
+        return out
 
     def tick(self, now: float) -> list[tuple]:
+        out: list[tuple] = []
         if self.active and now - self.last > self.RELEASE_AFTER:
-            self.active = False
             if self.home is not None:
                 lab.rec("decide", what="scroll_home_end", sent=self.home[1])
                 self.home = None
-                return []
-            lab.rec("decide", what="scroll_release", at=self.pos, quiet=round(now - self.last, 3))
-            return [("pointer", 0, int(self.pos[0]), int(self.pos[1]))]
-        return []
+                return out
+            if self.stroke is not None and now >= self.stroke.rest_until:
+                lab.rec("decide", what="scroll_release", quiet=round(now - self.last, 3))
+                self.stroke.lift(now, out)
+                self.stroke = None
+        return out
 
 
 class PinchGesture:
-    """Ctrl+wheel (what a touchpad pinch sends on Windows) -> two fingers pinching on the phone."""
+    """Ctrl+wheel (what a touchpad pinch sends on Windows when raw contacts aren't available)
+    -> two fingers pinching on the phone."""
 
     RELEASE_AFTER = 0.15
 
@@ -1363,84 +1301,152 @@ class PinchGesture:
         self.last = 0.0
         self.limits = (20.0, 200.0)
 
-    def _contacts(self, touching: bool) -> list[tuple[int, int, int, bool]]:
+    def _points(self) -> list[tuple[float, float]]:
         cx, cy = self.center
         half = self.dist / 2
-        return [(0, int(cx - half), cy, touching), (1, int(cx + half), cy, touching)]
+        return [(cx - half, float(cy)), (cx + half, float(cy))]
 
     def feed(self, center: tuple[int, int], amount: float, w: int, h: int, now: float, speed: float = 1.0) -> list[tuple]:
         short = min(w, h)
         amount *= speed
+        phase = "move"
         if not self.active:
             self.limits = (24.0, short * 0.8)
             self.dist = short * 0.25
             half = self.limits[1] / 2 + 2
             self.center = (int(min(max(center[0], half), w - 1 - half)), int(min(max(center[1], 30), h - 31)))
-            self.active = True
+            self.active, phase = True, "down"
             lab.rec("decide", what="pinch_start", center=self.center, wanted=center, dist=self.dist)
         self.dist = min(max(self.dist * (1.12 ** amount), self.limits[0]), self.limits[1])
         self.last = now
-        return [("multi", self._contacts(True))]
+        return [("touch", f"pinch{i}", phase, x, y, now) for i, (x, y) in enumerate(self._points())]
 
     def tick(self, now: float) -> list[tuple]:
         if self.active and now - self.last > self.RELEASE_AFTER:
             self.active = False
             lab.rec("decide", what="pinch_end", dist=self.dist)
-            return [("multi", self._contacts(False))]
+            return [("touch", f"pinch{i}", "up", x, y, now) for i, (x, y) in enumerate(self._points())]
         return []
 
 
 class FingerTracker:
-    """Touchscreen fingers -> stable contact identities 0..4 in picture coordinates."""
+    """Touchscreen fingers -> fingers on the phone, 1:1 with their real timing. A lone finger near an
+    edge snaps to it (iOS starts edge gestures only at the very edge); one that swipes up from the
+    bottom edge presses Home (iOS ignores injected Home swipes), held still first: App Switcher."""
 
     def __init__(self) -> None:
-        self.contacts: dict[int, tuple[int, int, int]] = {}  # finger_id -> (identity, x, y)
-        # lone finger that started on the bottom edge: [finger, start y, picture h, start t, last move t, last y]
-        self.solo: Optional[list] = None
+        self.down_ids: set[int] = set()
+        self.solo: Optional[int] = None  # the lone finger that may be a Home swipe
+        self.swipe = tc.HomeSwipe()
         self.home_swipe = False  # set by up() when that finger swiped up: the caller presses Home
         self.app_switcher = False  # set by up() when it swiped up and held still: the caller opens the App Switcher
 
-    def down(self, finger: int, x: int, y: int, w: int, h: int) -> Optional[list[tuple[int, int, int, bool]]]:
-        used = {c[0] for c in self.contacts.values()}
-        free = [i for i in range(5) if i not in used]
-        if not free:
-            return None
-        if not self.contacts:  # a lone finger near the edge starts an edge gesture
+    def down(self, finger: int, x: int, y: int, w: int, h: int, now: Optional[float] = None) -> list[tuple]:
+        now = time.perf_counter() if now is None else now
+        if finger in self.down_ids or len(self.down_ids) >= 5:
+            return []
+        if not self.down_ids:  # a lone finger near the edge starts an edge gesture
             x, y = snap_to_edges(x, y, w, h)
-            now = time.perf_counter()
-            self.solo = [finger, y, max(1, h), now, now, y] if y >= h * (1 - HOME_SWIPE_EDGE) else None
+            self.solo = finger
+            self.swipe.down(y, h, now)
         else:
             self.solo = None  # a second finger: not a Home swipe
-        self.contacts[finger] = (free[0], x, y)
-        return self.report()
+            self.swipe.cancel()
+        self.down_ids.add(finger)
+        return [("touch", ("f", finger), "down", x, y, now)]
 
-    def move(self, finger: int, x: int, y: int) -> Optional[list[tuple[int, int, int, bool]]]:
-        if finger not in self.contacts:
-            return None
-        ident = self.contacts[finger][0]
-        self.contacts[finger] = (ident, x, y)
-        if self.solo and self.solo[0] == finger and abs(y - self.solo[5]) >= 2:
-            self.solo[4], self.solo[5] = time.perf_counter(), y
-        return self.report()
+    def move(self, finger: int, x: int, y: int, now: Optional[float] = None) -> list[tuple]:
+        now = time.perf_counter() if now is None else now
+        if finger not in self.down_ids:
+            return []
+        if self.solo == finger:
+            self.swipe.move(y, now)
+        return [("touch", ("f", finger), "move", x, y, now)]
 
-    def up(self, finger: int) -> Optional[list[tuple[int, int, int, bool]]]:
-        c = self.contacts.pop(finger, None)
-        if c is None:
-            return None
-        sw, now = self.solo, time.perf_counter()
-        if sw and sw[0] == finger:
+    def up(self, finger: int, x: Optional[int] = None, y: Optional[int] = None, now: Optional[float] = None) -> list[tuple]:
+        now = time.perf_counter() if now is None else now
+        if finger not in self.down_ids:
+            return []
+        self.down_ids.discard(finger)
+        if self.solo == finger:
             self.solo = None
-            # same rule as the mouse: up at least 10% of the screen; held still before lifting =
-            # App Switcher, otherwise (quickly, no pause) = Home
-            if (sw[1] - c[2]) / sw[2] >= HOME_SWIPE_DISTANCE:
-                if now - sw[4] > HOME_SWIPE_PAUSE:
-                    self.app_switcher = True
-                elif now - sw[3] <= 1.5:
-                    self.home_swipe = True
-        return self.report() + [(c[0], c[1], c[2], False)]
+            what = self.swipe.up(y if y is not None else 0, now) if y is not None else None
+            if what == "home":
+                self.home_swipe = True
+            elif what == "switcher":
+                self.app_switcher = True
+        return [("touch", ("f", finger), "up", x, y if y is not None else 0.0, now) if x is not None
+                else ("touch", ("f", finger), "up", None, 0.0, now)]
 
-    def report(self) -> list[tuple[int, int, int, bool]]:
-        return [(i, x, y, True) for i, x, y in self.contacts.values()]
+
+class PadBridge:
+    """Raw touchpad contacts (padraw, its own thread) -> PadGesture -> the phone. ``context()``
+    describes the window when a gesture starts; ``post(event)`` sends one to the phone."""
+
+    def __init__(self, context: Callable[[], Optional[tc.PadContext]], post: Callable[[tuple], None],
+                 natural: bool = True) -> None:
+        self.context = context
+        self.post = post
+        self.frames = tc.PadFrames()
+        self.gesture = tc.PadGesture(natural)
+        self.lock = threading.Lock()
+        self.last_down = -1e9  # last frame with fingers on the touchpad
+        self.size_mm = (120.0, 80.0)
+        self.seen = False
+
+    def on_report(self, dev: int, contacts: list, count: int, size_mm: list, t: Optional[float] = None) -> None:
+        t = time.perf_counter() if t is None else t
+        if lab.REC is not None:
+            lab.rec("pad", d=dev, n=count, c=contacts, size=size_mm)
+        with self.lock:
+            self.seen = True
+            if size_mm and size_mm[1] > 10:
+                self.size_mm = (float(size_mm[0]), float(size_mm[1]))
+            frame = self.frames.report(contacts, count)
+            if frame is None:
+                return
+            if frame:
+                self.last_down = t
+            events = self.gesture.frame(t, frame, self.context)
+        for e in events:
+            self.post(e)
+
+    def tick(self, t: float) -> None:
+        with self.lock:
+            events = self.gesture.tick(t)
+        for e in events:
+            self.post(e)
+
+    def owns_wheel(self, t: float) -> bool:
+        """Wheel events now come from the touchpad (fingers on it, or Windows still coasting after
+        they lifted): the raw contacts already drive the phone, so ignore them."""
+        return self.gesture.active or t - self.last_down < PAD_WHEEL_QUIET
+
+
+def pointer_in_window(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
+    """Where the pointer is in our window's client area, or None if another window is under it."""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+
+        user32 = ctypes.WinDLL("user32")
+        user32.WindowFromPoint.argtypes = [wt.POINT]
+        user32.WindowFromPoint.restype = wt.HWND
+        user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+        user32.GetAncestor.restype = wt.HWND
+        user32.ScreenToClient.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
+        pt = wt.POINT()
+        if not user32.GetCursorPos(ctypes.byref(pt)):
+            return None
+        under = user32.WindowFromPoint(pt)
+        if not under or (user32.GetAncestor(under, 2) or under) != hwnd:  # GA_ROOT
+            return None
+        user32.ScreenToClient(hwnd, ctypes.byref(pt))
+        return pt.x, pt.y
+    except Exception:
+        return None
 
 
 def apply_window_shape(win_w: int, phone_w: int, phone_h: int, bezel: int = 0) -> None:
@@ -1722,14 +1728,50 @@ def main(
     rot_manual = 0
     rot_shown = 0
     pressed_keysyms: dict[int, int] = {}
-    mouse_mask = 0
-    touch_down = False
+    touch_down = False  # the left mouse button holds a finger on the phone
+    mouse_home = tc.HomeSwipe()
     hover: Optional[str] = None
     keypad_on = False
     keypad_last = 0.0
     keypad_digits = 0
     resize_at = 0.0
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
+    wheel = tc.WheelScroll()
+    geom: dict[str, Any] = {"disp": disp, "bz": bz, "hwnd": None, "blocked": True}  # read by the touchpad thread
+
+    def pad_context() -> Optional[tc.PadContext]:
+        m, g = box.get("mirror"), geom
+        if m is None or g["blocked"]:
+            return None
+        pos = DEV.get("pad_pointer") or pointer_in_window(g["hwnd"])
+        if pos is None:
+            return None
+        d, b = g["disp"], g["bz"]
+        inside = b <= pos[0] < b + d[0] and y0 + b <= pos[1] < y0 + b + d[1]
+        pointer = window_to_picture(pos, d, b) if inside else None
+        gain = d[1] * PAD_SCREENS * scroll_gain(settings) / pad.size_mm[1]
+        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, on_bottom_frame(pos, d, b), gain)
+
+    def pad_post(e: tuple) -> None:
+        m = box.get("mirror")
+        if m is None:
+            return
+        if e[0] == "home":
+            logger.info("touchpad swipe up on the bottom frame -> Home")
+            m.post_input("button", HOME_BUTTON)
+        else:
+            m.post_input(*e)
+
+    pad = PadBridge(pad_context, pad_post, natural=touchpad_up_sign() < 0)
+    DEV["pad"] = pad.on_report
+    pad_reader = None
+    if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_RAW_TOUCHPAD"):
+        with contextlib.suppress(Exception):
+            from phonyscreen.padraw import TouchpadReader
+
+            pad_reader = TouchpadReader(pad.on_report)
+            if not pad_reader.start():
+                pad_reader = None
     home_bar = False  # pointer on the bottom frame (the home bar there lights up)
     bezel = BezelDrag()  # presses on the frame around the screen
 
@@ -1786,7 +1828,7 @@ def main(
 
     running = True
     while running:
-        busy = scroll.active or pinch.active or resize_at or (box.get("mirror") and box["mirror"].phone_clip
+        busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or resize_at or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box)  # keep the spinner turning
         events = [pygame.event.wait(30 if busy else 250)]
@@ -1956,31 +1998,48 @@ def main(
                     continue
                 if keypad_on and ev.button == 1:
                     keypad_on = False  # tapping elsewhere dismisses the pad
-                mouse_mask |= {1: 1, 2: 2, 3: 4}[ev.button]
-                touch_down = touch_down or ev.button == 1
-                mirror.post_input("pointer", mouse_mask, *to_fb(ev.pos, snap=ev.button == 1))
+                if ev.button == 3:
+                    mirror.post_input("button", vs._BTN_HOME)  # right-click: Home
+                elif ev.button == 2:
+                    mirror.post_input("button", vs._BTN_LOCK)  # middle click: lock / wake
+                elif not touch_down:
+                    touch_down = True
+                    fx, fy = to_fb(ev.pos, snap=True)
+                    mirror.post_input("touch", "mouse", "down", fx, fy, now)
+                    mouse_home.down(fy, disp[1], now)
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and bezel.release("mouse"):
                 pass  # a tap on the frame: nothing
-            elif ev.type == pygame.MOUSEBUTTONUP and ev.button in (1, 2, 3):
-                bit = {1: 1, 2: 2, 3: 4}[ev.button]
-                if mirror is None or not mouse_mask & bit:
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
+                if mirror is None or not touch_down:
                     continue
-                mouse_mask &= ~bit
-                if ev.button == 1:
-                    touch_down = False
-                mirror.post_input("pointer", mouse_mask, *to_fb(ev.pos))
+                touch_down = False
+                fx, fy = to_fb(ev.pos)
+                mirror.post_input("touch", "mouse", "up", fx, fy, now)
+                what = mouse_home.up(fy, now)
+                if what == "home":  # iOS ignores the injected Home swipe: press Home once the finger is up
+                    logger.info("bottom-edge swipe up -> Home")
+                    lab.rec("decide", what="home", src="pointer")
+                    mirror.post_input("button", HOME_BUTTON, 0.12)
+                elif what == "switcher":
+                    logger.info("bottom-edge swipe up and hold -> App Switcher")
+                    lab.rec("decide", what="app_switcher", src="pointer")
+                    mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.MOUSEMOTION:
                 if bezel.waiting("mouse") and mirror is not None:
                     edge = bezel.move("mouse", ev.pos) if ev.buttons[0] else None
                     if not ev.buttons[0]:
                         bezel.release("mouse")  # let go outside the window
                     elif edge is not None:
-                        mouse_mask |= 1
                         touch_down = True
-                        mirror.post_input("pointer", mouse_mask, *edge)
-                        mirror.post_input("move", mouse_mask, *to_fb(ev.pos))
+                        mirror.post_input("touch", "mouse", "down", edge[0], edge[1], now)
+                        mouse_home.down(edge[1], disp[1], now)
+                        fx, fy = to_fb(ev.pos)
+                        mirror.post_input("touch", "mouse", "move", fx, fy, now + 0.001)
+                        mouse_home.move(fy, now)
                 elif touch_down and mirror is not None:
-                    mirror.post_input("move", mouse_mask, *to_fb(ev.pos))
+                    fx, fy = to_fb(ev.pos)
+                    mirror.post_input("touch", "mouse", "move", fx, fy, now)
+                    mouse_home.move(fy, now)
                 new_hover = pill_hit(ev.pos)
                 if new_hover != hover:
                     hover, redraw = new_hover, True
@@ -1991,18 +2050,29 @@ def main(
                 mpos = pygame.mouse.get_pos()
                 if mirror is None or touch_down or mpos[1] < y0 or not in_phone(mpos) or idle or settings_on:
                     continue
+                if pad.owns_wheel(now):
+                    continue  # the raw touchpad contacts drive the phone (and this may be Windows' coasting)
                 sign = -1 if getattr(ev, "flipped", False) else 1
                 py = float(getattr(ev, "precise_y", ev.y)) * sign
                 px = float(getattr(ev, "precise_x", ev.x)) * sign
+                mods = pygame.key.get_mods()
+                notched = (px or py) and all(abs(v - round(v)) < 1e-3 for v in (px, py))
                 if lab.REC is not None:
-                    lab.rec("wheel_used", px=px, py=py, step=round(disp[1] * 0.06 * scroll_factor(settings), 3))
-                if pygame.key.get_mods() & pygame.KMOD_CTRL:  # touchpad pinch arrives as Ctrl+wheel
+                    lab.rec("wheel_used", px=px, py=py, notched=bool(notched),
+                            step=round(disp[1] * 0.06 * scroll_factor(settings), 3))
+                if mods & pygame.KMOD_CTRL:  # touchpad pinch arrives as Ctrl+wheel
                     for e in pinch.feed(to_fb(mpos), py, disp[0], disp[1], now, speed=settings["pinch_speed"]):
                         mirror.post_input(*e)
-                else:
+                elif notched and not scroll.active:  # a mouse wheel: glide a fixed distance per notch
+                    if mods & pygame.KMOD_SHIFT and py and not px:
+                        px, py = -py, 0.0  # Shift + wheel scrolls sideways
+                    scr = tc.Screen(disp[0], disp[1], phone_pt_per_px(mirror, disp))
+                    for e in wheel.feed(now, to_fb(mpos), px, py, scr, scroll_gain(settings)):
+                        mirror.post_input(*e)
+                elif not wheel.active:  # touchpad without raw contacts, or a free-spinning wheel
                     step = disp[1] * 0.06 * scroll_factor(settings)
                     for e in scroll.feed(to_fb(mpos), -px * step, py * step, disp[0], disp[1], now,
-                                         home_bar=on_bottom_frame(mpos, disp, bz)):
+                                         home_bar=on_bottom_frame(mpos, disp, bz), pt=phone_pt_per_px(mirror, disp)):
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
@@ -2032,32 +2102,32 @@ def main(
                     if on_bezel((wx, wy), disp, bz):
                         bezel.press(ev.finger_id, (wx, wy), to_fb((wx, wy)))
                         continue
-                    report = fingers.down(ev.finger_id, *to_fb((wx, wy)), disp[0], disp[1])
+                    report = fingers.down(ev.finger_id, *to_fb((wx, wy)), disp[0], disp[1], now)
                 elif ev.type == pygame.FINGERMOTION:
                     if bezel.waiting(ev.finger_id):
                         edge = bezel.move(ev.finger_id, (wx, wy))
                         if edge is None:
                             continue
-                        report = fingers.down(ev.finger_id, *edge, disp[0], disp[1])
-                        if report is not None:
-                            mirror.post_input("multi", report)
-                    report = fingers.move(ev.finger_id, *to_fb((wx, wy)))
+                        for e in fingers.down(ev.finger_id, *edge, disp[0], disp[1], now):
+                            mirror.post_input(*e)
+                        now += 0.001
+                    report = fingers.move(ev.finger_id, *to_fb((wx, wy)), now)
                 else:
                     if bezel.release(ev.finger_id):
                         continue  # a tap on the frame: nothing
-                    report = fingers.up(ev.finger_id)
-                if report is not None:
-                    mirror.post_input("multi", report)
+                    report = fingers.up(ev.finger_id, *to_fb((wx, wy)), now)
+                for e in report:
+                    mirror.post_input(*e)
                 if fingers.home_swipe:  # iOS ignores the injected edge swipe, so press Home for it
                     fingers.home_swipe = False
                     logger.info("touchscreen swipe from the bottom edge -> Home")
                     lab.rec("decide", what="home", src="touch")
-                    mirror.post_input("button", HOME_BUTTON)
+                    mirror.post_input("button", HOME_BUTTON, 0.12)
                 if fingers.app_switcher:
                     fingers.app_switcher = False
                     logger.info("touchscreen swipe from the bottom edge and hold -> App Switcher")
                     lab.rec("decide", what="app_switcher", src="touch")
-                    mirror.post_input("app_switcher")
+                    mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.KEYDOWN:
                 # Windows reports AltGr as Ctrl+Alt: AltGr+Q (@ on Turkish Q) is a character, not Ctrl+Q
                 altgr = bool(ev.unicode) and ev.unicode.isprintable() and bool(
@@ -2130,8 +2200,9 @@ def main(
                     mirror.post_input("key", False, keysym)
 
         if mirror is not None:
-            for e in scroll.tick(now) + pinch.tick(now):
+            for e in scroll.tick(now) + pinch.tick(now) + wheel.tick(now):
                 mirror.post_input(*e)
+            pad.tick(now)
             clip = mirror.phone_clip
             if clip is not None and clip[0] != last_clip_seq:
                 last_clip_seq = clip[0]
@@ -2162,6 +2233,10 @@ def main(
                 ok = bool(formats) and winclip.set_formats(formats, pygame.display.get_wm_info().get("window"))
                 last_clip_seqno = winclip.sequence_number()
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
+        geom.update(disp=disp, bz=bz, blocked=bool(idle or settings_on or keypad_on or mirror is None or touch_down))
+        if geom["hwnd"] is None:
+            with contextlib.suppress(Exception):
+                geom["hwnd"] = pygame.display.get_wm_info()["window"]
         if resize_at and now >= resize_at and mirror is not None:
             resize_at = 0.0
             mirror.target_height = target_h
@@ -2266,6 +2341,8 @@ def main(
     if mirror is not None:
         mirror.request_stop()
     backend.join(timeout=8.0)  # let the backend release the device's media session
+    if pad_reader is not None:
+        pad_reader.stop()
     lab.stop()
     pygame.quit()
     return 0

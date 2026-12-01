@@ -1,9 +1,9 @@
 """The frame around the phone screen: presses on it start touches at the nearest screen edge."""
 
-import asyncio
 
 import pytest
 
+from phonyscreen import touch as tc
 from phonyscreen import viewer as v
 
 PORTRAIT = (420, 912)
@@ -82,33 +82,35 @@ def test_touchscreen_home_from_bottom_frame():
     pos = (start[0], start[1] - 10)
     edge = b.move(1, pos)
     assert edge == (w // 2, h - 1)
-    assert f.down(1, *edge, w, h) == [(0, w // 2, h - 1, True)]
+    t = 10.0
+    assert f.down(1, *edge, w, h, t) == [("touch", ("f", 1), "down", w // 2, h - 1, t)]
     for y in range(h - 20, int(h * 0.7), -20):
-        f.move(1, w // 2, y)
-    f.up(1)
+        t += 0.016
+        f.move(1, w // 2, y, t)
+    f.up(1, w // 2, int(h * 0.7), t + 0.016)
     assert f.home_swipe and not f.app_switcher
 
 
-def test_pointer_home_from_bottom_frame():
-    """The pointer path: the touch starts at the bottom edge, so _track_home_swipe presses Home."""
+@pytest.mark.parametrize("hold, want", [(0.0, "home"), (0.5, "switcher")])
+def test_pointer_home_from_bottom_frame(hold, want):
+    """The pointer path: a drag that starts at the bottom edge and goes up is the Home swipe; held
+    still before letting go, the App Switcher."""
     w, h = PORTRAIT
-    m = object.__new__(v.LeanMirror)
-    m._fb_height = h
-    pressed = []
+    s = tc.HomeSwipe()
+    t = 5.0
+    s.down(h - 1, h, t)
+    for y in range(h - 30, int(h * 0.7), -30):
+        t += 0.016
+        s.move(y, t)
+    assert s.up(int(h * 0.7), t + 0.016 + hold) == want
 
-    async def button(page, code, *, down):
-        pressed.append((page, code, down))
 
-    m._send_hid_button = button
-
-    async def drag():
-        await m._track_home_swipe(1, w // 2, h - 1, False)  # press at the edge
-        for y in range(h - 30, int(h * 0.7), -30):
-            await m._track_home_swipe(1, w // 2, y, True)
-        await m._track_home_swipe(0, w // 2, int(h * 0.7), True)  # release while moving
-
-    asyncio.run(drag())
-    assert pressed == [(*v.HOME_BUTTON, True), (*v.HOME_BUTTON, False)]
+def test_pointer_drag_elsewhere_is_no_home_swipe():
+    w, h = PORTRAIT
+    s = tc.HomeSwipe()
+    s.down(h * 0.5, h, 1.0)
+    s.move(h * 0.2, 1.1)
+    assert s.up(h * 0.2, 1.12) is None
 
 
 @pytest.mark.parametrize("disp", [PORTRAIT, LANDSCAPE])

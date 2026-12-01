@@ -1,0 +1,611 @@
+"""How PhonyScreen's mouse, wheel, touchpad and touchscreen input becomes finger touches on the
+iPhone. Background and measurements: docs/GESTURES.md.
+
+Two halves:
+
+* :class:`TouchPump` (the phone connection's asyncio loop) plays every virtual finger to the phone
+  like a real digitizer: one report every PUMP_DT with all fingers in it, each finger's samples
+  played with their real timing (PLAY_DELAY after they happened, so bunched input is spread out
+  again), and a tiny tremor while a finger rests. iOS times touches by their arrival and ignores
+  repeated identical positions, so without that a finger that stopped before lifting still
+  flicked the content, and bunched samples lost a flick's speed.
+* gesture classes (window thread, or the touchpad reader's thread; plain logic, unit tested) turn
+  input into ``("touch", key, phase, x, y, t)`` events in phone-picture pixels: ``phase`` is
+  "down" / "move" / "up", or "path" with ``x`` = a list of future ``(t, x, y)`` samples.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Optional
+
+PUMP_DT = 0.008  # one report per 8 ms while a finger is down (iPhone digitizers sample at 120-240 Hz)
+PLAY_DELAY = 0.012  # samples are played this long after they happened (room to interpolate)
+STILL_AFTER = 0.03  # no new position for this long: the finger rests -> tremor
+TREMOR = 40  # rest jitter in 1/65535 of the screen (~0.5 pt): measured to stop a flick like a resting finger
+MAX_CATCH_UP = 0.25  # after a stall, play a finger at most this much faster until it's back on time
+MAX_LAG = 0.15  # ... and never let it fall further behind than this (older samples are skipped)
+SLOP_PT = 10.0  # iOS starts scrolling only after a finger moved ~10 pt (measured: content = finger - 10 pt)
+EDGE_MARGIN_PT = 28.0  # scroll / wheel fingers stay this far from the screen edges (Home, Back, Control Center)
+
+Event = tuple
+
+
+# -- the pump (asyncio side) --------------------------------------------------------------------------
+class _Finger:
+    __slots__ = ("ident", "samples", "up_t", "offset", "sent", "flip", "last_xy", "moved_tp")
+
+    def __init__(self, ident: int, t: float, x: float, y: float) -> None:
+        self.ident = ident
+        self.samples: deque[tuple[float, float, float]] = deque([(t, x, y)])
+        self.up_t: Optional[float] = None
+        self.offset: Optional[float] = None  # play time = clock - offset (set when first sent)
+        self.sent = False
+        self.flip = False
+        self.last_xy = (x, y)
+        self.moved_tp = t  # play time when the position last changed
+
+
+class TouchPump:
+    """``send(contacts)``: one report, contacts = [(identity 0..4, u, v, touching)] with u, v in
+    0..65535. ``to_unit(x, y)``: picture pixels -> 0..1 screen coordinates."""
+
+    def __init__(self, send: Callable[[list], Awaitable[None]], to_unit: Callable[[float, float], tuple[float, float]],
+                 clock: Callable[[], float] = time.perf_counter, on_sent: Optional[Callable[[list], None]] = None) -> None:
+        self.send = send
+        self.to_unit = to_unit
+        self.clock = clock
+        self.on_sent = on_sent
+        self.fingers: dict[Any, _Finger] = {}
+        self.wake: Optional[asyncio.Event] = None
+
+    # called on the loop thread
+    def feed(self, key: Any, phase: str, x: Any, y: float, t: float) -> None:
+        f = self.fingers.get(key)
+        if phase == "down":
+            if f is not None and f.up_t is None:
+                phase = "move"  # already down
+            else:
+                if f is not None:  # lifted but not played out yet: let it finish under another key
+                    self.fingers[(key, "old", id(f))] = self.fingers.pop(key)
+                used = {g.ident for g in self.fingers.values()}
+                free = [i for i in range(5) if i not in used]
+                if free:
+                    self.fingers[key] = _Finger(free[0], t, x, y)
+                    self._wake()
+                return
+        if f is None or f.up_t is not None:
+            return
+        if phase == "move":
+            while f.samples and f.samples[-1][0] > t:
+                f.samples.pop()
+            f.samples.append((t, x, y))
+        elif phase == "path":
+            pts = list(x)
+            if pts:
+                while len(f.samples) > 1 and f.samples[-1][0] >= pts[0][0]:
+                    f.samples.pop()
+                f.samples.extend(pts)
+        elif phase == "up":
+            if x is not None:
+                while len(f.samples) > 1 and f.samples[-1][0] > t:
+                    f.samples.pop()
+                if (x, y) != f.samples[-1][1:]:
+                    f.samples.append((t, x, y))
+            f.up_t = max(t, f.samples[-1][0])
+        self._wake()
+
+    def _wake(self) -> None:
+        if self.wake is not None:
+            self.wake.set()
+
+    @staticmethod
+    def _at(samples: deque, tp: float) -> tuple[float, float, bool]:
+        """Position at play time tp (linear between samples), and whether the finger is moving."""
+        while len(samples) > 1 and samples[1][0] <= tp:
+            samples.popleft()
+        t0, x0, y0 = samples[0]
+        if len(samples) == 1 or tp <= t0:
+            return x0, y0, tp - t0 < STILL_AFTER
+        t1, x1, y1 = samples[1]
+        a = (tp - t0) / (t1 - t0) if t1 > t0 else 1.0
+        return x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, True
+
+    def step(self) -> list[tuple[int, int, int, bool]]:
+        """The report for now (empty: nothing to send)."""
+        now = self.clock()
+        out: list[tuple[int, int, int, bool]] = []
+        for key, f in list(self.fingers.items()):
+            if f.offset is None:
+                if f.samples[0][0] > now - PLAY_DELAY:
+                    continue  # not due yet
+                f.offset = now - f.samples[0][0]  # PLAY_DELAY, or more after a stall
+            else:
+                lag = f.offset - PLAY_DELAY
+                if lag > 0:  # catch up gently after a stall
+                    f.offset -= min(lag, PUMP_DT * MAX_CATCH_UP)
+                if f.offset > PLAY_DELAY + MAX_LAG:
+                    f.offset = PLAY_DELAY + MAX_LAG
+            tp = now - f.offset
+            if f.up_t is not None and tp >= f.up_t and f.sent:
+                x, y, _ = self._at(f.samples, f.up_t)
+                u, v = self._unit(x, y)
+                out.append((f.ident, u, v, False))
+                del self.fingers[key]
+                continue
+            x, y, _ = self._at(f.samples, tp)
+            if abs(x - f.last_xy[0]) > 0.01 or abs(y - f.last_xy[1]) > 0.01:
+                f.last_xy, f.moved_tp = (x, y), tp
+            moving = tp - f.moved_tp < STILL_AFTER  # by position: input may repeat the same point
+            u, v = self._unit(x, y)
+            if not moving and f.sent:  # resting: a real finger is never perfectly still
+                f.flip = not f.flip
+                v = min(65535, max(0, v + (TREMOR if f.flip else 0)))
+            out.append((f.ident, u, v, True))
+            f.sent = True
+        return out
+
+    def _unit(self, x: float, y: float) -> tuple[int, int]:
+        u, v = self.to_unit(x, y)
+        return max(0, min(65535, int(u * 65535))), max(0, min(65535, int(v * 65535)))
+
+    async def run(self) -> None:
+        self.wake = asyncio.Event()
+        nxt = self.clock()
+        while True:
+            if not self.fingers:
+                self.wake.clear()
+                await self.wake.wait()
+                nxt = self.clock()
+            report = self.step()
+            if report:
+                await self.send(report)
+                if self.on_sent is not None:
+                    self.on_sent(report)
+            nxt += PUMP_DT
+            delay = nxt - self.clock()
+            if delay < -PUMP_DT:
+                nxt = self.clock()  # fell behind: don't burst to catch up
+                delay = 0
+            await asyncio.sleep(max(0.0, delay))
+
+
+# -- geometry helpers -------------------------------------------------------------------------------
+@dataclass
+class Screen:
+    """The phone picture as shown: w x h pixels, ``pt`` phone points per picture pixel."""
+
+    w: int
+    h: int
+    pt: float = 1.0
+
+    def margin(self) -> float:
+        return min(EDGE_MARGIN_PT / self.pt, min(self.w, self.h) * 0.12)
+
+    def clamp(self, x: float, y: float, m: Optional[float] = None) -> tuple[float, float]:
+        m = self.margin() if m is None else m
+        return min(max(x, m), self.w - 1 - m), min(max(y, m), self.h - 1 - m)
+
+
+def axis_lock(dx: float, dy: float, deg: float = 25.0) -> tuple[float, float]:
+    """(1, 0), (0, 1) or (1, 1): which axes a scroll that started with (dx, dy) may move along."""
+    ang = math.degrees(math.atan2(abs(dy), abs(dx)))
+    if ang <= deg:
+        return 1.0, 0.0
+    if ang >= 90 - deg:
+        return 0.0, 1.0
+    return 1.0, 1.0
+
+
+class Stroke:
+    """One virtual finger dragged by relative motion (touchpad scroll, mouse wheel).
+
+    It engages first: down, an easy move of ENGAGE x iOS's slop over ENGAGE_T, a short rest, and
+    only then the real motion. iOS scrolls only once it has recognised the pan, a little after the
+    slop; motion before that is lost, and the faster a drag starts the more (measured: a 52 px glide
+    moved the content 15-31 px; engaged, exactly 52). So the content moves exactly as far as the
+    fingers / notches say. With ``timeshift`` (touchpad), the real motion is played that much later
+    with its own timing, so even a flick shorter than the engage keeps its speed at the lift; the
+    delay then shrinks while the fingers move (played at most CATCH_UP faster).
+
+    It starts at the pointer, pushed back along the scroll axis if needed so most of a scroll fits
+    in one stroke. Beyond the screen margin it rests briefly, lifts and grips again (a lift while
+    moving would fling)."""
+
+    REGRIP_REST = 0.1  # rest this long before lifting to grip again (no momentum)
+    RUNWAY = 0.6  # want this much of the screen ahead of the finger along the scroll axis
+    ENGAGE = 1.5  # engage move, in iOS slops (SLOP_PT)
+    ENGAGE_T = 0.024  # s for the engage move
+    SETTLE_T = 0.016  # s of rest (with tremor) after it, before the real motion
+    CATCH_UP = 0.15  # with timeshift: play up to 15 % faster until the engage delay is gone
+
+    def __init__(self, key: str, scr: Screen, at: tuple[float, float], lock: tuple[float, float],
+                 first: tuple[float, float], t: float, out: list, timeshift: bool = False) -> None:
+        self.key, self.scr, self.lock = key, scr, lock
+        self.timeshift = timeshift
+        self.offset = 0.0  # with timeshift: real motion at t is played at t + offset
+        self.last_real = t
+        self.dir = (math.copysign(1.0, first[0]) if lock[0] else 0.0, math.copysign(1.0, first[1]) if lock[1] else 0.0)
+        self.rest_until = 0.0
+        self.ready_t = t  # real motion is applied from this time on (after the engage)
+        self.pending = (0.0, 0.0)  # motion that arrived during the engage
+        self.grips = 0
+        self._grip(at, t, out)
+
+    def _start_point(self, at: tuple[float, float]) -> tuple[float, float]:
+        scr = self.scr
+        m = scr.margin()
+        x, y = scr.clamp(*at)
+        if self.lock == (0.0, 1.0) or self.lock == (1.0, 1.0):
+            span = scr.h - 1 - 2 * m
+            need = span * self.RUNWAY
+            if self.dir[1] < 0 and y - m < need:  # moving up: room above
+                y = min(scr.h - 1 - m, m + need)
+            elif self.dir[1] > 0 and scr.h - 1 - m - y < need:
+                y = max(m, scr.h - 1 - m - need)
+        if self.lock == (1.0, 0.0) or self.lock == (1.0, 1.0):
+            span = scr.w - 1 - 2 * m
+            need = span * self.RUNWAY
+            if self.dir[0] < 0 and x - m < need:
+                x = min(scr.w - 1 - m, m + need)
+            elif self.dir[0] > 0 and scr.w - 1 - m - x < need:
+                x = max(m, scr.w - 1 - m - need)
+        return x, y
+
+    def _grip(self, at: tuple[float, float], t: float, out: list) -> None:
+        x, y = self._start_point(at)
+        out.append(("touch", self.key, "down", x, y, t))
+        e = SLOP_PT / self.scr.pt * self.ENGAGE
+        n = 3
+        for i in range(1, n + 1):
+            out.append(("touch", self.key, "move", x + self.dir[0] * e * i / n, y + self.dir[1] * e * i / n,
+                        t + self.ENGAGE_T * i / n))
+        self.pos = (x + self.dir[0] * e, y + self.dir[1] * e)
+        jit = 0.3 / max(self.scr.pt, 1e-3)  # ~0.3 pt across the scroll axis: "still there", not "moved"
+        ts = t + self.ENGAGE_T
+        for j, off in enumerate((jit, 0.0)):
+            ox, oy = (off * abs(self.dir[1]), off * abs(self.dir[0])) if any(self.dir) else (0.0, off)
+            out.append(("touch", self.key, "move", self.pos[0] + ox, self.pos[1] + oy, ts + self.SETTLE_T * (j + 1) / 2))
+        self.ready_t = ts + self.SETTLE_T
+        self.pending = (0.0, 0.0)
+        if self.timeshift:
+            self.offset, self.last_real = self.ready_t - t, t
+        self.grips += 1
+
+    def _shift(self, t: float) -> float:
+        """Real time -> play time (timeshift: later by the engage, shrinking as the fingers move)."""
+        if not self.timeshift:
+            return t
+        if t > self.last_real:
+            self.offset = max(0.0, self.offset - (t - self.last_real) * self.CATCH_UP)
+            self.last_real = t
+        return t + self.offset
+
+    def move(self, dx: float, dy: float, t: float, out: list) -> None:
+        t = self._shift(t)
+        if t < self.rest_until:
+            return  # resting before a re-grip: this motion is lost
+        if self.rest_until:
+            self.rest_until = 0.0
+            out.append(("touch", self.key, "up", self.pos[0], self.pos[1], t))
+            back = (-self.dir[0] * self.scr.w, -self.dir[1] * self.scr.h)  # the far side: _start_point pulls it in
+            self._grip((self.pos[0] + back[0], self.pos[1] + back[1]), t + 0.03, out)
+            return
+        dx, dy = dx * self.lock[0], dy * self.lock[1]
+        if t < self.ready_t:  # still engaging: keep it for later
+            self.pending = (self.pending[0] + dx, self.pending[1] + dy)
+            return
+        if self.pending != (0.0, 0.0):
+            dx, dy = dx + self.pending[0], dy + self.pending[1]
+            self.pending = (0.0, 0.0)
+        if dx * self.dir[0] < 0 or dy * self.dir[1] < 0:  # reversing: the far side is now behind
+            self.dir = (math.copysign(1.0, dx) if dx and self.lock[0] else self.dir[0],
+                        math.copysign(1.0, dy) if dy and self.lock[1] else self.dir[1])
+        nx, ny = self.pos[0] + dx, self.pos[1] + dy
+        m = self.scr.margin() * 0.5
+        if not (m <= nx <= self.scr.w - 1 - m and m <= ny <= self.scr.h - 1 - m):
+            self.rest_until = t + self.REGRIP_REST  # out of room: rest (the pump adds tremor), then re-grip
+            return
+        self.pos = (nx, ny)
+        out.append(("touch", self.key, "move", nx, ny, t))
+
+    def lift(self, t: float, out: list) -> None:
+        if self.timeshift:
+            t = self._shift(t)
+        elif self.pending != (0.0, 0.0) and t >= self.ready_t:
+            self.move(0.0, 0.0, t, out)
+        out.append(("touch", self.key, "up", self.pos[0], self.pos[1], max(t, self.ready_t + PUMP_DT)))
+
+
+# -- touchpad: raw contacts --------------------------------------------------------------------------
+class PadFrames:
+    """Assembles Windows Precision Touchpad reports into frames of touching contacts. A report lists
+    every finger slot, but only the first ``count`` are this frame's; hybrid touchpads spread a frame
+    over several reports (``count`` 0 on the later ones)."""
+
+    def __init__(self) -> None:
+        self.want = 0
+        self.seen = 0
+        self.got: list[tuple[int, float, float]] = []
+
+    def report(self, contacts: list, count: int) -> Optional[list[tuple[int, float, float]]]:
+        if count > 0:
+            self.want, self.seen, self.got = count, 0, []
+        elif not self.want:
+            return None
+        take = contacts[: self.want - self.seen]
+        self.seen += len(take)
+        self.got += [(int(c[0]), float(c[2]), float(c[3])) for c in take if c[1]]
+        if self.seen >= self.want:
+            self.want = 0
+            return self.got
+        return None
+
+
+@dataclass
+class PadContext:
+    """What the touchpad gesture needs to know about the window when a gesture starts."""
+
+    scr: Screen
+    pointer: Optional[tuple[float, float]]  # picture pixels, None if the pointer isn't over the phone screen
+    home_bar: bool = False  # the pointer is on the frame below the screen
+    gain: float = 7.0  # picture pixels per mm of finger travel
+
+
+class PadGesture:
+    """Two fingers on the touchpad drive the phone like one finger on its screen: a two-finger move
+    is a one-finger drag at the pointer, at a fixed gain (a full stroke across the touchpad ~ one
+    phone screen), and it lifts when the fingers lift, at their real speed, so iOS's own momentum
+    and page flips happen as with a finger. Fingers spreading or pinching = a two-finger pinch on
+    the phone. A swipe up with the pointer on the frame below the screen = Home."""
+
+    START_MM = 1.2  # centroid travel before anything is sent (resting fingers send nothing)
+    PINCH_MM = 2.0  # spread change before the centroid moved START_MM -> it's a pinch
+    HOME_DISTANCE = 0.08  # fraction of the screen height (as content travel) for Home on the bottom frame
+
+    def __init__(self, natural: bool = True) -> None:
+        self.natural = natural  # Windows' "Down motion scrolls up" (the default): content follows the fingers
+        self.state = "idle"  # idle | armed | scroll | pinch | home | swallow
+        self.ctx: Optional[PadContext] = None
+        self.start: Optional[dict] = None
+        self.stroke: Optional[Stroke] = None
+        self.last_t = -1e9  # last frame with fingers down
+        self.pinch: Optional[dict] = None
+        self.home_travel = 0.0
+
+    @property
+    def active(self) -> bool:
+        return self.state != "idle"
+
+    LOST_AFTER = 0.08  # no report for this long while fingers were down: they lifted
+
+    def tick(self, t: float) -> list[Event]:
+        """Some touchpads stop reporting without a lift report: treat silence as a lift."""
+        if self.state != "idle" and t - self.last_t > self.LOST_AFTER:
+            out: list[Event] = []
+            self._end(self.last_t + PUMP_DT, out)
+            self.state = "idle"
+            return out
+        return []
+
+    @staticmethod
+    def _two(frame: list) -> tuple[tuple[float, float], float, float]:
+        (_, ax, ay), (_, bx, by) = frame[0], frame[1]
+        return ((ax + bx) / 2, (ay + by) / 2), math.hypot(bx - ax, by - ay), math.atan2(by - ay, bx - ax)
+
+    def frame(self, t: float, frame: list, ctx_fn: Callable[[], Optional[PadContext]]) -> list[Event]:
+        out: list[Event] = []
+        n = len(frame)
+        if n:
+            self.last_t = t
+        if n != 2:
+            self._end(t, out)
+            if n > 2:
+                self.state = "swallow"  # three or more fingers: Windows' gestures, not ours
+            elif n == 0:
+                self.state = "idle"
+            elif self.state != "idle":
+                self.state = "swallow"  # one finger left: wait for it to lift
+            return out
+        if self.state == "swallow":
+            return out
+        c, spread, ang = self._two(frame)
+        if self.state == "idle":
+            ctx = ctx_fn()
+            if ctx is None or (ctx.pointer is None and not ctx.home_bar):
+                self.state = "swallow"  # not over the phone: Windows scrolls whatever is there
+                return out
+            self.ctx, self.state = ctx, "armed"
+            self.start = {"c": c, "spread": spread, "t": t}
+            return out
+        assert self.ctx is not None and self.start is not None
+        ctx, s = self.ctx, self.start
+        k = ctx.gain * (1.0 if self.natural else -1.0)
+        if self.state == "armed":
+            moved = (c[0] - s["c"][0], c[1] - s["c"][1])
+            dist = math.hypot(*moved)
+            if ctx.pointer is not None and abs(spread - s["spread"]) >= self.PINCH_MM and dist < self.START_MM:
+                self._start_pinch(c, spread, ang, t, out)
+                return out
+            if dist < self.START_MM:
+                return out
+            dx, dy = moved[0] * k, moved[1] * k
+            if ctx.home_bar:
+                if abs(moved[1]) >= abs(moved[0]) and moved[1] < 0:  # fingers up on the bottom frame
+                    self.state, self.home_travel = "home", -moved[1] * ctx.gain
+                    self._home_check(out)
+                else:
+                    self.state = "swallow"
+                s["c"] = c
+                return out
+            assert ctx.pointer is not None
+            self.stroke = Stroke("pad", ctx.scr, ctx.pointer, axis_lock(dx, dy), (dx, dy), t, out, timeshift=True)
+            self.stroke.move(dx, dy, t, out)
+            s["c"] = c
+            self.state = "scroll"
+            return out
+        if self.state == "home":
+            self.home_travel += -(c[1] - s["c"][1]) * ctx.gain
+            s["c"] = c
+            self._home_check(out)
+            return out
+        if self.state == "scroll":
+            assert self.stroke is not None
+            self.stroke.move((c[0] - s["c"][0]) * k, (c[1] - s["c"][1]) * k, t, out)
+            s["c"] = c
+            return out
+        if self.state == "pinch":
+            self._pinch_move(c, spread, ang, t, out)
+        return out
+
+    def _home_check(self, out: list) -> None:
+        assert self.ctx is not None
+        if self.home_travel >= self.ctx.scr.h * self.HOME_DISTANCE:
+            out.append(("home",))
+            self.state = "swallow"
+
+    def _start_pinch(self, c: tuple[float, float], spread: float, ang: float, t: float, out: list) -> None:
+        ctx = self.ctx
+        assert ctx is not None and ctx.pointer is not None and self.start is not None
+        short = min(ctx.scr.w, ctx.scr.h)
+        d0 = min(max(self.start["spread"] * ctx.gain, short * 0.18), short * 0.5)
+        half = d0 / 2 + 2
+        cx = min(max(ctx.pointer[0], half), ctx.scr.w - 1 - half)
+        cy = min(max(ctx.pointer[1], half), ctx.scr.h - 1 - half)
+        self.pinch = {"c0": self.start["c"], "s0": self.start["spread"], "d0": d0, "center": (cx, cy)}
+        self.state = "pinch"
+        for i, (x, y) in enumerate(self._pinch_points(c, spread, ang)):
+            out.append(("touch", f"pinch{i}", "down", x, y, t))
+
+    def _pinch_points(self, c: tuple[float, float], spread: float, ang: float) -> list[tuple[float, float]]:
+        p, ctx = self.pinch, self.ctx
+        assert p is not None and ctx is not None
+        short = min(ctx.scr.w, ctx.scr.h)
+        d = min(max(p["d0"] * spread / max(p["s0"], 1.0), 12.0), short * 0.95)
+        cx = p["center"][0] + (c[0] - p["c0"][0]) * ctx.gain
+        cy = p["center"][1] + (c[1] - p["c0"][1]) * ctx.gain
+        hx, hy = math.cos(ang) * d / 2, math.sin(ang) * d / 2
+        pts = [(cx - hx, cy - hy), (cx + hx, cy + hy)]
+        return [(min(max(x, 0.0), ctx.scr.w - 1), min(max(y, 0.0), ctx.scr.h - 1)) for x, y in pts]
+
+    def _pinch_move(self, c: tuple[float, float], spread: float, ang: float, t: float, out: list) -> None:
+        for i, (x, y) in enumerate(self._pinch_points(c, spread, ang)):
+            out.append(("touch", f"pinch{i}", "move", x, y, t))
+
+    def _end(self, t: float, out: list) -> None:
+        if self.state == "scroll" and self.stroke is not None:
+            self.stroke.lift(t, out)
+        elif self.state == "pinch":
+            out.append(("touch", "pinch0", "up", None, 0.0, t))
+            out.append(("touch", "pinch1", "up", None, 0.0, t))
+        self.stroke, self.pinch = None, None
+
+
+# -- mouse wheel ---------------------------------------------------------------------------------------
+class WheelScroll:
+    """Mouse-wheel notches -> smooth scrolling: each notch glides the content a fixed distance
+    (ease-out over ANIM), notches in a row keep one finger down, and the finger rests before it
+    lifts, so nothing flings. Shift + wheel scrolls sideways."""
+
+    NOTCH = 0.10  # of the screen height per notch at "Scroll speed" 1.0x
+    ANIM = 0.15  # s per notch glide
+    LIFT_AFTER = 0.2  # rest this long after the glide ends, then lift
+
+    def __init__(self) -> None:
+        self.stroke: Optional[Stroke] = None
+        self.target = (0.0, 0.0)  # where the finger is headed (picture px)
+        self.glide: Optional[tuple[float, tuple[float, float], tuple[float, float]]] = None
+        self.end_t = 0.0
+
+    @property
+    def active(self) -> bool:
+        return self.stroke is not None
+
+    def feed(self, t: float, pointer: tuple[float, float], nx: float, ny: float, scr: Screen, speed: float = 1.0) -> list[Event]:
+        """nx, ny: notches (SDL's sign: y > 0 = wheel away from you = page up; x > 0 = right)."""
+        out: list[Event] = []
+        step = scr.h * self.NOTCH * speed
+        dx, dy = -nx * step, ny * step  # page up -> content moves down -> finger moves down
+        if not dx and not dy:
+            return out
+        if self.stroke is None:
+            lock = (1.0, 0.0) if dx and not dy else (0.0, 1.0) if dy and not dx else (1.0, 1.0)
+            self.stroke = Stroke("wheel", scr, pointer, lock, (dx or 1.0, dy or 1.0), t, out)
+            self.target = self.stroke.pos
+            self.glide = None
+        t0 = max(t, self.stroke.ready_t)  # glide once engaged
+        cur = self._pos_at(t0)
+        if self.stroke.rest_until <= t0:
+            self.stroke.pos = cur  # the rest of the old glide is replaced (the pump drops later samples)
+            self.target = cur if self.glide is None else self.target
+        self.target = (self.target[0] + dx * self.stroke.lock[0], self.target[1] + dy * self.stroke.lock[1])
+        self.glide = (t0, cur, self.target)
+        self._emit(t0, out)
+        return out
+
+    def _pos_at(self, t: float) -> tuple[float, float]:
+        if self.glide is None:
+            return self.stroke.pos if self.stroke else (0.0, 0.0)
+        t0, a, b = self.glide
+        p = min(1.0, max(0.0, (t - t0) / self.ANIM))
+        e = 1 - (1 - p) ** 3
+        return a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e
+
+    def _emit(self, t: float, out: list) -> None:
+        """The glide as future samples, fed through the stroke (room checks, re-grips)."""
+        assert self.stroke is not None and self.glide is not None
+        t0 = self.glide[0]
+        prev = self._pos_at(t)
+        steps = max(1, int(self.ANIM / PUMP_DT))
+        for i in range(1, steps + 1):
+            ti = t0 + self.ANIM * i / steps
+            if ti <= t:
+                continue
+            p = self._pos_at(ti)
+            self.stroke.move(p[0] - prev[0], p[1] - prev[1], ti, out)
+            prev = p
+        self.end_t = t0 + self.ANIM
+
+    def tick(self, t: float) -> list[Event]:
+        out: list[Event] = []
+        if self.stroke is not None and t >= self.end_t + self.LIFT_AFTER and t >= self.stroke.rest_until:
+            self.stroke.lift(t, out)
+            self.stroke, self.glide = None, None
+        return out
+
+
+# -- the bottom-edge Home swipe ------------------------------------------------------------------------------
+HOME_SWIPE_EDGE = 0.05  # a lone finger starting in the bottom 5% of the screen ...
+HOME_SWIPE_DISTANCE = 0.10  # ... and going up at least 10% of it is a Home swipe
+HOME_SWIPE_PAUSE = 0.3  # ... lifted within this of its last move: Home; held still longer first: App Switcher
+
+
+class HomeSwipe:
+    """iOS doesn't act on injected swipes up from the bottom edge, so recognise them here: up at
+    least HOME_SWIPE_DISTANCE from the bottom HOME_SWIPE_EDGE, lifted while moving = Home, held
+    still before lifting = App Switcher (iOS's own gesture)."""
+
+    def __init__(self) -> None:
+        self.s: Optional[list] = None  # [start y, h, start t, last move t, last y]
+
+    def down(self, y: float, h: float, t: float) -> None:
+        self.s = [y, max(1.0, h), t, t, y] if y >= h * (1 - HOME_SWIPE_EDGE) else None
+
+    def cancel(self) -> None:
+        self.s = None
+
+    def move(self, y: float, t: float) -> None:
+        if self.s is not None and abs(y - self.s[4]) >= 2:
+            self.s[3], self.s[4] = t, y
+
+    def up(self, y: float, t: float) -> Optional[str]:
+        s, self.s = self.s, None
+        if s is None or (s[0] - y) / s[1] < HOME_SWIPE_DISTANCE:
+            return None
+        if t - s[3] > HOME_SWIPE_PAUSE:
+            return "switcher"
+        return "home" if t - s[2] <= 1.5 else None

@@ -94,14 +94,23 @@ def strokes_from_touch(evs: list[dict]) -> list[dict]:
     return out
 
 
+def _contacts(e: dict) -> list:
+    """(identity, x, y, touching) in picture pixels from a "multi" or "touchrep" record (the touch
+    pump's reports are in 0..65535 screen units; ``fb`` is the picture size, unrotated)."""
+    if e["k"] == "multi":
+        return e["c"]
+    fw, fh = e.get("fb") or (65536, 65536)
+    return [(i, round(u / 65535 * (fw - 1), 1), round(v / 65535 * (fh - 1), 1), t) for i, u, v, t in e["c"]]
+
+
 def strokes_from_multi(evs: list[dict]) -> list[dict]:
-    """Per-identity strokes from touchscreen / pinch ("multi" records)."""
+    """Per-identity strokes from the touch pump ("touchrep") or older "multi" records."""
     out: list[dict] = []
     open_: dict[int, dict] = {}
     for e in evs:
-        if e["k"] != "multi":
+        if e["k"] not in ("multi", "touchrep"):
             continue
-        for ident, x, y, touching in e["c"]:
+        for ident, x, y, touching in _contacts(e):
             s = open_.get(ident)
             if touching:
                 if s is None:
@@ -263,19 +272,19 @@ def finger_stats(evs: list[dict]) -> dict:
 
 
 def latency_stats(evs: list[dict]) -> dict:
-    """post (queued in the window thread, right after the raw event) -> first touch sent after it."""
-    posts = {e["n"]: e for e in evs if e["k"] == "post"}
+    """post (queued in the window thread, right after the raw event) -> first touch report sent
+    after it (the pump plays samples PLAY_DELAY after they happened)."""
     lat, skipped = [], 0
-    pending_deq = None
+    pending: list[float] = []
     for e in evs:
-        if e["k"] == "deq":
-            if e.get("skip"):
-                skipped += 1
-            elif e.get("n") in posts and posts[e["n"]]["e"][0] in ("move", "pointer", "multi"):
-                pending_deq = posts[e["n"]]
-        elif e["k"] in ("touch", "multi") and pending_deq is not None:
-            lat.append(e["t"] - pending_deq["t"])
-            pending_deq = None
+        if e["k"] == "deq" and e.get("skip"):
+            skipped += 1
+        elif e["k"] == "post" and e["e"][0] in ("touch", "move", "pointer", "multi"):
+            if e["e"][0] != "touch" or e["e"][2] in ("down", "move"):
+                pending.append(e["t"])
+        elif e["k"] in ("touchrep", "touch", "multi") and pending:
+            lat.extend(e["t"] - t for t in pending)
+            pending = []
     return {"post_to_touch_ms": percentiles(lat), "coalesced": skipped}
 
 

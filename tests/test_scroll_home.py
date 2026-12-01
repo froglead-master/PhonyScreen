@@ -44,8 +44,8 @@ def replay(start, trace, flip=1, home_bar=False, up_sign=-1):
 
 
 def is_scroll(events):
-    return (not [e for e in events if e[0] == "button"] and events[0][:2] == ("pointer", 1)
-            and events[-1][:2] == ("pointer", 0))
+    return (not [e for e in events if e[0] == "button"] and events[0][:3] == ("touch", "scroll", "down")
+            and events[-1][:3] == ("touch", "scroll", "up"))
 
 
 @pytest.mark.parametrize("flip", [1, -1])
@@ -81,4 +81,4 @@ def test_scroll_right_after_home_coasting_is_swallowed():
     assert g.feed((240, 1103), 0, -100.0, W, H, 1.0, home_bar=True) == [("button", v.HOME_BUTTON)]
     assert g.tick(1.2) == []
     assert g.feed((240, 600), 0, -5.0, W, H, 1.3) == []  # Windows still coasting: swallowed
-    assert g.feed((240, 600), 0, -5.0, W, H, 3.0)[0][:2] == ("pointer", 1)  # later: a normal scroll
+    assert g.feed((240, 600), 0, -5.0, W, H, 3.0)[0][:3] == ("touch", "scroll", "down")  # later: a normal scroll
