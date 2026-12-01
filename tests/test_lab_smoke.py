@@ -147,13 +147,14 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     def posted(t0, t1):
         return [e for t, e in mirror.posted if t0 <= t <= t1]
 
+    # Drags from the bottom frame are system gestures: no touches reach the phone (iOS would scroll
+    # the page a little), only the Home press
     drag = [e for e in posted(marks["drag0"], marks["drag1"]) if e[0] == "touch"]
-    assert drag[0][:5] == ("touch", "mouse", "down", W // 2, H - 1), drag[:3]  # starts at the bottom edge
-    assert drag[-1][:3] == ("touch", "mouse", "up")
+    assert drag == [], drag[:3]
     homes = [e for _, e in mirror.posted if e[:2] == ("button", viewer.HOME_BUTTON)]
     assert len(homes) == 2  # the pointer and the touchscreen Home swipes
     finger = [e for _, e in mirror.posted if e[0] == "touch" and isinstance(e[1], tuple)]
-    assert finger[0][2:5] == ("down", W // 2, H - 1)
+    assert finger == []
     assert posted(marks["tap0"], marks["tap1"]) == []  # taps on the frame send nothing
     scrolls = [e for _, e in mirror.posted if e[0] == "touch" and e[1] == "scroll"]
     assert scrolls[0][2] == "down" and scrolls[-1][2] == "up"  # the wheel scroll pressed and lifted a finger

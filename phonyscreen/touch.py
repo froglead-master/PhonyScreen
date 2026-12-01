@@ -361,11 +361,15 @@ class PadGesture:
     is a one-finger drag at the pointer, at a fixed gain (a full stroke across the touchpad ~ one
     phone screen), and it lifts when the fingers lift, at their real speed, so iOS's own momentum
     and page flips happen as with a finger. Fingers spreading or pinching = a two-finger pinch on
-    the phone. A swipe up with the pointer on the frame below the screen = Home."""
+    the phone. A swipe up with the pointer on the frame below the screen is a system gesture (no
+    touches reach the phone): decided when the fingers lift, Home, or App Switcher if they rested
+    (slowed right down, see held_before_lift) for HOME_SWIPE_PAUSE first. The touchpad keeps
+    reporting resting fingers (every 8 ms on the owner's), so a hold isn't mistaken for a lift."""
 
     START_MM = 1.2  # centroid travel before anything is sent (resting fingers send nothing)
     PINCH_MM = 2.0  # spread change before the centroid moved START_MM -> it's a pinch
     HOME_DISTANCE = 0.08  # fraction of the screen height (as content travel) for Home on the bottom frame
+    HOLD_REF_MM = 80.0  # the hold's speed limit is HOME_HOLD_SPEED of this many mm per second (~10 mm/s)
 
     def __init__(self, natural: bool = True) -> None:
         self.natural = natural  # Windows' "Down motion scrolls up" (the default): content follows the fingers
@@ -376,6 +380,7 @@ class PadGesture:
         self.last_t = -1e9  # last frame with fingers down
         self.pinch: Optional[dict] = None
         self.home_travel = 0.0
+        self.home_samples: list[tuple[float, float]] = []  # (t, fingers' y in mm) during a Home swipe
 
     @property
     def active(self) -> bool:
@@ -387,7 +392,7 @@ class PadGesture:
         """Some touchpads stop reporting without a lift report: treat silence as a lift."""
         if self.state != "idle" and t - self.last_t > self.LOST_AFTER:
             out: list[Event] = []
-            self._end(self.last_t + PUMP_DT, out)
+            self._end(self.last_t + PUMP_DT, out, lifted=True)
             self.state = "idle"
             return out
         return []
@@ -403,7 +408,7 @@ class PadGesture:
         if n:
             self.last_t = t
         if n != 2:
-            self._end(t, out)
+            self._end(t, out, lifted=n < 2)
             if n > 2:
                 self.state = "swallow"  # three or more fingers: Windows' gestures, not ours
             elif n == 0:
@@ -437,7 +442,7 @@ class PadGesture:
             if ctx.home_bar:
                 if abs(moved[1]) >= abs(moved[0]) and moved[1] < 0:  # fingers up on the bottom frame
                     self.state, self.home_travel = "home", -moved[1] * ctx.gain
-                    self._home_check(out)
+                    self.home_samples = [(s["t"], s["c"][1]), (t, c[1])]
                 else:
                     self.state = "swallow"
                 s["c"] = c
@@ -451,7 +456,8 @@ class PadGesture:
         if self.state == "home":
             self.home_travel += -(c[1] - s["c"][1]) * ctx.gain
             s["c"] = c
-            self._home_check(out)
+            if len(self.home_samples) < 4000:
+                self.home_samples.append((t, c[1]))
             return out
         if self.state == "scroll":
             assert self.stroke is not None
@@ -462,11 +468,16 @@ class PadGesture:
             self._pinch_move(c, spread, ang, t, out)
         return out
 
-    def _home_check(self, out: list) -> None:
+    def _home_end(self, t: float, out: list) -> None:
+        """The fingers lifted after a swipe up on the bottom frame: Home, or the App Switcher if they
+        rested first (still touching, slowed right down for HOME_SWIPE_PAUSE)."""
         assert self.ctx is not None
-        if self.home_travel >= self.ctx.scr.h * self.HOME_DISTANCE:
-            out.append(("home",))
-            self.state = "swallow"
+        samples, self.home_samples = self.home_samples, []
+        if self.home_travel < self.ctx.scr.h * self.HOME_DISTANCE or not samples:
+            return
+        samples.append((t, samples[-1][1]))
+        self.held = held_before_lift(samples, self.HOLD_REF_MM)
+        out.append(("app_switcher",) if self.held >= HOME_SWIPE_PAUSE else ("home",))
 
     def _start_pinch(self, c: tuple[float, float], spread: float, ang: float, t: float, out: list) -> None:
         ctx = self.ctx
@@ -496,8 +507,12 @@ class PadGesture:
         for i, (x, y) in enumerate(self._pinch_points(c, spread, ang)):
             out.append(("touch", f"pinch{i}", "move", x, y, t))
 
-    def _end(self, t: float, out: list) -> None:
-        if self.state == "scroll" and self.stroke is not None:
+    def _end(self, t: float, out: list, lifted: bool = True) -> None:
+        if self.state == "home":
+            if lifted:  # not when a third finger lands (Windows' own gestures)
+                self._home_end(t, out)
+            self.home_samples = []
+        elif self.state == "scroll" and self.stroke is not None:
             self.stroke.lift(t, out)
         elif self.state == "pinch":
             out.append(("touch", "pinch0", "up", None, 0.0, t))
