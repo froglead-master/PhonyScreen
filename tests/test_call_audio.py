@@ -306,3 +306,29 @@ def test_config_updates_from_two_threads_lose_nothing(monkeypatch, tmp_path):
     assert cfg["udid"] == "PHONE-1" and cfg["settings"] == {"sound": True}
     assert cfg["phone_muted"] == 59 and cfg["window_pos"] == 59
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_a_connection_muted_from_before_waits_for_the_first_sound(monkeypatch):
+    """A video plays while PhonyScreen starts: no unmute-and-mute-again before the stream's first
+    sound arrives (measured on the phone: two presses 0.27 s apart before this)."""
+    clock = {"t": 100.0}
+    monkeypatch.setattr(viewer.time, "perf_counter", lambda: clock["t"])
+    m = make_mirror(clock)
+    m._phone_muted = True
+    m._muted_from_before()
+
+    async def scenario():
+        await m._sync_phone_mute()  # right at the start: no sound decoded yet
+        assert m._phone_muted and not m.presses
+        clock["t"] += 0.3
+        m._sound_t = clock["t"]  # the video's sound arrives
+        await m._sync_phone_mute()
+        assert m._phone_muted and not m.presses  # no presses at all
+        clock["t"] += viewer.SILENT_UNMUTE + 0.1  # it stops
+        await m._sync_phone_mute()
+        assert not m._phone_muted and len(m.presses) == 1
+
+    asyncio.run(scenario())
+    m2 = make_mirror(clock)
+    m2._muted_from_before()  # not muted: nothing changes
+    assert m2._sound_t == -1e9

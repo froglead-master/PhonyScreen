@@ -740,9 +740,19 @@ class LeanMirror(vs.VncStreamServer):
             logger.info("iPhone speaker muted (its sound plays on this PC)")
         else:
             logger.info("iPhone speaker unmuted (%s)",
-                        f"no sound for {SILENT_UNMUTE:.1f} s: calls and other sounds play on the phone"
+                        "PhonyScreen is closing" if force
+                        else f"no sound for {SILENT_UNMUTE:.1f} s: calls and other sounds play on the phone"
                         if self.mute_phone_wanted and self.sound_wanted and self.player is not None
                         else "not playing its sound on this PC")
+
+    def _muted_from_before(self) -> None:
+        """A connection that starts with the phone muted (an earlier connection or launch left it so)
+        waits SILENT_UNMUTE for the stream's first sound before unmuting: otherwise it unmuted and
+        muted again within 0.3 s while a video played (measured on the phone, 2026-12-01)."""
+        if self._phone_muted:
+            logger.info("the iPhone speaker is muted from before: it stays muted while its sound plays here, "
+                        "else it gets its sound back in %.1f s", SILENT_UNMUTE)
+            self._sound_t = time.perf_counter()
 
     async def _phone_mute_loop(self) -> None:
         """Follow the phone's sound: mute its speaker while sound plays here, unmute when it stops
@@ -1094,8 +1104,7 @@ class LeanMirror(vs.VncStreamServer):
                     logger.warning("phone audio unavailable: %s", describe(e))
             self._clip_pull_evt = asyncio.Event()
             self._audio_tasks.append(asyncio.create_task(self._clip_pull_loop()))
-            if self._phone_muted:
-                logger.info("the iPhone speaker is muted from before: it gets its sound back unless its sound plays here")
+            self._muted_from_before()
             with contextlib.suppress(Exception):
                 await self._sync_phone_mute()
             if self._clipboard_monitor is not None:
