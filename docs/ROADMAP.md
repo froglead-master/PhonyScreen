@@ -26,32 +26,45 @@ Done 2026-12-01 in [PR #3](https://github.com/froglead-master/PhonyScreen/pull/3
 - [x] Measured on the phone (0 touch reports, no page motion for all six cases) and confirmed by
   the owner with their own touchpad and touchscreen.
 
-## 2. v0.1.0: design pass and first release ⏳
+## 2. v0.1.0: design pass and first release 🔨
 
-- [ ] **Mockups first, the owner picks**: two or three directions each for
-  - the pill bar (buttons, states, hover),
-  - the settings panel,
-  - a first-run setup wizard (Developer Mode, trust prompt, USB → Wi-Fi pairing, firewall),
-  - window sizes and corner radii that match real iPhone models (screen size, aspect ratio,
-    display corner radius; Dynamic Island area left to the picture).
-- [ ] Build the chosen designs; phone-tested; screenshots in the PR.
-- [ ] README refresh (screenshots, setup steps, SmartScreen "More info → Run anyway").
+Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nMYj (private to the owner).
+
+- [x] **Mockups first, the owner picks** (2026-12-01): Bar B, Settings B, Setup B, Sizes C with
+  B's presets in Settings. Theme: dark only (the phone frame is dark like a real phone; one look
+  to build and test).
+- [x] **Bar: side rail.** Beside the phone in portrait, above it in landscape. Always visible:
+  Home, App Switcher, screenshot, record, battery, settings (plus minimize / close). Passcode
+  keypad button only while the phone is locked. Rotate moves into a "⋯" menu. (Hover-only bars
+  are out: touchscreens can't hover.)
+- [x] **Pulled forward from v0.2** so the rail's buttons work: screenshot (saved + copied to the
+  clipboard), screen recording with sound, battery level and charging.
+- [x] **Settings: side panel** with categories, the gestures cheat sheet and the connection
+  status. The window with the panel open must fit a 13-14" laptop screen at 125-150 % scaling.
+- [x] **Setup: checklist window** that ticks steps off as they are detected. Includes the Windows
+  admin-rights step (one line on why) and says Developer Mode can be turned off again later.
+- [x] **Sizes: free resize with snaps** (sharp sizes in physical pixels after Windows scaling,
+  Actual size, fit height) plus Small / Medium / Large / Actual size presets in Settings.
+  Resizing must not restart the video stream (each restart shows iOS's "viewed remotely" banner).
+- [x] **Real iPhone shapes**: aspect ratio from the stream; corner radius per model from what iOS
+  reports (`_displayCornerRadius`, models.py); the owner's iPhone 17 measured on the phone: 61.9 pt
+  (table: 62 pt; docs/FINDINGS.md #12).
+- [x] Phone-tested by Claude (2026-12-01, iPhone 17, iOS 27.2.1, USB, in-process tunnel): battery,
+  full-resolution screenshot, 4.5 s recording with sound, panel open / close, grip resize with a
+  snap and no stream restart. Owner's own try still to come.
+- [x] README refresh (rail, settings, setup checklist, screenshots / recording, sizes).
+- [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
 - [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag).
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
 
 ## 3. v0.2: everyday tools 💤
 
-- [ ] Screenshot (full-resolution decoded frame) saved to a folder, plus "copy screenshot to
-  clipboard" (`winclip` already writes CF_DIB + PNG).
-- [ ] Screen recording with sound: PyAV encodes the decoded frames and the phone audio
-  (already decoded in `audio.py`) into an MP4.
+- Screenshot, screen recording and battery moved to v0.1.0 (the rail shows them).
 - [ ] Mini mode: a small always-on-top window (builds on "Keep PhonyScreen on top").
 - [ ] Tray icon (show/hide, quit), start with Windows, a global show/hide hotkey
   (`RegisterHotKey`). Note: the kernel tunnel needs admin, so "start with Windows" likely needs a
   scheduled task with highest privileges rather than a plain Startup shortcut.
-- [ ] Battery level and charging state in the bar (lockdown battery domain or the diagnostics
-  relay; poll slowly).
 - [ ] Keyboard shortcuts: Spotlight (Cmd+Space), Siri, lock, volume up/down, phone screenshot,
   and the PC's media keys (play/pause, next, previous) forwarded to the phone (Consumer page
   buttons through the same path as Home and Mute).
@@ -91,3 +104,5 @@ simple documented protocol.
 ## Change log
 
 - 2026-12-01: roadmap written; milestone 1 marked done (PR #3).
+- 2026-12-01: owner picked the v0.1.0 designs; screenshot, recording and battery moved from v0.2
+  to v0.1.0; dark theme only.

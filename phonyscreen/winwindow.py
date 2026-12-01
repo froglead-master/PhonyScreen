@@ -1,0 +1,159 @@
+"""Win32 window helpers for the viewer: DPI, the monitor's work area and physical size, the cursor,
+moving the window, and its shape. Every call has a full prototype on private WinDLL handles (a
+truncated 64-bit handle once caused access violations). Off Windows, sensible defaults."""
+
+from __future__ import annotations
+
+import contextlib
+import sys
+from typing import Optional
+
+Rect = tuple[int, int, int, int]  # left, top, right, bottom
+
+_user32 = _gdi32 = _shcore = None
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    with contextlib.suppress(OSError):
+        _user32 = ctypes.WinDLL("user32", use_last_error=True)
+        _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        _user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+        _user32.GetDpiForWindow.restype = wintypes.UINT
+        _user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        _user32.MonitorFromWindow.restype = wintypes.HMONITOR
+        _user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        _user32.GetMonitorInfoW.restype = wintypes.BOOL
+        _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        _user32.GetWindowRect.restype = wintypes.BOOL
+        _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        _user32.GetCursorPos.restype = wintypes.BOOL
+        _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                         ctypes.c_int, wintypes.UINT]
+        _user32.SetWindowPos.restype = wintypes.BOOL
+        _user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
+        _user32.SetWindowRgn.restype = ctypes.c_int
+        _user32.ReleaseCapture.argtypes = []
+        _user32.ReleaseCapture.restype = wintypes.BOOL
+        _user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        _user32.SendMessageW.restype = wintypes.LPARAM
+        _gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+        _gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
+        _gdi32.CombineRgn.argtypes = [wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int]
+        _gdi32.CombineRgn.restype = ctypes.c_int
+        _gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        _gdi32.DeleteObject.restype = wintypes.BOOL
+    with contextlib.suppress(OSError, AttributeError):
+        _shcore = ctypes.WinDLL("shcore")
+        _shcore.GetDpiForMonitor.argtypes = [wintypes.HMONITOR, ctypes.c_int, ctypes.POINTER(wintypes.UINT),
+                                             ctypes.POINTER(wintypes.UINT)]
+        _shcore.GetDpiForMonitor.restype = ctypes.c_long
+
+MONITOR_DEFAULTTONEAREST = 2
+MDT_RAW_DPI = 2
+
+
+def dpi(hwnd: Optional[int]) -> int:
+    """The window's DPI (96 = 100 % Windows scaling)."""
+    if _user32 is None or not hwnd:
+        return 96
+    with contextlib.suppress(Exception):
+        return int(_user32.GetDpiForWindow(hwnd)) or 96
+    return 96
+
+
+def ui_scale(hwnd: Optional[int]) -> float:
+    return dpi(hwnd) / 96.0
+
+
+def _monitor_info(hwnd: Optional[int]) -> Optional["MONITORINFO"]:
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        mon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if mon and _user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            return mi
+    return None
+
+
+def work_area(hwnd: Optional[int], fallback: tuple[int, int] = (1920, 1080)) -> Rect:
+    """The monitor's area without the taskbar, in physical pixels (the viewer is per-monitor DPI aware)."""
+    mi = _monitor_info(hwnd)
+    if mi is None:
+        return (0, 0, fallback[0], fallback[1])
+    r = mi.rcWork
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def raw_dpi(hwnd: Optional[int]) -> Optional[float]:
+    """Physical pixels per inch of the window's monitor, from the size it reports (EDID); None if it
+    doesn't report a believable one (projectors, some TVs and capture devices)."""
+    if _user32 is None or _shcore is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        mon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        x, y = wintypes.UINT(), wintypes.UINT()
+        if _shcore.GetDpiForMonitor(mon, MDT_RAW_DPI, ctypes.byref(x), ctypes.byref(y)) == 0:
+            v = (x.value + y.value) / 2
+            if 60 <= v <= 700:
+                return float(v)
+    return None
+
+
+def window_rect(hwnd: Optional[int]) -> Optional[Rect]:
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        r = wintypes.RECT()
+        if _user32.GetWindowRect(hwnd, ctypes.byref(r)):
+            return (r.left, r.top, r.right, r.bottom)
+    return None
+
+
+def cursor_pos() -> Optional[tuple[int, int]]:
+    if _user32 is None:
+        return None
+    with contextlib.suppress(Exception):
+        p = wintypes.POINT()
+        if _user32.GetCursorPos(ctypes.byref(p)):
+            return (p.x, p.y)
+    return None
+
+
+def move_window(hwnd: Optional[int], x: int, y: int) -> None:
+    if _user32 is None or not hwnd:
+        return
+    with contextlib.suppress(Exception):
+        # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+        _user32.SetWindowPos(hwnd, None, int(x), int(y), 0, 0, 0x0001 | 0x0004 | 0x0010)
+
+
+def start_drag(hwnd: Optional[int]) -> None:
+    """Let Windows move the window with the mouse (as if its title bar were pressed)."""
+    if _user32 is None or not hwnd:
+        return
+    with contextlib.suppress(Exception):
+        _user32.ReleaseCapture()
+        _user32.SendMessageW(hwnd, 0xA1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION
+
+
+def set_shape(hwnd: Optional[int], rects: list[tuple[int, int, int, int, int]]) -> None:
+    """Window shape = the union of rounded rectangles (x, y, w, h, corner diameter)."""
+    if _user32 is None or _gdi32 is None or not hwnd or not rects:
+        return
+    with contextlib.suppress(Exception):
+        region = None
+        for x, y, w, h, d in rects:
+            r = _gdi32.CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, d, d)
+            if region is None:
+                region = r
+            else:
+                _gdi32.CombineRgn(region, region, r, 2)  # RGN_OR
+                _gdi32.DeleteObject(r)
+        _user32.SetWindowRgn(hwnd, region, True)  # Windows now owns the region

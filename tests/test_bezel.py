@@ -44,7 +44,7 @@ def test_screen_and_outside_are_not_frame(disp):
     assert not v.on_bezel((bz + w // 2, Y0 + bz + h // 2), disp, bz)  # the screen
     assert not v.on_bezel((bz, Y0 + bz), disp, bz)  # first screen pixel
     assert not v.on_bezel((w + 2 * bz + 20, Y0 + 100), disp, bz)  # the gesture lab's panel
-    assert not v.on_bezel((w // 2, 5), disp, bz)  # the pill bar
+    assert not v.on_bezel((w // 2, Y0 - 5), disp, bz)  # above the phone (the bar in landscape)
     assert v.window_to_picture((bz, Y0 + bz), disp, bz) == (0, 0)
 
 

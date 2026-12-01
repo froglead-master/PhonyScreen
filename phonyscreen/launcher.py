@@ -549,34 +549,81 @@ class Tunnels:
 
 
 # -- commands -----------------------------------------------------------------
-def cmd_setup() -> int:
-    say("One-time setup. Connect the iPhone with a USB cable, unlock it and tap Trust if asked.")
-    for _ in range(30):
-        devs = usb_devices()
-        if devs:
-            break
-        time.sleep(2)
-    else:
-        say("No iPhone found over USB. Install Apple Devices from the Microsoft Store, then try again.")
-        return 1
-    d = devs[0]
-    say(f"Found {d.get('DeviceName')} (iOS {d.get('ProductVersion')}).")
-    if int(str(d.get("ProductVersion", "0")).split(".")[0]) < 27:
-        say("PhonyScreen needs iOS 27 or later for screen streaming.")
-        return 1
+def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
+    """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail)."""
+    from phonyscreen.setupwin import SetupError
 
-    run_pmd3("amfi", "reveal-developer-mode")
-    say("On the iPhone: Settings > Privacy & Security > Developer Mode > On, then restart it.")
-    say("After the restart, unlock it and confirm 'Turn On'.")
-    input("[PhonyScreen] Press Enter when Developer Mode is on and the phone is unlocked... ")
+    state: dict = {}
+
+    def pmd3(*args: str, timeout: float = 40) -> Optional[subprocess.CompletedProcess[str]]:
+        try:
+            return run_pmd3(*args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def admin() -> tuple[bool, str]:
+        return is_admin(), "Granted: needed for the link to the iPhone"
+
+    def apple() -> tuple[bool, str]:
+        res = pmd3("usbmux", "list", timeout=30)
+        ok = res is not None and res.returncode == 0
+        return ok, "Installed" if ok else "Apple Devices isn't installed or running yet."
+
+    def phone() -> tuple[bool, str]:
+        devs = usb_devices()
+        if not devs:
+            return False, "No iPhone on the USB cable yet."
+        d = devs[0]
+        ver = str(d.get("ProductVersion", "0"))
+        if int(ver.split(".")[0] or 0) < 27:
+            raise SetupError(f"This iPhone has iOS {ver}. PhonyScreen needs iOS 27 or later: update the iPhone "
+                             "in Settings › General › Software Update, then start setup again.")
+        state["device"] = d
+        return True, f"{d.get('DeviceName') or 'iPhone'} · iOS {ver}"
+
+    def trust() -> tuple[bool, str]:
+        res = pmd3("lockdown", "info", timeout=40)  # asks the phone to trust this PC if it doesn't yet
+        ok = res is not None and res.returncode == 0
+        return ok, "Trusted" if ok else "Waiting for Trust on the iPhone."
+
+    def devmode() -> tuple[bool, str]:
+        if not state.get("revealed"):
+            pmd3("amfi", "reveal-developer-mode")  # makes the switch appear in Settings
+            state["revealed"] = True
+        res = pmd3("amfi", "developer-mode-status", timeout=30)
+        on = res is not None and res.returncode == 0 and "true" in res.stdout.lower()
+        return on, "On" if on else "Waiting for Developer Mode (the iPhone restarts once)."
+
+    def image() -> tuple[bool, str]:
+        res = pmd3("mounter", "auto-mount", timeout=300)
+        out = (res.stdout + res.stderr) if res is not None else "timed out"
+        ok = res is not None and (res.returncode == 0 or "already mounted" in out.lower())
+        return ok, "Mounted" if ok else f"Not yet: {_error_line(out)}"
+
+    def wifi() -> tuple[bool, str]:
+        d = state.get("device") or (usb_devices() or [None])[0]
+        if d is None:
+            return False, "Connect the iPhone with the cable again."
+        remember_usb_phone(cfg, d)
+        return True, "On"
+
+    def firewall() -> tuple[bool, str]:
+        return True, "Allowed"  # main() adds the rule before any command runs
+
+    return {"admin": admin, "apple": apple, "phone": phone, "trust": trust, "devmode": devmode, "image": image,
+            "wifi": wifi, "firewall": firewall}
+
+
+def cmd_setup() -> int:
+    """The setup window; when it's done, PhonyScreen starts."""
+    from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
-    remember_usb_phone(cfg, d)
-    say("Wi-Fi access enabled; PhonyScreen will find the phone on your network by itself.")
-    mount_developer_image()
+    if not SetupWindow(SetupFlow(setup_checks(cfg))).run():
+        logger.info("setup closed before it was finished")
+        return 1
     create_shortcuts()
-    say("Setup done. Start PhonyScreen to mirror over USB, or unplug and it connects over Wi-Fi.")
-    return 0
+    return cmd_connect(False, None, [])
 
 
 def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str]) -> int:
@@ -650,11 +697,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     global CONSOLE_HIDDEN
-    if args.command != "setup":
-        CONSOLE_HIDDEN = hide_own_console()
+    CONSOLE_HIDDEN = hide_own_console()
     ensure_firewall_rule()
     try:
-        if args.command == "setup":
+        first_run = args.command == "connect" and not load_config().get("udid") and not args.wifi
+        if args.command == "setup" or first_run:
             return cmd_setup()
         if args.command == "gesturelab":  # dev: connect as usual and record a gesture session
             viewer_args = ["--lab", *viewer_args]

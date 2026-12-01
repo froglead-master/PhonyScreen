@@ -15,6 +15,9 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 - USB or Wi-Fi (Wi-Fi finds the phone on your network by itself)
 - Phone sound plays on the PC's speakers (PhonyScreen mutes the iPhone's own speaker meanwhile and unmutes it when you close PhonyScreen)
 - Shared clipboard: copy text or a picture on the phone, paste it in Windows, and the other way round
+- Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
+- The window takes your iPhone's real shape: its screen's proportions and corner radius
+- The iPhone's battery level in the window
 - Locked phone: wake it and enter your passcode from the laptop with the built-in keypad (iOS hides its own number pad from screen capture)
 - Video restarts on its own if the stream stops
 
@@ -29,7 +32,7 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 
 1. Download `PhonyScreen-windows.zip` from [Releases](../../releases) and unzip it.
    > Windows SmartScreen may say "Windows protected your PC" because PhonyScreen isn't code-signed. Click **More info → Run anyway**. The source code is all here if you'd rather build it yourself.
-2. **First time only:** plug the iPhone in by USB and run `PhonyScreen.exe setup`. It walks you through turning on **Developer Mode** (Settings → Privacy & Security, needs a phone restart), allows Wi-Fi connections, and adds PhonyScreen to the Start menu and desktop.
+2. **First time only:** plug the iPhone in by USB and start `PhonyScreen.exe`. A setup checklist opens and ticks each step off as soon as it's done: Windows' administrator prompt (PhonyScreen creates a private network link to the iPhone, which needs it), Apple Devices, trusting the PC, **Developer Mode** (Settings → Privacy & Security, needs a phone restart; you can turn it off again later), the developer disk image, Wi-Fi access and Windows Firewall. It also adds PhonyScreen to the Start menu and desktop. (`PhonyScreen.exe setup` opens the checklist again.)
 3. **After that:** start PhonyScreen. It uses USB if the phone is plugged in; otherwise it finds the phone on your Wi-Fi by itself (no IP address needed).
 
 Controls:
@@ -37,12 +40,14 @@ Controls:
 - **touchpad**: with the pointer over the phone, two fingers move it like one finger on its screen, at the speed your fingers move: flick and it coasts, flick sideways for the next page, stop and it stops. A two-finger swipe up with the pointer at the bottom of the phone (the frame below the screen or the bottom strip of the screen) goes Home; rest your fingers a moment before lifting for the App Switcher. **Pinch** to zoom
 - **mouse wheel**: each notch scrolls smoothly by a fixed step (**Shift** + wheel scrolls sideways; **Ctrl** + wheel zooms)
 - **touchscreen laptops**: use your fingers directly, including two-finger pinch
-- **the bar above the phone**: drag to move the window; buttons for Home, App Switcher, rotate, passcode pad, settings, minimize, close
-- **settings** (gear button): phone size, scroll speed (touchpad and wheel), pinch speed, sound on this PC, mute iPhone speaker, shared clipboard, keep PhonyScreen on top, stats. Changes are remembered.
+- **the rail beside the phone** (above it when the phone is sideways): close, minimize, Home, App Switcher, screenshot, record, battery, settings, **⋯** (rotate, lock the iPhone) and the resize grip. The passcode keypad button appears while the phone is locked. Drag an empty part of the rail to move the window.
+- **resize**: drag the grip at the end of the rail. The phone snaps to sharp sizes (an exact half, third or quarter of its pixels, so text stays crisp), to its actual size and to the screen's height; hold **Alt** to size freely. Resizing never interrupts the picture.
+- **settings** (gear button): opens beside the phone, which stays usable. Phone size (Small, Medium, Large, Actual size), shared clipboard, scroll and pinch speed, a list of gestures, sound on this PC, mute iPhone speaker, keep PhonyScreen on top, stats, and the connection's status. Changes are remembered.
+- **screenshot** (camera button or **F5**): saved in Pictures\PhonyScreen and copied to the clipboard. **Record** (or **F6**): the screen with the phone's sound, saved in Videos\PhonyScreen when you stop.
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
-- **Ctrl + / Ctrl − / Ctrl 0** = bigger / smaller / default size (same as the Phone size setting; the window position is remembered too)
+- **Ctrl + / Ctrl − / Ctrl 0** = bigger / smaller / default size (the window position is remembered too)
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields
-- **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **Esc** = quit
+- **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **F5** = screenshot · **F6** = record · **Esc** = quit
 
 PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
 
@@ -52,8 +57,8 @@ If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`. 
 
 ```
 python -m pip install -r requirements.txt
-python phonyscreen.py setup     # first time, phone on USB
-python phonyscreen.py           # every time after
+python phonyscreen.py           # the first run opens the setup checklist (phone on USB)
+python phonyscreen.py setup     # the setup checklist again
 python phonyscreen.py --wifi 192.168.1.23   # force Wi-Fi to a given IP
 ```
 
@@ -64,10 +69,10 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - iOS 27+ only. On iOS 26 the phone accepts the stream request but never sends video.
 - Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
 - The developer disk image must be re-mounted after every phone restart (PhonyScreen does this automatically).
-- Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, use the rotate button.
+- Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, use **⋯ → Rotate**.
+- Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
 - To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
-- The shared clipboard handles text only, not images or files.
-- Typing non-ASCII characters (for example ç, ş, ğ) isn't supported yet.
+- The shared clipboard handles text and pictures, not files.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.
 
 ## How it works

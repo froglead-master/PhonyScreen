@@ -143,9 +143,8 @@ class Driver:
                   flipped=flipped, which=0, touch=False)
 
     def finger(self, kind: str, fid: int, x: float, y: float) -> None:
-        w, h = self.size()
-        bz = viewer.bezel_width(w, h)
-        win_w, win_h = w + 2 * bz, viewer.phone_origin_y() + h + 2 * bz
+        surf = pygame.display.get_surface()  # the whole window: phone, rail and panel
+        win_w, win_h = surf.get_size() if surf is not None else (1, 1)
         p = self.win(x, y)
         t = {"down": pygame.FINGERDOWN, "move": pygame.FINGERMOTION, "up": pygame.FINGERUP}[kind]
         self.post(t, touch_id=1, finger_id=fid, x=p[0] / win_w, y=p[1] / win_h, dx=0.0, dy=0.0,

@@ -133,7 +133,6 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: mouse["pos"])
     y0 = viewer.phone_origin_y()
     bz = viewer.bezel_width(W, H)
-    win = (W + 2 * bz, y0 + H + 2 * bz)
     marks: dict = {}
 
     def post(type_, **kw):
@@ -152,8 +151,9 @@ def window(tmp_path, monkeypatch):
 
     def finger(pts, fid=4):
         t0 = time.perf_counter()
-        nx = lambda x: x / win[0]  # noqa: E731
-        ny = lambda y: y / win[1]  # noqa: E731
+        size = pygame.display.get_surface().get_size()  # the whole window: phone and rail
+        nx = lambda x: x / size[0]  # noqa: E731
+        ny = lambda y: y / size[1]  # noqa: E731
         post(pygame.FINGERDOWN, touch_id=1, finger_id=fid, x=nx(pts[0][1]), y=ny(pts[0][2]), dx=0, dy=0, pressure=1.0)
         for t, x, y in pts[1:]:
             time.sleep(max(0.0, t0 + t - time.perf_counter()))

@@ -1,0 +1,315 @@
+"""First-run setup as a checklist window (owner's pick "Setup B"): every step is listed at the left
+and ticks itself off as soon as PhonyScreen sees it done; the right side explains the current step.
+
+The flow (``SetupFlow``) runs the checks on a thread of its own; the checks are passed in, so the
+flow can be tested without a phone (launcher.py passes the real ones). A check returns
+``(done, detail)``; raising ``SetupError`` stops setup with that message (e.g. iOS too old).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+import pygame
+
+from phonyscreen import style, winwindow
+
+logger = logging.getLogger(__name__)
+
+POLL = 3.0  # seconds between checks while a step waits for the user
+GUIDE_URL = "https://github.com/froglead-master/PhonyScreen#setup"
+STORE_URL = "ms-windows-store://search/?query=Apple%20Devices"
+
+
+class SetupError(Exception):
+    """Setup can't go on (shown to the user as is)."""
+
+
+@dataclass
+class Step:
+    key: str
+    title: str
+    heading: str
+    body: list[str]
+    note: str = ""
+    action: Optional[tuple[str, str]] = None  # (id, label) of an extra button
+    state: str = "todo"  # todo, now, done, fail
+    detail: str = ""  # under the title in the list
+
+
+def default_steps() -> list[Step]:
+    return [
+        Step("admin", "Administrator rights", "Administrator rights",
+             ["PhonyScreen creates a private network link to the iPhone, and Windows allows that only with "
+              "administrator rights. Windows asks each time PhonyScreen starts."]),
+        Step("apple", "Apple Devices app", "Install Apple Devices",
+             ["It provides the iPhone's USB driver. It's free in the Microsoft Store.",
+              "Install it, then come back here."], action=("store", "Open Microsoft Store")),
+        Step("phone", "iPhone connected", "Connect your iPhone",
+             ["Connect the iPhone with a USB cable and unlock it.",
+              "The cable is only needed for this setup: afterwards PhonyScreen also connects over Wi-Fi."]),
+        Step("trust", "Trust this computer", "Trust this computer",
+             ["On the iPhone, tap Trust and enter its passcode."]),
+        Step("devmode", "Developer Mode", "Turn on Developer Mode",
+             ["1.  On the iPhone, open Settings › Privacy & Security.",
+              "2.  Scroll down, tap Developer Mode and switch it on.",
+              "3.  Tap Restart. After the restart, unlock the iPhone and tap Turn On."],
+             note="Nothing is installed on the iPhone. You can turn Developer Mode off again later in the same "
+                  "place; PhonyScreen then stops working until it's on again."),
+        Step("image", "Developer disk image", "Preparing the iPhone",
+             ["PhonyScreen downloads Apple's developer disk image and mounts it on the iPhone. This takes up to "
+              "a minute. After every iPhone restart it happens again by itself."]),
+        Step("wifi", "Wi-Fi access", "Wi-Fi access",
+             ["Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on."]),
+        Step("firewall", "Windows Firewall", "Windows Firewall",
+             ["Lets the iPhone's picture through Windows Firewall."]),
+    ]
+
+
+@dataclass
+class SetupFlow:
+    checks: dict[str, Callable[[], tuple[bool, str]]]
+    steps: list[Step] = field(default_factory=default_steps)
+    status: str = ""
+    error: Optional[str] = None
+    finished: bool = False
+    _poke: threading.Event = field(default_factory=threading.Event)
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _thread: Optional[threading.Thread] = None
+    poll: float = POLL
+
+    @property
+    def current(self) -> Optional[Step]:
+        return next((s for s in self.steps if s.state in ("now", "fail")), None)
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="setup", daemon=True)
+        self._thread.start()
+
+    def check_again(self) -> None:
+        self._poke.set()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._poke.set()
+
+    def _run(self) -> None:
+        for step in self.steps:
+            step.state = "now"
+            check = self.checks.get(step.key)
+            while not self._stop.is_set():
+                self.status = "Checking…"
+                try:
+                    ok, detail = check() if check else (True, "")
+                except SetupError as e:
+                    step.state, step.detail, self.error = "fail", "Can't continue", str(e)
+                    self.status = ""
+                    logger.warning("setup stopped at %s: %s", step.key, e)
+                    return
+                except Exception as e:  # a check that broke: say so, keep trying
+                    ok, detail = False, ""
+                    self.status = f"Couldn't check: {e}"
+                    logger.warning("setup check %s failed: %s", step.key, e)
+                if ok:
+                    step.state, step.detail = "done", detail
+                    logger.info("setup: %s done%s", step.key, f" ({detail})" if detail else "")
+                    break
+                if not self.status.startswith("Couldn't"):
+                    self.status = detail or "Waiting for you. This step ticks off by itself."
+                self._poke.wait(self.poll)
+                self._poke.clear()
+            if self._stop.is_set():
+                return
+        self.status = ""
+        self.finished = True
+
+
+# -- the window ------------------------------------------------------------------------------------
+W, H, LEFT_W = 880, 560, 300
+
+
+class SetupWindow:
+    def __init__(self, flow: SetupFlow) -> None:
+        self.flow = flow
+        self.hover: Optional[str] = None
+        self.hits: dict[str, pygame.Rect] = {}
+        self.ui = 1.0
+        self.hwnd: Optional[int] = None
+
+    def p(self, v: float) -> int:
+        return max(1, round(v * self.ui))
+
+    def run(self) -> bool:
+        """Show the window until setup is finished and the user starts PhonyScreen (True) or closes it (False)."""
+        pygame.init()
+        style.reset()
+        screen = pygame.display.set_mode((W, H), pygame.NOFRAME)
+        pygame.display.set_caption("PhonyScreen setup")
+        with contextlib.suppress(Exception):
+            self.hwnd = pygame.display.get_wm_info()["window"]
+        self.ui = winwindow.ui_scale(self.hwnd)
+        size = (self.p(W), self.p(H))
+        if size != (W, H):
+            screen = pygame.display.set_mode(size, pygame.NOFRAME)
+        winwindow.set_shape(self.hwnd, [(0, 0, size[0], size[1], self.p(36))])
+        self.flow.start()
+        step = 0
+        try:
+            while True:
+                for ev in pygame.event.get():
+                    if ev.type == pygame.QUIT:
+                        return False
+                    if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                        return False
+                    if ev.type == pygame.MOUSEMOTION:
+                        self.hover = self._hit(ev.pos)
+                    if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                        hit = self._hit(ev.pos)
+                        if hit == "close":
+                            return False
+                        if hit == "minimize":
+                            pygame.display.iconify()
+                        elif hit == "again":
+                            self.flow.check_again()
+                        elif hit == "start":
+                            return True
+                        elif hit == "guide":
+                            _open(GUIDE_URL)
+                        elif hit == "store":
+                            _open(STORE_URL)
+                        elif hit is None and ev.pos[1] < self.p(60):
+                            winwindow.start_drag(self.hwnd)
+                self.draw(screen, step)
+                pygame.display.flip()
+                step += 1
+                time.sleep(1 / 30)
+        finally:
+            self.flow.stop()
+            pygame.quit()
+
+    def _hit(self, pos: tuple[int, int]) -> Optional[str]:
+        for key, r in self.hits.items():
+            if r.collidepoint(pos):
+                return key
+        return None
+
+    def draw(self, s: pygame.Surface, frame: int) -> None:
+        p, ui = self.p, self.ui
+        w, h = s.get_size()
+        self.hits = {}
+        s.fill(style.PANEL)
+        left = pygame.Rect(0, 0, p(LEFT_W), h)
+        s.fill((25, 25, 28), left)
+        pygame.draw.line(s, (46, 46, 51), (left.right, 0), (left.right, h))
+        # title with the app icon
+        with contextlib.suppress(Exception):
+            from phonyscreen import appicon
+
+            img = appicon.render(p(30))
+            s.blit(pygame.image.frombytes(img.tobytes(), img.size, "RGBA"), (p(22), p(22)))
+        s.blit(style.text("Set up PhonyScreen", max(14, round(16 * ui)), style.TEXT, "semibold"), (p(62), p(26)))
+        y = p(76)
+        fs, small = max(12, round(13 * ui)), max(10, round(11 * ui))
+        for st in self.flow.steps:
+            row = pygame.Rect(p(12), y, left.w - p(24), p(48))
+            if st.state in ("now", "fail"):
+                s.blit(style.round_rect(row.w, row.h, p(10), (38, 50, 74) if st.state == "now" else (70, 30, 30)), row.topleft)
+            c = (row.x + p(20), row.y + p(18))
+            d = p(20)
+            if st.state == "done":
+                style.blit_center(s, style.circle(d, style.GREEN), c)
+                style.blit_center(s, style.icon("check", p(14), (255, 255, 255)), c)
+            elif st.state == "now":
+                style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), c)
+            elif st.state == "fail":
+                style.blit_center(s, style.icon("warning", d, style.RED), c)
+            else:
+                style.blit_center(s, style.round_rect(d, d, d / 2, (85, 85, 92), 1.5), c)
+            title_color = style.TEXT if st.state in ("now", "fail") else ((200, 200, 206) if st.state == "done" else style.MUTED)
+            s.blit(style.text(st.title, fs, title_color), (row.x + p(40), row.y + p(7)))
+            if st.detail:
+                s.blit(style.text(st.detail, small, style.MUTED), (row.x + p(40), row.y + p(26)))
+            y += p(52)
+        # window buttons
+        for i, name in enumerate(("close", "minimize")):
+            r = pygame.Rect(w - p(14) - (i + 1) * p(34), p(14), p(32), p(32))
+            if self.hover == name:
+                s.blit(style.round_rect(r.w, r.h, p(9), style.CLOSE_HOVER if name == "close" else style.PILL_HOVER), r.topleft)
+            style.blit_center(s, style.icon(name, p(16), style.TEXT), r.center)
+            self.hits[name] = r
+        # the current step
+        x0, cw = left.right + p(32), w - left.right - p(64)
+        cur = self.flow.current
+        ty = p(70)
+        if self.flow.finished:
+            self._text_block(s, "All set", [
+                "PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
+                "Keep the iPhone unlocked the first time so the picture can start."], "", x0, ty, cw)
+            self._button(s, "start", "Start PhonyScreen", x0, h - p(74), primary=True)
+            return
+        if cur is None:
+            return
+        if self.flow.error:
+            self._text_block(s, cur.heading, [self.flow.error], "", x0, ty, cw)
+        else:
+            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw)
+        # footer: status, guide, buttons
+        fy = h - p(74)
+        pygame.draw.line(s, (46, 46, 51), (x0, fy - p(14)), (w - p(32), fy - p(14)))
+        bx = w - p(32)
+        bx = self._button(s, "again", "Check again", bx, fy, primary=True, right=True)
+        if cur.action and not self.flow.error:
+            bx = self._button(s, cur.action[0], cur.action[1], bx - p(10), fy, right=True)
+        guide = style.text("Stuck? Open the guide", fs, (77, 163, 255))
+        gr = pygame.Rect(x0, fy + p(36) + p(8), guide.get_width(), guide.get_height())
+        s.blit(guide, gr.topleft)
+        self.hits["guide"] = gr
+        status = self.flow.status
+        if status:
+            for i, line in enumerate(style.wrap(status, fs, bx - x0 - p(16))[:2]):
+                s.blit(style.text(line, fs, (200, 200, 206)), (x0, fy + p(4) + i * (fs + p(4))))
+
+    def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int) -> None:
+        p, ui = self.p, self.ui
+        s.blit(style.text(heading, max(18, round(24 * ui)), style.TEXT, "semibold"), (x, y))
+        y += p(48)
+        fs = max(12, round(14 * ui))
+        for para in body:
+            for line in style.wrap(para, fs, w):
+                s.blit(style.text(line, fs, (226, 226, 232)), (x, y))
+                y += fs + p(8)
+            y += p(8)
+        if note:
+            small = max(11, round(12.5 * ui))
+            y += p(4)
+            for line in style.wrap(note, small, w):
+                s.blit(style.text(line, small, style.MUTED), (x, y))
+                y += small + p(6)
+
+    def _button(self, s: pygame.Surface, key: str, label: str, x: int, y: int, primary: bool = False,
+                right: bool = False) -> int:
+        p, ui = self.p, self.ui
+        img = style.text(label, max(12, round(13 * ui)), (255, 255, 255), "semibold" if primary else "regular")
+        r = pygame.Rect(0, y, img.get_width() + p(32), p(36))
+        if right:
+            r.right = x
+        else:
+            r.x = x
+        hov = self.hover == key
+        color = (style.ACCENT if not hov else (40, 150, 255)) if primary else (style.PILL_HOVER if hov else (48, 48, 53))
+        s.blit(style.round_rect(r.w, r.h, p(10), color), r.topleft)
+        style.blit_center(s, img, r.center)
+        self.hits[key] = r
+        return r.left
+
+
+def _open(url: str) -> None:
+    import webbrowser
+
+    with contextlib.suppress(Exception):
+        webbrowser.open(url)

@@ -46,6 +46,12 @@ def font(size: int, weight: str = "regular") -> pygame.font.Font:
     return pygame.font.SysFont("segoeui,arial", size, bold=weight != "regular")
 
 
+def reset() -> None:
+    """Forget loaded fonts (they die with pygame.quit(); a later window in the same process needs new ones)."""
+    font.cache_clear()
+    toast.cache_clear()
+
+
 def text(s: str, size: int, color: tuple, weight: str = "regular") -> pygame.Surface:
     return font(size, weight).render(s, True, color)
 
@@ -212,12 +218,49 @@ def _icon_backspace(s, u):
     _stroke(s, [(17, 9), (11.5, 15)], 1.7, u)
 
 
+def _icon_screenshot(s, u):
+    _stroke(s, _rrect_pts(3, 7, 18, 13, 2.6), 1.7, u, closed=True)
+    _stroke(s, [(8.5, 7), (10, 4), (14, 4), (15.5, 7)], 1.7, u)
+    _stroke(s, _arc_pts(12, 13.5, 3.6, 0, 2 * math.pi, 32), 1.7, u)
+
+
+def _icon_record(s, u):
+    _stroke(s, _arc_pts(12, 12, 8, 0, 2 * math.pi, 48), 1.7, u)
+    pygame.draw.circle(s, _WHITE, (12 * u, 12 * u), 4.2 * u)
+
+
+def _icon_stop(s, u):
+    _stroke(s, _arc_pts(12, 12, 8, 0, 2 * math.pi, 48), 1.7, u)
+    pygame.draw.rect(s, _WHITE, pygame.Rect(9 * u, 9 * u, 6 * u, 6 * u), border_radius=int(1.2 * u))
+
+
+def _icon_more(s, u):
+    for gx in (6, 12, 18):
+        pygame.draw.circle(s, _WHITE, (gx * u, 12 * u), 1.9 * u)
+
+
+def _icon_grip(s, u):
+    _stroke(s, [(6, 18), (18, 6)], 1.7, u)
+    _stroke(s, [(6, 12.5), (6, 18), (11.5, 18)], 1.7, u)
+    _stroke(s, [(12.5, 6), (18, 6), (18, 11.5)], 1.7, u)
+
+
+def _icon_check(s, u):
+    _stroke(s, [(5.5, 12.5), (10, 17), (18.5, 7.5)], 2.2, u)
+
+
+def _icon_folder(s, u):
+    _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
+
+
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
-    "backspace": _icon_backspace,
+    "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
+    "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
 }
+RED = (255, 69, 58)
 
 
 @lru_cache(maxsize=256)
