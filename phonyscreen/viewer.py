@@ -1234,6 +1234,22 @@ def on_bottom_frame(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> 
     return 0 <= pos[0] < disp[0] + 2 * bezel and top <= pos[1] < top + bezel
 
 
+PAD_HOME_ZONE = 0.08  # two-finger Home zone: the frame below the screen plus this much of the screen's bottom
+
+
+def in_pad_home_zone(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
+    """Where a two-finger touchpad swipe up means Home (window coordinates): the frame below the
+    screen plus the bottom PAD_HOME_ZONE of the screen. The frame alone (12-20 px) was too thin to
+    hit reliably with a touchpad pointer (owner, 2026-12-01). In the screen part, sideways and
+    downward two-finger moves still scroll; a scroll upward started there goes Home instead (1 of 38
+    recorded upward strokes started there)."""
+    if on_bottom_frame(pos, disp, bezel):
+        return True
+    top = phone_origin_y() + bezel
+    return (bezel <= pos[0] < bezel + disp[0]
+            and top + disp[1] * (1 - PAD_HOME_ZONE) <= pos[1] < top + disp[1])
+
+
 def touchpad_up_sign() -> int:
     """Sign of the wheel's precise_y when two fingers move UP on the touchpad. Windows' setting
     (Settings > Touchpad > Scrolling direction; registry value PrecisionTouchPad / ScrollDirection):
@@ -1265,10 +1281,19 @@ class BezelDrag:
 
     def __init__(self) -> None:
         self.pending: dict[Any, tuple[tuple[int, int], tuple[int, int]]] = {}  # key -> (press pos, edge point)
+        self.systems: set[Any] = set()  # pending presses on the bottom frame: system gestures (SystemSwipe)
 
-    def press(self, key: Any, pos: tuple[int, int], edge: tuple[int, int]) -> None:
+    def press(self, key: Any, pos: tuple[int, int], edge: tuple[int, int], system: bool = False) -> None:
         self.pending[key] = (pos, edge)
-        lab.rec("decide", what="bezel_press", key=key, pos=pos, edge=edge)
+        if system:
+            self.systems.add(key)
+        else:
+            self.systems.discard(key)
+        lab.rec("decide", what="bezel_press", key=key, pos=pos, edge=edge, system=system)
+
+    def system(self, key: Any) -> bool:
+        """A pending press on the bottom frame (ask before ``move`` turns it into a drag)."""
+        return key in self.systems and key in self.pending
 
     def move(self, key: Any, pos: tuple[int, int]) -> Optional[tuple[int, int]]:
         """The edge point where the touch starts, once the press has moved far enough; else None."""
@@ -1276,11 +1301,12 @@ class BezelDrag:
         if p is None or max(abs(pos[0] - p[0][0]), abs(pos[1] - p[0][1])) < BEZEL_DRAG:
             return None
         del self.pending[key]
-        lab.rec("decide", what="bezel_drag_start", key=key, edge=p[1])
+        lab.rec("decide", what="bezel_drag_start", key=key, edge=p[1], system=key in self.systems)
         return p[1]
 
     def release(self, key: Any) -> bool:
         """True if this was a pending press (a tap on the frame: ignore it)."""
+        self.systems.discard(key)
         if self.pending.pop(key, None) is None:
             return False
         lab.rec("decide", what="bezel_tap_ignored", key=key)
@@ -1288,6 +1314,38 @@ class BezelDrag:
 
     def waiting(self, key: Any) -> bool:
         return key in self.pending
+
+
+class SystemSwipe:
+    """A drag that starts on the frame below the screen is a system gesture: no touches reach the
+    phone (iOS took the injected drag as one in the app and scrolled a scrollable page a little),
+    and when it lets go, up and lifted = Home, up and held = App Switcher (tc.HomeSwipe's rules).
+    Drags that start on the screen stay ordinary touches. Keyed like BezelDrag."""
+
+    def __init__(self) -> None:
+        self.active: dict[Any, tc.HomeSwipe] = {}
+
+    def start(self, key: Any, y: float, h: float, t: float) -> None:
+        s = tc.HomeSwipe()
+        s.down(h - 1, h, t)  # from the bottom edge of the screen
+        s.move(y, t)
+        self.active[key] = s
+        lab.rec("decide", what="system_swipe_start", key=key)
+
+    def owns(self, key: Any) -> bool:
+        return key in self.active
+
+    def move(self, key: Any, y: float, t: float) -> None:
+        s = self.active.get(key)
+        if s is not None:
+            s.move(y, t)
+
+    def end(self, key: Any, y: float, t: float) -> Optional[str]:
+        s = self.active.pop(key, None)
+        return s.up(y, t) if s is not None else None
+
+    def cancel(self) -> None:
+        self.active.clear()
 
 
 def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
@@ -2032,7 +2090,7 @@ def main(
         inside = b <= pos[0] < b + d[0] and y0 + b <= pos[1] < y0 + b + d[1]
         pointer = window_to_picture(pos, d, b) if inside else None
         gain = d[1] * PAD_SCREENS * scroll_gain(settings) / pad.size_mm[1]
-        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, on_bottom_frame(pos, d, b), gain)
+        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, in_pad_home_zone(pos, d, b), gain)
 
     def pad_post(e: tuple) -> None:
         m = box.get("mirror")
@@ -2040,7 +2098,12 @@ def main(
             return
         if e[0] == "home":
             logger.info("touchpad swipe up on the bottom frame -> Home")
+            lab.rec("decide", what="home", src="pad")
             m.post_input("button", HOME_BUTTON)
+        elif e[0] == "app_switcher":
+            logger.info("touchpad swipe up on the bottom frame and hold -> App Switcher")
+            lab.rec("decide", what="app_switcher", src="pad")
+            m.post_input("app_switcher")
         else:
             m.post_input(*e)
 
@@ -2055,6 +2118,7 @@ def main(
             if not pad_reader.start():
                 pad_reader = None
     bezel = BezelDrag()  # presses on the frame around the screen
+    system = SystemSwipe()  # drags from the frame below the screen: Home / App Switcher, no touches
 
     def to_fb(pos: tuple[int, int], snap: bool = False) -> tuple[int, int]:
         x, y = window_to_picture(pos, disp, bz)
@@ -2138,6 +2202,19 @@ def main(
             mirror.post_input("swipe_up", 0.9)  # type: ignore[union-attr]
             passcode_swipe_t = now
             keypad_on, keypad_last, keypad_digits = True, now, 0
+
+        def system_decide(what: Optional[str], src: str) -> None:
+            """A drag from the bottom frame ended (no touches were sent): press what it asked for."""
+            if mirror is None:
+                return
+            if what == "home":
+                logger.info("bottom-frame swipe up -> Home (%s)", src)
+                lab.rec("decide", what="home", src=src, system=True)
+                mirror.post_input("button", HOME_BUTTON)  # type: ignore[union-attr]
+            elif what == "switcher":
+                logger.info("bottom-frame swipe up and hold -> App Switcher (%s)", src)
+                lab.rec("decide", what="app_switcher", src=src, system=True)
+                mirror.post_input("app_switcher")  # type: ignore[union-attr]
 
         def keypad_press(label: str) -> None:
             nonlocal keypad_last, keypad_digits, passcode_swipe_t
@@ -2268,7 +2345,7 @@ def main(
                     continue
                 if on_bezel(ev.pos, disp, bz):
                     if ev.button == 1 and not idle and not touch_down:
-                        bezel.press("mouse", ev.pos, to_fb(ev.pos))
+                        bezel.press("mouse", ev.pos, to_fb(ev.pos), system=on_bottom_frame(ev.pos, disp, bz))
                     continue
                 k = keypad_hit(ev.pos) if ev.button == 1 else None
                 if k:
@@ -2293,6 +2370,8 @@ def main(
                     mouse_home.down(fy, disp[1], now)
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and bezel.release("mouse"):
                 pass  # a tap on the frame: nothing
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and system.owns("mouse"):
+                system_decide(system.end("mouse", to_fb(ev.pos)[1], now), "pointer")
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                 if mirror is None or not touch_down:
                     continue
@@ -2310,9 +2389,12 @@ def main(
                     mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.MOUSEMOTION:
                 if bezel.waiting("mouse") and mirror is not None:
+                    from_bottom = bezel.system("mouse")
                     edge = bezel.move("mouse", ev.pos) if ev.buttons[0] else None
                     if not ev.buttons[0]:
                         bezel.release("mouse")  # let go outside the window
+                    elif edge is not None and from_bottom:
+                        system.start("mouse", to_fb(ev.pos)[1], disp[1], now)
                     elif edge is not None:
                         touch_down = True
                         mirror.post_input("touch", "mouse", "down", edge[0], edge[1], now)
@@ -2320,6 +2402,8 @@ def main(
                         fx, fy = to_fb(ev.pos)
                         mirror.post_input("touch", "mouse", "move", fx, fy, now + 0.001)
                         mouse_home.move(fy, now)
+                elif system.owns("mouse"):
+                    system.move("mouse", to_fb(ev.pos)[1], now)
                 elif touch_down and mirror is not None:
                     fx, fy = to_fb(ev.pos)
                     mirror.post_input("touch", "mouse", "move", fx, fy, now)
@@ -2353,7 +2437,7 @@ def main(
                 elif not wheel.active:  # touchpad without raw contacts, or a free-spinning wheel
                     step = disp[1] * 0.06 * scroll_factor(settings)
                     for e in scroll.feed(to_fb(mpos), -px * step, py * step, disp[0], disp[1], now,
-                                         home_bar=on_bottom_frame(mpos, disp, bz), pt=phone_pt_per_px(mirror, disp)):
+                                         home_bar=in_pad_home_zone(mpos, disp, bz), pt=phone_pt_per_px(mirror, disp)):
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
@@ -2381,13 +2465,23 @@ def main(
                     if wy < y0 or not in_phone((wx, wy)):
                         continue
                     if on_bezel((wx, wy), disp, bz):
-                        bezel.press(ev.finger_id, (wx, wy), to_fb((wx, wy)))
+                        lone = not fingers.down_ids and not system.active
+                        bezel.press(ev.finger_id, (wx, wy), to_fb((wx, wy)),
+                                    system=lone and on_bottom_frame((wx, wy), disp, bz))
                         continue
+                    system.cancel()  # a finger on the screen: no system gesture
                     report = fingers.down(ev.finger_id, *to_fb((wx, wy)), disp[0], disp[1], now)
                 elif ev.type == pygame.FINGERMOTION:
+                    if system.owns(ev.finger_id):
+                        system.move(ev.finger_id, to_fb((wx, wy))[1], now)
+                        continue
                     if bezel.waiting(ev.finger_id):
+                        from_bottom = bezel.system(ev.finger_id)
                         edge = bezel.move(ev.finger_id, (wx, wy))
                         if edge is None:
+                            continue
+                        if from_bottom:
+                            system.start(ev.finger_id, to_fb((wx, wy))[1], disp[1], now)
                             continue
                         for e in fingers.down(ev.finger_id, *edge, disp[0], disp[1], now):
                             mirror.post_input(*e)
@@ -2396,6 +2490,9 @@ def main(
                 else:
                     if bezel.release(ev.finger_id):
                         continue  # a tap on the frame: nothing
+                    if system.owns(ev.finger_id):
+                        system_decide(system.end(ev.finger_id, to_fb((wx, wy))[1], now), "touch")
+                        continue
                     report = fingers.up(ev.finger_id, *to_fb((wx, wy)), now)
                 for e in report:
                     mirror.post_input(*e)

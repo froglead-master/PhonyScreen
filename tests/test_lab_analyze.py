@@ -43,9 +43,23 @@ def test_pump_records_touches_and_latency(tmp_path, monkeypatch):
     reps = [e for e in evs if e["k"] == "touchrep"]
     assert reps and reps[0]["c"][0][3] is True and reps[-1]["c"][0][3] is False
     assert len(reps) == len(sent)
+    # The pump plays every sample PLAY_DELAY after it happened. Check that where it can't be blurred:
+    # no report can exist before the press is played, and the lift report is the release's own. (The
+    # analyzer's post -> "first report after it" also pairs a move with a report that still carries an
+    # earlier sample: on a runner whose timers tick every ~15.6 ms, input and pump wake together and
+    # that reads 0.0 ms, a correct measurement of a loose metric. So it only gets a sanity bound.)
+    posts = [e for e in evs if e["k"] == "post" and e["e"][0] == "touch"]
+    down_t = next(e["t"] for e in posts if e["e"][2] == "down")
+    up_t = next(e["t"] for e in posts if e["e"][2] == "up")
+    first_rep_t = reps[0]["t"]
+    lift_rep_t = next(e["t"] for e in reps if e["c"][0][3] is False)
+    delay_ms = tc.PLAY_DELAY * 1000
+    slack_ms = 1.0  # rounding of the recorded times (0.001 ms) and the pump's own clock reads
+    for what, ms in (("press", first_rep_t - down_t), ("release", lift_rep_t - up_t)):
+        assert delay_ms - slack_ms <= ms < delay_ms + 100, (what, ms)  # never early; late only by scheduling
     lat = ga.latency_stats(evs)
     assert lat["post_to_touch_ms"]["n"] >= 10
-    assert 0 < lat["post_to_touch_ms"]["p50"] < 40  # played PLAY_DELAY (12 ms) after the input, give or take a tick
+    assert 0 <= lat["post_to_touch_ms"]["p50"] < 40
     strokes = ga.strokes_from_multi(evs)
     assert len(strokes) == 1 and abs(strokes[0]["release"][2] - 315) < 1.5
 

@@ -352,7 +352,7 @@ class PadContext:
 
     scr: Screen
     pointer: Optional[tuple[float, float]]  # picture pixels, None if the pointer isn't over the phone screen
-    home_bar: bool = False  # the pointer is on the frame below the screen
+    home_bar: bool = False  # the pointer is in the two-finger Home zone (frame below the screen + the screen's bottom strip)
     gain: float = 7.0  # picture pixels per mm of finger travel
 
 
@@ -361,11 +361,19 @@ class PadGesture:
     is a one-finger drag at the pointer, at a fixed gain (a full stroke across the touchpad ~ one
     phone screen), and it lifts when the fingers lift, at their real speed, so iOS's own momentum
     and page flips happen as with a finger. Fingers spreading or pinching = a two-finger pinch on
-    the phone. A swipe up with the pointer on the frame below the screen = Home."""
+    the phone. A swipe up with the pointer on the frame below the screen is a system gesture (no
+    touches reach the phone): decided when the fingers lift, Home, or App Switcher if they rested
+    (slowed right down, see held_before_lift) for HOME_SWIPE_PAUSE first. The touchpad keeps
+    reporting resting fingers (every 8 ms on the owner's), so a hold isn't mistaken for a lift."""
 
     START_MM = 1.2  # centroid travel before anything is sent (resting fingers send nothing)
     PINCH_MM = 2.0  # spread change before the centroid moved START_MM -> it's a pinch
     HOME_DISTANCE = 0.08  # fraction of the screen height (as content travel) for Home on the bottom frame
+    HOLD_REF_MM = 80.0  # scale for the release-jerk allowance (HOME_LIFT_JERK of it: 1.6 mm)
+    # Resting fingers on a touchpad wobble more than a resting pointer: the owner's slowest recorded
+    # half second (2 mm drift) peaked at 13 mm/s over 80 ms windows. Their quick swipes: 150-300 mm/s.
+    HOLD_SPEED_MM = 20.0  # fingers slower than this (mm/s) are resting
+    HOLD_WINDOW = 0.15  # s of smoothing for that speed
 
     def __init__(self, natural: bool = True) -> None:
         self.natural = natural  # Windows' "Down motion scrolls up" (the default): content follows the fingers
@@ -376,6 +384,7 @@ class PadGesture:
         self.last_t = -1e9  # last frame with fingers down
         self.pinch: Optional[dict] = None
         self.home_travel = 0.0
+        self.home_samples: list[tuple[float, float]] = []  # (t, fingers' y in mm) during a Home swipe
 
     @property
     def active(self) -> bool:
@@ -387,7 +396,7 @@ class PadGesture:
         """Some touchpads stop reporting without a lift report: treat silence as a lift."""
         if self.state != "idle" and t - self.last_t > self.LOST_AFTER:
             out: list[Event] = []
-            self._end(self.last_t + PUMP_DT, out)
+            self._end(self.last_t + PUMP_DT, out, lifted=True)
             self.state = "idle"
             return out
         return []
@@ -403,7 +412,7 @@ class PadGesture:
         if n:
             self.last_t = t
         if n != 2:
-            self._end(t, out)
+            self._end(t, out, lifted=n < 2)
             if n > 2:
                 self.state = "swallow"  # three or more fingers: Windows' gestures, not ours
             elif n == 0:
@@ -434,12 +443,13 @@ class PadGesture:
             if dist < self.START_MM:
                 return out
             dx, dy = moved[0] * k, moved[1] * k
-            if ctx.home_bar:
-                if abs(moved[1]) >= abs(moved[0]) and moved[1] < 0:  # fingers up on the bottom frame
-                    self.state, self.home_travel = "home", -moved[1] * ctx.gain
-                    self._home_check(out)
-                else:
-                    self.state = "swallow"
+            if ctx.home_bar and abs(moved[1]) >= abs(moved[0]) and moved[1] < 0:  # fingers up in the Home zone
+                self.state, self.home_travel = "home", -moved[1] * ctx.gain
+                self.home_samples = [(s["t"], s["c"][1]), (t, c[1])]
+                s["c"] = c
+                return out
+            if ctx.pointer is None:  # on the frame, not upward: nothing to scroll
+                self.state = "swallow"
                 s["c"] = c
                 return out
             assert ctx.pointer is not None
@@ -451,7 +461,8 @@ class PadGesture:
         if self.state == "home":
             self.home_travel += -(c[1] - s["c"][1]) * ctx.gain
             s["c"] = c
-            self._home_check(out)
+            if len(self.home_samples) < 4000:
+                self.home_samples.append((t, c[1]))
             return out
         if self.state == "scroll":
             assert self.stroke is not None
@@ -462,11 +473,16 @@ class PadGesture:
             self._pinch_move(c, spread, ang, t, out)
         return out
 
-    def _home_check(self, out: list) -> None:
+    def _home_end(self, t: float, out: list) -> None:
+        """The fingers lifted after a swipe up on the bottom frame: Home, or the App Switcher if they
+        rested first (still touching, slowed right down for HOME_SWIPE_PAUSE)."""
         assert self.ctx is not None
-        if self.home_travel >= self.ctx.scr.h * self.HOME_DISTANCE:
-            out.append(("home",))
-            self.state = "swallow"
+        samples, self.home_samples = self.home_samples, []
+        if self.home_travel < self.ctx.scr.h * self.HOME_DISTANCE or not samples:
+            return
+        samples.append((t, samples[-1][1]))
+        self.held = held_before_lift(samples, self.HOLD_REF_MM, speed=self.HOLD_SPEED_MM, window=self.HOLD_WINDOW)
+        out.append(("app_switcher",) if self.held >= HOME_SWIPE_PAUSE else ("home",))
 
     def _start_pinch(self, c: tuple[float, float], spread: float, ang: float, t: float, out: list) -> None:
         ctx = self.ctx
@@ -496,8 +512,12 @@ class PadGesture:
         for i, (x, y) in enumerate(self._pinch_points(c, spread, ang)):
             out.append(("touch", f"pinch{i}", "move", x, y, t))
 
-    def _end(self, t: float, out: list) -> None:
-        if self.state == "scroll" and self.stroke is not None:
+    def _end(self, t: float, out: list, lifted: bool = True) -> None:
+        if self.state == "home":
+            if lifted:  # not when a third finger lands (Windows' own gestures)
+                self._home_end(t, out)
+            self.home_samples = []
+        elif self.state == "scroll" and self.stroke is not None:
             self.stroke.lift(t, out)
         elif self.state == "pinch":
             out.append(("touch", "pinch0", "up", None, 0.0, t))
@@ -588,29 +608,31 @@ HOME_LIFT_GRACE = 0.10  # the hold may end this long before the lift (letting go
 HOME_LIFT_JERK = 0.02  # ... by this much of the screen at most (more is a flick, not a jerk)
 
 
-def held_before_lift(samples: list[tuple[float, float]], h: float) -> float:
+def held_before_lift(samples: list[tuple[float, float]], h: float, speed: Optional[float] = None,
+                     window: float = HOME_HOLD_WINDOW) -> float:
     """How long the finger was slow (a hold, like iOS's: below HOME_HOLD_SPEED, not "exactly still")
     in a stretch ending at the lift or at most HOME_LIFT_GRACE before it. ``samples``: (t, y), the
     last one the lift. A real hand drifts a few pixels while it holds, and a still pointer sends no
-    events at all: both are slow here (until 2026-12-01 any 2 px move restarted the hold)."""
+    events at all: both are slow here (until 2026-12-01 any 2 px move restarted the hold).
+    ``speed`` / ``window``: another limit (units of ``samples`` per second) and smoothing time."""
     if len(samples) < 2:
         return 0.0
-    thr = HOME_HOLD_SPEED * max(1.0, h)
+    thr = speed if speed is not None else HOME_HOLD_SPEED * max(1.0, h)
     ts = [s[0] for s in samples]
     ys = [s[1] for s in samples]
-    speed = [0.0] * len(samples)  # speed[i]: over the segment ending at sample i, smoothed
+    speeds = [0.0] * len(samples)  # speeds[i]: over the segment ending at sample i, smoothed
     j = 0
     for i in range(1, len(samples)):
-        while j < i - 1 and ts[j + 1] <= ts[i] - HOME_HOLD_WINDOW:
+        while j < i - 1 and ts[j + 1] <= ts[i] - window:
             j += 1
-        speed[i] = abs(ys[i] - ys[j]) / max(ts[i] - ts[j], HOME_HOLD_WINDOW)
+        speeds[i] = abs(ys[i] - ys[j]) / max(ts[i] - ts[j], window)
     lift = ts[-1]
     i = len(samples) - 1
-    while (i > 0 and speed[i] >= thr and ts[i] > lift - HOME_LIFT_GRACE  # the release's own jerk
+    while (i > 0 and speeds[i] >= thr and ts[i] > lift - HOME_LIFT_GRACE  # the release's own jerk
            and abs(ys[-1] - ys[i - 1]) <= HOME_LIFT_JERK * max(1.0, h)):
         i -= 1
     end = ts[i]
-    while i > 0 and speed[i] < thr:
+    while i > 0 and speeds[i] < thr:
         i -= 1
     return end - ts[i]
 

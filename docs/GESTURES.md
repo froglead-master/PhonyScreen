@@ -132,7 +132,7 @@ caught up at most 25 % faster. A finger whose position hasn't changed for 30 ms 
 |---|---|
 | Touchscreen | 1:1 fingers with real timing; a lone finger near an edge snaps to it; frame presses become edge swipes; swipe up from the bottom = Home, swipe up and hold = App Switcher |
 | Pointer | click = tap, drag = finger drag, hold = long press, drag from the frame = edge gesture; same Home / App Switcher rules; right-click = Home, middle click = lock |
-| Touchpad, raw contacts | Two fingers moving = one finger dragging at the pointer, at a fixed gain (a stroke over the whole touchpad height ≈ one phone screen, times "Scroll speed"), axis-locked within 25° (no sideways drift, so no accidental Back), lifted when the fingers lift, at their speed: iOS momentum and page flips happen as with a finger. Fingers spreading or pinching first (2 mm before the centroid moves 1.2 mm) = two-finger pinch. Swipe up with the pointer on the bottom frame = Home. Resting fingers, three fingers, or the pointer elsewhere send nothing. Windows' wheel events are ignored while the fingers are down and 1.2 s after (its inertia). |
+| Touchpad, raw contacts | Two fingers moving = one finger dragging at the pointer, at a fixed gain (a stroke over the whole touchpad height ≈ one phone screen, times "Scroll speed"), axis-locked within 25° (no sideways drift, so no accidental Back), lifted when the fingers lift, at their speed: iOS momentum and page flips happen as with a finger. Fingers spreading or pinching first (2 mm before the centroid moves 1.2 mm) = two-finger pinch. Swipe up with the pointer in the Home zone (the bottom frame plus the bottom 8 % of the screen) = a system gesture (no touches): decided when the fingers lift, Home, or App Switcher if they rested first (under 20 mm/s smoothed over 150 ms, for 0.3 s; the touchpad keeps reporting resting fingers every 8 ms). Sideways or downward in the screen part of the zone still scrolls. Resting fingers, three fingers, or the pointer elsewhere send nothing. Windows' wheel events are ignored while the fingers are down and 1.2 s after (its inertia). |
 | Mouse wheel | each notch glides 10 % of the screen height (× "Scroll speed") in 150 ms (ease-out); notches in a row keep one finger down; the finger rests 0.2 s, then lifts: no fling. Shift + wheel scrolls sideways |
 | Touchpad, wheel only | one finger following the wheel deltas, lifted 0.12 s after they stop (Windows' inertia included) |
 | Ctrl + wheel (pinch without raw contacts) | two-finger pinch |
@@ -155,7 +155,7 @@ at the edge: rest 0.1 s, lift, grip again on the far side.
 | Touchpad 8 mm flick at 300 mm/s | coasts (194–290 px) |
 | Touchpad flick, then rest 150 ms | no coast (23–58 px) |
 | Home Screen: pointer flick / touchpad flick | page flips; a slow 30 % drag that ends in a hold snaps back |
-| Swipe up from the bottom frame / and hold | Home / App Switcher (pointer and finger; holds with ~5 px drift and ±1.5 px jitter, measured 2026-12-01) |
+| Swipe up from the bottom frame / and hold | Home / App Switcher (pointer, finger and two touchpad fingers; holds with ~5 px / 0.8 mm drift and jitter, measured 2026-12-01). No touch reports reach the phone and a scrollable page doesn't move (a drag started on the screen moved it ~100 px) |
 | Touchpad pinch out / in (Safari) | zooms in / out |
 | Rotated view (rotate button) | drags map onto the phone's axes |
 | Input → first moving frame on the PC | **98 ms median** (84–143 ms; ~300 ms before the Nagle fix), plus ~5 ms decode and draw |
