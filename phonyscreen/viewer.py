@@ -180,6 +180,28 @@ class Stats:
 
 
 BATTERY_EVERY = 60.0  # seconds between battery readings
+# The iPhone's speaker is muted only while its sound actually plays on the PC. iOS leaves call
+# audio out of the mirrored sound, so during a call the stream is silent: after SILENT_UNMUTE the
+# phone gets its speaker back and the other person is heard on the phone (2026-12-01: muted for
+# the whole session, the owner couldn't hear a caller who could hear them).
+SOUND_LEVEL = 64  # peak sample (16-bit) above which a 10 ms frame counts as sound (about -54 dBFS)
+SILENT_UNMUTE = 2.5  # seconds without sound before the phone's speaker comes back
+MUTE_MIN_GAP = 0.4  # seconds between two Mute key presses
+
+
+def frame_is_sound(pcm: bytes) -> bool:
+    """A decoded audio frame (s16le) with something audible in it."""
+    import numpy as np
+
+    if len(pcm) < 2:
+        return False
+    a = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16)
+    return int(np.abs(a.astype(np.int32)).max()) > SOUND_LEVEL
+
+
+def phone_should_mute(wanted: bool, last_sound: float, now: float) -> bool:
+    """Mute the phone's speaker now? Only while its sound plays on the PC (and the user wants it)."""
+    return wanted and now - last_sound < SILENT_UNMUTE
 
 
 def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
@@ -336,6 +358,8 @@ class LeanMirror(vs.VncStreamServer):
         self.sound_wanted = True
         self.mute_phone_wanted = True  # mute the phone's own speaker while its sound plays here
         self._phone_muted = False
+        self._sound_t = -1e9  # when the phone's sound was last audible in the stream
+        self._mute_press_t = -1e9  # last Mute key press
         self._clip_pull_evt: Optional[asyncio.Event] = None
         self._clip_change: Any = None  # pasteboard state last seen by pull_phone_clipboard
         self._audio_tasks: list[asyncio.Task[None]] = []
@@ -592,6 +616,8 @@ class LeanMirror(vs.VncStreamServer):
                 off += 4 + 4 * int.from_bytes(data[off + 2 : off + 4], "big")
             try:
                 pcm = decoder.decode(data[off:])
+                if frame_is_sound(pcm):
+                    self._sound_t = time.perf_counter()
                 player.push(pcm)
                 rec = self.recorder
                 if rec is not None:
@@ -630,16 +656,43 @@ class LeanMirror(vs.VncStreamServer):
         self.mute_phone_wanted = on
         self.post_input("phone_mute_sync")
 
-    async def _sync_phone_mute(self) -> None:
-        """Mute is a toggle on iOS: press it to mute while PC sound plays, press again to give the
-        phone its sound back (its volume level is untouched). Captured audio isn't affected."""
-        want = bool(self.mute_phone_wanted and self.sound_wanted and self.player is not None and self.player.ok)
-        if want != self._phone_muted:
-            await self._send_hid_button(*vs._BTN_MUTE, down=True)
-            await asyncio.sleep(0.05)
-            await self._send_hid_button(*vs._BTN_MUTE, down=False)
-            self._phone_muted = want
-            logger.info("iPhone speaker %s", "muted" if want else "unmuted")
+    def _mute_wanted(self) -> bool:
+        base = bool(self.mute_phone_wanted and self.sound_wanted and self.player is not None and self.player.ok)
+        return phone_should_mute(base, self._sound_t, time.perf_counter())
+
+    async def _sync_phone_mute(self, force: bool = False) -> None:
+        """Mute is a toggle on iOS: press it to mute while the phone's sound plays on the PC, press
+        again to give the phone its sound back (its volume level is untouched). Captured audio isn't
+        affected. Not more often than MUTE_MIN_GAP, unless ``force`` (closing)."""
+        want = self._mute_wanted()
+        if want == self._phone_muted:
+            return
+        now = time.perf_counter()
+        if not force and now - self._mute_press_t < MUTE_MIN_GAP:
+            return
+        self._mute_press_t = now
+        await self._send_hid_button(*vs._BTN_MUTE, down=True)
+        await asyncio.sleep(0.05)
+        await self._send_hid_button(*vs._BTN_MUTE, down=False)
+        self._phone_muted = want
+        if want:
+            logger.info("iPhone speaker muted (its sound plays on this PC)")
+        else:
+            logger.info("iPhone speaker unmuted (no sound for %.1f s: calls and other sounds play on the phone)",
+                        SILENT_UNMUTE if self.mute_phone_wanted and self.sound_wanted else 0.0)
+
+    async def _phone_mute_loop(self) -> None:
+        """Follow the phone's sound: mute its speaker while sound plays here, unmute when it stops."""
+        while True:
+            await asyncio.sleep(0.1)
+            if self.player is None or self._mute_wanted() == self._phone_muted:
+                continue
+            try:
+                await self._sync_phone_mute()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.debug("mute key failed: %s", describe(e))
 
     def pull_phone_clipboard(self, delay: float = 0.0) -> None:
         """Ask for a fresh look at the phone's clipboard (thread-safe), e.g. when PhonyScreen loses
@@ -994,6 +1047,7 @@ class LeanMirror(vs.VncStreamServer):
                 asyncio.create_task(self.pump.run()),
                 asyncio.create_task(self._health_loop()),
                 asyncio.create_task(self._battery_loop()),
+                asyncio.create_task(self._phone_mute_loop()),
             ]
             await self.stop_event.wait()
         except Exception as e:
@@ -1019,7 +1073,7 @@ class LeanMirror(vs.VncStreamServer):
         if self._phone_muted and not lost:  # give the phone its sound back
             self.mute_phone_wanted = False
             with contextlib.suppress(Exception):
-                await asyncio.wait_for(self._sync_phone_mute(), 2.0)
+                await asyncio.wait_for(self._sync_phone_mute(force=True), 2.0)
         with contextlib.suppress(Exception):
             await asyncio.wait_for(self._stop_lean_audio(), 3.0)
         with contextlib.suppress(Exception):
