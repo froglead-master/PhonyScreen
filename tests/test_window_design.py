@@ -78,7 +78,7 @@ def test_snaps_and_targets():
                                      ((1366, 728), 1.0), ((2560, 1552), 1.5)])
 def test_panel_open_fits_a_laptop_screen(work, ui):
     """13-14" laptops at 125-150 % (and a small 1366x768 one): phone at the default size, panel open."""
-    avail = sizing.available(work[1], 0, 15)
+    avail = sizing.available(work[1], chrome.origin_y(ui), 15)
     h = sizing.target_height("medium", 0.7, 2622, avail, None)
     _ow, _oh, vw, vh, _ = sizing.plan(*FRAME, h)
     bz = viewer.bezel_width(vw, vh)
@@ -88,46 +88,70 @@ def test_panel_open_fits_a_laptop_screen(work, ui):
     assert lay_land.size[0] <= work[0] + 200 * ui  # landscape at the default size: about the screen width
 
 
-def test_portrait_rail_beside_landscape_bar_above():
-    p = chrome.compute((420, 912), 15, 1.0)
-    assert p.portrait and p.y0 == 0 and p.rail.left > p.frame.right and p.rail.h == p.frame.h
-    q = chrome.compute((912, 420), 15, 1.0)
-    assert not q.portrait and q.y0 > 0 and q.rail.bottom <= q.frame.top and q.rail.w == q.frame.w
-    assert chrome.compute((420, 912), 15, 1.0, panel_open=True).panel.left > p.rail.right
+def test_pill_above_the_phone_in_both_orientations():
+    for disp in ((420, 912), (912, 420)):
+        lay = chrome.compute(disp, 15, 1.0)
+        assert lay.y0 == chrome.origin_y(1.0) and lay.bar.bottom <= lay.frame.top
+        assert lay.frame.left <= lay.bar.left and lay.bar.right <= lay.frame.right  # never wider than the phone
+        assert lay.size == (lay.frame.w, lay.frame.bottom)
+    p = chrome.compute((420, 912), 15, 1.0, panel_open=True)
+    assert p.panel.left > p.frame.right and p.panel.top == 0
+    assert chrome.compute((420, 912), 15, 1.5).y0 == round(chrome.BAR_H * 1.5) + round(chrome.GAP * 1.5)
 
 
-def test_rail_items_and_keypad_only_while_locked():
+def test_pill_items_and_keypad_only_while_locked():
     lay = chrome.compute((420, 912), 15, 1.0)
-    st = chrome.RailState()
-    items = chrome.rail_items(lay, st)
-    for name in ("home", "switcher", "screenshot", "record", "battery", "settings", "more", "close", "minimize"):
+    st = chrome.BarState()
+    items = chrome.bar_items(st)
+    for name in ("home", "switcher", "settings", "more", "minimize", "close"):
         assert name in items
-    assert "keypad" not in items and "rotate" not in items  # rotate lives in the "⋯" menu
+    for name in ("keypad", "battery", "screenshot", "record", "rotate"):
+        assert name not in items  # keypad only while locked; no battery; the rest in the "⋯" menu
+    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate"]
     st.locked = True
-    assert "keypad" in chrome.rail_items(lay, st)
-    rects = chrome.rail_rects(lay, st)
+    assert "keypad" in chrome.bar_items(st)
+    rects = chrome.bar_rects(lay, st)
     for name, r in rects.items():
-        assert lay.rail.contains(r), name
-        if name not in ("~",):
-            assert chrome.rail_hit(lay, st, r.center) in (name, "drag")
+        assert lay.bar.contains(r), name
+        assert chrome.bar_hit(lay, st, r.center) == ("drag" if name == "~" else name)
 
 
-@pytest.mark.parametrize("disp,ui", [((208, 454), 1.0), ((180, 392), 1.5), ((420, 912), 2.0)])
-def test_rail_buttons_fit_a_small_window(disp, ui):
+@pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 2.0])
+def test_pill_buttons_fit_the_smallest_phone(ui):
+    h = sizing.min_height(ui)
+    _ow, _oh, vw, vh, _ = sizing.plan(*FRAME, h)
+    lay = chrome.compute((vw, vh), viewer.bezel_width(vw, vh), ui)
+    rects = chrome.bar_rects(lay, chrome.BarState(locked=True))
+    assert "grip" in rects and "keypad" in rects  # everything fits at the smallest size
+    assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
+
+
+def test_tiny_window_drops_the_grip_first():
+    lay = chrome.compute((150, 326), 12, 1.5)
+    rects = chrome.bar_rects(lay, chrome.BarState(locked=True))
+    assert "grip" not in rects and all(k in rects for k in ("home", "switcher", "keypad", "settings", "more", "close"))
+
+
+@pytest.mark.parametrize("disp,ui", [((166, 360), 1.0), ((276, 600), 1.5), ((420, 912), 2.0), ((912, 420), 1.0)])
+def test_pill_buttons_fit_a_small_window(disp, ui):
     lay = chrome.compute(disp, viewer.bezel_width(*disp), ui)
-    st = chrome.RailState(locked=True)
-    rects = chrome.rail_rects(lay, st)
-    ordered = sorted((r for k, r in rects.items()), key=lambda r: r.top)
-    assert all(lay.rail.contains(r) for r in ordered)
-    assert all(a.bottom <= b.top for a, b in zip(ordered, ordered[1:]))
+    st = chrome.BarState(locked=True)
+    rects = chrome.bar_rects(lay, st)
+    ordered = sorted(rects.values(), key=lambda r: r.left)
+    assert all(lay.bar.contains(r) for r in ordered)
+    assert all(a.right <= b.left for a, b in zip(ordered, ordered[1:]))
+    assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
 
 
-def test_menu_rotates():
+def test_menu_has_screenshot_record_rotate():
     lay = chrome.compute((420, 912), 15, 1.0)
-    st = chrome.RailState(menu_on=True)
+    st = chrome.BarState(menu_on=True)
     box, rows = chrome.menu_rects(lay, st)
     assert lay.screen.contains(box)  # inside the window shape
-    assert chrome.menu_hit(lay, st, rows["rotate"].center) == "rotate"
+    for key in ("screenshot", "record", "rotate"):
+        assert chrome.menu_hit(lay, st, rows[key].center) == key
+    st.recording = True
+    assert "Stop recording" in chrome.menu_items(st)[1][1]
 
 
 # -- settings panel ---------------------------------------------------------------------------------
