@@ -69,7 +69,7 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - iOS 27+ only. On iOS 26 the phone accepts the stream request but never sends video.
 - Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
 - The developer disk image must be re-mounted after every phone restart (PhonyScreen does this automatically).
-- Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, use **⋯ → Rotate**.
+- Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, **⋯ → Rotate to landscape** (it toggles between portrait and landscape and never turns the picture upside down).
 - Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
 - To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
 - The shared clipboard handles text and pictures, not files.

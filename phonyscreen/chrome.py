@@ -95,6 +95,7 @@ class BarState:
     settings_on: bool = False
     menu_on: bool = False
     recording: bool = False
+    landscape: bool = False  # the picture is shown sideways now
     hover: Optional[str] = None
 
 
@@ -191,7 +192,7 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
     return [
         ("screenshot", "Screenshot  ·  F5", "screenshot"),
         ("record", "Stop recording  ·  F6" if st.recording else "Record screen  ·  F6", "stop" if st.recording else "record"),
-        ("rotate", "Rotate", "rotate"),
+        ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
     ]
 
 
