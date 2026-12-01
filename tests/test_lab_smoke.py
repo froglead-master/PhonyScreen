@@ -88,7 +88,11 @@ def test_lab_window_loop(tmp_path, monkeypatch):
 
     def script():
         try:
-            time.sleep(0.6)
+            for _ in range(500):  # until the window loop is up and recording (slow CI runners)
+                if gesturelab.REC is not None and mirror.display_map is not None:
+                    break
+                time.sleep(0.02)
+            time.sleep(0.3)
             # 1: two-finger scroll in the middle of the screen
             gesturelab.rec("mark", name="scroll")
             mouse["pos"] = (bz + W // 2, y0 + bz + H // 2)
