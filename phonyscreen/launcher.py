@@ -13,19 +13,28 @@ PhonyScreen asks for them itself.
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import json
+import logging
 import os
+import queue
+import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
-from typing import Optional
+from typing import Callable, Optional
 
 from phonyscreen import __version__
 from phonyscreen.config import load_config, save_config
 
-TUNNELD_URL = "http://127.0.0.1:49151/"
+logger = logging.getLogger("phonyscreen.launcher")
+tunnel_log = logging.getLogger("phonyscreen.tunnel")
+
+TUNNELD_PORT = 49151
+TUNNELD_URL = f"http://127.0.0.1:{TUNNELD_PORT}/"
 WIFI_WAIT_SECONDS = 60  # keep looking for an asleep phone this long
 
 
@@ -36,7 +45,9 @@ NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW for
 
 
 def say(msg: str) -> None:
-    print(f"[PhonyScreen] {msg}", flush=True)
+    with contextlib.suppress(Exception):  # no console (pythonw, hidden): print can fail
+        print(f"[PhonyScreen] {msg}", flush=True)
+    logger.info("%s", msg)
     if _status_cb is not None:
         _status_cb(msg)
 
@@ -205,7 +216,21 @@ def create_shortcuts() -> None:
         say(f"Couldn't create shortcuts: {_error_line(res.stderr)}")
 
 
+def tunneld_listening() -> bool:
+    """Is anything on tunneld's port? (Windows takes ~2 s to refuse a connection to a closed
+    port; this gives up after 0.4 s, which a running tunneld never needs.)"""
+    import socket
+
+    try:
+        with socket.create_connection(("127.0.0.1", TUNNELD_PORT), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
 def tunneld_has_device() -> bool:
+    if not tunneld_listening():
+        return False
     try:
         with urllib.request.urlopen(TUNNELD_URL, timeout=2) as r:
             return bool(json.loads(r.read().decode() or "{}"))
@@ -233,54 +258,234 @@ def mount_developer_image(*rsd_args: str) -> None:
 
 
 # -- connection modes -----------------------------------------------------------
-def start_usb_tunnel() -> subprocess.Popen:
-    if tunneld_has_device():
-        say("Reusing the tunnel that is already running.")
-        return None  # type: ignore[return-value]
-    say("Starting the USB tunnel...")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _pump_output(proc: subprocess.Popen, stream, name: str, lines: Optional[queue.Queue] = None,
+                 tail: Optional[collections.deque] = None) -> threading.Thread:
+    """Read a helper's output to the end, into the log (and to ``lines`` / ``tail``). A pipe that
+    nobody reads fills up after a few KB and then blocks the helper at its next log line: the
+    Wi-Fi tunnel's stderr used to be piped and never read after start."""
+
+    def run() -> None:
+        with contextlib.suppress(Exception):
+            for raw in iter(stream.readline, ""):
+                line = _ANSI.sub("", raw).rstrip()
+                if not line:
+                    continue
+                tunnel_log.info("%s[%d]: %s", name, proc.pid, line)
+                if tail is not None:
+                    tail.append(line)
+                if lines is not None:
+                    lines.put(line)
+        tunnel_log.info("%s[%d]: output closed", name, proc.pid)
+        if lines is not None:
+            lines.put(None)
+
+    t = threading.Thread(target=run, daemon=True, name=f"{name}-output")
+    t.start()
+    return t
+
+
+def _helper(args: list[str], job: Optional[object], split_stderr: bool) -> subprocess.Popen:
     proc = subprocess.Popen(
-        pmd3_cmd("remote", "tunneld", "--no-wifi", "--no-mobdev2"),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        pmd3_cmd(*args),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE if split_stderr else subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=NO_WINDOW,
     )
+    if job is not None:
+        job.add(proc)  # type: ignore[attr-defined]
+    return proc
+
+
+def tunneld_running() -> bool:
+    if not tunneld_listening():
+        return False
+    try:
+        with urllib.request.urlopen(TUNNELD_URL, timeout=2):
+            return True
+    except Exception:
+        return False
+
+
+def start_usb_tunnel(job: Optional[object] = None) -> Optional[subprocess.Popen]:
+    if tunneld_has_device():
+        say("Reusing the tunnel that is already running.")
+        return None
+    if tunneld_running():  # someone's tunneld without the phone (yet): give it a moment
+        say("Waiting for the running tunnel service to find the iPhone...")
+        for _ in range(20):
+            time.sleep(1)
+            if tunneld_has_device():
+                say("Reusing the tunnel that is already running.")
+                return None
+        raise RuntimeError("the tunnel service that is already running doesn't find the iPhone")
+    say("Starting the USB tunnel...")
+    proc = _helper(["remote", "tunneld", "--no-wifi", "--no-mobdev2"], job, split_stderr=False)
+    tail: collections.deque = collections.deque(maxlen=20)
+    _pump_output(proc, proc.stdout, "tunneld", tail=tail)
     for _ in range(60):
         if tunneld_has_device():
             say("Tunnel up.")
             return proc
         if proc.poll() is not None:
-            raise RuntimeError("the tunnel helper exited; is the phone unlocked and trusted?")
+            raise RuntimeError(f"the tunnel helper exited ({_error_line(chr(10).join(tail))}); "
+                               "is the phone unlocked and trusted?")
         time.sleep(1)
     proc.terminate()
     raise RuntimeError("no tunnel after 60 s; unlock the phone and check the cable")
 
 
-def start_wifi_tunnel(ip: str) -> tuple[subprocess.Popen, str, str]:
+def start_wifi_tunnel(ip: str, job: Optional[object] = None) -> tuple[subprocess.Popen, str, str]:
     say(f"Opening a Wi-Fi tunnel to {ip}...")
-    proc = subprocess.Popen(
-        pmd3_cmd("lockdown", "start-tunnel", "--mobdev2-host", ip, "--script-mode"),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        creationflags=NO_WINDOW,
-    )
-    assert proc.stdout is not None
+    proc = _helper(["lockdown", "start-tunnel", "--mobdev2-host", ip, "--script-mode"], job, split_stderr=True)
+    lines: queue.Queue = queue.Queue()
+    tail: collections.deque = collections.deque(maxlen=20)
+    _pump_output(proc, proc.stdout, "wifi-tunnel", lines=lines)
+    _pump_output(proc, proc.stderr, "wifi-tunnel", tail=tail)
     deadline = time.time() + 45
     while time.time() < deadline:
-        line = proc.stdout.readline()
-        if not line:
-            if proc.poll() is not None:
-                raise RuntimeError(
-                    f"Wi-Fi tunnel failed: {_error_line(proc.stderr.read() if proc.stderr else '')}. "
-                    "Is the phone unlocked, on the same network, and was `phonyscreen setup` run?"
-                )
-            continue
+        try:
+            line = lines.get(timeout=0.5)
+        except queue.Empty:
+            line = ""
+        if line is None or (not line and proc.poll() is not None):
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=2)
+            time.sleep(0.2)  # the last stderr lines
+            raise RuntimeError(
+                f"Wi-Fi tunnel failed: {_error_line(chr(10).join(tail))}. "
+                "Is the phone unlocked, on the same network, and was `phonyscreen setup` run?"
+            )
         parts = line.split()
         if len(parts) == 2 and parts[1].isdigit():
             say("Tunnel up.")
             return proc, parts[0], parts[1]
     proc.terminate()
     raise RuntimeError("no Wi-Fi tunnel after 45 s")
+
+
+class Tunnels:
+    """The tunnel to the phone, for the viewer's backend: ``open`` (find the phone and start the
+    tunnel; again after the connection was lost), ``close`` (stop our tunnel helpers) and ``check``
+    (is the tunnel known to be dead?). The helpers are in a Job Object: they end with PhonyScreen."""
+
+    def __init__(self, cfg: dict, force_usb: bool, wifi_ip: Optional[str]) -> None:
+        from phonyscreen.instances import KillOnCloseJob
+
+        self.cfg, self.force_usb, self.wifi_ip = cfg, force_usb, wifi_ip
+        self.procs: list[subprocess.Popen] = []
+        self.job = KillOnCloseJob()
+        self.mode: Optional[str] = None  # "usb" / "wifi" once open
+        self.took_over = False
+        self.opens = 0
+        self._tunneld_misses = 0
+
+    def open(self, set_status: Callable[[str], None]) -> Optional[tuple[str, int]]:
+        global _status_cb
+        _status_cb = set_status
+        if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
+            self.took_over = True
+            try:
+                from phonyscreen.instances import take_over
+
+                take_over(say)
+            except Exception:
+                logger.exception("instance check failed")
+        self.opens += 1
+        self._tunneld_misses = 0
+        say("Looking for your iPhone..." if self.opens == 1 else "Looking for your iPhone again...")
+        addr = self._open()
+        logger.info("connection %d: %s%s", self.opens, self.mode,
+                    f" tunnel {addr[0]} port {addr[1]}" if addr else " (tunneld)")
+        return addr
+
+    def _open(self) -> Optional[tuple[str, int]]:
+        cfg = self.cfg
+        devs = usb_devices()
+        if devs and not self.wifi_ip:
+            return self._open_usb(devs[0])
+        if self.force_usb:
+            raise RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
+        from phonyscreen.discovery import find_phone
+
+        # An asleep/locked iPhone often stops answering on Wi-Fi, so keep trying for a while
+        # (it answers again once the screen is on) instead of failing on the first attempt.
+        deadline = time.time() + WIFI_WAIT_SECONDS
+        attempt = 0
+        last_error = ""
+        while True:
+            attempt += 1
+            say("Finding your iPhone on Wi-Fi..." if attempt == 1 else
+                "Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...")
+            if attempt > 1:
+                devs = usb_devices()
+                if devs:  # plugged in meanwhile: use the cable
+                    return self._open_usb(devs[0])
+            found = find_phone(cfg.get("udid"), self.wifi_ip or cfg.get("wifi_ip"))
+            if found is not None:
+                ip, udid = found
+                if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
+                    cfg.update(wifi_ip=ip, udid=udid)
+                    save_config(cfg)
+                try:
+                    p, host, port = start_wifi_tunnel(ip, self.job)
+                except RuntimeError as e:
+                    last_error = str(e)
+                    logger.warning("%s", e)
+                else:
+                    self.procs.append(p)
+                    self.mode = "wifi"
+                    mount_developer_image("--rsd", host, port)
+                    return host, int(port)
+            if time.time() > deadline:
+                raise RuntimeError(
+                    "Couldn't reach your iPhone over Wi-Fi. Unlock it and check it's on the same Wi-Fi "
+                    "as this PC, or plug it in with USB once so PhonyScreen can set up Wi-Fi."
+                    + (f" (last error: {last_error})" if last_error else "")
+                )
+            time.sleep(3)
+
+    def _open_usb(self, device: dict) -> None:
+        remember_usb_phone(self.cfg, device)
+        mount_developer_image()
+        p = start_usb_tunnel(self.job)
+        if p is not None:
+            self.procs.append(p)
+        self.mode = "usb"
+        return None
+
+    def check(self) -> Optional[str]:
+        """Why the tunnel is dead, if that can be told from here (else None; the viewer also asks the phone)."""
+        for p in self.procs:
+            if p.poll() is not None:
+                return f"the tunnel helper exited (code {p.returncode})"
+        if self.mode == "usb":
+            if tunneld_has_device():
+                self._tunneld_misses = 0
+            else:
+                self._tunneld_misses += 1
+                if self._tunneld_misses >= 2:  # two checks in a row (~4 s): not a blip
+                    return "the tunnel service lost the iPhone"
+        return None
+
+    def close(self) -> None:
+        for p in self.procs:
+            if p.poll() is None:
+                logger.info("stopping tunnel helper %d", p.pid)
+                with contextlib.suppress(Exception):
+                    p.terminate()
+                    p.wait(timeout=5)
+                if p.poll() is None:
+                    with contextlib.suppress(Exception):
+                        p.kill()
+        self.procs.clear()
+        self.mode = None
 
 
 # -- commands -----------------------------------------------------------------
@@ -316,80 +521,21 @@ def cmd_setup() -> int:
 
 def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str]) -> int:
     """Open the viewer window right away; connecting happens in the background with progress shown
-    in the window (no console needed)."""
+    in the window (no console needed), and again whenever the connection is lost."""
     global _status_cb
     cfg = load_config()
     if wifi_ip:
         cfg["wifi_ip"] = wifi_ip
         save_config(cfg)
-    procs: list[subprocess.Popen] = []
-
-    def prepare(set_status) -> Optional[tuple[str, int]]:
-        global _status_cb
-        _status_cb = set_status
-        say("Looking for your iPhone...")
-        devs = usb_devices()
-        if devs and not wifi_ip:
-            remember_usb_phone(cfg, devs[0])
-            mount_developer_image()
-            p = start_usb_tunnel()
-            if p is not None:
-                procs.append(p)
-            return None
-        if force_usb:
-            raise RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
-        from phonyscreen.discovery import find_phone
-
-        # An asleep/locked iPhone often stops answering on Wi-Fi, so keep trying for a while
-        # (it answers again once the screen is on) instead of failing on the first attempt.
-        deadline = time.time() + WIFI_WAIT_SECONDS
-        attempt = 0
-        last_error = ""
-        while True:
-            attempt += 1
-            say("Finding your iPhone on Wi-Fi..." if attempt == 1 else
-                "Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...")
-            if usb_devices():  # plugged in meanwhile: use the cable
-                devs = usb_devices()
-                if devs:
-                    remember_usb_phone(cfg, devs[0])
-                    mount_developer_image()
-                    p = start_usb_tunnel()
-                    if p is not None:
-                        procs.append(p)
-                    return None
-            found = find_phone(cfg.get("udid"), wifi_ip or cfg.get("wifi_ip"))
-            if found is not None:
-                ip, udid = found
-                if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
-                    cfg.update(wifi_ip=ip, udid=udid)
-                    save_config(cfg)
-                try:
-                    p, host, port = start_wifi_tunnel(ip)
-                except RuntimeError as e:
-                    last_error = str(e)
-                else:
-                    procs.append(p)
-                    mount_developer_image("--rsd", host, port)
-                    return host, int(port)
-            if time.time() > deadline:
-                raise RuntimeError(
-                    "Couldn't reach your iPhone over Wi-Fi. Unlock it and check it's on the same Wi-Fi "
-                    "as this PC, or plug it in with USB once so PhonyScreen can set up Wi-Fi."
-                    + (f" (last error: {last_error})" if last_error else "")
-                )
-            time.sleep(3)
+    tunnels = Tunnels(cfg, force_usb, wifi_ip)
 
     from phonyscreen import viewer
 
     try:
-        return viewer.main(viewer_args, prepare=prepare)
+        return viewer.main(viewer_args, prepare=tunnels)
     finally:
         _status_cb = None
-        for p in procs:
-            with contextlib.suppress(Exception):
-                p.terminate()
-                p.wait(timeout=5)
+        tunnels.close()
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -424,6 +570,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
 
+    from phonyscreen import logsetup
+
+    logsetup.setup(verbose="-v" in argv or "--verbose" in argv, role="launcher")
+
     parser = argparse.ArgumentParser(prog="phonyscreen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", choices=["connect", "setup", "gesturelab"], default="connect")
     parser.add_argument("--usb", action="store_true", help="force USB")
@@ -434,6 +584,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if sys.platform == "win32" and not is_admin():
         say("Administrator rights are needed for the tunnel; asking Windows...")
         if relaunch_as_admin(argv):
+            logger.info("the elevated copy continues on its own (its lines follow under its own pid)")
             return 0
         say("Not elevated. Right-click PhonyScreen and choose 'Run as administrator'.")
         return 1
@@ -449,6 +600,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             viewer_args = ["--lab", *viewer_args]
         return cmd_connect(args.usb, args.wifi, viewer_args)
     except Exception as e:
+        logger.exception("PhonyScreen stopped")
         if CONSOLE_HIDDEN:
             show_error_box(f"PhonyScreen stopped: {e}")
         raise

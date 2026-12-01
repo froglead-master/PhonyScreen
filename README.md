@@ -44,7 +44,9 @@ Controls:
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields
 - **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **Esc** = quit
 
-PhonyScreen opens its own window and shows connection progress there; no console window stays open. If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`.
+PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
+
+If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`. Each session starts with a `==== PhonyScreen` line.
 
 ## Running from source
 
@@ -63,7 +65,7 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
 - The developer disk image must be re-mounted after every phone restart (PhonyScreen does this automatically).
 - Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, use the rotate button.
-- To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly the phone can stay muted; press a volume button on the phone to bring the sound back.
+- To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
 - The shared clipboard handles text only, not images or files.
 - Typing non-ASCII characters (for example ç, ş, ğ) isn't supported yet.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.

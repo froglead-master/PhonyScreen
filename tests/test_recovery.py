@@ -1,0 +1,541 @@
+"""Connection recovery: noticing a dead tunnel (LeanMirror._health_loop), reconnecting
+(run_backend), clearing stale media sessions, the window while reconnecting, taking over an
+earlier instance, the tunnel helpers' output, and the log file."""
+
+import asyncio
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+
+import pygame  # noqa: E402
+
+from phonyscreen import config, instances, launcher, logsetup, viewer  # noqa: E402
+from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError  # noqa: E402
+
+
+# -- noticing a dead connection ------------------------------------------------------------------
+def bare_mirror(**attrs):
+    """A LeanMirror with only what the health loop uses (no phone, no pymobiledevice3 setup)."""
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    m.lost = None
+    m.link_check = None
+    m.backlight = "activeOn"
+    m._suspect_t = 0.0
+    m._link_errors_logged = 0.0
+    m.last_feed_t = time.perf_counter()
+    m.status = ""
+    m.stop_event = None
+    m.__dict__.update(attrs)
+    return m
+
+
+@pytest.fixture
+def fast_probes(monkeypatch):
+    monkeypatch.setattr(viewer, "STALL_SECONDS", 0.3)
+    monkeypatch.setattr(viewer, "PROBE_SUSPECT", 0.2)
+    monkeypatch.setattr(viewer, "PROBE_QUIET", 0.5)
+    monkeypatch.setattr(viewer, "LINK_CHECK_INTERVAL", 0.1)
+
+
+async def run_health(m, seconds):
+    m.stop_event = asyncio.Event()
+    try:
+        await asyncio.wait_for(m._health_loop(), seconds)
+    except asyncio.TimeoutError:
+        pass
+
+
+def test_dead_tunnel_reported_by_the_tunnel(fast_probes):
+    m = bare_mirror(link_check=lambda: "the tunnel helper exited (code 1)", last_feed_t=time.perf_counter() + 60)
+
+    async def probe():
+        raise AssertionError("no probe needed")
+
+    m._probe = probe
+    asyncio.run(run_health(m, 5))
+    assert m.lost == "the tunnel helper exited (code 1)"
+    assert m.stop_event.is_set()
+
+
+def test_no_video_and_no_answer_means_lost(fast_probes):
+    calls = []
+
+    async def probe():
+        calls.append(time.perf_counter())
+        return "no answer within 5 s"
+
+    m = bare_mirror(last_feed_t=time.perf_counter() - 1.0)  # video stalled
+    m._probe = probe
+    asyncio.run(run_health(m, 5))
+    assert len(calls) == viewer.PROBE_FAILS
+    assert m.lost and "stopped answering" in m.lost
+
+
+def test_a_phone_that_answers_is_not_lost(fast_probes):
+    calls = []
+
+    async def probe():
+        calls.append(1)
+        return None
+
+    m = bare_mirror(last_feed_t=time.perf_counter() - 1.0)
+    m._probe = probe
+    asyncio.run(run_health(m, 1.5))
+    assert calls and m.lost is None
+
+
+def test_video_flowing_means_no_probes(fast_probes):
+    async def probe():
+        raise AssertionError("no probe while video flows")
+
+    m = bare_mirror()
+    m._probe = probe
+
+    async def main():
+        async def feed():
+            while True:
+                m.last_feed_t = time.perf_counter()
+                await asyncio.sleep(0.05)
+
+        t = asyncio.create_task(feed())
+        await run_health(m, 1.2)
+        t.cancel()
+
+    asyncio.run(main())
+    assert m.lost is None
+
+
+def test_connection_errors_trigger_a_probe(fast_probes):
+    calls = []
+
+    async def probe():
+        calls.append(1)
+        return "OSError: [WinError 121] The semaphore timeout period has expired"
+
+    m = bare_mirror()  # video flowing: only the error makes it look
+    m._probe = probe
+
+    async def main():
+        async def feed():
+            while True:
+                m.last_feed_t = time.perf_counter()
+                await asyncio.sleep(0.05)
+
+        t = asyncio.create_task(feed())
+        m.note_link_error("touch", OSError(121, "The semaphore timeout period has expired"))
+        await run_health(m, 3)
+        t.cancel()
+
+    asyncio.run(main())
+    assert m.lost and len(calls) == viewer.PROBE_FAILS
+
+
+def test_closed_dial_plane_is_lost_at_once(fast_probes):
+    async def probe():
+        return "ConnectionError: userspace dial plane is closed"
+
+    m = bare_mirror(last_feed_t=time.perf_counter() - 1.0)
+    m._probe = probe
+    asyncio.run(run_health(m, 3))
+    assert m.lost and "dial plane" in m.lost
+
+
+def test_link_errors():
+    assert viewer.is_link_error(OSError(121, "The semaphore timeout period has expired"))
+    assert viewer.is_link_error(ConnectionAbortedError(1236, "aborted by the local system"))
+    assert viewer.is_link_error(ConnectionError("userspace dial plane is closed"))
+    assert viewer.is_link_error(ConnectionTerminatedError())
+    assert viewer.is_link_error(asyncio.TimeoutError())
+    assert not viewer.is_link_error(ValueError("bad report"))
+    assert not viewer.is_link_error(CoreDeviceError("refused"))
+
+
+# -- stale media sessions ---------------------------------------------------------------------------
+def test_refused_stream_clears_old_sessions_and_retries(monkeypatch):
+    m = bare_mirror(clear_stale=False, _rsd=object())
+    starts, stops = [], []
+
+    async def base_start(self):
+        starts.append(1)
+        if len(starts) == 1:
+            raise CoreDeviceError("camera or microphone in use", code=9022)
+
+    async def stop_all(rsd):
+        stops.append(rsd)
+        return {"stopped": True}
+
+    monkeypatch.setattr(viewer.vs.VncStreamServer, "_start_video", base_start)
+    monkeypatch.setattr(viewer.vs.DisplayService, "stop_all_streams", stop_all)
+    asyncio.run(m._start_video())
+    assert len(starts) == 2 and len(stops) == 1
+
+
+def test_reconnect_clears_old_sessions_first(monkeypatch):
+    m = bare_mirror(clear_stale=True, _rsd=object())
+    order = []
+
+    async def base_start(self):
+        order.append("start")
+
+    async def stop_all(rsd):
+        order.append("stop_all")
+
+    monkeypatch.setattr(viewer.vs.VncStreamServer, "_start_video", base_start)
+    monkeypatch.setattr(viewer.vs.DisplayService, "stop_all_streams", stop_all)
+    asyncio.run(m._start_video())
+    assert order == ["stop_all", "start"] and m.clear_stale is False
+
+
+# -- reconnecting ---------------------------------------------------------------------------------
+class FakeRsd:
+    def __init__(self, n):
+        self.n = n
+        self.closed = False
+
+    async def close(self):
+        self.closed = True
+
+
+class FakeLink:
+    """The launcher's Tunnels, without a phone: the first open fails, then they work."""
+
+    def __init__(self, fail_first=True):
+        self.opens = 0
+        self.closes = 0
+        self.fail_first = fail_first
+
+    def open(self, set_status):
+        self.opens += 1
+        set_status(f"opening {self.opens}")
+        if self.fail_first and self.opens == 1:
+            raise RuntimeError("no tunnel after 60 s")
+        return ("fd00::1", 1000 + self.opens)
+
+    def close(self):
+        self.closes += 1
+
+    def check(self):
+        return None
+
+
+def test_backend_reconnects_after_a_lost_connection(monkeypatch):
+    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(config, "load_config", lambda: {"settings": {"sound": True, "mute_phone": True}})
+    rsds = []
+
+    class Rsd(FakeRsd):
+        def __init__(self, addr):
+            super().__init__(addr)
+            rsds.append(self)
+
+        async def connect(self):
+            pass
+
+    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    mirrors = []
+    box = {"status": "", "target_h": 900}
+
+    class FakeMirror:
+        def __init__(self, rsd, target_h):
+            self.rsd, self.target_h = rsd, target_h
+            self.lost = None
+            self._phone_muted = False
+            self.link_check = None
+            self.clear_stale = None
+            mirrors.append(self)
+
+        async def run(self):
+            if len(mirrors) == 1:  # the first connection: muted the phone, then the tunnel died
+                assert box["mirror"] is self and "error" not in box
+                self._phone_muted = True
+                await asyncio.sleep(0.05)
+                self.lost = "the phone stopped answering (no answer within 5 s)"
+                return
+            assert self._phone_muted is True  # carried over: Mute is a toggle on the phone
+            assert self.clear_stale is True
+            box["quit"] = True  # the user closes the window
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    link = FakeLink()
+    seen = []
+    orig_set = box.__setitem__
+
+    class Box(dict):
+        def __setitem__(self, k, v):
+            if k in ("status", "reconnecting", "error"):
+                seen.append((k, str(v)))
+            orig_set(k, v)
+            super().__setitem__(k, v)
+
+    box = Box(box)
+    t = threading.Thread(target=viewer.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive()
+    assert link.opens == 3  # failed, worked, worked again after the loss
+    assert link.closes >= 2  # after the failed open and after the loss: a fresh tunnel each time
+    assert len(mirrors) == 2 and mirrors[1].clear_stale is True
+    assert all(r.closed for r in rsds)
+    assert ("reconnecting", "the phone stopped answering (no answer within 5 s)") in seen
+    assert any(k == "error" for k, _ in seen)
+    assert any(k == "status" and v.startswith("Couldn't connect: no tunnel after 60 s. Trying again") for k, v in seen)
+    assert "reconnecting" not in box and "error" not in box
+
+
+def test_backend_stops_when_the_window_closes(monkeypatch):
+    class Rsd(FakeRsd):
+        async def connect(self):
+            pass
+
+    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    monkeypatch.setattr(config, "load_config", lambda: {})
+    runs = []
+
+    class FakeMirror:
+        def __init__(self, rsd, target_h):
+            self.lost = None
+            self._phone_muted = False
+
+        async def run(self):
+            runs.append(1)  # stopped by the window: not lost
+
+    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    box = {}
+    link = FakeLink(fail_first=False)
+    viewer.run_backend(box, 900, threading.Event(), None, link)
+    assert runs == [1] and link.opens == 1
+
+
+# -- the window while reconnecting -------------------------------------------------------------------
+class WindowMirror:
+    W, H, PAD_W = 420, 912, 448
+
+    def __init__(self, shade):
+        self.posted = []
+        self.phone_clip = self.phone_image = None
+        self.status = ""
+        self.backlight = "activeOn"
+        self.stats = viewer.Stats()
+        self.slot_lock = threading.Lock()
+        self.newframe_pending = threading.Event()
+        self.display_map = None
+        self._rotation = 0
+        self._display_size = (1206, 2622)
+        self.target_height = self.H
+        self.slot = (bytes([shade]) * (self.PAD_W * self.H * 3), self.PAD_W, self.H, self.W, self.H,
+                     time.perf_counter(), 1)
+
+    @property
+    def last_feed_t(self):
+        return time.perf_counter()
+
+    def post_input(self, *event):
+        self.posted.append(event)
+
+    def request_stop(self):
+        pass
+
+    def request_restart(self, *a, **k):
+        pass
+
+
+def test_window_shows_reconnecting_and_maps_the_new_connection(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "load_config", lambda: {})
+    monkeypatch.setattr(config, "update_config", lambda **kw: None)
+    monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
+    first, second = WindowMirror(90), WindowMirror(120)
+    drawn = []
+    real_draw = viewer.draw_reconnecting
+
+    def spy(*a, **k):
+        drawn.append(a[4])
+        return real_draw(*a, **k)
+
+    monkeypatch.setattr(viewer, "draw_reconnecting", spy)
+    errors = []
+
+    def fake_backend(box, target_h, ready, rsd_addr, prepare):
+        def nudge():
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+
+        try:
+            box["mirror"] = first
+            ready.set()
+            nudge()
+            for _ in range(200):
+                if first.display_map is not None:
+                    break
+                time.sleep(0.02)
+            assert first.display_map is not None
+            box["reconnecting"] = "the phone stopped answering"
+            box["mirror"] = None
+            box["status"] = "Opening a Wi-Fi tunnel to 192.168.50.115..."
+            nudge()
+            time.sleep(0.4)
+            box.pop("reconnecting")
+            box["mirror"] = second  # same picture size: the window must still map touches for it
+            nudge()
+            for _ in range(200):
+                if second.display_map is not None:
+                    break
+                time.sleep(0.02)
+            assert second.display_map == (WindowMirror.W, WindowMirror.H, 0)
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+        finally:
+            pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+    monkeypatch.setattr(viewer, "run_backend", fake_backend)
+    assert viewer.main([]) == 0
+    assert not errors
+    assert drawn and drawn[0] == "Opening a Wi-Fi tunnel to 192.168.50.115..."
+
+
+# -- an earlier instance, leftover tunnels ------------------------------------------------------------
+ROOT = r"C:\FrogleadApps\PhonyScreen"
+PY = ROOT + r"\.venv\Scripts\python.exe"
+
+
+def proc(pid, ppid, cmd, name="python.exe"):
+    return {"pid": pid, "ppid": ppid, "name": name, "cmd": cmd}
+
+
+def test_classify_finds_earlier_viewers_and_orphaned_helpers():
+    procs = [
+        proc(10, 1, f'"{PY}" phonyscreen.py -v'),  # the earlier instance's venv launcher...
+        proc(11, 10, f'"{PY}" phonyscreen.py -v'),  # ...and the instance itself
+        proc(12, 11, f'"{PY}" -m pymobiledevice3 remote tunneld --no-wifi --no-mobdev2'),  # its tunnel
+        proc(20, 999, f'"{PY}" -m pymobiledevice3 lockdown start-tunnel --mobdev2-host 192.168.50.115'),  # orphan
+        proc(30, 31, f'"{PY}" -m pymobiledevice3 remote tunneld'),  # started by hand from a shell that runs
+        proc(31, 1, "powershell.exe", name="powershell.exe"),
+        proc(40, 1, f'"{PY}" phonyscreen.py setup'),  # setup: not a viewer
+        proc(41, 1, f'"{PY}" phonyscreen.py devdrive x.py --userspace'),
+        proc(50, 1, r'"C:\other\python.exe" -m pymobiledevice3 lockdown start-tunnel'),  # not ours
+        proc(60, 61, f'"{PY}" phonyscreen.py'),  # this process (60), its launcher (61) and the non-elevated copy
+        proc(61, 62, f'"{PY}" phonyscreen.py'),
+        proc(62, 1, f'"{PY}" phonyscreen.py'),
+        proc(63, 60, f'"{PY}" -m pymobiledevice3 remote tunneld'),  # our own helper
+    ]
+    live = {p["pid"] for p in procs} | {1}
+    viewers, helpers = instances.classify(procs, 60, live, (ROOT,))
+    assert sorted(p["pid"] for p in viewers) == [10, 11]
+    assert sorted(p["pid"] for p in helpers) == [12, 20]
+
+
+def test_classify_frozen_exe():
+    exe = r"C:\Users\x\Downloads\PhonyScreen\PhonyScreen.exe"
+    procs = [
+        proc(10, 1, f'"{exe}"', name="PhonyScreen.exe"),
+        proc(11, 10, f'"{exe}" pmd3 lockdown start-tunnel --mobdev2-host 1.2.3.4 --script-mode', name="PhonyScreen.exe"),
+        proc(20, 1, f'"{exe}" selftest', name="PhonyScreen.exe"),
+        proc(30, 1, f'"{exe}"', name="PhonyScreen.exe"),
+    ]
+    viewers, helpers = instances.classify(procs, 30, {1, 10, 11, 20, 30}, (exe,))
+    assert [p["pid"] for p in viewers] == [10] and [p["pid"] for p in helpers] == [11]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows processes")
+def test_end_process_and_job_object():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert instances.end_process(sleeper.pid) == "ended"
+        assert sleeper.wait(5) is not None
+    finally:
+        sleeper.kill()
+    job = instances.KillOnCloseJob()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert job.add(child)
+    finally:
+        child.kill()
+
+
+# -- tunnel helpers -----------------------------------------------------------------------------------
+def test_helper_output_is_read_so_it_cannot_block(caplog):
+    """The Wi-Fi tunnel's stderr used to be piped and never read: once the pipe filled (a few KB of
+    log lines), the helper blocked and the tunnel froze."""
+    code = "import sys\nfor i in range(4000): print('line %d ' % i + 'x' * 100, file=sys.stderr)\nprint('fd00::1 58783')"
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    import collections
+    import queue
+
+    lines: queue.Queue = queue.Queue()
+    tail = collections.deque(maxlen=5)
+    with caplog.at_level(logging.INFO, logger="phonyscreen.tunnel"):
+        launcher._pump_output(p, p.stdout, "wifi-tunnel", lines=lines)
+        t = launcher._pump_output(p, p.stderr, "wifi-tunnel", tail=tail)
+        assert p.wait(20) == 0  # 400 KB of stderr: would hang without the reader
+        assert lines.get(timeout=5) == "fd00::1 58783"
+        t.join(5)
+    assert tail[-1].startswith("line 3999")
+    assert sum("wifi-tunnel" in r.message for r in caplog.records) >= 4000
+
+
+def test_tunnels_check(monkeypatch):
+    t = launcher.Tunnels.__new__(launcher.Tunnels)
+    t.procs, t.mode, t._tunneld_misses = [], "usb", 0
+
+    class P:
+        returncode = 3
+
+        def poll(self):
+            return 3
+
+    has = {"v": True}
+    monkeypatch.setattr(launcher, "tunneld_has_device", lambda: has["v"])
+    assert t.check() is None
+    has["v"] = False
+    assert t.check() is None  # one miss is a blip
+    assert t.check() == "the tunnel service lost the iPhone"
+    t.mode = "wifi"
+    t.procs = [P()]
+    assert t.check() == "the tunnel helper exited (code 3)"
+
+
+# -- the log -----------------------------------------------------------------------------------------
+def test_log_keeps_writing_when_rollover_fails(tmp_path, monkeypatch):
+    path = tmp_path / "phonyscreen.log"
+    h = logsetup.SharedRotatingFileHandler(path, maxBytes=200, backupCount=1, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(message)s"))
+
+    def busy(*a, **k):
+        raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+
+    monkeypatch.setattr(os, "rename", busy)
+    monkeypatch.setattr(os, "replace", busy, raising=False)
+    log = logging.getLogger("test.rollover")
+    log.propagate = False
+    log.addHandler(h)
+    try:
+        for i in range(20):
+            log.warning("record %02d %s", i, "x" * 40)
+    finally:
+        log.removeHandler(h)
+        h.close()
+    text = path.read_text(encoding="utf-8")
+    assert "record 00" in text and "record 19" in text  # nothing lost
+
+
+def test_redirected_log_path(monkeypatch, tmp_path):
+    p = tmp_path / "Roaming" / "PhonyScreen" / "phonyscreen.log"
+    real = tmp_path / "Local" / "Packages" / "Claude_x" / "LocalCache" / "Roaming" / "PhonyScreen" / "phonyscreen.log"
+    monkeypatch.setattr(type(p), "resolve", lambda self, strict=False: real if self == p else self)
+    if sys.platform == "win32":
+        assert logsetup.redirected_to(p) == real
+    q = tmp_path / "plain.log"
+    assert logsetup.redirected_to(q) is None
+
+
+@pytest.fixture(autouse=True)
+def _quit_pygame():
+    yield
+    pygame.quit()

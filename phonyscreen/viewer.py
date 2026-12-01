@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 import av
 import pygame
 
+from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError
 from pymobiledevice3.remote.core_device import hid_service as hs
 from pymobiledevice3.remote.core_device import vnc_server as vs
 from pymobiledevice3.remote.core_device.hevc_rps import parse_sps, remove_emulation_prevention
@@ -46,7 +47,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import appicon, phoneclip, style
+from phonyscreen import appicon, logsetup, phoneclip, style
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -64,6 +65,14 @@ HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
 KEYFRAME_WAIT = 1.0  # after a decode problem, wait this long for a keyframe before restarting
+# Connection health (see LeanMirror._health_loop): a dead tunnel looks like a long stream pause, so
+# the phone is asked something small when there are signs of trouble.
+PROBE_TIMEOUT = 5.0  # the phone must answer a display-info request within this
+PROBE_FAILS = 2  # this many unanswered requests in a row (3 while the phone sleeps) -> connection lost
+PROBE_QUIET = 15.0  # no video and nothing else wrong: ask this often (seconds)
+PROBE_SUSPECT = 2.0  # after a connection error (a failed touch, stream restart...): ask this soon
+LINK_CHECK_INTERVAL = 2.0  # how often the tunnel itself is asked whether it's still up
+RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # between reconnect attempts that fail
 NEWFRAME = pygame.USEREVENT + 1
 DEV: dict[str, Any] = {}  # live state for the developer test driver (phonyscreen/devdrive.py)
 
@@ -106,6 +115,28 @@ def no_delay(service: Any) -> None:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             service._phonyscreen_nodelay = sock
             logger.debug("TCP_NODELAY on %s", type(service).__name__)
+
+
+def is_link_error(e: BaseException) -> bool:
+    """An error that says the connection to the phone may be gone (not a refused request):
+    WinError 121 (connect timed out), 1236 (aborted locally), "userspace dial plane is closed",
+    a connection the phone or the tunnel ended, a timeout."""
+    return isinstance(e, (OSError, ConnectionTerminatedError, asyncio.TimeoutError, EOFError))
+
+
+def connect_problem(e: BaseException) -> str:
+    """A connect failure in words for the window."""
+    name = type(e).__name__
+    if name in ("NoDeviceConnectedError", "DeviceNotFoundError"):
+        return "the iPhone isn't on USB right now"
+    if isinstance(e, asyncio.TimeoutError) or getattr(e, "winerror", None) == 121:
+        return "the iPhone didn't answer"
+    return str(e) or name
+
+
+def describe(e: BaseException) -> str:
+    text = str(e).strip()
+    return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 
 def userspace_no_delay() -> None:
@@ -284,6 +315,13 @@ class LeanMirror(vs.VncStreamServer):
         # can return stale contents.
         self._clip_known: Optional[str] = None
         self._clip_restore_task: Optional[asyncio.Task[None]] = None
+        # Connection health. ``lost`` is set (and run() returns) once the tunnel or the phone stops
+        # answering; the backend then builds a new tunnel and a new LeanMirror.
+        self.lost: Optional[str] = None
+        self.link_check: Optional[Callable[[], Optional[str]]] = None  # tunnel dead? (blocking; a thread runs it)
+        self.clear_stale = False  # stop the phone's leftover media sessions before starting (reconnects)
+        self._suspect_t = 0.0  # last connection error seen anywhere
+        self._link_errors_logged = 0.0  # rate limit for one-line error reports
 
     # -- decode side ---------------------------------------------------------
     def plan_scale(self, w: int, h: int) -> tuple[int, int, int, int]:
@@ -407,8 +445,11 @@ class LeanMirror(vs.VncStreamServer):
                     await self._send_hid_button(page, code, down=True)
                     await asyncio.sleep(0.05)
                     await self._send_hid_button(page, code, down=False)
-            except Exception:
-                logger.exception("input event failed: %r", ev[0])
+            except Exception as e:
+                if is_link_error(e):
+                    self.note_link_error(f"input {ev[0]}", e)
+                else:
+                    logger.exception("input event failed: %r", ev[0])
 
     async def _handle_pointer(self, client: Any, button_mask: int, x: int, y: int) -> None:
         if lab.REC is not None:
@@ -426,8 +467,14 @@ class LeanMirror(vs.VncStreamServer):
     async def _send_touch_safe(self, contacts: list) -> None:
         try:
             await self._send_touch(contacts)
-        except Exception:
-            logger.exception("touch report failed")
+        except Exception as e:
+            if is_link_error(e):
+                self.note_link_error("touch", e)
+                if self._uhs is not None:  # a broken HID connection: connect again on the next touch
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(self._stop_hid(), 2.0)
+            else:
+                logger.exception("touch report failed")
 
     def _to_unit(self, x: float, y: float) -> tuple[float, float]:
         return vs.framebuffer_to_display(x, y, max(2, self._fb_width), max(2, self._fb_height), self._fb_rotation)
@@ -693,6 +740,111 @@ class LeanMirror(vs.VncStreamServer):
 
         self._warm_task = asyncio.ensure_future(warm())
 
+    # -- connection health -------------------------------------------------------
+    def note_link_error(self, where: str, e: BaseException) -> None:
+        """A request failed in a way that may mean the connection is gone: check it soon. One line
+        per error (at most every 2 s), not a traceback per touch."""
+        now = time.perf_counter()
+        self._suspect_t = now
+        if now - self._link_errors_logged >= 2.0:
+            self._link_errors_logged = now
+            logger.warning("connection problem (%s): %s", where, describe(e))
+
+    async def _probe(self) -> Optional[str]:
+        """Ask the phone something small over a new connection; None if it answered, else why not."""
+
+        async def ask() -> None:
+            async with vs.DeviceInfoService(self._rsd) as info:
+                await info.get_display_info()
+
+        try:
+            await asyncio.wait_for(ask(), PROBE_TIMEOUT)
+            return None
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            return f"no answer within {PROBE_TIMEOUT:.0f} s"
+        except Exception as e:
+            return describe(e)
+
+    def _lose(self, reason: str) -> None:
+        if self.lost is None:
+            self.lost = reason
+            logger.warning("connection to the phone lost: %s", reason)
+            self.status = "Connection lost"
+            if self.stop_event is not None:
+                self.stop_event.set()
+
+    async def _health_loop(self) -> None:
+        """Notice a dead tunnel or connection, which otherwise looks like a long stream pause (the
+        watchdog then retries forever on the same dead tunnel, as on 2026-12-01: WinError 121 on every
+        connect). Signs: the tunnel itself says so (``link_check``: helper process exited, in-process
+        tunnel torn down), connection errors from touches / buttons / stream restarts, or no video.
+        Then the phone is asked for its display info; PROBE_FAILS unanswered requests in a row mean
+        the connection is lost and run() returns so the backend can rebuild everything."""
+        fails = 0
+        last_probe, last_check = 0.0, time.perf_counter()
+        while self.lost is None:
+            await asyncio.sleep(0.5)
+            now = time.perf_counter()
+            if self.link_check is not None and now - last_check >= LINK_CHECK_INTERVAL:
+                last_check = now
+                try:
+                    reason = await asyncio.to_thread(self.link_check)
+                except Exception as e:
+                    reason = None
+                    logger.debug("link check failed: %s", describe(e))
+                if reason:
+                    self._lose(reason)
+                    return
+            asleep = self.backlight is not None and not self.backlight.startswith("active")
+            suspect = self._suspect_t > last_probe
+            quiet = now - self.last_feed_t > STALL_SECONDS
+            if fails:
+                due = last_probe + PROBE_SUSPECT
+            elif suspect:  # let a burst of errors settle a moment; no more than one probe per PROBE_SUSPECT
+                due = max(self._suspect_t + 0.5, last_probe + PROBE_SUSPECT)
+            elif quiet:  # once as soon as the video stalls, then now and then
+                first = self.last_feed_t + STALL_SECONDS
+                due = first if last_probe < first else last_probe + PROBE_QUIET * (2 if asleep else 1)
+            else:
+                continue
+            if now < due:
+                continue
+            last_probe = time.perf_counter()
+            why = await self._probe()
+            if why is None:
+                if fails:
+                    logger.info("the phone answers again")
+                fails = 0
+                continue
+            fails += 1
+            needed = PROBE_FAILS + (1 if asleep else 0)
+            logger.warning("the phone didn't answer (%d/%d): %s", fails, needed, why)
+            if fails >= needed or "dial plane is closed" in why:
+                self._lose(f"the phone stopped answering ({why})")
+                return
+
+    async def _start_video(self) -> None:
+        """Stale media sessions on the phone (left by a connection that died) can make it refuse a new
+        stream; "camera or microphone in use" is what it then says. Stop every session and try once more."""
+        if self.clear_stale:
+            self.clear_stale = False
+            await self._clear_stale_streams()
+        try:
+            await super()._start_video()
+        except CoreDeviceError as e:
+            logger.warning("the phone refused the video stream (%s); stopping its old sessions and retrying", describe(e))
+            await self._clear_stale_streams()
+            await super()._start_video()
+
+    async def _clear_stale_streams(self) -> None:
+        try:
+            await asyncio.wait_for(vs.DisplayService.stop_all_streams(self._rsd), timeout=6.0)
+            logger.info("stopped the phone's old media sessions")
+        except Exception as e:
+            logger.info("couldn't stop the phone's old media sessions: %s", describe(e))
+
     # -- stream watchdog -----------------------------------------------------
     async def _restart_stream(self, why: str) -> None:
         logger.info("restarting stream: %s", why)
@@ -702,7 +854,9 @@ class LeanMirror(vs.VncStreamServer):
             self.stats.restarts += 1
             self._warm_hid()
         except Exception as e:
-            logger.warning("stream restart failed: %s", e)
+            logger.warning("stream restart failed: %s", describe(e))
+            if is_link_error(e):
+                self.note_link_error("stream restart", e)
         self.dirty_since = 0.0
 
     async def _watchdog(self) -> None:
@@ -746,60 +900,77 @@ class LeanMirror(vs.VncStreamServer):
         self._loop = asyncio.get_running_loop()
         self.input_evt = asyncio.Event()
         self.stop_event = asyncio.Event()
+        tasks: list[asyncio.Task[Any]] = []
         try:
-            async with vs.DeviceInfoService(self._rsd) as info:
-                display = vs.select_display(await info.get_display_info(), None)
-            self._apply_display(display)
-        except Exception:
-            logger.warning("couldn't query displays; using display %d", self._display_id)
-        await self._start_video()
-        self._clients.add(self.client)
-        self._warm_hid()
-        if self.sound_wanted:
             try:
-                await self._start_lean_audio()
-            except Exception as e:  # sound is a nice-to-have; never block mirroring on it
-                logger.warning("phone audio unavailable: %s", e)
-        self._clip_pull_evt = asyncio.Event()
-        self._audio_tasks.append(asyncio.create_task(self._clip_pull_loop()))
-        if self.sound_wanted and self.player is not None:
-            with contextlib.suppress(Exception):
-                await self._sync_phone_mute()
-        if self._clipboard_monitor is not None:
-            try:
-                await self._clipboard_monitor.start()
-            except Exception as e:  # clipboard sync is a nice-to-have; never block mirroring on it
-                logger.warning("clipboard sync unavailable: %s", e)
-                self._clipboard_monitor = None
-        # Note: the base class's _decoder_refresh_loop is deliberately NOT started --
-        # its periodic "refresh" pauses decoding and waits for a keyframe the phone
-        # rarely sends (that was the 7-second freeze).
-        self.pump = tc.TouchPump(self._send_touch_safe, self._to_unit, on_sent=self._lab_touch_sent)
-        tasks = [
-            asyncio.create_task(self._display_monitor_loop()),
-            asyncio.create_task(self._input_worker()),
-            asyncio.create_task(self._watchdog()),
-            asyncio.create_task(self.pump.run()),
-        ]
-        try:
+                async with vs.DeviceInfoService(self._rsd) as info:
+                    display = vs.select_display(await asyncio.wait_for(info.get_display_info(), 10.0), None)
+                self._apply_display(display)
+            except Exception as e:
+                logger.warning("couldn't query displays (%s); using display %d", describe(e), self._display_id)
+            await self._start_video()
+            self._clients.add(self.client)
+            self._warm_hid()
+            if self.sound_wanted:
+                try:
+                    await self._start_lean_audio()
+                except Exception as e:  # sound is a nice-to-have; never block mirroring on it
+                    logger.warning("phone audio unavailable: %s", describe(e))
+            self._clip_pull_evt = asyncio.Event()
+            self._audio_tasks.append(asyncio.create_task(self._clip_pull_loop()))
+            if self.sound_wanted and self.player is not None:
+                with contextlib.suppress(Exception):
+                    await self._sync_phone_mute()
+            if self._clipboard_monitor is not None:
+                try:
+                    await self._clipboard_monitor.start()
+                except Exception as e:  # clipboard sync is a nice-to-have; never block mirroring on it
+                    logger.warning("clipboard sync unavailable: %s", describe(e))
+                    self._clipboard_monitor = None
+            # Note: the base class's _decoder_refresh_loop is deliberately NOT started --
+            # its periodic "refresh" pauses decoding and waits for a keyframe the phone
+            # rarely sends (that was the 7-second freeze).
+            self.pump = tc.TouchPump(self._send_touch_safe, self._to_unit, on_sent=self._lab_touch_sent)
+            tasks = [
+                asyncio.create_task(self._display_monitor_loop()),
+                asyncio.create_task(self._input_worker()),
+                asyncio.create_task(self._watchdog()),
+                asyncio.create_task(self.pump.run()),
+                asyncio.create_task(self._health_loop()),
+            ]
             await self.stop_event.wait()
+        except Exception as e:
+            if self.lost is None:  # e.g. the video stream wouldn't start: let the backend try again
+                self.lost = f"couldn't start: {describe(e)}"
+            raise
         finally:
             for t in tasks:
                 t.cancel()
             for t in tasks:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await t
-            if self._clipboard_monitor is not None:
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(self._clipboard_monitor.stop(), timeout=3.0)
-            if self._phone_muted:  # give the phone its sound back
-                self.mute_phone_wanted = False
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(self._sync_phone_mute(), 2.0)
-            await self._stop_lean_audio()
-            await self._stop_hid()
+            await self._teardown()
+
+    async def _teardown(self) -> None:
+        """Release everything. After a lost connection nothing is asked of the phone (each request
+        would only wait for its timeout): the phone stays muted (the next connection knows,
+        ``_phone_muted`` is carried over) and its media sessions are stopped by the next connection."""
+        lost = self.lost is not None
+        if self._clipboard_monitor is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self._clipboard_monitor.stop(), timeout=1.0 if lost else 3.0)
+        if self._phone_muted and not lost:  # give the phone its sound back
+            self.mute_phone_wanted = False
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self._sync_phone_mute(), 2.0)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self._stop_lean_audio(), 3.0)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self._stop_hid(), 2.0)
+        with contextlib.suppress(Exception):
             async with self._video_lock:
-                await self._stop_video()
+                await asyncio.wait_for(self._stop_video(), 3.0)
+        if not lost:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(vs.DisplayService.stop_all_streams(self._rsd), timeout=6.0)
 
@@ -813,55 +984,130 @@ def run_backend(
     target_height: int,
     ready: threading.Event,
     rsd_addr: Optional[tuple[str, int]],
-    prepare: Optional[Callable[[Callable[[str], None]], Optional[tuple[str, int]]]] = None,
+    prepare: Any = None,
 ) -> None:
+    """Connect, mirror, and when the connection is lost, connect again (until the window closes).
+
+    ``prepare`` (from the launcher) sets up the tunnel: either a callable ``prepare(set_status)``
+    returning an ``(host, port)`` address or None (tunneld), or an object with ``open(set_status)``
+    (the same), ``close()`` (stop the tunnel helpers) and ``check()`` (why the tunnel is dead, or
+    None). The window reads ``box``: "mirror" (None while reconnecting), "status", "error" (the
+    last connect failure), "reconnecting" (why the connection was lost), and sets "quit"."""
+
     def set_status(text: str) -> None:
         box["status"] = text
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
 
-    async def main() -> None:
+    link = prepare if hasattr(prepare, "open") else None
+
+    async def connect() -> tuple[Any, Callable[[], Any], Optional[Callable[[], Optional[str]]]]:
+        """A connected RSD, how to close it, and a tunnel liveness check."""
         addr = rsd_addr
-        if prepare is not None:
-            # Launcher work (mount, tunnel) runs here so its progress shows in the window.
+        if link is not None:  # launcher work (mount, tunnel) runs here so its progress shows in the window
+            addr = await asyncio.to_thread(link.open, set_status) or addr
+        elif prepare is not None:
             addr = await asyncio.to_thread(prepare, set_status) or addr
         set_status("Starting video...")
-        tunnel = None
+        check = getattr(link, "check", None)
         if addr is None and box.get("userspace"):
             # No admin rights needed: pymobiledevice3's in-process tunnel (a Python TCP/IP stack).
             from pymobiledevice3.remote.rsd_tunnel import PreferredRsdTunnel
 
             userspace_no_delay()
             tunnel = PreferredRsdTunnel()
-            rsd = await tunnel.aopen()
-        elif addr is not None:
+            rsd = await asyncio.wait_for(tunnel.aopen(), 60.0)
+            DEV["tunnel"] = tunnel  # the test driver breaks it on purpose (recovery tests)
+
+            def userspace_check() -> Optional[str]:
+                # The tunnel tears itself down when its transport dies (cable out, usbmuxd closed it,
+                # the phone dropped it); every later connection then fails with "dial plane is closed".
+                handle = getattr(tunnel, "_handle", None)
+                return "the in-process tunnel closed" if handle is not None and handle.rsd is None else None
+
+            return rsd, tunnel.aclose, userspace_check
+        if addr is not None:
             # A tunnel started by hand, e.g. `lockdown start-tunnel --mobdev2-host <phone IP>` (Wi-Fi).
             rsd = RemoteServiceDiscoveryService(addr)
-            await rsd.connect()
-        else:
-            rsds = await get_tunneld_devices()
-            if not rsds:
-                raise RuntimeError(
-                    "tunneld has no device. Is `pymobiledevice3 remote tunneld` running and the iPhone reachable?"
-                )
-            rsd = rsds[0]
-            for extra in rsds[1:]:
-                with contextlib.suppress(Exception):
-                    await extra.close()
-        mirror = LeanMirror(rsd, target_height)
-        with contextlib.suppress(Exception):
-            from phonyscreen.config import load_config
-
-            saved = load_config().get("settings") or {}
-            mirror.sound_wanted = bool(saved.get("sound", True))
-            mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
-        box["mirror"] = mirror
-        ready.set()
-        try:
-            await mirror.run()
-        finally:
+            await asyncio.wait_for(rsd.connect(), 30.0)
+            return rsd, rsd.close, check
+        rsds = await get_tunneld_devices()
+        if not rsds:
+            raise RuntimeError(
+                "tunneld has no device. Is `pymobiledevice3 remote tunneld` running and the iPhone reachable?"
+            )
+        for extra in rsds[1:]:
             with contextlib.suppress(Exception):
-                await (tunnel.aclose() if tunnel is not None else rsd.close())
+                await extra.close()
+        return rsds[0], rsds[0].close, check
+
+    async def release() -> None:
+        if link is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(link.close)
+
+    async def pause(seconds: float) -> None:
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end and not box.get("quit"):
+            await asyncio.sleep(0.2)
+
+    async def main() -> None:
+        asyncio.get_running_loop().set_exception_handler(logsetup.asyncio_exception_handler)
+        failures = 0  # connect attempts in a row that failed
+        muted = False  # the phone's speaker is muted by us (carried across connections: Mute is a toggle)
+        lost: Optional[str] = None  # why the last connection ended
+        while not box.get("quit"):
+            try:
+                rsd, close, check = await connect()
+            except Exception as e:
+                if box.get("quit"):
+                    return
+                failures += 1
+                delay = RECONNECT_DELAYS[min(failures, len(RECONNECT_DELAYS)) - 1]
+                logger.warning("connect attempt %d failed: %s", failures, describe(e),
+                               exc_info=not isinstance(e, (RuntimeError, OSError, asyncio.TimeoutError)))
+                box["error"] = e
+                set_status(f"Couldn't connect: {connect_problem(e)}. Trying again in {delay:.0f} s...")
+                await release()
+                await pause(delay)
+                continue
+            failures = 0
+            box.pop("error", None)
+            mirror = LeanMirror(rsd, int(box.get("target_h") or target_height))
+            with contextlib.suppress(Exception):
+                from phonyscreen.config import load_config
+
+                saved = load_config().get("settings") or {}
+                mirror.sound_wanted = bool(saved.get("sound", True))
+                mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
+            mirror._phone_muted = muted
+            mirror.link_check = check
+            mirror.clear_stale = lost is not None  # the dead connection's media sessions may linger on the phone
+            if lost is not None:
+                logger.info("reconnected")
+            box["mirror"] = mirror
+            box.pop("reconnecting", None)
+            ready.set()
+            try:
+                await mirror.run()
+            except Exception as e:
+                logger.warning("mirroring stopped: %s", describe(e), exc_info=not is_link_error(e))
+                if mirror.lost is None:
+                    mirror.lost = describe(e)
+            finally:
+                muted = mirror._phone_muted
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(close(), 5.0)
+            if mirror.lost is None or box.get("quit"):
+                return  # the window closed
+            lost = mirror.lost
+            if muted:
+                logger.info("the iPhone speaker stays muted until the connection is back (Mute is a toggle)")
+            box["reconnecting"] = lost
+            box["mirror"] = None
+            set_status("Reconnecting...")
+            await release()  # a new tunnel: the old one may be what died
+            await pause(1.0)
 
     try:
         asyncio.run(main())
@@ -1597,17 +1843,35 @@ def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str) -> 
     screen.blit(cached_overlay(("locked", w, h, title), w, h, lambda s: _build_locked(s, w, h, title)), (0, y0))
 
 
-def _build_locked(s: pygame.Surface, w: int, h: int, title: str) -> None:
+def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
+    """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
+    title = "Reconnecting to your iPhone"
+    sub = status if status and status != "Reconnecting..." else "The connection was lost"
+    screen.blit(cached_overlay(("reconnecting", w, h, sub), w, h,
+                               lambda s: _build_locked(s, w, h, title, sub, icon=None)), (0, y0))
+    d = max(76, min(w, h) // 4)
+    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.TEXT), (w // 2, y0 + int(h * 0.44)))
+
+
+def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Click to wake",
+                  icon: Optional[str] = "") -> None:
     cx, cy = w // 2, int(h * 0.44)
     d = max(76, min(w, h) // 4)
     style.blit_center(s, style.circle(d, (255, 255, 255, 38)), (cx, cy))  # frosted disc
     style.blit_center(s, style.round_rect(d, d, d / 2, (255, 255, 255, 90), 1.5), (cx, cy))
-    style.blit_center(s, style.icon("phone" if title.startswith("Waiting") else "lock", int(d * 0.46), style.TEXT), (cx, cy))
+    if icon == "":
+        icon = "phone" if title.startswith("Waiting") else "lock"
+    if icon:
+        style.blit_center(s, style.icon(icon, int(d * 0.46), style.TEXT), (cx, cy))
     head = style.text(title, max(20, h // 36), style.TEXT, "semibold")
     y = cy + d // 2 + 22
     style.blit_center(s, head, (cx, y + head.get_height() // 2))
-    sub = style.text("Click to wake", text_size(h) + 1, (222, 222, 230))
-    style.blit_center(s, sub, (cx, y + head.get_height() + 6 + sub.get_height() // 2))
+    y += head.get_height() + 6
+    ts = text_size(h) + 1
+    for line in style.wrap(sub, ts, w - 56):
+        img = style.text(line, ts, (222, 222, 230))
+        style.blit_center(s, img, (cx, y + img.get_height() // 2))
+        y += img.get_height() + 2
 
 
 def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float, body: bool = True) -> None:
@@ -1659,22 +1923,7 @@ def main(
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--lab", action="store_true", help=argparse.SUPPRESS)  # gesture lab (launcher: gesturelab)
     args = parser.parse_args(argv)
-    handlers: list[logging.Handler] = [logging.StreamHandler()]
-    with contextlib.suppress(Exception):  # a log file to look at when something misbehaves
-        from logging.handlers import RotatingFileHandler
-
-        from phonyscreen.config import CONFIG_PATH
-
-        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        handlers.append(RotatingFileHandler(CONFIG_PATH.parent / "phonyscreen.log", maxBytes=2_000_000, backupCount=1, encoding="utf-8"))
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        handlers=handlers,
-    )
-    logging.getLogger("pymobiledevice3").setLevel(logging.INFO if args.verbose else logging.WARNING)
-    if args.verbose:  # keyframe requests, decoder rebuilds, RPS gaps, ingress stats
-        logging.getLogger("pymobiledevice3.remote.core_device.vnc_server").setLevel(logging.DEBUG)
+    logsetup.setup(args.verbose, role="viewer")  # usually done by the launcher already; then this only adds -v
 
     if sys.platform == "win32":  # real pixels, not Windows-scaled blur
         with contextlib.suppress(Exception):
@@ -1707,7 +1956,7 @@ def main(
     apply_window_shape(win_size[0], *placeholder, bz)
     set_always_on_top(bool(settings["on_top"]))
 
-    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace}
+    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace, "target_h": target_h}
     ready = threading.Event()
     rsd_addr = (args.rsd[0], int(args.rsd[1])) if args.rsd else None
     backend = threading.Thread(
@@ -1803,6 +2052,9 @@ def main(
                 return label
         return "panel" if panel.collidepoint(p) else None
 
+    shown_mirror: Optional[LeanMirror] = None  # the connection whose frames are on screen
+    last_slot: Optional[tuple] = None  # the last frame, shown blurred while reconnecting
+    remap = False  # a new connection: give it the picture size for touch mapping
     passcode_swipe_t = 0.0  # when we last swiped up to the passcode screen
     black_since: Optional[float] = None  # when the stream started sending only black frames
     blur_cache: dict[str, Any] = {}
@@ -1830,7 +2082,7 @@ def main(
     while running:
         busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or resize_at or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
-        busy = busy or (not got_picture and "error" not in box)  # keep the spinner turning
+        busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -2239,7 +2491,7 @@ def main(
                 geom["hwnd"] = pygame.display.get_wm_info()["window"]
         if resize_at and now >= resize_at and mirror is not None:
             resize_at = 0.0
-            mirror.target_height = target_h
+            mirror.target_height = box["target_h"] = target_h
             mirror.request_restart("resize")
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
@@ -2248,17 +2500,22 @@ def main(
         if rot != rot_shown:
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
+        reconnecting = mirror is None and "reconnecting" in box
         if idle:
             status = ""  # the locked view explains it
-        if not (redraw or status or idle != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or idle != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = idle
         if mirror is not None:
             mirror.newframe_pending.clear()
         slot = None
+        if mirror is not shown_mirror:  # connected again: a new LeanMirror, frames counted from 0
+            shown_mirror, last_seq, remap = mirror, -1, mirror is not None
         if mirror is not None:
             with mirror.slot_lock:
                 slot = mirror.slot
+        if slot is not None:
+            last_slot = slot
         if slot is not None and slot[6] != last_seq:
             last_seq = slot[6]
             if not frame_is_dark(slot[0]):
@@ -2270,7 +2527,7 @@ def main(
             with mirror.stats.lock:  # type: ignore[union-attr]
                 mirror.stats.shown.append(now)  # type: ignore[union-attr]
                 mirror.stats.pipeline_ms.append((now - slot[5]) * 1000)  # type: ignore[union-attr]
-        show = bright if (idle and bright is not None) else slot
+        show = bright if (idle and bright is not None) else (last_slot if reconnecting else slot)
         picture = None
         if show is not None:
             data, w, h, vw, vh = show[:5]
@@ -2278,8 +2535,8 @@ def main(
             if rot:
                 picture = pygame.transform.rotate(picture, -rot)  # clockwise
             new_disp = picture.get_size()
-            if new_disp != disp or rot != rot_shown:
-                disp, rot_shown = new_disp, rot
+            if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
+                disp, rot_shown, remap = new_disp, rot, False
                 signed = -90 if rot == 270 else rot
                 mirror.display_map = (disp[0], disp[1], signed)  # type: ignore[union-attr]
                 mirror._fb_width, mirror._fb_height, mirror._fb_rotation = disp[0], disp[1], signed  # type: ignore[union-attr]
@@ -2295,7 +2552,7 @@ def main(
                             phone=getattr(mirror, "_display_size", None))
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
-        if picture is not None and idle:
+        if picture is not None and (idle or reconnecting):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
                 blur_cache.update(key=key, surf=privacy_blur(picture))
@@ -2305,7 +2562,9 @@ def main(
         else:  # no video yet: app name and progress, or why it couldn't connect
             draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle)
         got_picture = got_picture or picture is not None
-        if idle and not keypad_on:
+        if reconnecting and picture is not None:
+            draw_reconnecting(view, y0, disp[0], disp[1], status, now)
+        elif idle and not keypad_on:
             title = "Waiting for your iPhone" if stream_stopped and not screen_off else "iPhone is locked"
             draw_locked(view, y0, disp[0], disp[1], title)
         if keypad_on and picture is not None:
@@ -2316,7 +2575,7 @@ def main(
         draw_pill(screen, win_size[0], hover, keypad_on, settings_on)
 
         lines: list[str] = []
-        if status and picture is not None:  # without a picture, the connecting screen shows it
+        if status and picture is not None and not reconnecting:  # without a picture, the connecting screen shows it
             lines.extend(style.wrap(status, max(13, disp[1] // 66), disp[0] - 64))
         if show_stats and mirror is not None:
             st = mirror.stats
@@ -2334,6 +2593,7 @@ def main(
             y += img.get_height() + 6
         pygame.display.flip()
 
+    box["quit"] = True  # the backend stops reconnecting
     wp = window_position()
     with contextlib.suppress(Exception):
         update_config(**({"window_pos": list(wp)} if wp else {}))
