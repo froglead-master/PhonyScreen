@@ -1234,6 +1234,22 @@ def on_bottom_frame(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> 
     return 0 <= pos[0] < disp[0] + 2 * bezel and top <= pos[1] < top + bezel
 
 
+PAD_HOME_ZONE = 0.08  # two-finger Home zone: the frame below the screen plus this much of the screen's bottom
+
+
+def in_pad_home_zone(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
+    """Where a two-finger touchpad swipe up means Home (window coordinates): the frame below the
+    screen plus the bottom PAD_HOME_ZONE of the screen. The frame alone (12-20 px) was too thin to
+    hit reliably with a touchpad pointer (owner, 2026-12-01). In the screen part, sideways and
+    downward two-finger moves still scroll; a scroll upward started there goes Home instead (1 of 38
+    recorded upward strokes started there)."""
+    if on_bottom_frame(pos, disp, bezel):
+        return True
+    top = phone_origin_y() + bezel
+    return (bezel <= pos[0] < bezel + disp[0]
+            and top + disp[1] * (1 - PAD_HOME_ZONE) <= pos[1] < top + disp[1])
+
+
 def touchpad_up_sign() -> int:
     """Sign of the wheel's precise_y when two fingers move UP on the touchpad. Windows' setting
     (Settings > Touchpad > Scrolling direction; registry value PrecisionTouchPad / ScrollDirection):
@@ -2074,7 +2090,7 @@ def main(
         inside = b <= pos[0] < b + d[0] and y0 + b <= pos[1] < y0 + b + d[1]
         pointer = window_to_picture(pos, d, b) if inside else None
         gain = d[1] * PAD_SCREENS * scroll_gain(settings) / pad.size_mm[1]
-        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, on_bottom_frame(pos, d, b), gain)
+        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, in_pad_home_zone(pos, d, b), gain)
 
     def pad_post(e: tuple) -> None:
         m = box.get("mirror")
@@ -2421,7 +2437,7 @@ def main(
                 elif not wheel.active:  # touchpad without raw contacts, or a free-spinning wheel
                     step = disp[1] * 0.06 * scroll_factor(settings)
                     for e in scroll.feed(to_fb(mpos), -px * step, py * step, disp[0], disp[1], now,
-                                         home_bar=on_bottom_frame(mpos, disp, bz), pt=phone_pt_per_px(mirror, disp)):
+                                         home_bar=in_pad_home_zone(mpos, disp, bz), pt=phone_pt_per_px(mirror, disp)):
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
