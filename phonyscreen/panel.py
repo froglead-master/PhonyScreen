@@ -18,6 +18,7 @@ from phonyscreen import style
 NAV_W = 132
 PAGES = ("General", "Touch", "Sound", "Window", "Connection")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
+SHARP_OPTIONS = (("sharp2", "Sharp \u00bd"), ("sharp3", "Sharp \u2153"), ("sharp4", "Sharp \u00bc"))
 GESTURES = (
     ("Swipe up from below the screen", "Home"),
     ("… and hold before letting go", "App Switcher"),
@@ -40,14 +41,19 @@ class Row:
     hi: float = 1.0
     step: float = 0.05
     value: str = ""
+    options: tuple = ()  # seg: ((key, label, enabled), ...)
 
 
 def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
     if page == "General":
         return [
-            Row("seg", "size_mode", "Phone size"),
-            Row("note", hint="Or drag the grip on the bar above the phone to any size: it snaps to sharp sizes and Actual size."
-                + ("" if info.get("actual_ok") else " Actual size needs a monitor that reports its size.")),
+            Row("seg", "size_mode", "Phone size",
+                options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
+            Row("seg", "size_mode", "Sharp: every phone pixel, no blur",
+                options=tuple((k, label, k in info.get("sharp_ok", ())) for k, label in SHARP_OPTIONS)),
+            Row("note", hint="Ctrl + and Ctrl \u2212 change the size step by step."
+                + ("" if info.get("actual_ok") else " Actual size needs a monitor that reports its size.")
+                + ("" if len(info.get("sharp_ok", ())) == len(SHARP_OPTIONS) else " Greyed-out sharp sizes don't fit this screen.")),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
         ]
@@ -220,11 +226,10 @@ class SettingsPanel:
             s.blit(style.text(row.label, fs, style.TEXT), (x, y + p(2)))
             bar = pygame.Rect(x, y + p(26), w, p(32))
             s.blit(style.round_rect(bar.w, bar.h, p(9), (42, 42, 46)), bar.topleft)
-            n = len(SIZE_OPTIONS)
+            n = max(1, len(row.options))
             cur = str(settings.get(row.key, ""))
-            for i, (key, label) in enumerate(SIZE_OPTIONS):
+            for i, (key, label, enabled) in enumerate(row.options):
                 r = pygame.Rect(bar.x + p(3) + i * (bar.w - p(6)) // n, bar.y + p(3), (bar.w - p(6)) // n - p(2), bar.h - p(6))
-                enabled = key != "actual" or bool(info.get("actual_ok"))
                 if key == cur:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)
                 elif self.hover == "seg:" + key and enabled:

@@ -2,9 +2,9 @@
 
 Owner's choice (2026-12-01, after trying the side rail): the pill bar above the phone, in both
 orientations ("Bar A").
-- Always on the pill: Home, App Switcher, settings, "⋯", minimize, close; the resize grip
-  (sizing.py snaps the size) sits before minimize. The passcode keypad button shows only while
-  the phone is locked.
+- Always on the pill: Home, App Switcher, settings, "⋯", minimize, close. The passcode keypad
+  button shows only while the phone is locked. (No resize grip, owner 2026-12-01: sizes are the
+  presets in Settings, sharp sizes included, and Ctrl + / Ctrl -.)
 - "⋯" menu: Screenshot, Record / Stop recording, Rotate.
 - Empty pill space moves the window.
 - The settings panel (panel.py) opens to the right of the phone; the phone stays usable.
@@ -33,7 +33,7 @@ SPACER_MIN = 12
 
 TIPS = {
     "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "keypad": "Passcode keypad", "settings": "Settings",
-    "more": "Screenshot, record, rotate", "grip": "Drag to resize", "minimize": "Minimize", "close": "Close",
+    "more": "Screenshot, record, rotate", "minimize": "Minimize", "close": "Close",
 }
 
 
@@ -100,8 +100,7 @@ class BarState:
 
 def bar_items(st: BarState) -> list[str]:
     """Left to right; "~" is the empty part that moves the window, "|" a divider."""
-    return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "settings", "more", "grip", "|",
-                                                                        "minimize", "close"]
+    return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "settings", "more", "|", "minimize", "close"]
 
 
 def bar_rects(lay: Layout, st: BarState) -> dict[str, pygame.Rect]:
@@ -115,8 +114,6 @@ def bar_rects(lay: Layout, st: BarState) -> dict[str, pygame.Rect]:
         fixed = items.count("|") * px(DIVIDER, ui) + px(SPACER_MIN, ui)
         return (r.w - 2 * pad - fixed) // max(1, n_btn)
 
-    if room(items) < px(18, ui):  # a very small window: the grip goes first (Ctrl +/- still resize)
-        items.remove("grip")
     b = max(px(16, ui), min(px(BUTTON, ui), r.h, room(items)))
     used = sum(px(DIVIDER, ui) if i == "|" else b for i in items if i != "~")
     spacer = max(0, r.w - 2 * pad - used)
