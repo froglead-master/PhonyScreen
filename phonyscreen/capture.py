@@ -3,9 +3,11 @@
 - Screenshot: the newest decoded frame at the phone's full resolution (not the window's size),
   turned like the window shows it, saved as PNG under Pictures\\PhonyScreen and put on the Windows
   clipboard.
-- Recording: the pictures as shown (at most 30 per second) plus the phone's sound, encoded on a
-  thread of its own into an MP4 under Videos\\PhonyScreen (H.264 + AAC). Recording never slows
-  the mirror: when the encoder falls behind, pictures are dropped, never sound.
+- Recording: every decoded frame at the phone's full resolution (cropped to its screen, kept in
+  YUV), written at a steady 30 frames a second with the phone's sound into an MP4 under
+  Videos\\PhonyScreen (H.264 + AAC), on a thread of its own. Recording never slows the mirror.
+  (Earlier it took the pictures the window showed: at the window's size, and only as many as a
+  busy PC managed to display, ~20 a second on the owner's laptop.)
 """
 
 from __future__ import annotations
@@ -24,8 +26,7 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger(__name__)
 
 RATE = 48000
-MAX_FPS = 30
-QUEUE_PICTURES = 20  # pictures waiting for the encoder before new ones are dropped
+FPS = 30  # recordings run at a steady 30 frames a second
 
 
 def _shell_folder(value: str, fallback: str) -> Path:
@@ -91,19 +92,50 @@ def open_folder(path: Path) -> None:
         os.startfile(str(path))  # noqa: S606 - our own folder
 
 
-class Recorder:
-    """MP4 writer fed from the decode thread (pictures) and the audio receiver (sound)."""
+def crop_yuv420(frame: Any, size: tuple[int, int]) -> Any:
+    """The visible part of a decoded frame (the phone's encoder pads it without saying so), still
+    in YUV 4:2:0, so nothing is converted to RGB and back."""
+    import av
+    import numpy as np
 
-    def __init__(self, path: Optional[Path] = None) -> None:
-        folder = videos_dir()
-        self.path = path or folder / f"{stamp()}.mp4"
+    if frame.format.name != "yuv420p":
+        frame = frame.reformat(format="yuv420p")
+    w, h = min(size[0], frame.width) // 2 * 2, min(size[1], frame.height) // 2 * 2
+    if (w, h) == (frame.width, frame.height):
+        return frame
+    flat = frame.to_ndarray().ravel()  # Y, U, V planes one after another (PyAV's yuv420p layout)
+    H, W = frame.height, frame.width
+    cw, ch = W // 2, H // 2
+    y = flat[: H * W].reshape(H, W)
+    u = flat[H * W: H * W + ch * cw].reshape(ch, cw)
+    v = flat[H * W + ch * cw: H * W + 2 * ch * cw].reshape(ch, cw)
+    out = np.concatenate((y[:h, :w].ravel(), u[: h // 2, : w // 2].ravel(), v[: h // 2, : w // 2].ravel()))
+    out = out.reshape(-1, w)
+    return av.VideoFrame.from_ndarray(out, format="yuv420p")
+
+
+class Recorder:
+    """MP4 writer at the phone's full resolution and a steady frame rate. The decoder offers every
+    frame it decodes (``add_frame``, never blocking it); a clock on the recorder's thread takes
+    the newest one FPS times a second (repeating it while the screen doesn't change, which costs
+    the encoder almost nothing) and encodes it with the phone's sound."""
+
+    def __init__(self, path: Optional[Path] = None, visible: Optional[tuple[int, int]] = None, fps: int = FPS) -> None:
+        self.path = path or videos_dir() / f"{stamp()}.mp4"
+        self.visible = visible
+        self.fps = fps
         self.t0 = time.perf_counter()
-        self._q: queue.Queue[Optional[tuple]] = queue.Queue()
-        self._pictures = 0  # pictures queued, not yet encoded
-        self._last_pic_t = -1.0
+        self._sound: queue.Queue[Optional[tuple]] = queue.Queue()
+        self._latest: Any = None  # newest decoded frame (av.VideoFrame)
+        self._new = 0  # frames offered since the last tick
         self.size: Optional[tuple[int, int]] = None
         self.error: Optional[str] = None
-        self.frames = 0
+        self.frames = 0  # written
+        self.fresh = 0  # written frames that were new pictures (not repeats)
+        self.skipped = 0  # ticks the encoder was too slow for
+        self._written_audio = 0
+        self._audio_start: Optional[float] = None
+        self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="recorder", daemon=True)
         self._started = False
 
@@ -113,47 +145,50 @@ class Recorder:
 
     def start(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.t0 = time.perf_counter()
         self._started = True
         self._thread.start()
         logger.info("recording to %s", self.path)
 
-    def add_picture(self, data: bytes, w: int, h: int, vw: int, vh: int) -> None:
-        now = time.perf_counter()
-        if not self._started or now - self._last_pic_t < 1.0 / MAX_FPS - 0.002 or self._pictures >= QUEUE_PICTURES:
-            return
-        self._last_pic_t = now
-        self._pictures += 1
-        self._q.put(("v", now - self.t0, data, w, h, vw, vh))
+    def add_frame(self, frame: Any) -> None:
+        """A decoded frame (full resolution, YUV). Called from the decoder thread: only kept."""
+        if self._started:
+            self._latest = frame
+            self._new += 1
 
     def add_sound(self, pcm: bytes) -> None:
         if self._started and pcm:
-            self._q.put(("a", time.perf_counter() - self.t0, pcm))
+            self._sound.put(("a", time.perf_counter() - self.t0, pcm))
 
     def stop(self) -> Optional[Path]:
         """Finish the file; its path, or None if nothing could be written."""
         if not self._started:
             return None
-        self._q.put(None)
-        self._thread.join(timeout=15)
+        self._stop.set()
+        self._thread.join(timeout=20)
         self._started = False
         if self.error or not self.frames:
             logger.warning("recording failed: %s", self.error or "no pictures")
             return None
-        logger.info("recording saved: %s (%.1f s, %d pictures)", self.path, self.seconds, self.frames)
+        logger.info("recording saved: %s (%.1f s, %dx%d at %d fps: %d frames, %d new pictures, %d skipped)",
+                    self.path, self.seconds, *(self.size or (0, 0)), self.fps, self.frames, self.fresh, self.skipped)
         return self.path
 
-    # -- encoder thread ------------------------------------------------------------------------
+    # -- recorder thread -------------------------------------------------------------------------
     def _open_video(self, out: Any, size: tuple[int, int]) -> Any:
         last: Optional[Exception] = None
-        for name, opts in (("libx264", {"preset": "veryfast", "crf": "20"}), ("h264_mf", {}), ("mpeg4", {"qscale": "3"})):
+        for name, opts in (("libx264", {"preset": "superfast", "crf": "20", "tune": "zerolatency"}),
+                           ("h264_mf", {}), ("mpeg4", {"qscale": "3"})):
             try:
-                st = out.add_stream(name, rate=MAX_FPS, options=opts)
+                st = out.add_stream(name, rate=self.fps, options=opts)
                 st.width, st.height = size
                 st.pix_fmt = "yuv420p"
-                st.codec_context.time_base = Fraction(1, 1000)
-                st.time_base = Fraction(1, 1000)
+                st.codec_context.time_base = Fraction(1, self.fps)
+                st.time_base = Fraction(1, self.fps)
+                if name == "h264_mf":
+                    st.codec_context.bit_rate = 16_000_000
                 st.codec_context.open()
-                logger.info("recording video with %s at %dx%d", name, *size)
+                logger.info("recording video with %s at %dx%d, %d fps", name, *size, self.fps)
                 return st
             except Exception as e:  # noqa: BLE001 - try the next encoder
                 last = e
@@ -161,47 +196,45 @@ class Recorder:
 
     def _run(self) -> None:
         import av
-        import numpy as np
 
         out = vstream = astream = resampler = None
-        audio_samples = 0  # written so far
-        audio_start: Optional[float] = None
-        last_pts = -1
+        tick = 0
         try:
             out = av.open(str(self.path), "w", format="mp4")
             astream = out.add_stream("aac", rate=RATE, layout="stereo")
             astream.codec_context.bit_rate = 160_000
             resampler = av.AudioResampler(format="fltp", layout="stereo", rate=RATE, frame_size=1024)
-            pending: list[tuple] = []  # sound that arrives before the first picture (sizes the video)
-            while True:
-                item = self._q.get()
-                if item is None:
-                    break
-                if item[0] == "v":
-                    self._pictures -= 1
-                    _, t, data, w, h, vw, vh = item
+            while not self._stop.is_set():
+                due = self.t0 + tick / self.fps  # the next tick of the steady clock
+                wait = due - time.perf_counter()
+                if wait > 0:
+                    self._stop.wait(wait)
+                    if self._stop.is_set():
+                        break
+                late = int((time.perf_counter() - due) * self.fps)
+                if late > 0:  # the encoder fell behind: skip ticks, keep the clock
+                    self.skipped += late
+                    tick += late
+                frame = self._latest
+                if frame is not None:
+                    pic = crop_yuv420(frame, self.visible or (frame.width, frame.height))
                     if vstream is None:
-                        self.size = (vw // 2 * 2, vh // 2 * 2)
+                        self.size = (pic.width, pic.height)
                         vstream = self._open_video(out, self.size)
-                    arr = np.frombuffer(data, np.uint8)[: w * h * 3].reshape(h, w, 3)[:vh, :vw]
-                    frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(arr), format="rgb24")
-                    frame = frame.reformat(width=self.size[0], height=self.size[1], format="yuv420p")
-                    pts = int(t * 1000)
-                    if pts <= last_pts:
-                        continue
-                    last_pts = pts
-                    frame.pts, frame.time_base = pts, Fraction(1, 1000)
-                    for pkt in vstream.encode(frame):
+                    if (pic.width, pic.height) != self.size:
+                        pic = pic.reformat(width=self.size[0], height=self.size[1], format="yuv420p")
+                    pic.pts, pic.time_base = tick, Fraction(1, self.fps)
+                    for pkt in vstream.encode(pic):
                         out.mux(pkt)
                     self.frames += 1
-                    for p in pending:
-                        audio_samples, audio_start = self._sound(out, astream, resampler, p, audio_samples, audio_start)
-                    pending.clear()
-                else:
-                    if vstream is None:
-                        pending.append(item)
-                        continue
-                    audio_samples, audio_start = self._sound(out, astream, resampler, item, audio_samples, audio_start)
+                    if self._new:
+                        self.fresh += 1
+                        self._new = 0
+                tick += 1
+                if vstream is not None:  # sound starts with the first picture
+                    self._drain_sound(out, astream, resampler)
+            if vstream is not None:
+                self._drain_sound(out, astream, resampler)
             for st in (vstream, astream):
                 if st is not None:
                     for pkt in st.encode(None):
@@ -216,28 +249,31 @@ class Recorder:
                 except Exception as e:  # noqa: BLE001
                     self.error = self.error or str(e)
 
-    @staticmethod
-    def _sound(out: Any, astream: Any, resampler: Any, item: tuple, written: int,
-               start: Optional[float]) -> tuple[int, Optional[float]]:
-        """Encode one chunk of s16 stereo sound at its place in time: silence fills gaps (the phone
-        sends nothing while it's quiet), so sound stays in step with the pictures."""
+    def _drain_sound(self, out: Any, astream: Any, resampler: Any) -> None:
+        """Encode the sound that arrived so far, each chunk at its place in time: silence fills
+        gaps, so sound stays in step with the pictures."""
         import av
         import numpy as np
 
-        _, t, pcm = item
-        if start is None:
-            start = t
-        expected = int((t - start) * RATE)
-        if expected - written > RATE // 10:  # more than 0.1 s missing: fill with silence
-            gap = expected - written
-            pcm = bytes(gap * 4) + pcm
-        arr = np.frombuffer(pcm, np.int16).reshape(1, -1)
-        frame = av.AudioFrame.from_ndarray(arr, format="s16", layout="stereo")
-        frame.sample_rate = RATE
-        frame.pts = round(start * RATE) + written  # on the pictures' clock
-        frame.time_base = Fraction(1, RATE)
-        written += arr.shape[1] // 2
-        for f in resampler.resample(frame):
-            for pkt in astream.encode(f):
-                out.mux(pkt)
-        return written, start
+        while True:
+            try:
+                item = self._sound.get_nowait()
+            except queue.Empty:
+                return
+            if item is None:
+                return
+            _, t, pcm = item
+            if self._audio_start is None:
+                self._audio_start = t
+            expected = int((t - self._audio_start) * RATE)
+            if expected - self._written_audio > RATE // 10:  # more than 0.1 s missing: silence
+                pcm = bytes((expected - self._written_audio) * 4) + pcm
+            arr = np.frombuffer(pcm, np.int16).reshape(1, -1)
+            frame = av.AudioFrame.from_ndarray(arr, format="s16", layout="stereo")
+            frame.sample_rate = RATE
+            frame.pts = round(self._audio_start * RATE) + self._written_audio  # on the pictures' clock
+            frame.time_base = Fraction(1, RATE)
+            self._written_audio += arr.shape[1] // 2
+            for f in resampler.resample(frame):
+                for pkt in astream.encode(f):
+                    out.mux(pkt)
