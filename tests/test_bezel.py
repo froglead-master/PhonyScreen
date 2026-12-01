@@ -109,3 +109,14 @@ def test_pointer_home_from_bottom_frame():
 
     asyncio.run(drag())
     assert pressed == [(*v.HOME_BUTTON, True), (*v.HOME_BUTTON, False)]
+
+
+@pytest.mark.parametrize("disp", [PORTRAIT, LANDSCAPE])
+def test_bottom_frame_is_the_home_bar_zone(disp):
+    bz = v.bezel_width(*disp)
+    w, h = disp
+    assert v.on_bottom_frame(frame_point(disp, bz, "bottom"), disp, bz)
+    assert v.on_bottom_frame((2, Y0 + bz + h + 1), disp, bz)  # bottom corner of the frame
+    assert not v.on_bottom_frame((bz + w // 2, Y0 + bz + h - 1), disp, bz)  # last screen row
+    assert not v.on_bottom_frame(frame_point(disp, bz, "left"), disp, bz)
+    assert not v.on_bottom_frame(frame_point(disp, bz, "top"), disp, bz)

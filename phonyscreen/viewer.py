@@ -958,6 +958,29 @@ def window_to_picture(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -
     return x, y
 
 
+def on_bottom_frame(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
+    """On the frame below the screen (window coordinates): where a two-finger swipe up means Home."""
+    top = phone_origin_y() + bezel + disp[1]
+    return 0 <= pos[0] < disp[0] + 2 * bezel and top <= pos[1] < top + bezel
+
+
+def touchpad_up_sign() -> int:
+    """Sign of the wheel's precise_y when two fingers move UP on the touchpad. Windows' setting
+    (Settings > Touchpad > Scrolling direction; registry value PrecisionTouchPad / ScrollDirection):
+    0 = "Down motion scrolls up" (the default; fingers up give negative values, measured on the
+    owner's PC on 2026-11-24 from raw touchpad contacts), 1 = "Down motion scrolls down"."""
+    if sys.platform != "win32":
+        return -1
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad") as k:
+            value, _ = winreg.QueryValueEx(k, "ScrollDirection")
+        return 1 if int(value) == 1 else -1
+    except (OSError, ValueError):
+        return -1
+
+
 def on_bezel(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
     """On the frame around the screen (window coordinates)?"""
     y0 = phone_origin_y()
@@ -997,7 +1020,7 @@ class BezelDrag:
         return key in self.pending
 
 
-def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
+def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int, home_bar: bool = False) -> None:
     """The phone frame, drawn over the picture's square corners; the window shape is its outline."""
 
     def build(s: pygame.Surface) -> None:
@@ -1009,6 +1032,10 @@ def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
         s.blit(style.round_rect(w, h, r, (0, 0, 0)), (b, b), special_flags=pygame.BLEND_RGBA_SUB)
 
     screen.blit(cached_overlay(("bezel", w, h, b), w + 2 * b, h + 2 * b, build), (0, y0))
+    if home_bar:  # pointer on the bottom frame: a two-finger swipe up goes Home
+        bw, bh = round(w * 0.34), max(4, b // 4)
+        bar = cached_overlay(("homebar", bw, bh), bw, bh, lambda s: s.blit(style.round_rect(bw, bh, bh / 2, (225, 225, 230)), (0, 0)))
+        screen.blit(bar, (b + (w - bw) // 2, y0 + b + h + (b - bh) // 2))
 
 
 def snap_to_edges(x: int, y: int, w: int, h: int) -> tuple[int, int]:
@@ -1185,43 +1212,49 @@ def _build_settings(s: pygame.Surface, w: int, h: int, settings: dict) -> None:
 
 
 class ScrollGesture:
-    """Turns mouse-wheel / touchpad scrolling into a one-finger drag on the phone."""
+    """Turns mouse-wheel / touchpad scrolling into a one-finger drag on the phone.
+
+    One exception: two fingers swiping UP with the pointer on the bottom frame (below the screen)
+    press Home. Only the frame: with the old zone (bottom 6 % of the screen too), scrolling a list
+    with the pointer resting near the bottom went Home by accident (gesture lab, 2026-11-24)."""
 
     RELEASE_AFTER = 0.12
-    HOME_ZONE = 0.06  # scrolling that starts with the pointer this close to the bottom = Home swipe
+    HOME_DISTANCE = 0.08  # fingers up this far (fraction of the screen height) on the bottom frame: Home
+    HOME_QUIET = 1.0  # after Home, swallow the rest of that swipe (Windows' own coasting) this long
 
-    def __init__(self) -> None:
+    def __init__(self, up_sign: int = -1) -> None:
         self.active = False
         self.pos = (0.0, 0.0)
         self.last = 0.0
-        self.home: Optional[list] = None  # [dx so far, dy so far, Home sent] while a Home swipe is in progress
-        self.home_quiet_until = 0.0  # swallow touchpad momentum after a Home swipe (no double Home)
+        self.up_sign = up_sign  # sign of dy when the fingers move up (Windows' scroll direction setting)
+        self.home: Optional[list] = None  # [fingers-up px so far, Home sent] during a swipe on the bottom frame
+        self.home_quiet_until = 0.0
 
-    def feed(self, start: tuple[int, int], dx: float, dy: float, w: int, h: int, now: float) -> list[tuple]:
-        """Returns input events: ('pointer'|'move', mask, x, y), or ('button', HOME) for a Home swipe."""
+    def feed(self, start: tuple[int, int], dx: float, dy: float, w: int, h: int, now: float,
+             home_bar: bool = False) -> list[tuple]:
+        """``home_bar``: the pointer is on the bottom frame. Returns input events: ('pointer'|'move',
+        mask, x, y), or ('button', HOME_BUTTON) for a swipe up on the bottom frame."""
         # stay well clear of iOS's edge-gesture zones (Home, Notification/Control Center, Back)
         mx, my = max(14, round(w * 0.05)), max(14, round(h * 0.05))
         events: list[tuple] = []
         if not self.active and now < self.home_quiet_until:
+            self.home_quiet_until = now + self.HOME_QUIET  # still coasting: keep swallowing
             return []
-        if not self.active and start[1] >= h * (1 - self.HOME_ZONE) and abs(dy) >= abs(dx):
-            # two fingers swiping with the pointer on the bottom edge: like swiping up from the
-            # phone's bottom edge. Whichever way Windows maps the scroll direction, it means Home.
-            self.active, self.home = True, [0.0, 0.0, False]
+        if not self.active and home_bar and abs(dy) >= abs(dx) and dy * self.up_sign > 0:
+            self.active, self.home = True, [0.0, False]
             lab.rec("decide", what="scroll_home_start", start=start)
         if self.home is not None:
             self.last = now
-            if self.home[2]:
-                self.home_quiet_until = now + 1.0
-            self.home[0] += dx
-            self.home[1] += dy
-            if not self.home[2] and abs(self.home[1]) >= h * 0.08 and abs(self.home[1]) > abs(self.home[0]):
-                self.home[2] = True
-                self.home_quiet_until = now + 1.0
-                logger.info("touchpad swipe from the bottom edge -> Home")
+            self.home[0] += dy * self.up_sign
+            if self.home[1]:
+                self.home_quiet_until = now + self.HOME_QUIET
+            elif self.home[0] >= h * self.HOME_DISTANCE:
+                self.home[1] = True
+                self.home_quiet_until = now + self.HOME_QUIET
+                logger.info("touchpad swipe up on the bottom frame -> Home")
                 lab.rec("decide", what="home", src="wheel")
                 return [("button", HOME_BUTTON)]
-            return []  # no touches while it's a Home swipe
+            return []  # no touches during a swipe on the bottom frame
         if not self.active:
             x = min(max(start[0], mx), w - 1 - mx)
             y = min(max(start[1], my), h - 1 - my)
@@ -1243,8 +1276,8 @@ class ScrollGesture:
         if self.active and now - self.last > self.RELEASE_AFTER:
             self.active = False
             if self.home is not None:
+                lab.rec("decide", what="scroll_home_end", sent=self.home[1])
                 self.home = None
-                lab.rec("decide", what="scroll_home_end")
                 return []
             lab.rec("decide", what="scroll_release", at=self.pos, quiet=round(now - self.last, 3))
             return [("pointer", 0, int(self.pos[0]), int(self.pos[1]))]
@@ -1635,7 +1668,8 @@ def main(
     keypad_last = 0.0
     keypad_digits = 0
     resize_at = 0.0
-    scroll, pinch, fingers = ScrollGesture(), PinchGesture(), FingerTracker()
+    scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
+    home_bar = False  # pointer on the bottom frame (the home bar there lights up)
     bezel = BezelDrag()  # presses on the frame around the screen
 
     def to_fb(pos: tuple[int, int], snap: bool = False) -> tuple[int, int]:
@@ -1889,6 +1923,9 @@ def main(
                 new_hover = pill_hit(ev.pos)
                 if new_hover != hover:
                     hover, redraw = new_hover, True
+                new_bar = on_bottom_frame(ev.pos, disp, bz) and not touch_down
+                if new_bar != home_bar:
+                    home_bar, redraw = new_bar, True
             elif ev.type == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
                 if mirror is None or touch_down or mpos[1] < y0 or not in_phone(mpos) or idle or settings_on:
@@ -1903,7 +1940,8 @@ def main(
                         mirror.post_input(*e)
                 else:
                     step = disp[1] * 0.06 * scroll_factor(settings)
-                    for e in scroll.feed(to_fb(mpos), -px * step, py * step, disp[0], disp[1], now):
+                    for e in scroll.feed(to_fb(mpos), -px * step, py * step, disp[0], disp[1], now,
+                                         home_bar=on_bottom_frame(mpos, disp, bz)):
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
@@ -2142,7 +2180,7 @@ def main(
             draw_keypad(view, y0, disp[0], disp[1])
         if settings_on:
             draw_settings(view, y0, disp[0], disp[1], settings)
-        draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
+        draw_bezel(screen, y0, disp[0], disp[1], bz, home_bar)  # also rounds off the corners of what's under it
         draw_pill(screen, win_size[0] - lab_w, hover, keypad_on, settings_on)
         if lab_session is not None:
             lab_session.draw(screen, win_size[0] - lab_w + 10, y0, win_size[1] - y0)
