@@ -29,6 +29,8 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
 12. **The window's corners were tighter than the phone's.** The window used 13.5 % of the screen width (54 pt on an iPhone 17); iOS reports `_displayCornerRadius` = 62 pt for the iPhone 16 Pro / 17 / Air / Pro Max family. **Measured on the phone** (2026-12-01, iPhone 17, iOS 27.2.1): App Switcher cards are the screen scaled down with the display's corners (the card's aspect ratio was 2.1743 vs the screen's 2.1741). The 45° point of each card corner (inset = 0.293 × r, which holds for Apple's continuous corners too: their middle arc keeps the nominal radius) gave 61.5, 61.5, 61.5 and 63.1 pt (1 px of inset ≈ 1.6 pt): 62 pt confirmed. `models.py` keeps the radius per screen size.
 13. **Resizing restarted the video stream**, and each restart makes iOS show a "viewed remotely" banner. The decoder now re-plans its output size for the new window height (`LeanDecoder._replan`); measured on the phone: a grip drag from 512 to 656 px, frames at the new size, 0 restarts.
 
+14. **During a call the owner couldn't hear the caller** (2026-12-01; the caller heard them). PhonyScreen kept the iPhone muted (HID Mute) for the whole session, and iOS leaves call audio out of the mirrored sound (audio RTP kept arriving at 100 packets/s through the call). **Fix:** mute only while sound is audible in the stream; 2.5 s of silence gives the phone its speaker back.
+
 ## Ideas not yet tested
 
 - Multi-touch (pinch, two-finger gestures) from Windows touchscreens

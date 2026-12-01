@@ -13,7 +13,7 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 - Live screen at up to 60 fps, decoded in software (about 12–18 ms added on the Windows side in testing)
 - Tap, swipe and type from Windows; Home, App Switcher and Lock buttons
 - USB or Wi-Fi (Wi-Fi finds the phone on your network by itself)
-- Phone sound plays on the PC's speakers (PhonyScreen mutes the iPhone's own speaker meanwhile and unmutes it when you close PhonyScreen)
+- Phone sound plays on the PC's speakers. While it plays, PhonyScreen mutes the iPhone's own speaker; a few seconds after the sound stops (and when you close PhonyScreen) the iPhone gets its speaker back. Phone calls aren't part of the mirrored sound, so you hear callers on the iPhone itself
 - Shared clipboard: copy text or a picture on the phone, paste it in Windows, and the other way round
 - Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
 - The window takes your iPhone's real shape: its screen's proportions and corner radius
