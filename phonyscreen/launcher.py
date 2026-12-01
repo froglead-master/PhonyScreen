@@ -414,6 +414,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen.gesturelab_analyze import main as analyze_main
 
         return analyze_main(argv[2:])
+    if argv[:1] == ["devdrive"]:  # dev: closed-loop test driver (see phonyscreen/devdrive.py)
+        from phonyscreen.devdrive import main as devdrive_main
+
+        return devdrive_main(argv[1:])
     if argv[:1] == ["pmd3"]:  # pymobiledevice3 passthrough (the .exe calls itself this way)
         from pymobiledevice3.__main__ import main as pmd3_main
 

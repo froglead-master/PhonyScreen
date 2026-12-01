@@ -64,6 +64,7 @@ APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switc
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
 KEYFRAME_WAIT = 1.0  # after a decode problem, wait this long for a keyframe before restarting
 NEWFRAME = pygame.USEREVENT + 1
+DEV: dict[str, Any] = {}  # live state for the developer test driver (phonyscreen/devdrive.py)
 
 # pygame key -> X11 keysym for keys without a printable character.
 SPECIAL_KEYSYMS = {
@@ -88,6 +89,44 @@ def _has_key_nal(annexb: bytes) -> bool:
             return True
         i = annexb.find(b"\x00\x00\x01", i + 3)
     return False
+
+
+def no_delay(service: Any) -> None:
+    """Send small writes at once on this service's TCP connection (switch off Nagle's algorithm).
+    pymobiledevice3 leaves Nagle on, so touch reports waited for the phone's ACK of the previous one
+    and arrived in bunches. iOS times touches by their arrival, so a bunch made a flick lose its
+    speed (no momentum) and a click arrive as a ~16 ms tap that buttons ignore."""
+    import socket
+
+    with contextlib.suppress(Exception):
+        conn = getattr(service, "service", None)
+        sock = conn.writer.get_extra_info("socket") if conn is not None else None
+        if sock is not None and getattr(service, "_phonyscreen_nodelay", None) is not sock:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            service._phonyscreen_nodelay = sock
+            logger.debug("TCP_NODELAY on %s", type(service).__name__)
+
+
+def userspace_no_delay() -> None:
+    """Same for pymobiledevice3's in-process TCP stack (the --userspace tunnel): its sockets start
+    with Nagle on and the relay can't be reached per connection, so change the default."""
+    with contextlib.suppress(Exception):
+        from pmd_pytcp.socket import tcp__socket
+
+        cls = tcp__socket.TcpSocket
+        if getattr(cls, "_phonyscreen_nodelay", False):
+            return
+        init = cls.__init__
+
+        def patched(self: Any, *a: Any, **k: Any) -> None:
+            init(self, *a, **k)
+            self._tcp_nodelay = True
+            session = getattr(self, "_tcp_session", None)
+            if session is not None:
+                session._tcp_nodelay = True
+
+        cls.__init__ = patched
+        cls._phonyscreen_nodelay = True
 
 
 class Stats:
@@ -715,6 +754,24 @@ class LeanMirror(vs.VncStreamServer):
 
         loop.call_soon_threadsafe(lambda: loop.call_later(delay, fire))
 
+    async def _ensure_hid(self) -> None:
+        await super()._ensure_hid()
+        no_delay(self._uhs)
+
+    async def _ensure_indigo(self) -> None:
+        await super()._ensure_indigo()
+        no_delay(self._indigo)
+
+    def _warm_hid(self) -> None:
+        """Connect the touch surface now: done on the first touch instead, it takes ~200 ms, and a
+        click's release then follows its press almost at once (iOS ignores such short taps)."""
+
+        async def warm() -> None:
+            with contextlib.suppress(Exception):
+                await self._ensure_hid()
+
+        self._warm_task = asyncio.ensure_future(warm())
+
     # -- stream watchdog -----------------------------------------------------
     async def _restart_stream(self, why: str) -> None:
         logger.info("restarting stream: %s", why)
@@ -722,6 +779,7 @@ class LeanMirror(vs.VncStreamServer):
         try:
             await self._switch_video()
             self.stats.restarts += 1
+            self._warm_hid()
         except Exception as e:
             logger.warning("stream restart failed: %s", e)
         self.dirty_since = 0.0
@@ -775,6 +833,7 @@ class LeanMirror(vs.VncStreamServer):
             logger.warning("couldn't query displays; using display %d", self._display_id)
         await self._start_video()
         self._clients.add(self.client)
+        self._warm_hid()
         if self.sound_wanted:
             try:
                 await self._start_lean_audio()
@@ -844,7 +903,15 @@ def run_backend(
             # Launcher work (mount, tunnel) runs here so its progress shows in the window.
             addr = await asyncio.to_thread(prepare, set_status) or addr
         set_status("Starting video...")
-        if addr is not None:
+        tunnel = None
+        if addr is None and box.get("userspace"):
+            # No admin rights needed: pymobiledevice3's in-process tunnel (a Python TCP/IP stack).
+            from pymobiledevice3.remote.rsd_tunnel import PreferredRsdTunnel
+
+            userspace_no_delay()
+            tunnel = PreferredRsdTunnel()
+            rsd = await tunnel.aopen()
+        elif addr is not None:
             # A tunnel started by hand, e.g. `lockdown start-tunnel --mobdev2-host <phone IP>` (Wi-Fi).
             rsd = RemoteServiceDiscoveryService(addr)
             await rsd.connect()
@@ -871,7 +938,7 @@ def run_backend(
             await mirror.run()
         finally:
             with contextlib.suppress(Exception):
-                await rsd.close()
+                await (tunnel.aclose() if tunnel is not None else rsd.close())
 
     try:
         asyncio.run(main())
@@ -1581,6 +1648,8 @@ def main(
         help="use this tunnel instead of tunneld (the --rsd HOST PORT printed by `lockdown start-tunnel`)",
     )
     parser.add_argument("--stats", action="store_true", help="show the stats overlay at start (F3 toggles)")
+    parser.add_argument("--userspace", action="store_true",
+                        help="connect over pymobiledevice3's in-process tunnel (no admin rights; for development)")
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--lab", action="store_true", help=argparse.SUPPRESS)  # gesture lab (launcher: gesturelab)
     args = parser.parse_args(argv)
@@ -1632,7 +1701,7 @@ def main(
     apply_window_shape(win_size[0], *placeholder, bz)
     set_always_on_top(bool(settings["on_top"]))
 
-    box: dict[str, Any] = {"status": "Connecting..."}
+    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace}
     ready = threading.Event()
     rsd_addr = (args.rsd[0], int(args.rsd[1])) if args.rsd else None
     backend = threading.Thread(
@@ -1725,6 +1794,7 @@ def main(
         now = time.perf_counter()
         redraw = False
         mirror: Optional[LeanMirror] = box.get("mirror")
+        DEV["mirror"] = mirror
         idle = is_idle(mirror)
 
         def press_key(keysym: int) -> None:

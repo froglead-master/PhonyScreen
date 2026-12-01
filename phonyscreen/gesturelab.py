@@ -28,6 +28,7 @@ import pygame
 logger = logging.getLogger("phonyscreen.gesturelab")
 
 REC: Optional["Recorder"] = None  # set while the lab runs; every hook checks it first
+LISTENERS: list[Callable[[dict], None]] = []  # called with every recorded event (a test driver's live view)
 
 
 # -- recording ---------------------------------------------------------------------------------------
@@ -50,10 +51,13 @@ class Recorder:
         if self.paused and not force:
             return
         t = round((time.perf_counter_ns() - self.t0) / 1e6, 3)
-        line = json.dumps({"t": t, "k": kind, **fields}, separators=(",", ":"), default=_jsonable)
+        event = {"t": t, "k": kind, **fields}
+        line = json.dumps(event, separators=(",", ":"), default=_jsonable)
         with self.lock:
             if not self.f.closed:
                 self.f.write(line + "\n")
+        for fn in LISTENERS:
+            fn(event)
 
     def flush(self) -> None:
         with self.lock:
@@ -134,7 +138,7 @@ class MotionTracker:
     """Phase correlation between consecutive decoded frames (downscaled grayscale, the middle of the
     screen without status bar and bottom bar). Records the content shift in phone-picture pixels."""
 
-    TARGET_ROWS = 200
+    TARGET_ROWS = 320
     CROP = (0.12, 0.84)
 
     def __init__(self) -> None:
@@ -168,8 +172,14 @@ class MotionTracker:
         small = img[: rows * k, : cols * k].reshape(rows, k, cols, k).mean(axis=(1, 3), dtype=np.float32)
         return small, k
 
-    def shift(self, a: Any, b: Any) -> tuple[float, float, float]:
-        """Content displacement (dx, dy) from a to b in downscaled pixels, and the peak height (0..1)."""
+    SEARCH_MIN = 24  # downscaled px: how far the shift may differ from the previous frame's
+
+    def shift(self, a: Any, b: Any, prior: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float, float]:
+        """Content displacement (dx, dy) from a to b in downscaled pixels, and the peak height (0..1).
+
+        Only shifts near ``prior`` (the previous frame's shift) are considered: content keeps its
+        speed from frame to frame, while text lines and list rows repeat every few dozen pixels and
+        give look-alike peaks far from the real one."""
         import numpy as np
 
         win = self._window.get(a.shape)
@@ -180,7 +190,14 @@ class MotionTracker:
         cross = fb * np.conj(fa)
         cross /= np.abs(cross) + 1e-9
         r = np.fft.irfft2(cross, s=a.shape)
-        iy, ix = np.unravel_index(int(np.argmax(r)), r.shape)
+        ny, nx = r.shape
+        sy = (np.arange(ny) + ny // 2) % ny - ny // 2  # signed shift of each row / column
+        sx = (np.arange(nx) + nx // 2) % nx - nx // 2
+        wy = max(self.SEARCH_MIN, 0.6 * abs(prior[1]))
+        wx = max(self.SEARCH_MIN, 0.6 * abs(prior[0]))
+        ok = (np.abs(sy - prior[1]) <= wy)[:, None] & (np.abs(sx - prior[0]) <= wx)[None, :]
+        masked = np.where(ok, r, -np.inf)
+        iy, ix = np.unravel_index(int(np.argmax(masked)), r.shape)
         peak = float(r[iy, ix])
 
         def sub(c: int, n: int, axis: int) -> float:
@@ -198,6 +215,7 @@ class MotionTracker:
 
     def _run(self) -> None:
         prev: Optional[tuple] = None  # (gray, k, seq, t_in)
+        prior = (0.0, 0.0)
         while not self.stopped:
             self.evt.wait(0.5)
             self.evt.clear()
@@ -212,10 +230,13 @@ class MotionTracker:
                 logger.exception("motion: frame")
                 continue
             if prev is not None and prev[0].shape == g.shape:
-                dx, dy, peak = self.shift(prev[0], g)
+                dx, dy, peak = self.shift(prev[0], g, prior)
+                gap = max(1, seq - prev[2])
+                prior = (dx / gap, dy / gap) if peak >= 0.2 else (0.0, 0.0)
                 rec("frame", seq=seq, gap=seq - prev[2], tin=REC.ms(t_in), dx=round(dx * k, 2), dy=round(dy * k, 2),
                     peak=round(peak, 3), fb=(vw, vh))
             else:
+                prior = (0.0, 0.0)
                 rec("frame", seq=seq, tin=REC.ms(t_in), reset=True, fb=(vw, vh))
             prev = (g, k, seq, t_in)
 
