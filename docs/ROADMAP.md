@@ -46,11 +46,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] **Sizes: free resize with snaps** (sharp sizes in physical pixels after Windows scaling,
   Actual size, fit height) plus Small / Medium / Large / Actual size presets in Settings.
   Resizing must not restart the video stream (each restart shows iOS's "viewed remotely" banner).
-- [ ] **Real iPhone shapes**: aspect ratio from the stream; each model's corner radius measured,
-  not guessed. Built: radii are what iOS reports (`_displayCornerRadius`) per screen size (models.py);
-  still to do: confirm the owner's iPhone 17 (62 pt) on the phone via App Switcher cards.
-- [ ] Phone-tested; screenshots in the PR.
-- [ ] README refresh (screenshots, setup steps, SmartScreen "More info → Run anyway").
+- [x] **Real iPhone shapes**: aspect ratio from the stream; corner radius per model from what iOS
+  reports (`_displayCornerRadius`, models.py); the owner's iPhone 17 measured on the phone: 61.9 pt
+  (table: 62 pt; docs/FINDINGS.md #12).
+- [x] Phone-tested by Claude (2026-12-01, iPhone 17, iOS 27.2.1, USB, in-process tunnel): battery,
+  full-resolution screenshot, 4.5 s recording with sound, panel open / close, grip resize with a
+  snap and no stream restart. Owner's own try still to come.
+- [x] README refresh (rail, settings, setup checklist, screenshots / recording, sizes).
+- [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
 - [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag).
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
