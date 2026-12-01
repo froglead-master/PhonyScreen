@@ -71,6 +71,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         ]
     if page == "Window":
         return [
+            Row("seg", "minimize_effect", "Minimize animation",
+                options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
+                         ("off", "Off", True))),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
             Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
         ]
@@ -230,15 +233,16 @@ class SettingsPanel:
             cur = str(settings.get(row.key, ""))
             for i, (key, label, enabled) in enumerate(row.options):
                 r = pygame.Rect(bar.x + p(3) + i * (bar.w - p(6)) // n, bar.y + p(3), (bar.w - p(6)) // n - p(2), bar.h - p(6))
+                hit_key = f"seg:{row.key}:{key}"
                 if key == cur:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)
-                elif self.hover == "seg:" + key and enabled:
+                elif self.hover == hit_key and enabled:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.PILL_HOVER), r.topleft)
                 color = (255, 255, 255) if key == cur else ((216, 216, 222) if enabled else (100, 100, 106))
                 img = style.text(label, max(11, round(12.5 * ui)), color, "semibold" if key == cur else "regular")
                 style.blit_center(s, img, r.center)
                 if enabled:
-                    hit("seg:" + key, r)
+                    hit(hit_key, r)
         elif row.kind == "note":
             hint_at(y + p(2), w)
         elif row.kind == "header":
@@ -288,7 +292,8 @@ class SettingsPanel:
         if kind == "toggle":
             return [("toggle", name)]
         if kind == "seg":
-            return [("set", "size_mode", name)]
+            row_key, _, option = name.partition(":")
+            return [("set", row_key, option)]
         if kind == "button":
             return [("button", name)]
         if kind == "slider":

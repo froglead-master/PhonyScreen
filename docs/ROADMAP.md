@@ -34,8 +34,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   B's presets in Settings. Theme: dark only (the phone frame is dark like a real phone; one look
   to build and test).
 - [x] **Bar: pill above the phone** (Bar A; the side rail from PR #5 looked odd to the owner, so it
-  was replaced on 2026-12-01). Always visible: Home, App Switcher, settings, "⋯", minimize, close,
-  plus the resize grip. "⋯" menu: screenshot, record, rotate. Passcode keypad button only while
+  was replaced on 2026-12-01). Always visible: Home, App Switcher, settings, "⋯", minimize, close
+  (the resize grip came off on 2026-12-01). "⋯" menu: screenshot, record, rotate. Passcode keypad button only while
   the phone is locked. No battery indicator (the iPhone's own status bar shows it). (Hover-only
   bars are out: touchscreens can't hover.)
 - [x] **Pulled forward from v0.2**: screenshot (saved + copied to the clipboard) and screen
@@ -45,9 +45,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   status. The window with the panel open must fit a 13-14" laptop screen at 125-150 % scaling.
 - [x] **Setup: checklist window** that ticks steps off as they are detected. Includes the Windows
   admin-rights step (one line on why) and says Developer Mode can be turned off again later.
-- [x] **Sizes: free resize with snaps** (sharp sizes in physical pixels after Windows scaling,
-  Actual size, fit height) plus Small / Medium / Large / Actual size presets in Settings.
+- [x] **Sizes**: Small / Medium / Large / Actual size and Sharp ½ / ⅓ / ¼ presets in Settings
+  (sharp = exact fractions of the phone's pixels after Windows scaling; greyed out when they don't
+  fit), Ctrl + / Ctrl − in steps. The free-resize grip was removed on 2026-12-01 (owner).
   Resizing must not restart the video stream (each restart shows iOS's "viewed remotely" banner).
+- [x] **Minimize animation** like macOS: the window scales into its taskbar icon with a slight
+  fade (~250 ms) and back on restore; any monitor, taskbar on any side; no stream restart. Also
+  Genie, Windows' own animation (it can be switched on for our frameless window) and Off, in
+  Settings > Window. Default: Scale (owner's lean; to be confirmed after the recordings).
 - [x] **Real iPhone shapes**: aspect ratio from the stream; corner radius per model from what iOS
   reports (`_displayCornerRadius`, models.py); the owner's iPhone 17 measured on the phone: 61.9 pt
   (table: 62 pt; docs/FINDINGS.md #12).

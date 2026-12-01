@@ -168,9 +168,11 @@ def test_panel_toggles_slides_and_pages():
     sp2, _ = _drawn_panel("Sound")
     assert sp2.press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
     sp3, _ = _drawn_panel("General")
-    assert sp3.press(sp3._hits["seg:actual"].center) == [("set", "size_mode", "actual")]
-    assert sp3.press(sp3._hits["seg:sharp3"].center) == [("set", "size_mode", "sharp3")]
-    assert "seg:sharp2" not in sp3._hits  # doesn't fit this screen: shown greyed out, not clickable
+    assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
+    assert sp3.press(sp3._hits["seg:size_mode:sharp3"].center) == [("set", "size_mode", "sharp3")]
+    assert "seg:size_mode:sharp2" not in sp3._hits  # doesn't fit this screen: shown greyed out, not clickable
+    sp4, _ = _drawn_panel("Window")
+    assert sp4.press(sp4._hits["seg:minimize_effect:genie"].center) == [("set", "minimize_effect", "genie")]
 
 
 def test_panel_scrolls_when_short():
