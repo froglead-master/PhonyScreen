@@ -5,6 +5,7 @@ earlier instance, the tunnel helpers' output, and the log file."""
 import asyncio
 import logging
 import os
+import pathlib
 import subprocess
 import sys
 import threading
@@ -443,6 +444,103 @@ def test_classify_frozen_exe():
     assert [p["pid"] for p in viewers] == [10] and [p["pid"] for p in helpers] == [11]
 
 
+
+def test_classify_relative_launch_and_live_helpers():
+    r"""2026-12-01: the owner started PhonyScreen as `.venv\Scripts\python phonyscreen.py -v` (no folder in
+    the command line). The second launch didn't see it and ended its live Wi-Fi tunnel (the helper's
+    parent was the helper's own venv launcher, which counted as "a helper", not as a live starter)."""
+    base = r"C:\Users\cemto\AppData\Local\Programs\Python\Python313\python.exe"
+    procs = [
+        proc(70, 1, r".venv\Scripts\python  phonyscreen.py -v"),  # venv launcher of the viewer
+        proc(71, 70, f'"{base}" phonyscreen.py -v'),  # the viewer
+        proc(72, 71, f'"{PY}" -m pymobiledevice3 lockdown start-tunnel --mobdev2-host 192.168.50.115'),
+        proc(73, 72, f'"{base}" -m pymobiledevice3 lockdown start-tunnel --mobdev2-host 192.168.50.115 ' + ROOT),
+        proc(90, 1, f'"{PY}" phonyscreen.py -v'),  # this process
+    ]
+    live = {p["pid"] for p in procs} | {1}
+    viewers, helpers = instances.classify(procs, 90, live, (ROOT,))
+    assert sorted(p["pid"] for p in viewers) == [70, 71]  # found by "phonyscreen.py"
+    assert sorted(p["pid"] for p in helpers) == [72, 73]  # its tunnel goes with it (it's being closed)
+
+
+def test_classify_never_ends_a_helper_whose_starter_runs():
+    procs = [
+        proc(80, 1, "something.exe that we don't recognise", name="python.exe"),  # a live viewer we can't tell
+        proc(81, 80, f'"{PY}" -m pymobiledevice3 lockdown start-tunnel --mobdev2-host 192.168.50.115'),
+        proc(82, 81, f'"{PY}" -m pymobiledevice3 lockdown start-tunnel --mobdev2-host 192.168.50.115'),
+        proc(90, 1, f'"{PY}" phonyscreen.py'),
+    ]
+    live = {p["pid"] for p in procs} | {1}
+    viewers, helpers = instances.classify(procs, 90, live, (ROOT,))
+    assert viewers == [] and helpers == []
+    # ...but a process owning a PhonyScreen window is a viewer, whatever its command line
+    viewers, helpers = instances.classify(procs, 90, live, (ROOT,), frozenset({80}))
+    assert [p["pid"] for p in viewers] == [80] and sorted(p["pid"] for p in helpers) == [81, 82]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows named objects")
+def test_instance_marker(monkeypatch):
+    monkeypatch.setattr(instances, "MARKER_NAME", f"Local\\PhonyScreen.Test.{os.getpid()}")
+    code = ("import sys, time; sys.path.insert(0, r'%s'); from phonyscreen import instances; "
+            "instances.MARKER_NAME = r'%s'; m = instances.InstanceMarker(); m.claim(); print('up', flush=True); "
+            "time.sleep(1.5)") % (str(pathlib.Path(instances.__file__).parent.parent), instances.MARKER_NAME)
+    other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline().strip() == "up"
+        mine = instances.InstanceMarker()
+        assert mine.other_running()
+        assert not mine.wait_gone(0.3)
+        assert mine.wait_gone(10)  # the other one ended
+        mine.claim()
+        assert not mine.other_running()  # our own marker doesn't count
+    finally:
+        other.kill()
+
+
+def test_take_over_gives_up_if_the_earlier_one_stays(monkeypatch):
+    calls = []
+
+    class Marker:
+        def wait_gone(self, seconds):
+            return False
+
+        def claim(self):
+            raise AssertionError("must not claim")
+
+    monkeypatch.setattr("phonyscreen.instances.take_over", lambda say=None: calls.append(1) or 0)
+    monkeypatch.setattr("phonyscreen.instances.InstanceMarker", Marker)
+    t = launcher.Tunnels.__new__(launcher.Tunnels)
+    t.took_over = False
+    with pytest.raises(RuntimeError, match="another PhonyScreen is still running"):
+        t._take_over()
+    assert len(calls) == 2 and not t.took_over
+
+
+def test_wifi_heartbeat_loss_is_noticed_at_once():
+    t = launcher.Tunnels.__new__(launcher.Tunnels)
+    t.procs, t.mode, t._tunneld_misses, t._dead = [], "wifi", 0, None
+    assert t.check() is None
+    t._on_wifi_line("2026-12-01 14:25:20 Black pymobiledevice3.lockdown[36204] WARNING lost the heartbeat with "
+                    "192.168.50.115, the device will drop the services started so far: ConnectionTerminatedError()")
+    assert t.check() == "the iPhone stopped answering on Wi-Fi"
+
+
+def test_refusal_on_a_later_restart_doesnt_stop_our_audio(monkeypatch):
+    m = bare_mirror(clear_stale=False, _rsd=object(), _video_started=True)
+    stops = []
+
+    async def base_start(self):
+        raise CoreDeviceError("camera or microphone in use", code=9022)
+
+    async def stop_all(rsd):
+        stops.append(rsd)
+
+    monkeypatch.setattr(viewer.vs.VncStreamServer, "_start_video", base_start)
+    monkeypatch.setattr(viewer.vs.DisplayService, "stop_all_streams", stop_all)
+    with pytest.raises(CoreDeviceError):
+        asyncio.run(m._start_video())
+    assert stops == []  # stop_all_streams would end our audio session too
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows processes")
 def test_end_process_and_job_object():
     sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -529,6 +627,15 @@ def fake_tunnels(monkeypatch, usb_answers):
     import phonyscreen.discovery as disc
     monkeypatch.setattr(disc, "find_phone", wifi_find)
     monkeypatch.setattr("phonyscreen.instances.take_over", lambda say=None: 0)
+
+    class Marker:  # the real one would stay claimed in this test process
+        def wait_gone(self, seconds):
+            return True
+
+        def claim(self):
+            pass
+
+    monkeypatch.setattr("phonyscreen.instances.InstanceMarker", Marker)
     t = launcher.Tunnels({}, False, None)
     return t, calls
 

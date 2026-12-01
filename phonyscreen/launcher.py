@@ -348,13 +348,14 @@ def start_usb_tunnel(job: Optional[object] = None,
     raise RuntimeError("no tunnel after 60 s; unlock the phone and check the cable")
 
 
-def start_wifi_tunnel(ip: str, job: Optional[object] = None) -> tuple[subprocess.Popen, str, str]:
+def start_wifi_tunnel(ip: str, job: Optional[object] = None,
+                      on_line: Optional[Callable[[str], None]] = None) -> tuple[subprocess.Popen, str, str]:
     say(f"Opening a Wi-Fi tunnel to {ip}...")
     proc = _helper(["lockdown", "start-tunnel", "--mobdev2-host", ip, "--script-mode"], job, split_stderr=True)
     lines: queue.Queue = queue.Queue()
     tail: collections.deque = collections.deque(maxlen=20)
     _pump_output(proc, proc.stdout, "wifi-tunnel", lines=lines)
-    _pump_output(proc, proc.stderr, "wifi-tunnel", tail=tail)
+    _pump_output(proc, proc.stderr, "wifi-tunnel", tail=tail, on_line=on_line)
     deadline = time.time() + 45
     while time.time() < deadline:
         try:
@@ -405,6 +406,12 @@ class Tunnels:
         if "Disconnected from tunnel" in line:  # tunneld says it at once; polling it took ~2.5 s more
             self._dead = "the tunnel service lost the iPhone"
 
+    def _on_wifi_line(self, line: str) -> None:
+        # The phone stopped answering the lockdown heartbeat: it drops the tunnel's services, and the
+        # helper itself only gives up ~7 s later ("tunnel was closed")
+        if "lost the heartbeat" in line:
+            self._dead = "the iPhone stopped answering on Wi-Fi"
+
     def _mount(self, *rsd_args: str) -> None:
         if self._skip_mount:  # a reconnect after a working connection: still mounted (saves ~5 s)
             logger.info("developer disk image: mounted for the last connection, not mounting again")
@@ -415,13 +422,7 @@ class Tunnels:
         global _status_cb
         _status_cb = set_status
         if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
-            self.took_over = True
-            try:
-                from phonyscreen.instances import take_over
-
-                take_over(say)
-            except Exception:
-                logger.exception("instance check failed")
+            self._take_over()
         self.opens += 1
         self._tunneld_misses = 0
         self._dead = None
@@ -431,6 +432,26 @@ class Tunnels:
         logger.info("connection %d: %s%s", self.opens, self.mode,
                     f" tunnel {addr[0]} port {addr[1]}" if addr else " (tunneld)")
         return addr
+
+    def _take_over(self) -> None:
+        """Close an earlier PhonyScreen, then make sure it's gone before opening a tunnel: two of them
+        knock each other's tunnel down over and over (2026-12-01: a second launch didn't see the first,
+        and both kept reconnecting for a minute)."""
+        from phonyscreen.instances import InstanceMarker, take_over
+
+        marker = self.marker = getattr(self, "marker", None) or InstanceMarker()
+        for attempt in range(2):
+            try:
+                take_over(say)
+            except Exception:
+                logger.exception("instance check failed")
+            if marker.wait_gone(12.0):
+                marker.claim()
+                self.took_over = True
+                return
+            logger.warning("an earlier PhonyScreen is still running (attempt %d)", attempt + 1)
+        raise RuntimeError("another PhonyScreen is still running and didn't close. Close it, and this one "
+                           "connects by itself")
 
     def _open(self) -> Optional[tuple[str, int]]:
         cfg = self.cfg
@@ -471,7 +492,7 @@ class Tunnels:
                     cfg.update(wifi_ip=ip, udid=udid)
                     save_config(cfg)
                 try:
-                    p, host, port = start_wifi_tunnel(ip, self.job)
+                    p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line)
                 except RuntimeError as e:
                     last_error = str(e)
                     logger.warning("%s", e)

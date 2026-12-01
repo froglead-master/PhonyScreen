@@ -39,7 +39,7 @@ from typing import Any, Callable, Optional
 import av
 import pygame
 
-from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError
+from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError, PyMobileDevice3Exception
 from pymobiledevice3.remote.core_device import hid_service as hs
 from pymobiledevice3.remote.core_device import vnc_server as vs
 from pymobiledevice3.remote.core_device.hevc_rps import parse_sps, remove_emulation_prevention
@@ -827,13 +827,18 @@ class LeanMirror(vs.VncStreamServer):
 
     async def _start_video(self) -> None:
         """Stale media sessions on the phone (left by a connection that died) can make it refuse a new
-        stream; "camera or microphone in use" is what it then says. Stop every session and try once more."""
+        stream; "camera or microphone in use" is what it then says. On a connection's first start, stop
+        every session and try once more. Not on later restarts: that would also stop our own audio (the
+        phone refuses briefly while its screen goes off, too; the watchdog tries again)."""
         if self.clear_stale:
             self.clear_stale = False
             await self._clear_stale_streams()
+        first, self._video_started = not getattr(self, "_video_started", False), True
         try:
             await super()._start_video()
         except CoreDeviceError as e:
+            if not first:
+                raise
             logger.warning("the phone refused the video stream (%s); stopping its old sessions and retrying", describe(e))
             await self._clear_stale_streams()
             await super()._start_video()
@@ -979,6 +984,27 @@ class LeanMirror(vs.VncStreamServer):
             self._loop.call_soon_threadsafe(self.stop_event.set)
 
 
+def userspace_wifi_tunnel(ip: str) -> Any:
+    """The in-process tunnel over Wi-Fi (developer runs without admin rights): CoreDeviceProxy over a
+    lockdown connection to the phone's IP with the existing pairing, like `lockdown start-tunnel
+    --mobdev2-host IP` but with no network adapter."""
+    from pymobiledevice3.lockdown import create_using_mobdev2
+    from pymobiledevice3.remote import tunnel_service
+    from pymobiledevice3.remote.userspace_tunnel import TunnelProvider, UserspaceRsdTunnel
+
+    async def provider() -> Any:
+        lockdown = await create_using_mobdev2(ip)
+        try:
+            service = await tunnel_service.CoreDeviceTunnelProxy.create(lockdown)
+        except BaseException:
+            await lockdown.close()
+            raise
+        DEV["provider"] = (service, lockdown)  # the test driver cuts it to fake a Wi-Fi drop
+        return TunnelProvider(service, lockdown)
+
+    return UserspaceRsdTunnel(provider_factory=provider)
+
+
 def run_backend(
     box: dict[str, Any],
     target_height: int,
@@ -1010,19 +1036,24 @@ def run_backend(
             addr = await asyncio.to_thread(prepare, set_status) or addr
         set_status("Starting video...")
         check = getattr(link, "check", None)
-        if addr is None and box.get("userspace"):
+        if addr is None and (box.get("userspace") or box.get("userspace_wifi")):
             # No admin rights needed: pymobiledevice3's in-process tunnel (a Python TCP/IP stack).
-            from pymobiledevice3.remote.rsd_tunnel import PreferredRsdTunnel
-
             userspace_no_delay()
-            tunnel = PreferredRsdTunnel()
+            if box.get("userspace_wifi"):
+                tunnel = userspace_wifi_tunnel(box["userspace_wifi"])
+                handle = tunnel
+            else:
+                from pymobiledevice3.remote.rsd_tunnel import PreferredRsdTunnel
+
+                tunnel = PreferredRsdTunnel()
+                handle = None
             rsd = await asyncio.wait_for(tunnel.aopen(), 60.0)
-            DEV["tunnel"] = tunnel  # the test driver breaks it on purpose (recovery tests)
+            handle = handle or getattr(tunnel, "_handle", None)
+            DEV["tunnel"] = handle  # the test driver breaks it on purpose (recovery tests)
 
             def userspace_check() -> Optional[str]:
                 # The tunnel tears itself down when its transport dies (cable out, usbmuxd closed it,
-                # the phone dropped it); every later connection then fails with "dial plane is closed".
-                handle = getattr(tunnel, "_handle", None)
+                # Wi-Fi gone, the phone dropped it); every later connection then fails with "dial plane is closed".
                 return "the in-process tunnel closed" if handle is not None and handle.rsd is None else None
 
             return rsd, tunnel.aclose, userspace_check
@@ -1065,7 +1096,8 @@ def run_backend(
                 failures += 1
                 delay = RECONNECT_DELAYS[min(failures, len(RECONNECT_DELAYS)) - 1]
                 logger.warning("connect attempt %d failed: %s", failures, describe(e),
-                               exc_info=not isinstance(e, (RuntimeError, OSError, asyncio.TimeoutError)))
+                               exc_info=not isinstance(e, (RuntimeError, OSError, asyncio.TimeoutError,
+                                                           PyMobileDevice3Exception)))
                 box["error"] = e
                 set_status(f"Couldn't connect: {connect_problem(e)}. Trying again in {delay:.0f} s...")
                 await release()
@@ -1922,6 +1954,7 @@ def main(
     parser.add_argument("--stats", action="store_true", help="show the stats overlay at start (F3 toggles)")
     parser.add_argument("--userspace", action="store_true",
                         help="connect over pymobiledevice3's in-process tunnel (no admin rights; for development)")
+    parser.add_argument("--userspace-wifi", metavar="IP", help=argparse.SUPPRESS)  # dev: in-process tunnel over Wi-Fi
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--lab", action="store_true", help=argparse.SUPPRESS)  # gesture lab (launcher: gesturelab)
     args = parser.parse_args(argv)
@@ -1958,7 +1991,8 @@ def main(
     apply_window_shape(win_size[0], *placeholder, bz)
     set_always_on_top(bool(settings["on_top"]))
 
-    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace, "target_h": target_h}
+    box: dict[str, Any] = {"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
+                           "userspace_wifi": args.userspace_wifi}
     ready = threading.Event()
     rsd_addr = (args.rsd[0], int(args.rsd[1])) if args.rsd else None
     backend = threading.Thread(

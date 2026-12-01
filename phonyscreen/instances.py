@@ -92,13 +92,26 @@ def _is_ours(cmd: str, markers: tuple[str, ...]) -> bool:
     return any(m and m.lower() in low for m in markers)
 
 
-def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...]) -> tuple[list[dict], list[dict]]:
+def _looks_like_viewer(cmd: str) -> bool:
+    """A PhonyScreen command line even when started with relative paths from its folder
+    (`.venv/Scripts/python phonyscreen.py -v`), which contains no marker."""
+    words = cmd.lower().replace('"', " ").replace("\\", "/").split()
+    return any(w == "phonyscreen.py" or w.endswith("/phonyscreen.py") for w in words) or (
+        "-m" in words and "phonyscreen" in words)
+
+
+def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...],
+             window_pids: frozenset[int] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Split into earlier PhonyScreen viewers and tunnel helpers to end.
 
-    ``markers``: strings only PhonyScreen command lines contain (its folder, its exe). Our own
-    process tree (ancestors: the venv launcher, the non-elevated copy that asked for admin;
-    descendants) is never touched. A helper is ended when its parent is gone or is an earlier
-    viewer being closed (a parent that still runs, e.g. a terminal, means someone started it by hand)."""
+    ``markers``: strings only PhonyScreen command lines contain (its folder, its exe).
+    ``window_pids``: processes that own a PhonyScreen window (the surest sign: on 2026-12-01 a viewer
+    started as `.venv/Scripts/python phonyscreen.py` wasn't recognised by its command line, and the
+    new launch ended its live tunnel instead). Our own process tree (ancestors: the venv launcher,
+    the non-elevated copy that asked for admin; descendants) is never touched. A helper is ended
+    only when the process that started it (a helper's own launcher counts as the helper) is gone
+    or is an earlier viewer being closed: a parent that still runs, e.g. a terminal or a viewer we
+    don't close, keeps it."""
     by_pid = {p["pid"]: p for p in procs}
     mine = {me}
     pid = me
@@ -117,17 +130,116 @@ def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...
                 grew = True
     viewers, helpers = [], []
     for p in procs:
-        if p["pid"] in mine or not _is_ours(p["cmd"], markers):
+        if p["pid"] in mine:
             continue
         words = p["cmd"].lower().replace('"', " ").split()
-        if any(w in words for w in TUNNEL_WORDS) and ("pmd3" in words or "pymobiledevice3" in words):
+        is_helper = any(w in words for w in TUNNEL_WORDS) and ("pmd3" in words or "pymobiledevice3" in words)
+        if is_helper and _is_ours(p["cmd"], markers):
             helpers.append(p)
-        elif not any(w in words for w in NOT_A_VIEWER):
+        elif not is_helper and (p["pid"] in window_pids or (
+                (_is_ours(p["cmd"], markers) or _looks_like_viewer(p["cmd"]))
+                and not any(w in words for w in NOT_A_VIEWER))):
             viewers.append(p)
     closing = {p["pid"] for p in viewers}
-    helpers = [h for h in helpers if h["ppid"] not in live or h["ppid"] in closing or h["ppid"] in {
-        h2["pid"] for h2 in helpers}]
+    helper_pids = {h["pid"] for h in helpers}
+
+    def starter(h: dict) -> int:
+        """The process that started this helper (past the helper's own venv launcher)."""
+        ppid = h["ppid"]
+        for _ in range(8):
+            if ppid not in helper_pids:
+                return ppid
+            ppid = by_pid[ppid]["ppid"]
+        return ppid
+
+    helpers = [h for h in helpers if starter(h) not in live or starter(h) in closing]
     return viewers, helpers
+
+
+VIEWER_TITLE = "PhonyScreen"
+VIEWER_CLASSES = ("pygame", "SDL_app")  # pygame's window class (seen: "pygame"); an Explorer window on a folder named PhonyScreen isn't one
+
+
+def viewer_window_pids() -> frozenset[int]:
+    """Processes that own a top-level PhonyScreen window."""
+    if sys.platform != "win32":
+        return frozenset()
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [proto, wintypes.LPARAM]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    found: set[int] = set()
+
+    def cb(hwnd: int, _lp: int) -> bool:
+        title = ctypes.create_unicode_buffer(64)
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetWindowTextW(hwnd, title, 64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if title.value == VIEWER_TITLE and cls.value in VIEWER_CLASSES:
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            found.add(int(owner.value))
+        return True
+
+    with contextlib.suppress(Exception):
+        user32.EnumWindows(proto(cb), 0)
+    return frozenset(found)
+
+
+MARKER_NAME = "Local\\PhonyScreen.Viewer"
+
+
+class InstanceMarker:
+    """A named mutex that exists while a PhonyScreen viewer (launcher path) runs: a new launch
+    waits for the earlier one's to go away before it opens a tunnel. Two PhonyScreens each opening
+    tunnels to the phone knock each other's tunnel down (the phone keeps one), so they must never
+    run side by side."""
+
+    def __init__(self) -> None:
+        self.handle: Optional[int] = None
+
+    @staticmethod
+    def _k32() -> Any:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.OpenMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        return k32
+
+    def other_running(self) -> bool:
+        if sys.platform != "win32" or self.handle is not None:
+            return False
+        import ctypes
+
+        k32 = self._k32()
+        h = k32.OpenMutexW(0x00100000, False, MARKER_NAME)  # SYNCHRONIZE
+        if h:
+            k32.CloseHandle(h)
+            return True
+        return ctypes.get_last_error() == 5  # exists, but made by an elevated copy: access denied
+
+    def wait_gone(self, seconds: float) -> bool:
+        end = time.perf_counter() + seconds
+        while self.other_running():
+            if time.perf_counter() > end:
+                return False
+            time.sleep(0.25)
+        return True
+
+    def claim(self) -> None:
+        if sys.platform == "win32" and self.handle is None:
+            with contextlib.suppress(Exception):
+                self.handle = self._k32().CreateMutexW(None, False, MARKER_NAME) or None
 
 
 def markers() -> tuple[str, ...]:
@@ -231,7 +343,7 @@ def take_over(say: Callable[[str], None] = lambda m: None) -> int:
         return 0
     t0 = time.perf_counter()
     procs = list_processes()
-    viewers, helpers = classify(procs, os.getpid(), all_pids(), markers())
+    viewers, helpers = classify(procs, os.getpid(), all_pids(), markers(), viewer_window_pids())
     logger.info("instance check: %d viewer(s), %d leftover tunnel helper(s) (%.1f s)", len(viewers), len(helpers),
                 time.perf_counter() - t0)
     if viewers:
