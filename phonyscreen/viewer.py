@@ -264,6 +264,10 @@ class LeanDecoder:
                 self._server._on_decode_error_from_worker()
                 continue
             self._server.last_av_frame = frames[-1]  # full resolution, for screenshots
+            rec = self._server.recorder
+            if rec is not None:  # every decoded frame, even ones the window skips
+                for f in frames:
+                    rec.add_frame(f)
             # Every AU must be decoded (later frames reference it), but only the
             # newest one needs converting for display -- yet show one at least every
             # 0.1 s, or a decoder that's behind never shows anything.
@@ -396,9 +400,6 @@ class LeanMirror(vs.VncStreamServer):
             self.slot = (data, w, h, vw, vh, t_in, self.frame_seq)
         if lab.MOTION is not None:
             lab.MOTION.offer(data, w, h, vw, vh, t_in, self.frame_seq)
-        rec = self.recorder
-        if rec is not None:
-            rec.add_picture(data, w, h, vw, vh)
         loop = self._loop
         if loop is not None:
             # Keeps the base class's keyframe-recovery bookkeeping and pointer
@@ -2366,7 +2367,8 @@ def main(
             if m is None:
                 return
             if m.recorder is None:
-                rec = capture.Recorder()
+                g = m.frame_geometry
+                rec = capture.Recorder(visible=(g[2], g[3]) if g else None)
                 try:
                     rec.start()
                 except Exception as e:

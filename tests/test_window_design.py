@@ -3,7 +3,6 @@ fit a 13-14" laptop at 125-150 %), the settings panel, setup flow, battery, scre
 recordings."""
 
 import os
-import threading
 import time
 
 import pytest
@@ -250,33 +249,66 @@ def test_screenshot_is_full_resolution_and_turned(tmp_path, monkeypatch):
     assert path.exists() and copied and path.suffix == ".png"
 
 
-def test_recording_writes_a_playable_mp4(tmp_path):
+def _yuv_frame(av, np, w, h, shade):
+    planes = np.empty((h * 3 // 2, w), np.uint8)
+    planes[:h] = shade
+    planes[h:] = 128
+    return av.VideoFrame.from_ndarray(planes, format="yuv420p")
+
+
+def test_crop_keeps_the_visible_screen_in_yuv():
     av = pytest.importorskip("av")
-    rec = capture.Recorder(tmp_path / "rec.mp4")
+    import numpy as np
+
+    w, h = 64, 40
+    y = np.tile(np.arange(w, dtype=np.uint8), (h, 1))  # Y: column index
+    u = np.full((h // 2, w // 2), 10, np.uint8)
+    v = np.full((h // 2, w // 2), 200, np.uint8)
+    u[:, -2:] = 99  # padding columns of the chroma planes
+    planes = np.concatenate((y.ravel(), u.ravel(), v.ravel())).reshape(-1, w)
+    out = capture.crop_yuv420(av.VideoFrame.from_ndarray(planes, format="yuv420p"), (60, 34))
+    assert (out.width, out.height) == (60, 34)
+    o = out.to_ndarray().ravel()
+    oy = o[:34 * 60].reshape(34, 60)
+    ou = o[34 * 60: 34 * 60 + 17 * 30].reshape(17, 30)
+    ov = o[34 * 60 + 17 * 30:].reshape(17, 30)
+    assert (oy[:, 59] == 59).all()  # Y kept, padding cut
+    assert (ou == 10).all() and (ov == 200).all()
+
+
+def test_recording_is_full_resolution_at_a_steady_rate(tmp_path):
+    av = pytest.importorskip("av")
+    import numpy as np
+
+    W, H, VIS = 256, 304, (246, 290)  # coded frame with padding, visible screen
+    rec = capture.Recorder(tmp_path / "rec.mp4", visible=VIS, fps=30)
     rec.start()
-    w, h = 128, 96
-    data = _gradient(w, h)
     pcm = bytes(480 * 4)  # 10 ms of silence, s16 stereo
-    t_end = time.perf_counter() + 0.6
-    while time.perf_counter() < t_end:
-        rec.add_picture(data, w, h, 120, 90)
+    t0 = time.perf_counter()
+    n = 0
+    while time.perf_counter() - t0 < 1.5:
+        el = time.perf_counter() - t0
+        if not 0.5 < el < 0.9 and n % 3 == 0:  # irregular new pictures with a still pause
+            rec.add_frame(_yuv_frame(av, np, W, H, (n * 7) % 255))
         rec.add_sound(pcm)
+        n += 1
         time.sleep(0.01)
     path = rec.stop()
     assert path is not None and path.exists()
     with av.open(str(path)) as c:
-        kinds = {s.type for s in c.streams}
-        assert kinds == {"video", "audio"}
+        assert {s.type for s in c.streams} == {"video", "audio"}
         v = c.streams.video[0]
-        assert (v.codec_context.width, v.codec_context.height) == (120, 90)
-        assert sum(1 for _ in c.decode(video=0)) >= 5
+        assert (v.codec_context.width, v.codec_context.height) == VIS  # full resolution, padding cropped
+        times = [f.time for f in c.decode(video=0)]
+    steps = {round((b - a) * 30) for a, b in zip(times, times[1:])}
+    assert len(times) >= 30 * 1.2 and steps <= {1, 2}  # a steady 30 fps, a still screen repeats its picture
+    assert rec.fresh < rec.frames  # repeats filled the pause
 
 
-def test_recorder_drops_pictures_not_the_mirror():
+def test_handing_frames_never_blocks_the_decoder():
     rec = capture.Recorder()
-    rec._started = True  # not running: the queue only fills
-    threading.Thread(target=lambda: None).start()
-    for _ in range(200):
-        rec._last_pic_t = -1
-        rec.add_picture(b"\0" * 12, 2, 2, 2, 2)
-    assert rec._pictures == capture.QUEUE_PICTURES
+    rec._started = True  # not running: frames are only kept
+    t = time.perf_counter()
+    for i in range(20000):
+        rec.add_frame(i)
+    assert time.perf_counter() - t < 0.5 and rec._latest == 19999
