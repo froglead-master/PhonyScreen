@@ -858,8 +858,8 @@ class LeanMirror(vs.VncStreamServer):
                 return
 
     async def _battery_loop(self) -> None:
-        """The phone's battery for the rail: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
-        every BATTERY_EVERY s. Never essential: failures only make the rail show "–"."""
+        """The phone's battery for Settings > Connection: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
+        every BATTERY_EVERY s. Never essential: failures only leave it out."""
         from pymobiledevice3.services.diagnostics import DiagnosticsService
 
         while self.lost is None:
@@ -1230,7 +1230,7 @@ DEFAULT_SETTINGS = {
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
 
-_ORIGIN_Y = 0  # top of the phone frame in the window: 0 with the rail beside it (portrait), below the bar in landscape
+_ORIGIN_Y = chrome.origin_y(1.0)  # top of the phone frame in the window: below the pill bar (x Windows' scaling)
 
 
 def phone_origin_y() -> int:
@@ -1734,7 +1734,7 @@ def pointer_in_window(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
 
 
 def apply_window_shape(lay: "chrome.Layout") -> None:
-    """Window shape: the rounded phone (screen plus frame), the rail and the open settings panel."""
+    """Window shape: the rounded phone (screen plus frame), the pill bar and the open settings panel."""
     with contextlib.suppress(Exception):
         hwnd = pygame.display.get_wm_info()["window"]
         winwindow.set_shape(hwnd, chrome.shape_rects(lay, screen_radius(*lay.disp)))
@@ -1952,7 +1952,7 @@ def main(
         wa = winwindow.work_area(hwnd, screen_wh)
         work_h = wa[3] - wa[1]
         bz_guess = bezel_width(int(work_h * 0.33), work_h)
-        avail = sizing.available(work_h, 0, bz_guess)
+        avail = sizing.available(work_h, chrome.origin_y(ui), bz_guess)
         g = box.get("mirror").frame_geometry if box.get("mirror") is not None else None
         content_h = int(g[3]) if g else models.display()[1]
         return avail, content_h, sizing.actual_height(winwindow.raw_dpi(hwnd), models.display())
@@ -1962,7 +1962,7 @@ def main(
         return sizing.target_height(str(settings.get("size_mode", "")), float(settings["size"]), content_h, avail, actual)
 
     box: dict[str, Any] = {}
-    target_h = args.height or size_from_settings()
+    target_h = args.height or max(sizing.min_height(ui), size_from_settings())
     placeholder = (int(target_h * 0.46), target_h)
     bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
     lay = chrome.compute(placeholder, bz, ui)
@@ -2000,12 +2000,12 @@ def main(
     keypad_on = False
     keypad_last = 0.0
     keypad_digits = 0
-    rail = chrome.RailState()
+    bar = chrome.BarState()
     spanel = setpanel.SettingsPanel()
     menu_on = False
     menu_hover: Optional[str] = None
     panel_cache: dict[str, Any] = {}
-    grip: Optional[dict[str, Any]] = None  # resize drag from the rail's grip
+    grip: Optional[dict[str, Any]] = None  # resize drag from the pill's grip
     toast: Optional[tuple[str, float]] = None  # (message, until)
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
@@ -2098,7 +2098,7 @@ def main(
         """New phone height: the decoder rescales (no stream restart); the window follows."""
         nonlocal target_h
         avail, _content_h, _actual = room()
-        target_h = max(sizing.MIN_H, min(avail, int(h)))
+        target_h = max(sizing.min_height(ui), min(avail, int(h)))
         box["target_h"] = target_h
         m = box.get("mirror")
         if m is not None:
@@ -2359,7 +2359,7 @@ def main(
 
                 threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
 
-        def rail_action(hit: str) -> None:
+        def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, grip
             if hit == "close":
                 running = False
@@ -2392,20 +2392,22 @@ def main(
             menu_on = False
             if hit == "rotate":
                 rot_manual = (rot_manual + 90) % 360
-            elif hit == "lock" and mirror is not None:
-                mirror.post_input("button", vs._BTN_LOCK)
+            elif hit == "screenshot":
+                take_screenshot()
+            elif hit == "record":
+                toggle_recording()
 
         def press_chrome(pos: tuple[int, int]) -> bool:
-            """A press on the rail, the "⋯" menu or the panel; True if it was theirs."""
+            """A press on the pill, the "⋯" menu or the panel; True if it was theirs."""
             if menu_on:
-                h = chrome.menu_hit(lay, rail, pos)
+                h = chrome.menu_hit(lay, bar, pos)
                 if h != "box":
                     menu_action(h)
-                if h is not None or not lay.rail.collidepoint(pos):
+                if h is not None or not lay.bar.collidepoint(pos):
                     return True
-            h = chrome.rail_hit(lay, rail, pos)
+            h = chrome.bar_hit(lay, bar, pos)
             if h:
-                rail_action(h)
+                bar_action(h)
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
                 panel_actions(spanel.press(pos))
@@ -2421,7 +2423,7 @@ def main(
                 return
             delta = (cur[1] - grip["start"][1]) if grip["portrait"] else (cur[0] - grip["start"][0])
             avail, content_h, actual = room()
-            h = max(sizing.MIN_H, min(avail, grip["h"] + delta))
+            h = max(sizing.min_height(ui), min(avail, grip["h"] + delta))
             if not pygame.key.get_mods() & pygame.KMOD_ALT:
                 h, grip["mode"], grip["label"] = sizing.snap(h, sizing.snap_targets(content_h, avail, actual), ui)
             else:
@@ -2544,12 +2546,12 @@ def main(
                     fx, fy = to_fb(ev.pos)
                     mirror.post_input("touch", "mouse", "move", fx, fy, now)
                     mouse_home.move(fy, now)
-                new_hover = chrome.rail_hit(lay, rail, ev.pos)
+                new_hover = chrome.bar_hit(lay, bar, ev.pos)
                 new_hover = None if new_hover == "drag" else new_hover
-                if new_hover != rail.hover:
-                    rail.hover, redraw = new_hover, True
+                if new_hover != bar.hover:
+                    bar.hover, redraw = new_hover, True
                 if menu_on:
-                    mh = chrome.menu_hit(lay, rail, ev.pos)
+                    mh = chrome.menu_hit(lay, bar, ev.pos)
                     if mh != menu_hover:
                         menu_hover, redraw = mh, True
             elif ev.type == pygame.MOUSEWHEEL:
@@ -2781,10 +2783,9 @@ def main(
             toast, redraw = None, True
         if grip is not None or now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
-        rail.locked = bool(idle or keypad_on)
-        rail.keypad_on, rail.settings_on, rail.menu_on = keypad_on, settings_on, menu_on
-        rail.recording = mirror is not None and mirror.recorder is not None
-        rail.battery = mirror.battery if mirror is not None else None
+        bar.locked = bool(idle or keypad_on)
+        bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
+        bar.recording = mirror is not None and mirror.recorder is not None
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
 
@@ -2861,7 +2862,7 @@ def main(
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
         if lay.disp != disp or lay.bz != bz:
             relayout()
-        chrome.draw_rail(screen, lay, rail)
+        chrome.draw_bar(screen, lay, bar)
         if lay.panel is not None:
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
@@ -2872,9 +2873,9 @@ def main(
                 panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
             screen.blit(panel_cache["surf"], lay.panel.topleft)
         if menu_on:
-            chrome.draw_menu(screen, lay, rail, menu_hover)
+            chrome.draw_menu(screen, lay, bar, menu_hover)
         else:
-            chrome.draw_tip(screen, lay, rail)
+            chrome.draw_tip(screen, lay, bar)
         notes: list[tuple[str, tuple]] = []
         if grip is not None:
             notes.append((grip["label"] or f"{disp[0]} × {disp[1]}", (18, 18, 20, 235)))

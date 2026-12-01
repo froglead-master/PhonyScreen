@@ -7,7 +7,7 @@ exact fraction of the phone's own pixels (½ of 2622 = 1311 px), which looks cri
 - Presets: Small / Medium / Large (a share of the room on the monitor) and Actual size (the
   screen as big as the real phone, from the monitor's physical size; None when the monitor
   doesn't report a believable one).
-- Free resize (the rail's grip) snaps to the sharp sizes, Actual size and Fit height.
+- Free resize (the pill bar's grip) snaps to the sharp sizes, Actual size and Fit height.
 - ``plan`` turns a target height into the decoder's output size. The same function predicts the
   picture size for the window, so the window can take its new size before a frame arrives.
 """
@@ -22,6 +22,11 @@ PRESETS = {"small": 0.5, "medium": 0.7, "large": 0.88}
 MIN_H = 360
 SNAP_PX = 14  # snap when the dragged height is this close (x Windows' scaling)
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
+
+
+def min_height(ui: float) -> int:
+    """Smallest phone picture: the pill bar's buttons must fit across it at Windows' scaling."""
+    return round(MIN_H * max(1.0, ui))
 
 
 def available(work_h: int, chrome_h: int, bz: int) -> int:

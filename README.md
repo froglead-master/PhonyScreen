@@ -17,7 +17,6 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 - Shared clipboard: copy text or a picture on the phone, paste it in Windows, and the other way round
 - Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
 - The window takes your iPhone's real shape: its screen's proportions and corner radius
-- The iPhone's battery level in the window
 - Locked phone: wake it and enter your passcode from the laptop with the built-in keypad (iOS hides its own number pad from screen capture)
 - Video restarts on its own if the stream stops
 
@@ -40,10 +39,10 @@ Controls:
 - **touchpad**: with the pointer over the phone, two fingers move it like one finger on its screen, at the speed your fingers move: flick and it coasts, flick sideways for the next page, stop and it stops. A two-finger swipe up with the pointer at the bottom of the phone (the frame below the screen or the bottom strip of the screen) goes Home; rest your fingers a moment before lifting for the App Switcher. **Pinch** to zoom
 - **mouse wheel**: each notch scrolls smoothly by a fixed step (**Shift** + wheel scrolls sideways; **Ctrl** + wheel zooms)
 - **touchscreen laptops**: use your fingers directly, including two-finger pinch
-- **the rail beside the phone** (above it when the phone is sideways): close, minimize, Home, App Switcher, screenshot, record, battery, settings, **⋯** (rotate, lock the iPhone) and the resize grip. The passcode keypad button appears while the phone is locked. Drag an empty part of the rail to move the window.
-- **resize**: drag the grip at the end of the rail. The phone snaps to sharp sizes (an exact half, third or quarter of its pixels, so text stays crisp), to its actual size and to the screen's height; hold **Alt** to size freely. Resizing never interrupts the picture.
+- **the bar above the phone**: Home, App Switcher, settings, **⋯** (screenshot, record, rotate), the resize grip, minimize and close. The passcode keypad button appears while the phone is locked. Drag an empty part of the bar to move the window.
+- **resize**: drag the grip on the bar (the diagonal arrow). The phone snaps to sharp sizes (an exact half, third or quarter of its pixels, so text stays crisp), to its actual size and to the screen's height; hold **Alt** to size freely. Resizing never interrupts the picture.
 - **settings** (gear button): opens beside the phone, which stays usable. Phone size (Small, Medium, Large, Actual size), shared clipboard, scroll and pinch speed, a list of gestures, sound on this PC, mute iPhone speaker, keep PhonyScreen on top, stats, and the connection's status. Changes are remembered.
-- **screenshot** (camera button or **F5**): saved in Pictures\PhonyScreen and copied to the clipboard. **Record** (or **F6**): the screen with the phone's sound, saved in Videos\PhonyScreen when you stop.
+- **screenshot** (**⋯ → Screenshot** or **F5**): saved in Pictures\PhonyScreen and copied to the clipboard. **Record** (**⋯ → Record screen** or **F6**): the screen with the phone's sound, saved in Videos\PhonyScreen when you stop.
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
 - **Ctrl + / Ctrl − / Ctrl 0** = bigger / smaller / default size (the window position is remembered too)
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields

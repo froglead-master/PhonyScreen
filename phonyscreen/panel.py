@@ -46,7 +46,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
     if page == "General":
         return [
             Row("seg", "size_mode", "Phone size"),
-            Row("note", hint="Or drag the grip at the end of the rail to any size: it snaps to sharp sizes and Actual size."
+            Row("note", hint="Or drag the grip on the bar above the phone to any size: it snaps to sharp sizes and Actual size."
                 + ("" if info.get("actual_ok") else " Actual size needs a monitor that reports its size.")),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),

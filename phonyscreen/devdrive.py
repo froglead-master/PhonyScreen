@@ -143,7 +143,7 @@ class Driver:
                   flipped=flipped, which=0, touch=False)
 
     def finger(self, kind: str, fid: int, x: float, y: float) -> None:
-        surf = pygame.display.get_surface()  # the whole window: phone, rail and panel
+        surf = pygame.display.get_surface()  # the whole window: phone, pill bar and panel
         win_w, win_h = surf.get_size() if surf is not None else (1, 1)
         p = self.win(x, y)
         t = {"down": pygame.FINGERDOWN, "move": pygame.FINGERMOTION, "up": pygame.FINGERUP}[kind]

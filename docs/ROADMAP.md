@@ -33,12 +33,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] **Mockups first, the owner picks** (2026-12-01): Bar B, Settings B, Setup B, Sizes C with
   B's presets in Settings. Theme: dark only (the phone frame is dark like a real phone; one look
   to build and test).
-- [x] **Bar: side rail.** Beside the phone in portrait, above it in landscape. Always visible:
-  Home, App Switcher, screenshot, record, battery, settings (plus minimize / close). Passcode
-  keypad button only while the phone is locked. Rotate moves into a "⋯" menu. (Hover-only bars
-  are out: touchscreens can't hover.)
-- [x] **Pulled forward from v0.2** so the rail's buttons work: screenshot (saved + copied to the
-  clipboard), screen recording with sound, battery level and charging.
+- [x] **Bar: pill above the phone** (Bar A; the side rail from PR #5 looked odd to the owner, so it
+  was replaced on 2026-12-01). Always visible: Home, App Switcher, settings, "⋯", minimize, close,
+  plus the resize grip. "⋯" menu: screenshot, record, rotate. Passcode keypad button only while
+  the phone is locked. No battery indicator (the iPhone's own status bar shows it). (Hover-only
+  bars are out: touchscreens can't hover.)
+- [x] **Pulled forward from v0.2**: screenshot (saved + copied to the clipboard) and screen
+  recording with sound, in the "⋯" menu. The battery is read too; it shows only in Settings >
+  Connection.
 - [x] **Settings: side panel** with categories, the gestures cheat sheet and the connection
   status. The window with the panel open must fit a 13-14" laptop screen at 125-150 % scaling.
 - [x] **Setup: checklist window** that ticks steps off as they are detected. Includes the Windows
@@ -106,3 +108,6 @@ simple documented protocol.
 - 2026-12-01: roadmap written; milestone 1 marked done (PR #3).
 - 2026-12-01: owner picked the v0.1.0 designs; screenshot, recording and battery moved from v0.2
   to v0.1.0; dark theme only.
+- 2026-12-01: after trying it, the owner replaced the side rail with the pill bar above the phone
+  (no battery on the bar; screenshot, record, rotate in "⋯"). No v0.1.0 tag yet: the owner tests
+  step by step first.
