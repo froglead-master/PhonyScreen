@@ -64,6 +64,9 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "load_config", lambda: {})
     monkeypatch.setattr(config, "update_config", lambda **kw: None)
     monkeypatch.setattr(gesturelab, "lab_dir", lambda: tmp_path / "lab")
+    # The real touchpad would be read too: touching it during the test makes the window ignore the
+    # test's wheel events (PadBridge.owns_wheel), so the scroll check failed now and then
+    monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
 
     def fake_backend(box, target_h, ready, rsd_addr, prepare):
         box["mirror"] = mirror

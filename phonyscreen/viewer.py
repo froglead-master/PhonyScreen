@@ -1096,6 +1096,8 @@ def run_backend(
                     mirror.lost = describe(e)
             finally:
                 muted = mirror._phone_muted
+                if getattr(mirror, "frame_seq", 0) > 0 and hasattr(link, "mark_ok"):
+                    link.mark_ok()  # it worked: the next connection needn't mount the disk image again
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(close(), 5.0)
             if mirror.lost is None or box.get("quit"):

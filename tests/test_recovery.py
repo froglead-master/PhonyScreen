@@ -482,7 +482,7 @@ def test_helper_output_is_read_so_it_cannot_block(caplog):
 
 def test_tunnels_check(monkeypatch):
     t = launcher.Tunnels.__new__(launcher.Tunnels)
-    t.procs, t.mode, t._tunneld_misses = [], "usb", 0
+    t.procs, t.mode, t._tunneld_misses, t._dead = [], "usb", 0, None
 
     class P:
         returncode = 3
@@ -499,6 +499,76 @@ def test_tunnels_check(monkeypatch):
     t.mode = "wifi"
     t.procs = [P()]
     assert t.check() == "the tunnel helper exited (code 3)"
+
+
+
+def fake_tunnels(monkeypatch, usb_answers):
+    """Tunnels with the phone, tunneld, the mount and Wi-Fi faked. ``usb_answers``: what
+    successive usbmux lists return (the last one repeats)."""
+    calls = {"mount": 0, "usb": 0, "wifi": 0, "tunneld": 0}
+    answers = list(usb_answers)
+
+    def usb():
+        calls["usb"] += 1
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    def tunneld(job=None, on_line=None):
+        calls["tunneld"] += 1
+        calls["on_line"] = on_line
+        return None
+
+    def wifi_find(udid, ip):
+        calls["wifi"] += 1
+        raise RuntimeError("wifi not expected")
+
+    monkeypatch.setattr(launcher, "usb_devices", usb)
+    monkeypatch.setattr(launcher, "remember_usb_phone", lambda cfg, d: None)
+    monkeypatch.setattr(launcher, "mount_developer_image", lambda *a: calls.__setitem__("mount", calls["mount"] + 1))
+    monkeypatch.setattr(launcher, "start_usb_tunnel", tunneld)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    import phonyscreen.discovery as disc
+    monkeypatch.setattr(disc, "find_phone", wifi_find)
+    monkeypatch.setattr("phonyscreen.instances.take_over", lambda say=None: 0)
+    t = launcher.Tunnels({}, False, None)
+    return t, calls
+
+
+def test_tunneld_disconnect_line_is_noticed_at_once(monkeypatch):
+    phone = {"UniqueDeviceID": "x"}
+    t, calls = fake_tunnels(monkeypatch, [[phone]])
+    t.open(lambda s: None)
+    monkeypatch.setattr(launcher, "tunneld_has_device", lambda: True)
+    assert t.check() is None
+    calls["on_line"]("2026-12-01 12:56:16 Black pymobiledevice3.tunneld.server[1] INFO Disconnected from tunnel --rsd fd5f::1 56517")
+    assert t.check() == "the tunnel service lost the iPhone"
+
+
+def test_reconnect_waits_for_usb_and_skips_the_mount(monkeypatch):
+    """Owner's run 2026-12-01: after the USB drop the phone wasn't on usbmux yet, so PhonyScreen went
+    to Wi-Fi (10 s tunnel + 4 s mount). Now it waits for USB a moment and doesn't mount again."""
+    phone = {"UniqueDeviceID": "x"}
+    t, calls = fake_tunnels(monkeypatch, [[phone], [], [], [phone]])
+    t.open(lambda s: None)
+    assert calls["mount"] == 1
+    t.mark_ok()  # video came
+    t.close()
+    t.open(lambda s: None)  # usbmux: not there, not there, back
+    assert calls["wifi"] == 0 and calls["tunneld"] == 2 and t.mode == "usb"
+    assert calls["mount"] == 1  # still mounted from the working connection
+    t.close()  # this one never got video: mount next time
+    t.open(lambda s: None)
+    assert calls["mount"] == 2
+
+
+def test_tunneld_status_requests_stay_out_of_the_log(caplog):
+    code = """print('INFO:     127.0.0.1:55904 - "GET / HTTP/1.1" 200 OK'); print('Created tunnel --rsd fd::1 1')"""
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    seen = []
+    with caplog.at_level(logging.INFO, logger="phonyscreen.tunnel"):
+        launcher._pump_output(p, p.stdout, "tunneld", on_line=seen.append).join(10)
+    assert len(seen) == 2
+    msgs = [r.message for r in caplog.records if r.levelno >= logging.INFO]
+    assert any("Created tunnel" in m for m in msgs) and not any("GET /" in m for m in msgs)
 
 
 # -- the log -----------------------------------------------------------------------------------------

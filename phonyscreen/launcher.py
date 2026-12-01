@@ -36,6 +36,7 @@ tunnel_log = logging.getLogger("phonyscreen.tunnel")
 TUNNELD_PORT = 49151
 TUNNELD_URL = f"http://127.0.0.1:{TUNNELD_PORT}/"
 WIFI_WAIT_SECONDS = 60  # keep looking for an asleep phone this long
+USB_RETURN_SECONDS = 12  # after a USB connection dropped, wait this long for the phone to be back on USB before Wi-Fi
 
 
 # -- helpers -------------------------------------------------------------------
@@ -262,7 +263,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _pump_output(proc: subprocess.Popen, stream, name: str, lines: Optional[queue.Queue] = None,
-                 tail: Optional[collections.deque] = None) -> threading.Thread:
+                 tail: Optional[collections.deque] = None,
+                 on_line: Optional[Callable[[str], None]] = None) -> threading.Thread:
     """Read a helper's output to the end, into the log (and to ``lines`` / ``tail``). A pipe that
     nobody reads fills up after a few KB and then blocks the helper at its next log line: the
     Wi-Fi tunnel's stderr used to be piped and never read after start."""
@@ -273,7 +275,11 @@ def _pump_output(proc: subprocess.Popen, stream, name: str, lines: Optional[queu
                 line = _ANSI.sub("", raw).rstrip()
                 if not line:
                     continue
-                tunnel_log.info("%s[%d]: %s", name, proc.pid, line)
+                # tunneld's web server logs every status request (PhonyScreen asks every 2 s)
+                level = logging.DEBUG if '"GET / HTTP' in line else logging.INFO
+                tunnel_log.log(level, "%s[%d]: %s", name, proc.pid, line)
+                if on_line is not None:
+                    on_line(line)
                 if tail is not None:
                     tail.append(line)
                 if lines is not None:
@@ -313,7 +319,8 @@ def tunneld_running() -> bool:
         return False
 
 
-def start_usb_tunnel(job: Optional[object] = None) -> Optional[subprocess.Popen]:
+def start_usb_tunnel(job: Optional[object] = None,
+                     on_line: Optional[Callable[[str], None]] = None) -> Optional[subprocess.Popen]:
     if tunneld_has_device():
         say("Reusing the tunnel that is already running.")
         return None
@@ -328,7 +335,7 @@ def start_usb_tunnel(job: Optional[object] = None) -> Optional[subprocess.Popen]
     say("Starting the USB tunnel...")
     proc = _helper(["remote", "tunneld", "--no-wifi", "--no-mobdev2"], job, split_stderr=False)
     tail: collections.deque = collections.deque(maxlen=20)
-    _pump_output(proc, proc.stdout, "tunneld", tail=tail)
+    _pump_output(proc, proc.stdout, "tunneld", tail=tail, on_line=on_line)
     for _ in range(60):
         if tunneld_has_device():
             say("Tunnel up.")
@@ -382,9 +389,27 @@ class Tunnels:
         self.procs: list[subprocess.Popen] = []
         self.job = KillOnCloseJob()
         self.mode: Optional[str] = None  # "usb" / "wifi" once open
+        self.last_mode: Optional[str] = None  # how the previous connection went (kept after close)
         self.took_over = False
         self.opens = 0
         self._tunneld_misses = 0
+        self._dead: Optional[str] = None  # set from the helper's own output ("Disconnected from tunnel")
+        self.mount_ok = False  # the last connection had video: the disk image is mounted (until a reboot)
+        self._skip_mount = False
+
+    def mark_ok(self) -> None:
+        """The backend got video over this connection."""
+        self.mount_ok = True
+
+    def _on_tunneld_line(self, line: str) -> None:
+        if "Disconnected from tunnel" in line:  # tunneld says it at once; polling it took ~2.5 s more
+            self._dead = "the tunnel service lost the iPhone"
+
+    def _mount(self, *rsd_args: str) -> None:
+        if self._skip_mount:  # a reconnect after a working connection: still mounted (saves ~5 s)
+            logger.info("developer disk image: mounted for the last connection, not mounting again")
+            return
+        mount_developer_image(*rsd_args)
 
     def open(self, set_status: Callable[[str], None]) -> Optional[tuple[str, int]]:
         global _status_cb
@@ -399,6 +424,8 @@ class Tunnels:
                 logger.exception("instance check failed")
         self.opens += 1
         self._tunneld_misses = 0
+        self._dead = None
+        self._skip_mount, self.mount_ok = self.mount_ok, False
         say("Looking for your iPhone..." if self.opens == 1 else "Looking for your iPhone again...")
         addr = self._open()
         logger.info("connection %d: %s%s", self.opens, self.mode,
@@ -410,6 +437,16 @@ class Tunnels:
         devs = usb_devices()
         if devs and not self.wifi_ip:
             return self._open_usb(devs[0])
+        if self.last_mode == "usb" and not self.wifi_ip:
+            # A dropped USB connection: the phone is usually off usbmux for a moment and then back.
+            # USB comes back in seconds; a Wi-Fi tunnel takes ~10 s more.
+            say("Waiting for your iPhone to come back on USB...")
+            deadline = time.time() + USB_RETURN_SECONDS
+            while time.time() < deadline:
+                time.sleep(1)
+                devs = usb_devices()
+                if devs:
+                    return self._open_usb(devs[0])
         if self.force_usb:
             raise RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
         from phonyscreen.discovery import find_phone
@@ -440,8 +477,8 @@ class Tunnels:
                     logger.warning("%s", e)
                 else:
                     self.procs.append(p)
-                    self.mode = "wifi"
-                    mount_developer_image("--rsd", host, port)
+                    self.mode = self.last_mode = "wifi"
+                    self._mount("--rsd", host, port)
                     return host, int(port)
             if time.time() > deadline:
                 raise RuntimeError(
@@ -453,15 +490,17 @@ class Tunnels:
 
     def _open_usb(self, device: dict) -> None:
         remember_usb_phone(self.cfg, device)
-        mount_developer_image()
-        p = start_usb_tunnel(self.job)
+        self._mount()
+        p = start_usb_tunnel(self.job, on_line=self._on_tunneld_line)
         if p is not None:
             self.procs.append(p)
-        self.mode = "usb"
+        self.mode = self.last_mode = "usb"
         return None
 
     def check(self) -> Optional[str]:
         """Why the tunnel is dead, if that can be told from here (else None; the viewer also asks the phone)."""
+        if self._dead:
+            return self._dead
         for p in self.procs:
             if p.poll() is not None:
                 return f"the tunnel helper exited (code {p.returncode})"
