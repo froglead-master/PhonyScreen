@@ -581,31 +581,69 @@ class WheelScroll:
 # -- the bottom-edge Home swipe ------------------------------------------------------------------------------
 HOME_SWIPE_EDGE = 0.05  # a lone finger starting in the bottom 5% of the screen ...
 HOME_SWIPE_DISTANCE = 0.10  # ... and going up at least 10% of it is a Home swipe
-HOME_SWIPE_PAUSE = 0.3  # ... lifted within this of its last move: Home; held still longer first: App Switcher
+HOME_SWIPE_PAUSE = 0.3  # ... slowed down (a hold) this long before lifting: App Switcher; else Home
+HOME_HOLD_SPEED = 0.12  # slower than this (screen heights per second, ~105 pt/s on an iPhone 17) is a hold
+HOME_HOLD_WINDOW = 0.08  # speed measured over this much time (events come bunched, one per frame)
+HOME_LIFT_GRACE = 0.10  # the hold may end this long before the lift (letting go can jerk a little) ...
+HOME_LIFT_JERK = 0.02  # ... by this much of the screen at most (more is a flick, not a jerk)
+
+
+def held_before_lift(samples: list[tuple[float, float]], h: float) -> float:
+    """How long the finger was slow (a hold, like iOS's: below HOME_HOLD_SPEED, not "exactly still")
+    in a stretch ending at the lift or at most HOME_LIFT_GRACE before it. ``samples``: (t, y), the
+    last one the lift. A real hand drifts a few pixels while it holds, and a still pointer sends no
+    events at all: both are slow here (until 2026-12-01 any 2 px move restarted the hold)."""
+    if len(samples) < 2:
+        return 0.0
+    thr = HOME_HOLD_SPEED * max(1.0, h)
+    ts = [s[0] for s in samples]
+    ys = [s[1] for s in samples]
+    speed = [0.0] * len(samples)  # speed[i]: over the segment ending at sample i, smoothed
+    j = 0
+    for i in range(1, len(samples)):
+        while j < i - 1 and ts[j + 1] <= ts[i] - HOME_HOLD_WINDOW:
+            j += 1
+        speed[i] = abs(ys[i] - ys[j]) / max(ts[i] - ts[j], HOME_HOLD_WINDOW)
+    lift = ts[-1]
+    i = len(samples) - 1
+    while (i > 0 and speed[i] >= thr and ts[i] > lift - HOME_LIFT_GRACE  # the release's own jerk
+           and abs(ys[-1] - ys[i - 1]) <= HOME_LIFT_JERK * max(1.0, h)):
+        i -= 1
+    end = ts[i]
+    while i > 0 and speed[i] < thr:
+        i -= 1
+    return end - ts[i]
 
 
 class HomeSwipe:
     """iOS doesn't act on injected swipes up from the bottom edge, so recognise them here: up at
     least HOME_SWIPE_DISTANCE from the bottom HOME_SWIPE_EDGE, lifted while moving = Home, held
-    still before lifting = App Switcher (iOS's own gesture)."""
+    (slowed right down, see held_before_lift) for HOME_SWIPE_PAUSE before lifting = App Switcher."""
+
+    MAX_SAMPLES = 4000
 
     def __init__(self) -> None:
-        self.s: Optional[list] = None  # [start y, h, start t, last move t, last y]
+        self.s: Optional[list] = None  # [start y, h, start t]
+        self.samples: list[tuple[float, float]] = []
 
     def down(self, y: float, h: float, t: float) -> None:
-        self.s = [y, max(1.0, h), t, t, y] if y >= h * (1 - HOME_SWIPE_EDGE) else None
+        self.s = [y, max(1.0, h), t] if y >= h * (1 - HOME_SWIPE_EDGE) else None
+        self.samples = [(t, y)] if self.s is not None else []
 
     def cancel(self) -> None:
         self.s = None
+        self.samples = []
 
     def move(self, y: float, t: float) -> None:
-        if self.s is not None and abs(y - self.s[4]) >= 2:
-            self.s[3], self.s[4] = t, y
+        if self.s is not None and len(self.samples) < self.MAX_SAMPLES:
+            self.samples.append((t, y))
 
     def up(self, y: float, t: float) -> Optional[str]:
         s, self.s = self.s, None
+        samples, self.samples = self.samples + [(t, y)], []
         if s is None or (s[0] - y) / s[1] < HOME_SWIPE_DISTANCE:
             return None
-        if t - s[3] > HOME_SWIPE_PAUSE:
+        self.held = held_before_lift(samples, s[1])
+        if self.held >= HOME_SWIPE_PAUSE:
             return "switcher"
         return "home" if t - s[2] <= 1.5 else None

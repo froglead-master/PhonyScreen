@@ -1290,8 +1290,9 @@ class BezelDrag:
         return key in self.pending
 
 
-def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int, home_bar: bool = False) -> None:
-    """The phone frame, drawn over the picture's square corners; the window shape is its outline."""
+def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
+    """The phone frame, drawn over the picture's square corners; the window shape is its outline.
+    No home bar of our own on it: iOS shows its own at the bottom of the screen."""
 
     def build(s: pygame.Surface) -> None:
         ow, oh, r = w + 2 * b, h + 2 * b, screen_radius(w, h)
@@ -1302,10 +1303,6 @@ def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int, home_bar
         s.blit(style.round_rect(w, h, r, (0, 0, 0)), (b, b), special_flags=pygame.BLEND_RGBA_SUB)
 
     screen.blit(cached_overlay(("bezel", w, h, b), w + 2 * b, h + 2 * b, build), (0, y0))
-    if home_bar:  # pointer on the bottom frame: a two-finger swipe up goes Home
-        bw, bh = round(w * 0.34), max(4, b // 4)
-        bar = cached_overlay(("homebar", bw, bh), bw, bh, lambda s: s.blit(style.round_rect(bw, bh, bh / 2, (225, 225, 230)), (0, 0)))
-        screen.blit(bar, (b + (w - bw) // 2, y0 + b + h + (b - bh) // 2))
 
 
 def snap_to_edges(x: int, y: int, w: int, h: int) -> tuple[int, int]:
@@ -2057,7 +2054,6 @@ def main(
             pad_reader = TouchpadReader(pad.on_report)
             if not pad_reader.start():
                 pad_reader = None
-    home_bar = False  # pointer on the bottom frame (the home bar there lights up)
     bezel = BezelDrag()  # presses on the frame around the screen
 
     def to_fb(pos: tuple[int, int], snap: bool = False) -> tuple[int, int]:
@@ -2331,9 +2327,6 @@ def main(
                 new_hover = pill_hit(ev.pos)
                 if new_hover != hover:
                     hover, redraw = new_hover, True
-                new_bar = on_bottom_frame(ev.pos, disp, bz) and not touch_down
-                if new_bar != home_bar:
-                    home_bar, redraw = new_bar, True
             elif ev.type == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
                 if mirror is None or touch_down or mpos[1] < y0 or not in_phone(mpos) or idle or settings_on:
@@ -2607,7 +2600,7 @@ def main(
             draw_keypad(view, y0, disp[0], disp[1])
         if settings_on:
             draw_settings(view, y0, disp[0], disp[1], settings)
-        draw_bezel(screen, y0, disp[0], disp[1], bz, home_bar)  # also rounds off the corners of what's under it
+        draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
         draw_pill(screen, win_size[0], hover, keypad_on, settings_on)
 
         lines: list[str] = []

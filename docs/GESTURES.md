@@ -155,7 +155,7 @@ at the edge: rest 0.1 s, lift, grip again on the far side.
 | Touchpad 8 mm flick at 300 mm/s | coasts (194–290 px) |
 | Touchpad flick, then rest 150 ms | no coast (23–58 px) |
 | Home Screen: pointer flick / touchpad flick | page flips; a slow 30 % drag that ends in a hold snaps back |
-| Swipe up from the bottom frame / and hold | Home / App Switcher |
+| Swipe up from the bottom frame / and hold | Home / App Switcher (pointer and finger; holds with ~5 px drift and ±1.5 px jitter, measured 2026-12-01) |
 | Touchpad pinch out / in (Safari) | zooms in / out |
 | Rotated view (rotate button) | drags map onto the phone's axes |
 | Input → first moving frame on the PC | **98 ms median** (84–143 ms; ~300 ms before the Nagle fix), plus ~5 ms decode and draw |
