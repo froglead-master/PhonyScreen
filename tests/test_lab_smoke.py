@@ -153,6 +153,7 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     files = list((tmp_path / "lab").glob("lab-*.jsonl"))
     assert len(files) == 1
     info, segs = gesturelab_analyze.split_segments(gesturelab_analyze.load(files[0]))
+    segs = [sg for sg in segs if sg["mark"]]  # input before the first mark makes its own segment
     assert [sg["mark"] for sg in segs] == ["scroll", "home_drag", "home_touch", "frame_tap"]
     rows = [gesturelab_analyze.analyze_segment(sg, info) for sg in segs]
     assert rows[0]["wheel"]["events"] == 25
