@@ -1287,6 +1287,17 @@ KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 _ORIGIN_Y = chrome.origin_y(1.0)  # top of the phone frame in the window: below the pill bar (x Windows' scaling)
 
 
+def shown_rotation(phone_rot: int, flipped: bool) -> int:
+    """Clockwise degrees to turn the picture: the phone's own orientation, never upside down
+    (180 is shown upright); ``flipped`` (Rotate in the "⋯" menu) swaps portrait and landscape."""
+    base = int(phone_rot) % 360
+    if base == 180:
+        base = 0
+    if not flipped:
+        return base
+    return 90 if base == 0 else 0
+
+
 def phone_origin_y() -> int:
     return _ORIGIN_Y
 
@@ -2057,7 +2068,7 @@ def main(
     got_picture = False  # until the first frame, the connecting screen shows (with a spinner)
     bright: Optional[tuple] = None  # last frame with the screen on, shown while locked
     disp = placeholder  # size of the phone picture as shown
-    rot_manual = 0
+    rot_flip = False  # Rotate in the "⋯" menu: portrait <-> landscape
     rot_shown = 0
     pressed_keysyms: dict[int, int] = {}
     touch_down = False  # the left mouse button holds a finger on the phone
@@ -2467,10 +2478,10 @@ def main(
                 start_window_drag()
 
         def menu_action(hit: Optional[str]) -> None:
-            nonlocal menu_on, rot_manual
+            nonlocal menu_on, rot_flip
             menu_on = False
             if hit == "rotate":
-                rot_manual = (rot_manual + 90) % 360
+                rot_flip = not rot_flip
             elif hit == "screenshot":
                 take_screenshot()
             elif hit == "record":
@@ -2838,10 +2849,11 @@ def main(
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.recording = mirror is not None and mirror.recorder is not None
+        bar.landscape = rot_shown in (90, 270)
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
 
-        rot = ((getattr(mirror, "_rotation", 0) if mirror is not None else 0) + rot_manual) % 360
+        rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_flip)
         if rot != rot_shown:
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
