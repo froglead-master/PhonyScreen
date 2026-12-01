@@ -4,10 +4,10 @@ Heights here are the phone picture's height in PHYSICAL pixels: the viewer is pe
 aware, so Windows' scaling (125 %, 150 % ...) never stretches the picture; a "sharp" size is an
 exact fraction of the phone's own pixels (½ of 2622 = 1311 px), which looks crisp at any scaling.
 
-- Presets: Small / Medium / Large (a share of the room on the monitor) and Actual size (the
-  screen as big as the real phone, from the monitor's physical size; None when the monitor
-  doesn't report a believable one).
-- Free resize (the pill bar's grip) snaps to the sharp sizes, Actual size and Fit height.
+- Presets: Small / Medium / Large (a share of the room on the monitor), Actual size (the screen
+  as big as the real phone, from the monitor's physical size; None when the monitor doesn't
+  report a believable one) and the sharp sizes ½, ⅓, ¼ that fit the monitor.
+- Ctrl + / Ctrl - step the size freely (mode "").
 - ``plan`` turns a target height into the decoder's output size. The same function predicts the
   picture size for the window, so the window can take its new size before a frame arrives.
 """
@@ -20,7 +20,6 @@ from phonyscreen import models
 
 PRESETS = {"small": 0.5, "medium": 0.7, "large": 0.88}
 MIN_H = 360
-SNAP_PX = 14  # snap when the dragged height is this close (x Windows' scaling)
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
 
@@ -43,24 +42,6 @@ def actual_height(raw_dpi: Optional[float], display: Optional[tuple[int, int]] =
 def sharp_heights(content_h: int, avail: int) -> list[tuple[int, int]]:
     """(k, height) for the exact fractions 1/k of the phone's pixels that fit."""
     return [(k, round(content_h / k)) for k in (1, 2, 3, 4) if MIN_H <= round(content_h / k) <= avail]
-
-
-def snap_targets(content_h: int, avail: int, actual: Optional[int]) -> list[tuple[str, str, int]]:
-    """(mode, label, height) the grip snaps to."""
-    out = [(f"sharp{k}", "Sharp " + ("1:1" if k == 1 else f"1/{k}"), h) for k, h in sharp_heights(content_h, avail)]
-    if actual and MIN_H <= actual <= avail:
-        out.append(("actual", "Actual size", actual))
-    out.append(("fit", "Fit height", avail))
-    return out
-
-
-def snap(h: int, targets: list[tuple[str, str, int]], ui: float) -> tuple[int, str, Optional[str]]:
-    """The height after snapping, its mode ("" = free) and the label to show."""
-    tol = SNAP_PX * ui
-    best = min(targets, key=lambda t: abs(t[2] - h), default=None)
-    if best is not None and abs(best[2] - h) <= tol:
-        return best[2], best[0], best[1]
-    return h, "", None
 
 
 def target_height(mode: str, fraction: float, content_h: int, avail: int, actual: Optional[int]) -> int:

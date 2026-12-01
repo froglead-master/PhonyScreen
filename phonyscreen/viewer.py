@@ -47,7 +47,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import appicon, capture, chrome, logsetup, models, phoneclip, sizing, style, winwindow
+from phonyscreen import appicon, capture, chrome, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import __version__
 from phonyscreen import panel as setpanel
 from phonyscreen import gesturelab as lab
@@ -1225,7 +1225,7 @@ DEFAULT_SETTINGS = {
     # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
     # sharp<k> / fit, or "" for the free size (sizing.py)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
-    "clipboard": True, "on_top": False, "stats": False,
+    "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -1937,6 +1937,13 @@ def main(
     settings = load_settings(cfg.get("settings"))
     if args.lab:
         lab.start(settings)
+    if sys.platform == "win32" and not getattr(sys, "frozen", False):
+        # A taskbar button of our own with our icon (else it joins Python's): the minimize animation
+        # finds it. Not for the .exe: it already has our icon, and its pinned shortcut must match it.
+        with contextlib.suppress(Exception):
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Froglead.PhonyScreen")
     # A first window to learn the monitor (DPI, work area), then the real size
     screen = pygame.display.set_mode((400, 800), pygame.NOFRAME)
     pygame.display.set_caption("PhonyScreen")
@@ -1972,6 +1979,10 @@ def main(
     screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
     apply_window_shape(lay)
     set_always_on_top(bool(settings["on_top"]))
+    minimizer = minimize.Minimizer(str(settings.get("minimize_effect", "scale")))
+    minimizer.attach(hwnd)
+    if winwindow.window_rect(hwnd):
+        minimizer.prepare(winwindow.window_rect(hwnd))  # finds the taskbar icon in the background
 
     box.update({"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
                 "userspace_wifi": args.userspace_wifi})
@@ -2005,7 +2016,6 @@ def main(
     menu_on = False
     menu_hover: Optional[str] = None
     panel_cache: dict[str, Any] = {}
-    grip: Optional[dict[str, Any]] = None  # resize drag from the pill's grip
     toast: Optional[tuple[str, float]] = None  # (message, until)
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
@@ -2076,6 +2086,7 @@ def main(
             screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
         apply_window_shape(lay)
         set_always_on_top(bool(settings["on_top"]))
+        minimizer.attach(hwnd)
         wr, wa = winwindow.window_rect(hwnd), winwindow.work_area(hwnd, screen_wh)
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
@@ -2107,6 +2118,16 @@ def main(
             settings["size_mode"] = save_mode
             settings["size"] = round(target_h / max(1, avail), 3)
             update_config(settings=settings)
+
+    def shaped_snapshot() -> pygame.Surface:
+        """The window as it looks now, cut to its shape (for the minimize animation)."""
+        surf = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+        surf.blit(screen, (0, 0))
+        mask = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+        for x, y, w, h, d in chrome.shape_rects(lay, screen_radius(*disp)):
+            mask.blit(style.round_rect(w, h, d / 2, (255, 255, 255)), (x, y))
+        surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        return surf
 
     def px_ui(v: float) -> int:
         return max(1, round(v * ui))
@@ -2151,13 +2172,14 @@ def main(
         stream_stopped = quiet > IDLE_SECONDS
         return stream_stopped or (black_since is not None and time.perf_counter() - black_since > BLACK_SECONDS)
 
+    restore_anim = False  # the window came back from the taskbar: play the animation after drawing
     running = True
     while running:
         busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
-        busy = busy or grip is not None or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or recording or toast is not None or time.perf_counter() < flash_until
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -2271,8 +2293,10 @@ def main(
                     rows.append(("Picture", f"{disp[0]} × {disp[1]} px"))
             connected = m is not None and not m.status
             short = ("Connected" if connected else (st or "Connecting")) + (f" · {mode_name}" if connected and mode_name else "")
-            return {"connection": rows, "status_short": short, "connected": connected,
-                    "actual_ok": room()[2] is not None, "captures": str(capture.pictures_dir()), "version": __version__}
+            avail, content_h, actual = room()
+            sharp_ok = tuple(f"sharp{k}" for k, h in sizing.sharp_heights(content_h, avail) if h >= sizing.min_height(ui))
+            return {"connection": rows, "status_short": short, "connected": connected, "actual_ok": actual is not None,
+                    "sharp_ok": sharp_ok, "captures": str(capture.pictures_dir()), "version": __version__}
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -2284,6 +2308,10 @@ def main(
                         continue
                     settings["size_mode"] = mode
                     set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
+                    update_config(settings=settings)
+                elif act[0] == "set" and act[1] == "minimize_effect":
+                    settings["minimize_effect"] = act[2]
+                    minimizer.set_effect(act[2], hwnd)
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
@@ -2360,11 +2388,12 @@ def main(
                 threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
 
         def bar_action(hit: str) -> None:
-            nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, grip
+            nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on
             if hit == "close":
                 running = False
             elif hit == "minimize":
-                pygame.display.iconify()
+                bar.hover = None
+                minimizer.minimize(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
             elif hit == "settings":
@@ -2380,10 +2409,6 @@ def main(
                 take_screenshot()
             elif hit == "record":
                 toggle_recording()
-            elif hit == "grip" and mirror is not None:
-                cur = winwindow.cursor_pos() or DEV.get("cursor")
-                if cur is not None:
-                    grip = {"start": cur, "h": target_h, "portrait": lay.portrait, "label": None, "mode": "", "t": 0.0}
             elif hit == "drag":
                 start_window_drag()
 
@@ -2414,33 +2439,6 @@ def main(
                 return True
             return False
 
-        def grip_move() -> None:
-            """Resize while the grip is dragged: snaps to sharp sizes, Actual size and Fit height (Alt: free)."""
-            if grip is None:
-                return
-            cur = winwindow.cursor_pos() or DEV.get("cursor")
-            if cur is None:
-                return
-            delta = (cur[1] - grip["start"][1]) if grip["portrait"] else (cur[0] - grip["start"][0])
-            avail, content_h, actual = room()
-            h = max(sizing.min_height(ui), min(avail, grip["h"] + delta))
-            if not pygame.key.get_mods() & pygame.KMOD_ALT:
-                h, grip["mode"], grip["label"] = sizing.snap(h, sizing.snap_targets(content_h, avail, actual), ui)
-            else:
-                grip["mode"], grip["label"] = "", None
-            if h != target_h and now - grip["t"] >= 0.03:  # at most ~30 window resizes a second
-                grip["t"] = now
-                set_target(h)
-
-        def grip_end() -> None:
-            nonlocal grip
-            if grip is None:
-                return
-            grip_move()
-            set_target(target_h, save_mode=grip["mode"])
-            logger.info("phone size %d px (%s)", target_h, grip["label"] or "free")
-            grip = None
-
         if lab.REC is not None:
             lab.REC.paused = keypad_on  # never record passcode taps
         for ev in events:
@@ -2450,6 +2448,10 @@ def main(
                 running = False
             elif ev.type == NEWFRAME:
                 redraw = True
+            elif ev.type == getattr(pygame, "WINDOWMINIMIZED", -1):
+                minimizer.minimized(hwnd, winwindow.window_rect(hwnd))  # also Win+D, Win+M: restore animates
+            elif ev.type == getattr(pygame, "WINDOWRESTORED", -1) and minimizer.pending is not None:
+                restore_anim, redraw = True, True
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
@@ -2492,8 +2494,7 @@ def main(
                     fx, fy = to_fb(ev.pos, snap=True)
                     mirror.post_input("touch", "mouse", "down", fx, fy, now)
                     mouse_home.down(fy, disp[1], now)
-            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (grip is not None or spanel.dragging):
-                grip_end()
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and spanel.dragging:
                 if spanel.release():
                     update_config(settings=settings)
                 redraw = True
@@ -2516,9 +2517,6 @@ def main(
                     logger.info("bottom-edge swipe up and hold -> App Switcher")
                     lab.rec("decide", what="app_switcher", src="pointer")
                     mirror.post_input("app_switcher", 0.12)
-            elif ev.type == pygame.MOUSEMOTION and grip is not None:
-                grip_move()
-                redraw = True
             elif ev.type == pygame.MOUSEMOTION:
                 if lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging):
                     before = spanel.hover
@@ -2766,7 +2764,7 @@ def main(
                 ok = bool(formats) and winclip.set_formats(formats, pygame.display.get_wm_info().get("window"))
                 last_clip_seqno = winclip.sequence_number()
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
-        geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down or grip is not None))
+        geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down))
         if geom["hwnd"] is None:
             with contextlib.suppress(Exception):
                 geom["hwnd"] = pygame.display.get_wm_info()["window"]
@@ -2781,7 +2779,7 @@ def main(
             last_clip_seqno = box.pop("clip_seqno")
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
-        if grip is not None or now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
+        if now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
@@ -2877,8 +2875,6 @@ def main(
         else:
             chrome.draw_tip(screen, lay, bar)
         notes: list[tuple[str, tuple]] = []
-        if grip is not None:
-            notes.append((grip["label"] or f"{disp[0]} × {disp[1]}", (18, 18, 20, 235)))
         if mirror is not None and mirror.recorder is not None:
             secs = int(mirror.recorder.seconds)
             notes.append((f"●  Recording  {secs // 60}:{secs % 60:02d}", (120, 20, 20, 230)))
@@ -2889,6 +2885,12 @@ def main(
             img = style.toast(text_, max(12, round(13 * ui)), bg=bg)
             screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
             ny += img.get_height() + px_ui(6)
+        if restore_anim:  # the window is back but still invisible: draw it, then fly it out of the icon
+            restore_anim = False
+            pygame.display.flip()
+            minimizer.restored(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
+            if winwindow.window_rect(hwnd):
+                minimizer.prepare(winwindow.window_rect(hwnd))  # the icon may have moved meanwhile
         if now < flash_until:  # screenshot taken
             a = int(200 * (flash_until - now) / 0.25)
             fl = pygame.Surface(disp, pygame.SRCALPHA)

@@ -1,4 +1,4 @@
-"""v0.1.0 window design: real iPhone shapes, sizes and sharp snaps, the rail / panel layout (it must
+"""v0.1.0 window design: real iPhone shapes, sizes and sharp sizes, the pill / panel layout (it must
 fit a 13-14" laptop at 125-150 %), the settings panel, setup flow, battery, screenshots and
 recordings."""
 
@@ -58,15 +58,10 @@ def test_free_sizes_are_fine_grained():
     assert len(heights) >= 20  # ~4-5 px steps (even widths), not the old 64 px width steps (~140 px)
 
 
-def test_snaps_and_targets():
+def test_sharp_sizes_and_targets():
     avail, actual = 996, sizing.actual_height(166.0, (1206, 2622))
-    targets = sizing.snap_targets(2622, avail, actual)
-    modes = [t[0] for t in targets]
-    assert modes == ["sharp3", "sharp4", "actual", "fit"]  # 1:1 and 1/2 (1311 px) don't fit a 1080p screen
-    assert [t[0] for t in sizing.snap_targets(2622, 1392, actual)][:2] == ["sharp2", "sharp3"]  # 1440p
-    assert sizing.snap(880, targets, 1.0)[:2] == (874, "sharp3")
-    assert sizing.snap(855, targets, 1.0)[1] == ""  # too far: free size
-    assert sizing.snap(855, targets, 1.5)[1] == "sharp3"  # the snap distance scales with Windows' scaling
+    assert [k for k, _h in sizing.sharp_heights(2622, avail)] == [3, 4]  # 1:1 and 1/2 (1311 px) don't fit 1080p
+    assert [k for k, _h in sizing.sharp_heights(2622, 1392)] == [2, 3, 4]  # 1440p
     assert sizing.target_height("sharp3", 0.7, 2622, avail, actual) == 874
     assert sizing.target_height("medium", 0.3, 2622, avail, actual) == round(avail * 0.7)
     assert sizing.target_height("actual", 0.7, 2622, avail, None) == round(avail * 0.7)  # no size known: free
@@ -105,8 +100,8 @@ def test_pill_items_and_keypad_only_while_locked():
     items = chrome.bar_items(st)
     for name in ("home", "switcher", "settings", "more", "minimize", "close"):
         assert name in items
-    for name in ("keypad", "battery", "screenshot", "record", "rotate"):
-        assert name not in items  # keypad only while locked; no battery; the rest in the "⋯" menu
+    for name in ("keypad", "battery", "screenshot", "record", "rotate", "grip"):
+        assert name not in items  # keypad only while locked; no battery, no grip; the rest in the "⋯" menu
     assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate"]
     st.locked = True
     assert "keypad" in chrome.bar_items(st)
@@ -122,14 +117,8 @@ def test_pill_buttons_fit_the_smallest_phone(ui):
     _ow, _oh, vw, vh, _ = sizing.plan(*FRAME, h)
     lay = chrome.compute((vw, vh), viewer.bezel_width(vw, vh), ui)
     rects = chrome.bar_rects(lay, chrome.BarState(locked=True))
-    assert "grip" in rects and "keypad" in rects  # everything fits at the smallest size
+    assert "keypad" in rects  # everything fits at the smallest size
     assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
-
-
-def test_tiny_window_drops_the_grip_first():
-    lay = chrome.compute((150, 326), 12, 1.5)
-    rects = chrome.bar_rects(lay, chrome.BarState(locked=True))
-    assert "grip" not in rects and all(k in rects for k in ("home", "switcher", "keypad", "settings", "more", "close"))
 
 
 @pytest.mark.parametrize("disp,ui", [((166, 360), 1.0), ((276, 600), 1.5), ((420, 912), 2.0), ((912, 420), 1.0)])
@@ -162,7 +151,7 @@ def _drawn_panel(page="General", h=640, ui=1.0):
     surf = pygame.Surface(rect.size, pygame.SRCALPHA)
     settings = dict(viewer.DEFAULT_SETTINGS)
     info = {"connection": [("Status", "Connected")], "status_short": "Connected · USB", "connected": True,
-            "actual_ok": True, "captures": "C:\\x", "version": "0.1.0"}
+            "actual_ok": True, "sharp_ok": ("sharp3", "sharp4"), "captures": "C:\\x", "version": "0.1.0"}
     sp.draw(surf, rect, ui, settings, info)
     return sp, settings
 
@@ -179,7 +168,11 @@ def test_panel_toggles_slides_and_pages():
     sp2, _ = _drawn_panel("Sound")
     assert sp2.press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
     sp3, _ = _drawn_panel("General")
-    assert sp3.press(sp3._hits["seg:actual"].center) == [("set", "size_mode", "actual")]
+    assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
+    assert sp3.press(sp3._hits["seg:size_mode:sharp3"].center) == [("set", "size_mode", "sharp3")]
+    assert "seg:size_mode:sharp2" not in sp3._hits  # doesn't fit this screen: shown greyed out, not clickable
+    sp4, _ = _drawn_panel("Window")
+    assert sp4.press(sp4._hits["seg:minimize_effect:genie"].center) == [("set", "minimize_effect", "genie")]
 
 
 def test_panel_scrolls_when_short():
