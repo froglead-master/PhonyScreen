@@ -33,17 +33,20 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 3. **After that:** start PhonyScreen. It uses USB if the phone is plugged in; otherwise it finds the phone on your Wi-Fi by itself (no IP address needed).
 
 Controls:
-- **click / drag** = tap / swipe. Drags that start at the screen edge, or on the dark frame around it, work like iPhone edge gestures (a click on the frame without dragging does nothing): swipe up from the bottom for Home (PhonyScreen presses Home for you at the end of that swipe, since iOS doesn't act on it by itself), swipe up from the bottom and hold still a moment before letting go for the App Switcher, down from the top right for Control Center, in from the left for Back.
-- **mouse wheel / touchpad** scrolls the phone while the pointer is over it; a two-finger swipe up with the pointer on the frame below the screen goes Home (a bar lights up there when the pointer is on it); **touchpad pinch** (or Ctrl + wheel) pinch-zooms
+- **click / drag / hold** = tap / finger drag / long press: let go while moving and the content coasts, stop before letting go and it stays put, like a finger. Drags that start at the screen edge, or on the dark frame around it, work like iPhone edge gestures (a click on the frame without dragging does nothing): swipe up from the bottom for Home (PhonyScreen presses Home for you at the end of that swipe, since iOS doesn't act on it by itself), swipe up from the bottom and hold still a moment before letting go for the App Switcher, down from the top right for Control Center, in from the left for Back.
+- **touchpad**: with the pointer over the phone, two fingers move it like one finger on its screen, at the speed your fingers move: flick and it coasts, flick sideways for the next page, stop and it stops. A two-finger swipe up with the pointer on the frame below the screen goes Home (a bar lights up there when the pointer is on it). **Pinch** to zoom
+- **mouse wheel**: each notch scrolls smoothly by a fixed step (**Shift** + wheel scrolls sideways; **Ctrl** + wheel zooms)
 - **touchscreen laptops**: use your fingers directly, including two-finger pinch
 - **the bar above the phone**: drag to move the window; buttons for Home, App Switcher, rotate, passcode pad, settings, minimize, close
-- **settings** (gear button): phone size, scroll speed, pinch speed, sound on this PC, mute iPhone speaker, shared clipboard, keep PhonyScreen on top, stats. Changes are remembered.
+- **settings** (gear button): phone size, scroll speed (touchpad and wheel), pinch speed, sound on this PC, mute iPhone speaker, shared clipboard, keep PhonyScreen on top, stats. Changes are remembered.
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
 - **Ctrl + / Ctrl − / Ctrl 0** = bigger / smaller / default size (same as the Phone size setting; the window position is remembered too)
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields
 - **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **Esc** = quit
 
-PhonyScreen opens its own window and shows connection progress there; no console window stays open. If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`.
+PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
+
+If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`. Each session starts with a `==== PhonyScreen` line.
 
 ## Running from source
 
@@ -62,7 +65,7 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
 - The developer disk image must be re-mounted after every phone restart (PhonyScreen does this automatically).
 - Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, use the rotate button.
-- To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly the phone can stay muted; press a volume button on the phone to bring the sound back.
+- To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
 - The shared clipboard handles text only, not images or files.
 - Typing non-ASCII characters (for example ç, ş, ğ) isn't supported yet.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.

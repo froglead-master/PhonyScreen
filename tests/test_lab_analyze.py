@@ -7,49 +7,47 @@ import time
 
 from phonyscreen import gesturelab as lab
 from phonyscreen import gesturelab_analyze as ga
+from phonyscreen import touch as tc
 from phonyscreen import viewer as v
 
 
-def test_worker_records_touches_and_latency(tmp_path, monkeypatch):
+def test_pump_records_touches_and_latency(tmp_path, monkeypatch):
+    """LeanMirror's real touch path (post_input -> TouchPump -> report), HID stubbed: what it sends
+    is recorded, played ~PLAY_DELAY after the input, and the analyzer finds the stroke."""
     sent = []
-
-    async def fake_base_pointer(self, client, mask, x, y):
-        sent.append((mask, x, y))
-        client.pressed = bool(mask & 1)
-
-    monkeypatch.setattr(v.vs.VncStreamServer, "_handle_pointer", fake_base_pointer)
     m = object.__new__(v.LeanMirror)
-    m.client = v.vs._VncClient(None, None)
-    m._touch_last = None
-    m._fb_width, m._fb_height = 420, 912
+    m._fb_width, m._fb_height, m._fb_rotation = 420, 912, 0
     m.input_buf = collections.deque()
     rec = lab.Recorder(tmp_path / "r.jsonl")
     monkeypatch.setattr(lab, "REC", rec)
 
+    async def fake_send(contacts):
+        sent.append(contacts)
+
     async def run():
         m._loop = asyncio.get_running_loop()
         m.input_evt = asyncio.Event()
-        worker = asyncio.create_task(m._input_worker())
-        m.post_input("pointer", 1, 200, 600)
+        m.pump = tc.TouchPump(fake_send, m._to_unit, on_sent=m._lab_touch_sent)
+        task = asyncio.create_task(m.pump.run())
+        m.post_input("touch", "k", "down", 200, 600, time.perf_counter())
         for i in range(1, 20):
-            m.post_input("move", 1, 200, 600 - 15 * i)
             await asyncio.sleep(0.01)
-        m.post_input("pointer", 0, 200, 300)
+            m.post_input("touch", "k", "move", 200, 600 - 15 * i, time.perf_counter())
+        m.post_input("touch", "k", "up", 200, 315, time.perf_counter())
         await asyncio.sleep(0.3)
-        worker.cancel()
+        task.cancel()
 
     asyncio.run(run())
     rec.close()
     evs = ga.load(tmp_path / "r.jsonl")
-    touches = [e for e in evs if e["k"] == "touch"]
-    assert touches[0]["m"] == 1 and not touches[0]["was"]
-    assert touches[-1]["m"] == 0 and touches[-1]["was"]
-    assert len(touches) == len(sent)
+    reps = [e for e in evs if e["k"] == "touchrep"]
+    assert reps and reps[0]["c"][0][3] is True and reps[-1]["c"][0][3] is False
+    assert len(reps) == len(sent)
     lat = ga.latency_stats(evs)
     assert lat["post_to_touch_ms"]["n"] >= 10
-    assert 0 < lat["post_to_touch_ms"]["p50"] < 250  # recorded and plausible (pacing makes it vary)
-    strokes = ga.strokes_from_touch(evs)
-    assert len(strokes) == 1 and strokes[0]["release"][1:] == (200, 300)
+    assert 0 < lat["post_to_touch_ms"]["p50"] < 40  # played PLAY_DELAY (12 ms) after the input, give or take a tick
+    strokes = ga.strokes_from_multi(evs)
+    assert len(strokes) == 1 and abs(strokes[0]["release"][2] - 315) < 1.5
 
 
 def synthetic_trial(release_moving: bool) -> list[dict]:

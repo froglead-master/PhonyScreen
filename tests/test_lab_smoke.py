@@ -64,6 +64,9 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "load_config", lambda: {})
     monkeypatch.setattr(config, "update_config", lambda **kw: None)
     monkeypatch.setattr(gesturelab, "lab_dir", lambda: tmp_path / "lab")
+    # The real touchpad would be read too: touching it during the test makes the window ignore the
+    # test's wheel events (PadBridge.owns_wheel), so the scroll check failed now and then
+    monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
 
     def fake_backend(box, target_h, ready, rsd_addr, prepare):
         box["mirror"] = mirror
@@ -144,15 +147,16 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     def posted(t0, t1):
         return [e for t, e in mirror.posted if t0 <= t <= t1]
 
-    drag = posted(marks["drag0"], marks["drag1"])
-    assert drag[0] == ("pointer", 1, W // 2, H - 1), drag[:3]  # starts at the bottom edge
-    assert drag[-1][0] == "pointer" and drag[-1][1] == 0
-    touch = [e for _, e in mirror.posted if e[0] == "multi"]
-    assert touch[0][1] == [(0, W // 2, H - 1, True)]
-    assert ("button", viewer.HOME_BUTTON) in [e for _, e in mirror.posted]  # touchscreen Home swipe
+    drag = [e for e in posted(marks["drag0"], marks["drag1"]) if e[0] == "touch"]
+    assert drag[0][:5] == ("touch", "mouse", "down", W // 2, H - 1), drag[:3]  # starts at the bottom edge
+    assert drag[-1][:3] == ("touch", "mouse", "up")
+    homes = [e for _, e in mirror.posted if e[:2] == ("button", viewer.HOME_BUTTON)]
+    assert len(homes) == 2  # the pointer and the touchscreen Home swipes
+    finger = [e for _, e in mirror.posted if e[0] == "touch" and isinstance(e[1], tuple)]
+    assert finger[0][2:5] == ("down", W // 2, H - 1)
     assert posted(marks["tap0"], marks["tap1"]) == []  # taps on the frame send nothing
-    scrolls = [e for _, e in mirror.posted if e[0] in ("pointer", "move")]
-    assert scrolls[0][0] == "pointer"  # the wheel scroll pressed a finger
+    scrolls = [e for _, e in mirror.posted if e[0] == "touch" and e[1] == "scroll"]
+    assert scrolls[0][2] == "down" and scrolls[-1][2] == "up"  # the wheel scroll pressed and lifted a finger
 
     files = list((tmp_path / "lab").glob("lab-*.jsonl"))
     assert len(files) == 1
