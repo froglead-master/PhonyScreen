@@ -31,6 +31,8 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
 
 14. **During a call the owner couldn't hear the caller** (2026-12-01; the caller heard them). PhonyScreen kept the iPhone muted (HID Mute) for the whole session, and iOS leaves call audio out of the mirrored sound (audio RTP kept arriving at 100 packets/s through the call). **Fix:** mute only while sound is audible in the stream; 2.5 s of silence gives the phone its speaker back.
 
+15. **The phone played along although "Mute iPhone speaker" was on** (2026-12-01, YouTube; louder on the phone than on the laptop). Mute is a toggle and the phone can't be asked whether it is muted. The window before had closed without its unmute press reaching the phone (nothing logged: no unmute, no error), so the next launch assumed an unmuted phone: its "mute" press unmuted it and its "unmute" press muted it. **Fix:** a press counts only once it was sent (errors aren't swallowed any more; the loop tries again), on a button connection of its own that is opened afresh after 20 s idle; closing unmutes first, tries twice and logs a failure; and whether PhonyScreen left the phone muted is saved in config.json (`phone_muted`: the phone's UDID), so the next launch starts from the truth and gives the phone its sound back when nothing plays. config.json writes are atomic now (the backend thread writes it too).
+
 ## Ideas not yet tested
 
 - Multi-touch (pinch, two-finger gestures) from Windows touchscreens

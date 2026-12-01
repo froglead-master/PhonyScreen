@@ -187,6 +187,13 @@ BATTERY_EVERY = 60.0  # seconds between battery readings
 SOUND_LEVEL = 64  # peak sample (16-bit) above which a 10 ms frame counts as sound (about -54 dBFS)
 SILENT_UNMUTE = 2.5  # seconds without sound before the phone's speaker comes back
 MUTE_MIN_GAP = 0.4  # seconds between two Mute key presses
+MUTE_PRESS_TIMEOUT = 3.0  # a Mute press that isn't sent by then failed (and is tried again)
+MUTE_HID_IDLE = 20.0  # a button connection unused this long is opened afresh before a Mute press
+# Mute is a toggle, and the phone can't be asked whether it is muted, so PhonyScreen must always
+# know what it did. 2026-12-01: a window closed without its unmute press reaching the phone; the next
+# launch assumed an unmuted phone, so its "mute" press unmuted it (sound from both, louder on the
+# phone) and its "unmute" press muted it. Now: a press counts only once it was sent, and whether we
+# left the phone muted is saved in config.json ("phone_muted": the phone's UDID) for the next launch.
 
 
 def frame_is_sound(pcm: bytes) -> bool:
@@ -202,6 +209,18 @@ def frame_is_sound(pcm: bytes) -> bool:
 def phone_should_mute(wanted: bool, last_sound: float, now: float) -> bool:
     """Mute the phone's speaker now? Only while its sound plays on the PC (and the user wants it)."""
     return wanted and now - last_sound < SILENT_UNMUTE
+
+
+def saved_phone_muted(cfg: dict, udid: Optional[str]) -> bool:
+    """Did an earlier PhonyScreen leave this phone muted (config.json "phone_muted")?"""
+    v = cfg.get("phone_muted")
+    return bool(v) and (v is True or not udid or v == udid)
+
+
+def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
+    from phonyscreen.config import update_config
+
+    update_config(phone_muted=(udid or True) if muted else None)
 
 
 def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
@@ -364,6 +383,9 @@ class LeanMirror(vs.VncStreamServer):
         self._phone_muted = False
         self._sound_t = -1e9  # when the phone's sound was last audible in the stream
         self._mute_press_t = -1e9  # last Mute key press
+        self._mute_hid: Optional[hs.IndigoHIDService] = None  # button connection for Mute presses
+        self._mute_hid_t = -1e9  # when it was last used
+        self._mute_fails = 0  # Mute presses in a row that couldn't be sent
         self._clip_pull_evt: Optional[asyncio.Event] = None
         self._clip_change: Any = None  # pasteboard state last seen by pull_phone_clipboard
         self._audio_tasks: list[asyncio.Task[None]] = []
@@ -661,10 +683,44 @@ class LeanMirror(vs.VncStreamServer):
         base = bool(self.mute_phone_wanted and self.sound_wanted and self.player is not None and self.player.ok)
         return phone_should_mute(base, self._sound_t, time.perf_counter())
 
+    async def _press_mute(self) -> None:
+        """One press of the phone's Mute key; raises if it couldn't be sent (the caller then keeps
+        its idea of the phone's state and tries again). On a connection of its own, opened afresh
+        when it sat unused for MUTE_HID_IDLE (a long-idle connection is the one press that matters
+        most, the unmute when PhonyScreen closes)."""
+        page, code = vs._BTN_MUTE
+        if lab.REC is not None:
+            lab.rec("hid_button", page=page, code=code, down=True, mute=True)
+        now = time.perf_counter()
+        if self._mute_hid is not None and now - self._mute_hid_t > MUTE_HID_IDLE:
+            await self._close_mute_hid()
+        try:
+            if self._mute_hid is None:
+                ihs = hs.IndigoHIDService(self._rsd)
+                await ihs.connect()
+                self._mute_hid = ihs
+            ihs = self._mute_hid
+            await ihs.send_button(page, code, hs.HID_BUTTON_STATE_DOWN)
+            try:
+                await asyncio.sleep(0.05)
+            finally:  # never leave the key held down, even when cancelled
+                await ihs.send_button(page, code, hs.HID_BUTTON_STATE_UP)
+            self._mute_hid_t = time.perf_counter()
+        except BaseException:
+            await self._close_mute_hid()
+            raise
+
+    async def _close_mute_hid(self) -> None:
+        ihs, self._mute_hid = self._mute_hid, None
+        if ihs is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(ihs.close(), 1.0)
+
     async def _sync_phone_mute(self, force: bool = False) -> None:
         """Mute is a toggle on iOS: press it to mute while the phone's sound plays on the PC, press
         again to give the phone its sound back (its volume level is untouched). Captured audio isn't
-        affected. Not more often than MUTE_MIN_GAP, unless ``force`` (closing)."""
+        affected. Not more often than MUTE_MIN_GAP, unless ``force`` (closing). The state changes
+        only after the press was sent, and is saved for the next launch. Raises if it wasn't sent."""
         want = self._mute_wanted()
         if want == self._phone_muted:
             return
@@ -672,28 +728,38 @@ class LeanMirror(vs.VncStreamServer):
         if not force and now - self._mute_press_t < MUTE_MIN_GAP:
             return
         self._mute_press_t = now
-        await self._send_hid_button(*vs._BTN_MUTE, down=True)
-        await asyncio.sleep(0.05)
-        await self._send_hid_button(*vs._BTN_MUTE, down=False)
+        await asyncio.wait_for(self._press_mute(), MUTE_PRESS_TIMEOUT)
         self._phone_muted = want
+        self._mute_fails = 0
+        udid = getattr(self._rsd, "udid", None)
+        try:
+            await asyncio.to_thread(save_phone_muted, want, udid)
+        except Exception as e:  # noqa: BLE001 - the state in memory is still right
+            logger.warning("couldn't save the iPhone speaker state: %s", describe(e))
         if want:
             logger.info("iPhone speaker muted (its sound plays on this PC)")
         else:
-            logger.info("iPhone speaker unmuted (no sound for %.1f s: calls and other sounds play on the phone)",
-                        SILENT_UNMUTE if self.mute_phone_wanted and self.sound_wanted else 0.0)
+            logger.info("iPhone speaker unmuted (%s)",
+                        f"no sound for {SILENT_UNMUTE:.1f} s: calls and other sounds play on the phone"
+                        if self.mute_phone_wanted and self.sound_wanted and self.player is not None
+                        else "not playing its sound on this PC")
 
     async def _phone_mute_loop(self) -> None:
-        """Follow the phone's sound: mute its speaker while sound plays here, unmute when it stops."""
+        """Follow the phone's sound: mute its speaker while sound plays here, unmute when it stops
+        (also with sound off: a phone left muted by an earlier launch gets its sound back)."""
         while True:
             await asyncio.sleep(0.1)
-            if self.player is None or self._mute_wanted() == self._phone_muted:
+            if self._mute_wanted() == self._phone_muted:
                 continue
             try:
                 await self._sync_phone_mute()
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                logger.debug("mute key failed: %s", describe(e))
+                self._mute_fails += 1
+                if self._mute_fails in (1, 10) or self._mute_fails % 100 == 0:
+                    logger.warning("Mute key press failed (%d in a row; trying again): %s",
+                                   self._mute_fails, describe(e) or type(e).__name__)
 
     def pull_phone_clipboard(self, delay: float = 0.0) -> None:
         """Ask for a fresh look at the phone's clipboard (thread-safe), e.g. when PhonyScreen loses
@@ -1028,9 +1094,10 @@ class LeanMirror(vs.VncStreamServer):
                     logger.warning("phone audio unavailable: %s", describe(e))
             self._clip_pull_evt = asyncio.Event()
             self._audio_tasks.append(asyncio.create_task(self._clip_pull_loop()))
-            if self.sound_wanted and self.player is not None:
-                with contextlib.suppress(Exception):
-                    await self._sync_phone_mute()
+            if self._phone_muted:
+                logger.info("the iPhone speaker is muted from before: it gets its sound back unless its sound plays here")
+            with contextlib.suppress(Exception):
+                await self._sync_phone_mute()
             if self._clipboard_monitor is not None:
                 try:
                     await self._clipboard_monitor.start()
@@ -1068,13 +1135,21 @@ class LeanMirror(vs.VncStreamServer):
         would only wait for its timeout): the phone stays muted (the next connection knows,
         ``_phone_muted`` is carried over) and its media sessions are stopped by the next connection."""
         lost = self.lost is not None
+        if self._phone_muted and not lost:  # give the phone its sound back, first thing
+            self.mute_phone_wanted = False
+            for attempt in (1, 2):
+                try:
+                    await self._sync_phone_mute(force=True)
+                    break
+                except (Exception, asyncio.CancelledError) as e:
+                    logger.warning("unmuting the iPhone speaker failed (try %d): %s", attempt,
+                                   describe(e) or type(e).__name__)
+            if self._phone_muted:
+                logger.warning("the iPhone speaker stays muted: the next PhonyScreen launch unmutes it")
+        await self._close_mute_hid()
         if self._clipboard_monitor is not None:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self._clipboard_monitor.stop(), timeout=1.0 if lost else 3.0)
-        if self._phone_muted and not lost:  # give the phone its sound back
-            self.mute_phone_wanted = False
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(self._sync_phone_mute(force=True), 2.0)
         with contextlib.suppress(Exception):
             await asyncio.wait_for(self._stop_lean_audio(), 3.0)
         with contextlib.suppress(Exception):
@@ -1192,7 +1267,8 @@ def run_backend(
     async def main() -> None:
         asyncio.get_running_loop().set_exception_handler(logsetup.asyncio_exception_handler)
         failures = 0  # connect attempts in a row that failed
-        muted = False  # the phone's speaker is muted by us (carried across connections: Mute is a toggle)
+        muted: Optional[bool] = None  # the phone's speaker is muted by us (carried across connections
+        # and launches: Mute is a toggle); None = not known yet, read from config.json
         lost: Optional[str] = None  # why the last connection ended
         while not box.get("quit"):
             try:
@@ -1219,7 +1295,12 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
-            mirror._phone_muted = muted
+            if muted is None:
+                with contextlib.suppress(Exception):
+                    from phonyscreen.config import load_config
+
+                    muted = saved_phone_muted(load_config(), getattr(rsd, "udid", None))
+            mirror._phone_muted = bool(muted)
             mirror.link_check = check
             mirror.clear_stale = lost is not None  # the dead connection's media sessions may linger on the phone
             if lost is not None:
