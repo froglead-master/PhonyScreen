@@ -1,13 +1,14 @@
 """Summarize gesture lab recordings: `python phonyscreen.py gesturelab analyze [FILE ...] [--json OUT]`.
 
-Per trial (between the Space marks; discarded trials are left out) it compares
+The recording is cut into segments: at each "mark" event (written by a test driver) and after
+a pause of SEGMENT_GAP with no input. Per segment it compares
   * the input: wheel deltas (precise or rounded?), raw touchpad contacts in mm (when did the
     fingers lift, were they still moving?), pointer / finger travel and release speed
   * what we sent: touch strokes (press .. release), their speed at release, Home presses,
     edge snaps, frame presses, coalesced moves, input -> touch latency
   * what the phone did: content displacement from the frame-shift estimates, while the
     finger was down and after it lifted (momentum / coasting), and how long it took to start
-and prints per-task medians. No file -> the newest recording in %APPDATA%\\PhonyScreen\\gesturelab.
+No file -> the newest recording in %APPDATA%\\PhonyScreen\\gesturelab.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ from typing import Any, Iterable, Optional
 RELEASE_WINDOW = 0.05  # s: speed at release = movement over the last 50 ms
 COAST_WINDOW = 1.5  # s after release in which content movement counts as coasting
 MOVE_PX = 1.0  # a frame shift above this is movement
+SEGMENT_GAP = 1000.0  # ms without input that ends a segment
+INPUT_KINDS = {"wheel", "mmove", "mdown", "mup", "fdown", "fmove", "fup", "pad", "post"}
 
 
 def load(path: Path) -> list[dict]:
@@ -39,33 +42,35 @@ def load(path: Path) -> list[dict]:
     return out
 
 
-def split_trials(events: list[dict]) -> tuple[dict, list[dict]]:
-    """(session info, trials). A trial: task, device, trial number, rating, events between its marks."""
+def split_segments(events: list[dict], gap_ms: float = SEGMENT_GAP) -> tuple[dict, list[dict]]:
+    """(session info, segments). A segment: its mark name (or None), start / end ms, events."""
     info: dict[str, Any] = {}
-    trials: list[dict] = []
+    segs: list[dict] = []
     cur: Optional[dict] = None
+    last_input = -1e18
     for e in events:
         k = e["k"]
         if k == "session":
             info = e
-        elif k == "display":
+            continue
+        if k == "display":
             info["display"] = e
         elif k == "pad" and "pad_size" not in info:
             info["pad_size"] = e.get("size")
-        if k == "trial_start":
-            cur = {"task": e["task"], "device": e["device"], "trial": e["trial"], "t0": e["t"], "events": [],
-                   "rating": None, "display": info.get("display")}
-        elif k == "trial_end" and cur is not None:
-            cur["t1"] = e["t"]
-            trials.append(cur)
-            cur = None
-        elif k == "rating" and trials and trials[-1]["task"] == e["task"] and trials[-1]["trial"] == e["trial"]:
-            trials[-1]["rating"] = e["rating"]
-        elif k == "trial_discard" and trials and trials[-1]["task"] == e["task"]:
-            trials.pop()
-        elif cur is not None:
+        new = k == "mark" or (k in INPUT_KINDS and e["t"] - last_input > gap_ms and (cur is None or cur["mark"] is None))
+        if new:
+            if cur is not None:
+                segs.append(cur)
+            cur = {"mark": e.get("name") if k == "mark" else None, "t0": e["t"], "t1": e["t"], "events": [],
+                   "display": info.get("display")}
+        if k in INPUT_KINDS:
+            last_input = e["t"]
+        if cur is not None and k != "mark":
             cur["events"].append(e)
-    return info, trials
+            cur["t1"] = e["t"]
+    if cur is not None:
+        segs.append(cur)
+    return info, [sg for sg in segs if sg["events"]]
 
 
 # -- strokes we sent -------------------------------------------------------------------------------------
@@ -321,16 +326,16 @@ def content_motion(evs: list[dict], strokes: list[dict], t_end: float) -> dict:
             "fps": round(len(frames) / max(1e-3, (frames[-1]["tin"] - frames[0]["tin"]) / 1000), 1) if len(frames) > 1 else None}
 
 
-# -- per trial / per task ---------------------------------------------------------------------------------
-def analyze_trial(tr: dict, info: dict) -> dict:
+# -- per segment -------------------------------------------------------------------------------------------
+def analyze_segment(tr: dict, info: dict) -> dict:
     evs = tr["events"]
-    t_end = tr["t1"]
+    t_end = tr["t1"] + COAST_WINDOW * 1000
     decisions = [e for e in evs if e["k"] == "decide"]
     pads = pad_segments(evs)
     strokes = strokes_from_touch(evs) + strokes_from_multi(evs)
     strokes.sort(key=lambda s: s["samples"][0][0] if s["samples"] else 0)
     out: dict[str, Any] = {
-        "task": tr["task"], "device": tr["device"], "trial": tr["trial"], "rating": tr["rating"],
+        "mark": tr["mark"],
         "dur_s": round((tr["t1"] - tr["t0"]) / 1000, 2),
         "decisions": dict(sorted(_count(d["what"] for d in decisions).items())),
         "home_presses": sum(1 for e in evs if e["k"] == "hid_button" and e["down"] and (e["page"], e["code"]) == (0x0C, 0x40)),
@@ -369,91 +374,14 @@ def _med(xs: list[float]) -> Optional[float]:
     return round(statistics.median(xs), 2) if xs else None
 
 
-def task_summary(rows: list[dict], info: dict) -> dict:
-    """Medians over a task's trials, plus scale ratios."""
-    strokes = [s for r in rows for s in r["strokes"] if s]
-    pads = [p for r in rows for p in r["pad"]]
-    dpi = ((info.get("display") or {}).get("dpi") or (info.get("system") or {}).get("dpi") or 96)
-    px_per_mm = dpi / 25.4
-    sent_px = sum(math.hypot(s["dx"], s["dy"]) for s in strokes)
-    pad_mm = sum(p["path_mm"] for p in pads)
-    content = [c for r in rows for c in (r["content"].get("strokes") or [])]
-    during = sum(math.hypot(*c["during"]) for c in content)
-    coast = sum(math.hypot(*c["coast"]) for c in content)
-    s: dict[str, Any] = {
-        "trials": len(rows), "ratings": [r["rating"] for r in rows],
-        "strokes_per_trial": _med([len(r["strokes"]) for r in rows]),
-        "stroke_release_speed_px_s": _med([x["release_speed"] for x in strokes if x.get("released")]),
-        "stroke_release_gap_ms": _med([x["release_gap_ms"] for x in strokes if x.get("released")]),
-        "zero_speed_releases": sum(1 for x in strokes if x.get("released") and x["release_speed"] < 1),
-        "released_strokes": sum(1 for x in strokes if x.get("released")),
-        "home_presses": [r["home_presses"] for r in rows],
-        "decisions": _count(k for r in rows for k, n in r["decisions"].items() for _ in range(n)),
-        "latency_p50_ms": _med([(r["latency"]["post_to_touch_ms"] or {}).get("p50") for r in rows]),
-        "latency_p90_ms": _med([(r["latency"]["post_to_touch_ms"] or {}).get("p90") for r in rows]),
-        "video_lag_ms": _med([r["content"].get("lag_ms") for r in rows]),
-        "content_during_px": round(during, 1), "content_coast_px": round(coast, 1),
-        "sent_px": round(sent_px, 1),
-        "tracking_ratio": round(during / sent_px, 2) if sent_px and during else None,
-        "edge_snaps": [sn for r in rows for sn in r["snaps"]],
-    }
-    if pads:
-        s["pad_mm"] = round(pad_mm, 1)
-        s["pad_fingers"] = _med([p["fingers"] for p in pads])
-        s["pad_lift_speed_mm_s"] = _med([p["lift_speed_mm_s"] for p in pads])
-        if pad_mm:
-            s["sent_screen_mm_per_pad_mm"] = round(sent_px / px_per_mm / pad_mm, 2)
-            if during:
-                s["content_screen_mm_per_pad_mm"] = round(during / px_per_mm / pad_mm, 2)
-    wheels = [r["wheel"] for r in rows if r["wheel"]]
-    if wheels:
-        s["wheel_events"] = sum(w["events"] for w in wheels)
-        s["wheel_integer_share"] = _med([w["integer_share"] for w in wheels])
-        s["wheel_after_lift_events"] = [w["after_lift_events"] for w in wheels]
-        s["wheel_after_lift_ms"] = _med([w["after_lift_ms"] for w in wheels])
-        s["wheel_gap_ms"] = _med([w["median_gap_ms"] for w in wheels])
-        units = sum(abs(w["sum_py"]) + abs(w["sum_px"]) for w in wheels)
-        if pad_mm and units:
-            s["wheel_units_per_pad_mm"] = round(units / pad_mm, 3)
-        s["scroll_release_quiet_s"] = _med([q for r in rows for q in r["scroll_releases"]])
-    drags = [d for r in rows for d in r["drags"]]
-    if drags:
-        s["pointer_release_speed_px_s"] = _med([d["release_speed"] for d in drags])
-        s["pointer_release_gap_ms"] = _med([d["release_gap_ms"] for d in drags])
-        if pad_mm:
-            s["pointer_px_per_pad_mm"] = round(sum(d["dist"] for d in drags) / pad_mm, 2)
-    fingers = [d for r in rows for d in r["fingers"]]
-    if fingers:
-        s["finger_release_speed_px_s"] = _med([d["release_speed"] for d in fingers])
-        s["finger_release_gap_ms"] = _med([d["release_gap_ms"] for d in fingers])
-    return s
-
-
-def calibration(rows_by_task: dict[str, list[dict]], info: dict) -> dict:
-    out: dict[str, Any] = {}
-    for r in rows_by_task.get("cal_ptr", []):
-        mm = sum(p["path_mm"] for p in r["pad"])
-        px = 0.0
-        for e in r.get("_events", []):
-            if e["k"] == "mmove":
-                px += math.hypot(*e["rel"])
-        if mm:
-            out.setdefault("pointer_px_per_mm", []).append(round(px / mm, 2))
-    for r in rows_by_task.get("cal_2f", []):
-        mm = sum(p["path_mm"] for p in r["pad"])
-        w = r["wheel"]
-        if mm and w:
-            out.setdefault("wheel_units_per_mm", []).append(round((abs(w["sum_py"]) + abs(w["sum_px"])) / mm, 3))
-            if r["used"]:
-                out.setdefault("sent_px_per_mm", []).append(round(abs(r["used"]["sum_py"]) * r["used"]["step"] / mm, 2))
-    return out
+SHOW = ("decisions", "home_presses", "latency", "content", "snaps", "scroll_releases")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="phonyscreen gesturelab analyze", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="*", type=Path)
-    ap.add_argument("--json", type=Path, help="also write the full per-trial analysis here")
+    ap.add_argument("--json", type=Path, help="also write the full per-segment analysis here")
     args = ap.parse_args(argv)
     files = args.files
     if not files:
@@ -464,41 +392,24 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"no recordings in {lab_dir()}", file=sys.stderr)
             return 1
         files = [found[-1]]
-    rows_by_task: dict[str, list[dict]] = defaultdict(list)
+    rows: list[dict] = []
     info: dict = {}
-    order: list[str] = []
     for f in files:
-        info_f, trials = split_trials(load(f))
+        info_f, segs = split_segments(load(f))
         info = info or info_f
-        for tr in trials:
-            row = analyze_trial(tr, info_f)
-            row["_events"] = tr["events"] if tr["task"].startswith("cal") else []
-            rows_by_task[tr["task"]].append(row)
-            if tr["task"] not in order:
-                order.append(tr["task"])
+        rows += [analyze_segment(sg, info_f) for sg in segs]
     print(f"files: {', '.join(str(f) for f in files)}")
     print(f"system: {info.get('system')}  display: {(info.get('display') or {})}  touchpad mm: {info.get('pad_size')}")
     print(f"settings: {info.get('settings')}")
-    cal = calibration(rows_by_task, info)
-    if cal:
-        print(f"calibration: {cal}")
-    summaries = {}
-    for task in order:
-        if task.startswith("cal"):
-            continue
-        s = task_summary(rows_by_task[task], info)
-        summaries[task] = s
-        print(f"\n== {task} ({rows_by_task[task][0]['device']}) ratings {s['ratings']}")
-        for k, val in s.items():
-            if k in ("ratings",) or val in (None, [], {}):
-                continue
-            print(f"   {k}: {val}")
+    for n, r in enumerate(rows, 1):
+        print(f"\n== segment {n}{' ' + r['mark'] if r['mark'] else ''} ({r['dur_s']} s)")
+        for st in r["strokes"]:
+            print(f"   stroke: {st}")
+        for k in SHOW:
+            if r.get(k) not in (None, [], {}):
+                print(f"   {k}: {r[k]}")
     if args.json:
-        for rows in rows_by_task.values():
-            for r in rows:
-                r.pop("_events", None)
-        args.json.write_text(json.dumps({"info": info, "calibration": cal, "tasks": summaries, "trials": rows_by_task},
-                                        indent=1, default=str), encoding="utf-8")
+        args.json.write_text(json.dumps({"info": info, "segments": rows}, indent=1, default=str), encoding="utf-8")
         print(f"\nwrote {args.json}")
     return 0
 

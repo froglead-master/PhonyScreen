@@ -1,4 +1,4 @@
-"""Gesture lab (dev mode): `python phonyscreen.py gesturelab`.
+"""Gesture lab (developer tool): `python phonyscreen.py gesturelab`.
 
 Mirrors the phone as usual, plus:
   * records every input event, every touch / button we send to the phone, and the gesture
@@ -6,8 +6,6 @@ Mirrors the phone as usual, plus:
   * reads the touchpad's raw contacts (padraw) so finger lift is known, not guessed
   * estimates how far the phone's content moved between video frames (phase correlation
     on downscaled grayscale frames; numpy needed, otherwise off)
-  * walks through a script of tasks in a panel beside the phone: Space starts / ends a
-    trial, 1 / 2 / 3 rates it (wrong / okay / felt right), Backspace discards it
 
 Recordings go to %APPDATA%\\PhonyScreen\\gesturelab. They hold input traces and frame-shift
 numbers only, never pictures. While the passcode keypad shows, nothing is recorded.
@@ -22,7 +20,6 @@ import platform
 import sys
 import threading
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -31,8 +28,6 @@ import pygame
 logger = logging.getLogger("phonyscreen.gesturelab")
 
 REC: Optional["Recorder"] = None  # set while the lab runs; every hook checks it first
-SESSION: Optional["LabSession"] = None
-PANEL_W = 340
 
 
 # -- recording ---------------------------------------------------------------------------------------
@@ -225,262 +220,6 @@ class MotionTracker:
             prev = (g, k, seq, t_in)
 
 
-# -- the task script -----------------------------------------------------------------------------------
-DEVICES = {
-    "2f": "Touchpad · two-finger scroll",
-    "drag": "Touchpad · press and drag",
-    "pinch": "Touchpad · pinch",
-    "touch": "Touchscreen · one finger",
-    "cal": "Calibration",
-}
-
-
-@dataclass(frozen=True)
-class Task:
-    id: str
-    device: str
-    title: str
-    setup: str
-    do: str
-    rate: bool = True
-    repeat: Optional[int] = None  # None: the session's repeat count
-
-
-TASKS: tuple[Task, ...] = (
-    Task("cal_2f", "cal", "Two-finger slide",
-         "Settings, scrolled to the middle of the list.",
-         "Two fingers on the touchpad's top edge, slide them slowly and steadily to the bottom edge, lift.",
-         rate=False, repeat=2),
-    Task("cal_ptr", "cal", "Pointer slide",
-         "Pointer at the top of the phone picture. Don't click.",
-         "One finger: move the pointer slowly down to the bottom of the phone picture.",
-         rate=False, repeat=2),
-    Task("scroll_slow_2f", "2f", "Scroll slowly",
-         "Settings, at the top.",
-         "Scroll down slowly about one screen, watching whether the rows follow your fingers. Then back up slowly."),
-    Task("nudge_2f", "2f", "Nudge by one row",
-         "Settings, at the top.",
-         "Move the list up by exactly one row, then back down by one row."),
-    Task("flick_2f", "2f", "Flick and coast",
-         "Settings, at the top.",
-         "Flick up quickly a few times and let the list coast. Then flick back to the top."),
-    Task("page_2f", "2f", "Flip Home Screen pages",
-         "First Home Screen page.",
-         "Flick sideways to the next page, then back to the previous page."),
-    Task("safari_2f", "2f", "Scroll a web page",
-         "A long article in Safari, at the top.",
-         "Scroll to the bottom of the page, then back to the top, however feels natural."),
-    Task("scroll_slow_drag", "drag", "Scroll slowly",
-         "Settings, at the top.",
-         "Drag the list up slowly about one screen, watching whether the rows follow the pointer. Then back."),
-    Task("flick_drag", "drag", "Flick and coast",
-         "Settings, at the top.",
-         "Flick the list up quickly a few times (press, move fast, let go) and let it coast. Then back to the top."),
-    Task("page_drag", "drag", "Flip Home Screen pages",
-         "First Home Screen page.",
-         "Flick sideways to the next page, then back to the previous page."),
-    Task("safari_drag", "drag", "Scroll a web page",
-         "A long article in Safari, at the top.",
-         "Scroll to the bottom of the page, then back to the top."),
-    Task("home_drag", "drag", "Go Home",
-         "Any app open.",
-         "Press on the bottom frame (or the screen's bottom edge) and drag up."),
-    Task("back_drag", "drag", "Go back",
-         "Settings > General (any page with a back button).",
-         "Press on the left frame (or the screen's left edge) and drag right."),
-    Task("edge_near_drag", "drag", "Scroll near the left edge",
-         "Settings, at the top.",
-         "Drag the list up and down with the pointer about a finger's width inside the left edge. "
-         "It should scroll, not go back."),
-    Task("nc_drag", "drag", "Notification Center",
-         "Home Screen.",
-         "Press on the top frame, left of the notch, and drag down. Press Space once it opens (or fails), then close it."),
-    Task("cc_drag", "drag", "Control Center",
-         "Home Screen.",
-         "Press on the frame at the top-right corner and drag down. Press Space once it opens (or fails), then close it."),
-    Task("pinch_pad", "pinch", "Zoom a photo",
-         "A photo open in Photos.",
-         "Pinch out on the touchpad to zoom in, then pinch in to zoom back out."),
-    Task("home_touch", "touch", "Go Home",
-         "Any app open.",
-         "Swipe up from the bottom frame with one finger."),
-    Task("scroll_touch", "touch", "Scroll and flick",
-         "Settings, at the top.",
-         "Scroll down slowly, then flick and let it coast, then back to the top."),
-    Task("back_touch", "touch", "Go back",
-         "Settings > General.",
-         "Swipe right from the left frame with one finger."),
-    Task("frame_tap", "drag", "Tap the frame",
-         "Any app open.",
-         "Click and tap on the frame around the screen in a few places (pointer and finger). Nothing should happen.",
-         repeat=1),
-)
-
-
-class LabSession:
-    """Task prompts, trial marks and ratings; drawn in a panel to the right of the phone."""
-
-    def __init__(self, tasks: list[Task], repeat: int, path: Path) -> None:
-        self.tasks = tasks
-        self.repeat = repeat
-        self.path = path
-        self.idx = 0
-        self.trial = 1
-        self.state = "ready" if tasks else "done"  # ready | recording | rate | done
-        self.trial_t0 = 0.0
-        self.ratings: dict[str, list[Optional[int]]] = {}
-        self.pad_contacts = 0
-        self.pad_seen = False
-        self.motion_on = False
-        self._cache: tuple[Any, Optional[pygame.Surface]] = (None, None)
-
-    @property
-    def task(self) -> Optional[Task]:
-        return self.tasks[self.idx] if self.idx < len(self.tasks) else None
-
-    def repeats(self, task: Task) -> int:
-        return task.repeat or self.repeat
-
-    def _goto(self, idx: int) -> None:
-        self.idx, self.trial = max(0, idx), 1
-        self.state = "ready" if self.idx < len(self.tasks) else "done"
-        if self.state == "done":
-            rec("lab_done")
-        if REC is not None:
-            REC.flush()
-
-    def _next_trial(self) -> None:
-        task = self.task
-        assert task is not None
-        self.trial += 1
-        if self.trial > self.repeats(task):
-            self._goto(self.idx + 1)
-        else:
-            self.state = "ready"
-        if REC is not None:
-            REC.flush()
-
-    def key(self, ev: Any) -> bool:
-        """A key press in lab mode; True if the lab used it (then it isn't sent to the phone)."""
-        task = self.task
-        k = ev.key
-        if k == pygame.K_TAB:
-            if ev.mod & pygame.KMOD_SHIFT:
-                self._goto(self.idx - 1)
-            elif task is not None:
-                rec("task_skip", task=task.id, trial=self.trial)
-                self._goto(self.idx + 1)
-            return True
-        if k == pygame.K_SPACE:
-            if task is None:
-                return True
-            if self.state == "ready":
-                self.state, self.trial_t0 = "recording", time.perf_counter()
-                rec("trial_start", task=task.id, device=task.device, trial=self.trial)
-            elif self.state == "recording":
-                rec("trial_end", task=task.id, trial=self.trial)
-                if task.rate:
-                    self.state = "rate"
-                else:
-                    self.ratings.setdefault(task.id, []).append(None)
-                    self._next_trial()
-            return True
-        if self.state == "rate" and task is not None:
-            digit = {pygame.K_1: 1, pygame.K_2: 2, pygame.K_3: 3, pygame.K_KP1: 1, pygame.K_KP2: 2, pygame.K_KP3: 3}.get(k)
-            if digit:
-                rec("rating", task=task.id, trial=self.trial, rating=digit)
-                self.ratings.setdefault(task.id, []).append(digit)
-                self._next_trial()
-                return True
-            if k == pygame.K_BACKSPACE:
-                rec("trial_discard", task=task.id, trial=self.trial)
-                self.state = "ready"
-                return True
-        return False
-
-    def on_pad(self, count: int) -> None:
-        self.pad_seen = True
-        self.pad_contacts = count
-
-    def busy(self) -> bool:
-        return self.state == "recording"
-
-    # -- drawing ---------------------------------------------------------------------------------------
-    def draw(self, screen: pygame.Surface, x: int, y: int, h: int) -> None:
-        from phonyscreen import style
-
-        rec_s = int(time.perf_counter() - self.trial_t0) if self.state == "recording" else -1
-        key = (self.idx, self.trial, self.state, rec_s, self.pad_contacts if self.pad_seen else None, self.motion_on, h)
-        if self._cache[0] != key:
-            self._cache = (key, self._build(h, rec_s, style))
-        surf = self._cache[1]
-        assert surf is not None
-        screen.blit(surf, (x, y))
-
-    def _build(self, h: int, rec_s: int, style: Any) -> pygame.Surface:
-        w = PANEL_W - 10
-        s = pygame.Surface((w, h), pygame.SRCALPHA)
-        s.blit(style.round_rect(w, h, 26, style.PANEL), (0, 0))
-        pad, y = 22, 22
-        inner = w - 2 * pad
-
-        def line(text: str, size: int, color: tuple, weight: str = "regular", gap: int = 4) -> None:
-            nonlocal y
-            for ln in style.wrap(text, size, inner, weight):
-                img = style.text(ln, size, color, weight)
-                s.blit(img, (pad, y))
-                y += img.get_height()
-            y += gap
-
-        line("GESTURE LAB", 12, style.MUTED, "semibold", 10)
-        task = self.task
-        if task is None:
-            line("All done. Thank you!", 22, style.TEXT, "semibold", 8)
-            line("Close the window (Esc). Then run:", 14, style.MUTED)
-            line("python phonyscreen.py gesturelab analyze", 14, style.TEXT, gap=16)
-        else:
-            line(f"Task {self.idx + 1} of {len(self.tasks)}  ·  {DEVICES.get(task.device, task.device)}", 13, style.ACCENT,
-                 "semibold", 6)
-            line(task.title, 24, style.TEXT, "semibold", 10)
-            line("Set up", 12, style.MUTED, "semibold", 0)
-            line(task.setup, 15, style.TEXT, gap=10)
-            line("Do", 12, style.MUTED, "semibold", 0)
-            line(task.do, 15, style.TEXT, gap=16)
-            n = self.repeats(task)
-            for i in range(n):
-                color = style.GREEN if i + 1 < self.trial else style.ACCENT if i + 1 == self.trial else style.CONTROL
-                s.blit(style.circle(12, color), (pad + i * 20, y + 4))
-            s.blit(style.text(f"Trial {min(self.trial, n)} of {n}", 14, style.MUTED), (pad + n * 20 + 6, y))
-            y += 30
-            box_h = 96
-            if self.state == "recording":
-                s.blit(style.round_rect(inner, box_h, 14, (70, 24, 28)), (pad, y))
-                s.blit(style.circle(14, (255, 69, 58)), (pad + 16, y + 20))
-                s.blit(style.text(f"Recording  {rec_s} s", 18, style.TEXT, "semibold"), (pad + 40, y + 12))
-                s.blit(style.text("Press Space when done", 15, style.MUTED), (pad + 16, y + 52))
-            elif self.state == "rate":
-                s.blit(style.round_rect(inner, box_h, 14, style.CONTROL), (pad, y))
-                s.blit(style.text("How did it feel?", 18, style.TEXT, "semibold"), (pad + 16, y + 10))
-                s.blit(style.text("1 wrong  ·  2 okay  ·  3 felt right", 15, style.TEXT), (pad + 16, y + 40))
-                s.blit(style.text("Backspace: discard and redo", 13, style.MUTED), (pad + 16, y + 66))
-            else:
-                s.blit(style.round_rect(inner, box_h, 14, style.PILL_ACTIVE), (pad, y))
-                s.blit(style.text("Set up, then press Space", 18, style.TEXT, "semibold"), (pad + 16, y + 14))
-                s.blit(style.text("Space again when you're done", 15, style.MUTED), (pad + 16, y + 50))
-            y += box_h + 16
-        foot = [
-            "Tab skip task  ·  Shift+Tab back  ·  Esc quit",
-            f"Touchpad: {self.pad_contacts} finger(s)" if self.pad_seen else "Touchpad: no raw contacts yet",
-            "Content motion: on" if self.motion_on else "Content motion: off (pip install numpy)",
-            f"Saving to {self.path.name}",
-        ]
-        fy = h - 22 - len(foot) * 19
-        for text in foot:
-            s.blit(style.text(text, 12, style.MUTED), (pad, fy))
-            fy += 19
-        return s
-
-
 # -- start / stop ------------------------------------------------------------------------------------------
 _pad_reader: Any = None
 MOTION: Optional[MotionTracker] = None
@@ -492,26 +231,17 @@ def lab_dir() -> Path:
     return CONFIG_PATH.parent / "gesturelab"
 
 
-def start(task_ids: Optional[list[str]], repeat: int, settings: dict) -> LabSession:
-    global REC, SESSION, MOTION, _pad_reader
-    tasks = list(TASKS)
-    if task_ids:
-        known = {t.id: t for t in TASKS}
-        missing = [t for t in task_ids if t not in known]
-        if missing:
-            raise SystemExit(f"unknown gesture lab task(s): {', '.join(missing)}. Known: {', '.join(known)}")
-        tasks = [known[t] for t in task_ids]
+def start(settings: dict) -> Path:
+    """Start recording (dev mode). Returns the recording's path."""
+    global REC, MOTION, _pad_reader
     path = lab_dir() / time.strftime("lab-%Y%m%d-%H%M%S.jsonl")
     REC = Recorder(path)
-    session = LabSession(tasks, repeat, path)
-    SESSION = session
     from phonyscreen import __version__
 
     rec("session", version=__version__, python=sys.version.split()[0], platform=platform.platform(),
-        tasks=[t.id for t in tasks], repeat=repeat, settings=settings, system=_system_info())
+        settings=settings, system=_system_info())
     try:
         MOTION = MotionTracker()
-        session.motion_on = True
     except ImportError:
         logger.warning("gesture lab: numpy missing, content motion is off")
     if sys.platform == "win32":
@@ -520,8 +250,6 @@ def start(task_ids: Optional[list[str]], repeat: int, settings: dict) -> LabSess
 
             def on_report(dev: int, contacts: list, count: int, size_mm: list) -> None:
                 rec("pad", d=dev, n=count, c=contacts, size=size_mm)
-                if count != 0:  # 0: a later report of the same frame (hybrid reporting)
-                    session.on_pad(sum(1 for c in contacts if c[1]))
 
             _pad_reader = TouchpadReader(on_report)
             if not _pad_reader.start():
@@ -529,7 +257,7 @@ def start(task_ids: Optional[list[str]], repeat: int, settings: dict) -> LabSess
         except Exception:
             logger.exception("gesture lab: touchpad raw input")
     logger.info("gesture lab: recording to %s", path)
-    return session
+    return path
 
 
 def stop() -> None:

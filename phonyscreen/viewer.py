@@ -1376,9 +1376,8 @@ class FingerTracker:
         return [(i, x, y, True) for i, x, y in self.contacts.values()]
 
 
-def apply_window_shape(win_w: int, phone_w: int, phone_h: int, panel_w: int = 0, bezel: int = 0) -> None:
-    """Rounded, iPhone-shaped window (screen plus its ``bezel``) and the floating pill (Windows only);
-    ``panel_w``: the gesture lab's panel to the right of the phone."""
+def apply_window_shape(win_w: int, phone_w: int, phone_h: int, bezel: int = 0) -> None:
+    """Rounded, iPhone-shaped window (screen plus its ``bezel``) and the floating pill (Windows only)."""
     if sys.platform != "win32":
         return
     with contextlib.suppress(Exception):
@@ -1390,14 +1389,10 @@ def apply_window_shape(win_w: int, phone_w: int, phone_h: int, panel_w: int = 0,
         d = max(8, int(2 * (screen_radius(phone_w, phone_h) + bezel)))
         ow, oh = phone_w + 2 * bezel, phone_h + 2 * bezel
         phone = gdi32.CreateRoundRectRgn(0, y0, ow + 1, y0 + oh + 1, d, d)
-        pr = pill_rect(win_w - panel_w)
+        pr = pill_rect(win_w)
         pill = gdi32.CreateRoundRectRgn(pr.left, pr.top, pr.right + 1, pr.bottom + 1, BAR_H, BAR_H)
         gdi32.CombineRgn(phone, phone, pill, 2)  # RGN_OR
         gdi32.DeleteObject(pill)
-        if panel_w:
-            panel = gdi32.CreateRoundRectRgn(ow + 10, y0, ow + panel_w + 1, y0 + oh + 1, 52, 52)
-            gdi32.CombineRgn(phone, phone, panel, 2)
-            gdi32.DeleteObject(panel)
         user32.SetWindowRgn(hwnd, phone, True)  # Windows now owns the region
 
 
@@ -1588,8 +1583,6 @@ def main(
     parser.add_argument("--stats", action="store_true", help="show the stats overlay at start (F3 toggles)")
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--lab", action="store_true", help=argparse.SUPPRESS)  # gesture lab (launcher: gesturelab)
-    parser.add_argument("--lab-tasks", help=argparse.SUPPRESS)
-    parser.add_argument("--lab-repeat", type=int, default=3, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     with contextlib.suppress(Exception):  # a log file to look at when something misbehaves
@@ -1628,16 +1621,15 @@ def main(
     target_h = args.height or int((screen_h - y0) * float(settings["size"]))
     target_h = min(max(target_h, 400), max_h)
     placeholder = (int(target_h * 0.46), target_h)
-    lab_tasks = args.lab_tasks.split(",") if args.lab_tasks else None
-    lab_session = lab.start(lab_tasks, args.lab_repeat, settings) if args.lab else None
-    lab_w = lab.PANEL_W if lab_session is not None else 0
+    if args.lab:
+        lab.start(settings)
     bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
-    win_size = (placeholder[0] + 2 * bz + lab_w, y0 + placeholder[1] + 2 * bz)
+    win_size = (placeholder[0] + 2 * bz, y0 + placeholder[1] + 2 * bz)
     screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
-    pygame.display.set_caption("PhonyScreen gesture lab" if lab_session else "PhonyScreen")
+    pygame.display.set_caption("PhonyScreen")
     with contextlib.suppress(Exception):
         pygame.display.set_icon(app_icon(64))
-    apply_window_shape(win_size[0], *placeholder, lab_w, bz)
+    apply_window_shape(win_size[0], *placeholder, bz)
     set_always_on_top(bool(settings["on_top"]))
 
     box: dict[str, Any] = {"status": "Connecting..."}
@@ -1679,16 +1671,16 @@ def main(
         return x, y
 
     def pill_hit(pos: tuple[int, int]) -> Optional[str]:
-        if pos[1] >= BAR_H or not pill_rect(win_size[0] - lab_w).collidepoint(pos):
+        if pos[1] >= BAR_H or not pill_rect(win_size[0]).collidepoint(pos):
             return None
-        for name, r in pill_buttons(win_size[0] - lab_w).items():
+        for name, r in pill_buttons(win_size[0]).items():
             if r.collidepoint(pos):
                 return name
         return "drag"
 
     def in_phone(pos: tuple[int, int]) -> bool:
-        """Over the phone (screen or frame), not the gesture lab's panel beside it?"""
-        return pos[0] < disp[0] + 2 * bz
+        """Over the phone (screen or frame)?"""
+        return 0 <= pos[0] < disp[0] + 2 * bz
 
     def keypad_hit(pos: tuple[int, int]) -> Optional[str]:
         if not keypad_on:
@@ -1728,7 +1720,6 @@ def main(
         busy = scroll.active or pinch.active or resize_at or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box)  # keep the spinner turning
-        busy = busy or (lab_session is not None and lab_session.busy())
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -1997,8 +1988,6 @@ def main(
                     logger.info("touchscreen swipe from the bottom edge and hold -> App Switcher")
                     lab.rec("decide", what="app_switcher", src="touch")
                     mirror.post_input("app_switcher")
-            elif ev.type == pygame.KEYDOWN and lab_session is not None and lab_session.key(ev):
-                redraw = True  # Space / 1-3 / Backspace / Tab drive the gesture lab
             elif ev.type == pygame.KEYDOWN:
                 # Windows reports AltGr as Ctrl+Alt: AltGr+Q (@ on Turkish Q) is a character, not Ctrl+Q
                 altgr = bool(ev.unicode) and ev.unicode.isprintable() and bool(
@@ -2113,8 +2102,6 @@ def main(
         rot = ((getattr(mirror, "_rotation", 0) if mirror is not None else 0) + rot_manual) % 360
         if rot != rot_shown:
             redraw = True
-        if lab_session is not None and lab_session.busy():
-            redraw = True  # the recording timer
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
         if idle:
             status = ""  # the locked view explains it
@@ -2152,11 +2139,11 @@ def main(
                 mirror.display_map = (disp[0], disp[1], signed)  # type: ignore[union-attr]
                 mirror._fb_width, mirror._fb_height, mirror._fb_rotation = disp[0], disp[1], signed  # type: ignore[union-attr]
                 bz = bezel_width(*disp)
-                new_size = (disp[0] + 2 * bz + lab_w, y0 + disp[1] + 2 * bz)
+                new_size = (disp[0] + 2 * bz, y0 + disp[1] + 2 * bz)
                 if new_size != win_size:
                     win_size = new_size
                     screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
-                apply_window_shape(win_size[0], *disp, lab_w, bz)
+                apply_window_shape(win_size[0], *disp, bz)
                 set_always_on_top(bool(settings["on_top"]))
                 if lab.REC is not None:
                     lab.rec("display", disp=disp, rot=rot, win=win_size, bezel=bz, dpi=lab.window_dpi(),
@@ -2181,9 +2168,7 @@ def main(
         if settings_on:
             draw_settings(view, y0, disp[0], disp[1], settings)
         draw_bezel(screen, y0, disp[0], disp[1], bz, home_bar)  # also rounds off the corners of what's under it
-        draw_pill(screen, win_size[0] - lab_w, hover, keypad_on, settings_on)
-        if lab_session is not None:
-            lab_session.draw(screen, win_size[0] - lab_w + 10, y0, win_size[1] - y0)
+        draw_pill(screen, win_size[0], hover, keypad_on, settings_on)
 
         lines: list[str] = []
         if status and picture is not None:  # without a picture, the connecting screen shows it

@@ -82,10 +82,6 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     def post(type_, **kw):
         pygame.event.post(pygame.event.Event(type_, **kw))
 
-    def key(k, ch=""):
-        post(pygame.KEYDOWN, key=k, mod=0, unicode=ch, scancode=0)
-        post(pygame.KEYUP, key=k, mod=0, unicode=ch, scancode=0)
-
     def mouse_ev(type_, pos, **kw):
         mouse["pos"] = pos
         post(type_, pos=pos, touch=False, **kw)
@@ -94,16 +90,14 @@ def test_lab_window_loop(tmp_path, monkeypatch):
         try:
             time.sleep(0.6)
             # 1: two-finger scroll in the middle of the screen
-            key(pygame.K_SPACE, " ")
+            gesturelab.rec("mark", name="scroll")
             mouse["pos"] = (bz + W // 2, y0 + bz + H // 2)
             for _ in range(25):
                 post(pygame.MOUSEWHEEL, x=0, y=0, precise_x=0.0, precise_y=-0.35, flipped=False, which=0, touch=False)
                 time.sleep(0.008)
             time.sleep(0.35)
-            key(pygame.K_SPACE, " ")
-            key(pygame.K_3, "3")
             # 2: pointer press on the bottom frame, drag up
-            key(pygame.K_SPACE, " ")
+            gesturelab.rec("mark", name="home_drag")
             marks["drag0"] = time.perf_counter()
             x, yb = bz + W // 2, y0 + bz + H + bz // 2
             mouse_ev(pygame.MOUSEBUTTONDOWN, (x, yb), button=1)
@@ -113,11 +107,9 @@ def test_lab_window_loop(tmp_path, monkeypatch):
             mouse_ev(pygame.MOUSEBUTTONUP, (x, yb - 330), button=1)
             time.sleep(0.2)
             marks["drag1"] = time.perf_counter()
-            key(pygame.K_SPACE, " ")
-            key(pygame.K_2, "2")
             # 3: touchscreen finger from the bottom frame, swipe up
-            key(pygame.K_SPACE, " ")
-            win_w, win_h = W + 2 * bz + gesturelab.PANEL_W, y0 + H + 2 * bz
+            gesturelab.rec("mark", name="home_touch")
+            win_w, win_h = W + 2 * bz, y0 + H + 2 * bz
             fx, fy = (bz + W // 2) / win_w, (y0 + bz + H + bz // 2) / win_h
             post(pygame.FINGERDOWN, touch_id=1, finger_id=5, x=fx, y=fy, dx=0, dy=0, pressure=1.0)
             for i in range(1, 12):
@@ -125,10 +117,8 @@ def test_lab_window_loop(tmp_path, monkeypatch):
                 time.sleep(0.016)
             post(pygame.FINGERUP, touch_id=1, finger_id=5, x=fx, y=fy - 330 / win_h, dx=0, dy=0, pressure=0.0)
             time.sleep(0.2)
-            key(pygame.K_SPACE, " ")
-            key(pygame.K_1, "1")
             # 4: taps on the frame do nothing
-            key(pygame.K_SPACE, " ")
+            gesturelab.rec("mark", name="frame_tap")
             marks["tap0"] = time.perf_counter()
             mouse_ev(pygame.MOUSEBUTTONDOWN, (bz // 2, y0 + bz + 300), button=1)
             mouse_ev(pygame.MOUSEMOTION, (bz // 2 + 2, y0 + bz + 301), rel=(2, 1), buttons=(1, 0, 0))
@@ -137,7 +127,6 @@ def test_lab_window_loop(tmp_path, monkeypatch):
             post(pygame.FINGERUP, touch_id=1, finger_id=6, x=fx, y=fy, dx=0, dy=0, pressure=0.0)
             time.sleep(0.2)
             marks["tap1"] = time.perf_counter()
-            key(pygame.K_SPACE, " ")
             time.sleep(0.2)
         except Exception as e:  # pragma: no cover
             errors.append(e)
@@ -145,7 +134,7 @@ def test_lab_window_loop(tmp_path, monkeypatch):
             post(pygame.QUIT)
 
     threading.Thread(target=script, daemon=True).start()
-    assert viewer.main(["--lab", "--lab-tasks", "scroll_slow_2f,home_drag,home_touch,frame_tap", "--lab-repeat", "1"]) == 0
+    assert viewer.main(["--lab"]) == 0
     assert not errors
 
     def posted(t0, t1):
@@ -163,10 +152,9 @@ def test_lab_window_loop(tmp_path, monkeypatch):
 
     files = list((tmp_path / "lab").glob("lab-*.jsonl"))
     assert len(files) == 1
-    info, trials = gesturelab_analyze.split_trials(gesturelab_analyze.load(files[0]))
-    assert [t["task"] for t in trials] == ["scroll_slow_2f", "home_drag", "home_touch", "frame_tap"]
-    assert [t["rating"] for t in trials] == [3, 2, 1, None]
-    rows = [gesturelab_analyze.analyze_trial(t, info) for t in trials]
+    info, segs = gesturelab_analyze.split_segments(gesturelab_analyze.load(files[0]))
+    assert [sg["mark"] for sg in segs] == ["scroll", "home_drag", "home_touch", "frame_tap"]
+    rows = [gesturelab_analyze.analyze_segment(sg, info) for sg in segs]
     assert rows[0]["wheel"]["events"] == 25
     assert rows[1]["decisions"].get("bezel_drag_start") == 1
     assert rows[3]["decisions"].get("bezel_tap_ignored") == 2
