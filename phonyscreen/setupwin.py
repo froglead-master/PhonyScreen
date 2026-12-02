@@ -285,6 +285,10 @@ class SetupWindow:
                             winwindow.start_drag(self.hwnd)
                 self.draw(screen, step)
                 pygame.display.flip()
+                if step == 0:
+                    from phonyscreen import updater
+
+                    updater.mark_started()
                 step += 1
                 time.sleep(1 / 30)
         finally:

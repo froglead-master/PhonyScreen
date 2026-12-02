@@ -60,6 +60,11 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   full-resolution screenshot, 4.5 s recording with sound, panel open / close, grip resize with a
   snap and no stream restart. Owner's own try still to come.
 - [x] README refresh (rail, settings, setup checklist, screenshots / recording, sizes).
+- [x] **In-app updates** (2026-12-02, so v0.1.0 users can update with one click): Settings › About
+  (version, Check for updates, check automatically about once a day, on by default), a small notice
+  with Install / Later, signed releases (Ed25519, key in a GitHub secret, docs/RELEASING.md), the
+  previous version kept and put back if the new one doesn't start. Tested end to end with real
+  builds and a local fake GitHub.
 - [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
 - [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag).
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):

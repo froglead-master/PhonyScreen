@@ -423,6 +423,8 @@ class Tunnels:
         _status_cb = set_status
         if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
             self._take_over()
+        if os.environ.get("PHONYSCREEN_TEST_NO_PHONE") == "1":  # tests (update end-to-end run): leave phones alone
+            raise RuntimeError("test run: not looking for an iPhone (PHONYSCREEN_TEST_NO_PHONE)")
         self.opens += 1
         self._tunneld_misses = 0
         self._dead = None
@@ -667,6 +669,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen.gesturelab_analyze import main as analyze_main
 
         return analyze_main(argv[2:])
+    if argv[:1] == ["--apply-update"]:  # the update helper: the new version replacing the old one (updater.py)
+        from phonyscreen import logsetup as _ls
+        from phonyscreen import updater
+
+        _ls.setup(verbose=False, role="update-helper")
+        return updater.helper_main(argv)
     if argv[:1] == ["devdrive"]:  # dev: closed-loop test driver (see phonyscreen/devdrive.py)
         from phonyscreen.devdrive import main as devdrive_main
 
@@ -690,7 +698,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=f"PhonyScreen {__version__}")
     args, viewer_args = parser.parse_known_args(argv)
 
-    if sys.platform == "win32" and not is_admin():
+    if sys.platform == "win32" and not is_admin() and os.environ.get("PHONYSCREEN_NO_ELEVATE") == "1":
+        logger.warning("PHONYSCREEN_NO_ELEVATE: running without administrator rights (tests only: no tunnel)")
+    elif sys.platform == "win32" and not is_admin():
         say("Administrator rights are needed for the tunnel; asking Windows...")
         if relaunch_as_admin(argv):
             logger.info("the elevated copy continues on its own (its lines follow under its own pid)")
@@ -714,6 +724,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             show_error_box(f"PhonyScreen stopped: {e}")
         raise
     finally:
-        if getattr(sys, "frozen", False) and not CONSOLE_HIDDEN and sys.stdin and sys.stdin.isatty():
+        from phonyscreen import updater as _updater
+
+        if (getattr(sys, "frozen", False) and not CONSOLE_HIDDEN and sys.stdin and sys.stdin.isatty()
+                and not _updater.quitting_for_update):  # closing for an update: the helper waits for us to exit
             with contextlib.suppress(Exception):
                 input("[PhonyScreen] Press Enter to close this window.")

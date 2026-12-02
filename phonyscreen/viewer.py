@@ -48,6 +48,7 @@ from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscove
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
 from phonyscreen import appicon, capture, chrome, logsetup, minimize, models, phoneclip, sizing, style, winwindow
+from phonyscreen import updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import panel as setpanel
 from phonyscreen import gesturelab as lab
@@ -1371,6 +1372,7 @@ DEFAULT_SETTINGS = {
     # sharp<k> / fit, or "" for the free size (sizing.py)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
+    "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2169,6 +2171,28 @@ def main(
     menu_hover: Optional[str] = None
     panel_cache: dict[str, Any] = {}
     toast: Optional[tuple[str, float]] = None  # (message, until)
+    upd = updater.Updater(on_quit=lambda: pygame.event.post(pygame.event.Event(pygame.QUIT)))
+    upd_hits: dict[str, pygame.Rect] = {}
+    upd_hover: Optional[str] = None
+    upd_auto_at = time.perf_counter() + 20.0  # first automatic check: a little after the start
+    upd_marked = False
+    upd_seen: tuple = ()
+    upd_result_at = 0.0  # look again for an update's result once the helper heard from us
+
+    def update_result_toast() -> Optional[tuple[str, float]]:
+        """What the last update did (once): after it, or after a rollback."""
+        with contextlib.suppress(Exception):
+            res = updater.take_result()
+            if res:
+                logger.info("update result: %s", res)
+                ver, prev = res.get("version", ""), res.get("previous", "")
+                if res["phase"] == "done":
+                    return (f"Updated to PhonyScreen {ver}", time.perf_counter() + 6.0)
+                return (f"PhonyScreen {ver} didn't start, so {prev} is back. Details in the log.",
+                        time.perf_counter() + 10.0)
+        return None
+
+    toast = update_result_toast() or toast
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
@@ -2330,6 +2354,7 @@ def main(
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or upd.phase in ("checking", "downloading", "installing")
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -2337,6 +2362,19 @@ def main(
         mirror: Optional[LeanMirror] = box.get("mirror")
         DEV["mirror"] = mirror
         idle = is_idle(mirror)
+        if upd_result_at and now >= upd_result_at:
+            upd_result_at = 0.0
+            toast = update_result_toast() or toast
+            redraw = True
+        if (upd.phase, int(upd.progress * 100), upd.message, upd.dismissed) != upd_seen:  # the notice changed
+            upd_seen = (upd.phase, int(upd.progress * 100), upd.message, upd.dismissed)
+            redraw = True
+        if settings["auto_update"] and now >= upd_auto_at:  # about once a day (also across restarts)
+            upd_auto_at = now + 3600.0
+            last = float(load_config().get("update_checked") or 0)
+            if time.time() - last >= updater.CHECK_EVERY:
+                upd.check()
+                update_config(update_checked=time.time())
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
             new_ui = winwindow.ui_scale(hwnd)
@@ -2464,8 +2502,18 @@ def main(
             short = ("Connected" if connected else (st or "Connecting")) + (f" · {mode_name}" if connected and mode_name else "")
             avail, content_h, actual = room()
             sharp_ok = tuple(f"sharp{k}" for k, h in sizing.sharp_heights(content_h, avail) if h >= sizing.min_height(ui))
+            ustatus = {"checking": "Checking…", "uptodate": "PhonyScreen is up to date.",
+                       "available": f"PhonyScreen {upd.release.version} is available." if upd.release else "",
+                       "downloading": f"Downloading… {int(upd.progress * 100)} %", "installing": "Installing…",
+                       "refused": upd.message, "error": upd.message}.get(upd.phase, "")
+            if upd.phase not in ("downloading", "installing") and upd.message and upd.phase not in ("refused", "error"):
+                ustatus = upd.message
+            if upd.checked_at and upd.phase in ("uptodate", "available"):
+                ustatus += time.strftime(" Checked at %H:%M.", time.localtime(upd.checked_at))
             return {"connection": rows, "status_short": short, "connected": connected, "actual_ok": actual is not None,
-                    "sharp_ok": sharp_ok, "captures": str(capture.pictures_dir()), "version": __version__}
+                    "sharp_ok": sharp_ok, "captures": str(capture.pictures_dir()), "version": __version__,
+                    "update_status": ustatus,
+                    "update_available": upd.release.version if upd.phase == "available" and upd.release else ""}
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -2497,6 +2545,11 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "button" and act[1] == "open_captures":
                     capture.open_folder(capture.pictures_dir())
+                elif act[0] == "button" and act[1] == "check_updates":
+                    upd.check(manual=True)
+                    update_config(update_checked=time.time())
+                elif act[0] == "button" and act[1] == "install_update":
+                    upd.install(restart_args())
 
         def take_screenshot() -> None:
             nonlocal toast, flash_until
@@ -2592,6 +2645,24 @@ def main(
             elif hit == "record":
                 toggle_recording()
 
+        def restart_args() -> list[str]:
+            return [a for a in sys.argv[1:] if a != "setup"]
+
+        def press_notice(pos: tuple[int, int]) -> bool:
+            """A press on the update notice; True if it was its."""
+            if upd.notice is None or "box" not in upd_hits or not upd_hits["box"].collidepoint(pos):
+                return False
+            hit = next((k for k, r in upd_hits.items() if k != "box" and r.collidepoint(pos)), None)
+            if hit == "install":
+                upd.install(restart_args())
+            elif hit == "later":
+                upd.later()
+            elif hit == "notes" and upd.release is not None:
+                import webbrowser
+
+                webbrowser.open(upd.release.page)
+            return True
+
         def press_chrome(pos: tuple[int, int]) -> bool:
             """A press on the pill, the "⋯" menu or the panel; True if it was theirs."""
             if menu_on:
@@ -2637,6 +2708,8 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_notice(ev.pos):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
@@ -3030,7 +3103,7 @@ def main(
         if lay.panel is not None:
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
-                    tuple(info["connection"]), info["status_short"])
+                    tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
@@ -3043,10 +3116,14 @@ def main(
         if toast is not None:
             notes.append((toast[0], (18, 18, 20, 235)))
         ny = lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))
-        for text_, bg in notes:
-            img = style.toast(text_, max(12, round(13 * ui)), bg=bg)
-            screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
-            ny += img.get_height() + px_ui(6)
+        for text_, bg in notes:  # wrapped to the screen: a long message (an update that rolled back) stays readable
+            nfs = max(12, round(13 * ui))
+            for line in style.wrap(text_, nfs, max(60, lay.screen.w - px_ui(56))):
+                img = style.toast(line, nfs, bg=bg)
+                screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
+                ny += img.get_height() + px_ui(2)
+            ny += px_ui(4)
+        upd_hits = updatecard.draw(screen, lay.screen, ui, upd, upd_hover)
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)
@@ -3082,6 +3159,11 @@ def main(
             view.blit(img, ((disp[0] - img.get_width()) // 2, y))
             y += img.get_height() + 6
         pygame.display.flip()
+        if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
+            upd_marked = True
+            if os.environ.get(updater.MARKER_ENV):  # started by the update helper: it writes "done" in a moment
+                upd_result_at = time.perf_counter() + 2.0
+            updater.mark_started()
 
     m_last = box.get("mirror")
     if m_last is not None and m_last.recorder is not None:

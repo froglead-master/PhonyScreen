@@ -1,0 +1,70 @@
+# Releasing PhonyScreen
+
+## Publishing a release
+
+1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
+2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`.
+3. The **Build Windows app** workflow builds the zip, checks that the tag matches `__version__`,
+   signs the zip (`tools/sign_release.py`) and attaches three files to the GitHub Release:
+   `PhonyScreen-windows.zip`, `PhonyScreen-windows.zip.minisig` (the signature) and
+   `PhonyScreen-windows.zip.sha256`. If the signing key is missing or wrong, the workflow fails and
+   nothing is published.
+4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
+   notice.
+
+PhonyScreen checks `https://api.github.com/repos/froglead-master/PhonyScreen/releases/latest`
+about once a day (Settings › About). It ignores drafts, pre-releases and releases without a
+`.minisig`.
+
+## How updates are protected
+
+PhonyScreen runs as administrator and isn't code-signed, so a forged update would get admin rights
+on the user's PC. Before anything is installed, the app checks:
+
+- the **signature**: Ed25519 in minisign's format, made with the release key. The app contains
+  only the public half (`PUBLIC_KEY` in `phonyscreen/updater.py`). It never reads a key from
+  anywhere else (no environment variable, no config file), so nothing on the PC can swap it.
+- the signed comment, which names the **file**, the **version** and the zip's **SHA-256**. A
+  changed zip, an old signed release offered as new, or a different file is refused.
+
+Anything that doesn't verify is refused, logged (`update … REFUSED`) and not installed. The
+download is held in memory while it is checked, and unpacked next to the install folder (same
+permissions as the app itself), never in a temp folder another program could change.
+
+You can check a release by hand with [minisign](https://jedisct1.github.io/minisign/):
+
+    minisign -Vm PhonyScreen-windows.zip -P RWS35WaUmUeXGbVVvtXdFBp5AWtwQbfto6rgzcEZxS+2yDPiLVxMbLiZ
+
+## The signing key
+
+The **secret key** is one line, `PHONYSCREEN-RELEASE-KEY-1 <key id> <secret>`. Anyone with it can
+publish an update that every PhonyScreen installs with admin rights. It exists in two places:
+
+1. **GitHub**: repository secret `PHONYSCREEN_SIGNING_KEY` (Settings › Secrets and variables ›
+   Actions). GitHub never shows it again, and only workflows of this repository can use it. Pull
+   requests from forks don't get it.
+2. **Your backup**: generated on 2026-12-02 into `C:\Users\cemto\PhonyScreen-release-signing-key-SECRET.txt`.
+   Move the key line into your password manager (or another encrypted, offline place), then delete
+   the file. Don't email it, don't put it in OneDrive or a chat, never commit it.
+
+Keeping it safe:
+- Protect the GitHub account (two-factor login, nobody else with admin access to the repository).
+  Whoever can change the workflow on `main` and push a tag can sign a release.
+- Only `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
+
+If the key leaks: generate a new pair (`python -c "from phonyscreen import signing; print(*signing.generate(), sep='\n')"`),
+put the new secret in GitHub, the new public key in `updater.PUBLIC_KEY`, and publish a release.
+Installed copies only trust the old key, so they would accept updates signed by whoever holds the
+leaked key until they have the new version. Say so in the release notes, and ask users to download
+that release by hand.
+
+If the key is lost (not leaked): same steps. Users then download the next version by hand once.
+
+## What an update does on the user's PC
+
+Install (a click; never on its own) → download → verify → unpack next to the install folder as
+`PhonyScreen.update-<version>` → start the new version from there as the update helper → when it
+says it runs, PhonyScreen closes → the helper swaps the folders (the old one stays as
+`PhonyScreen.previous`) → starts the new version and waits up to 90 s for its window → if it
+doesn't come, puts `PhonyScreen.previous` back and starts it. The next start says what happened.
+Settings and logs (`%APPDATA%\PhonyScreen`) aren't touched.

@@ -27,7 +27,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
 
       - name: Lint
-        run: python -m pyflakes phonyscreen phonyscreen.py tests
+        run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
       - name: Tests
         timeout-minutes: 15  # a hung test fails the build instead of blocking it for hours
@@ -78,9 +78,26 @@ jobs:
           name: PhonyScreen-windows
           path: PhonyScreen-windows.zip
 
+      # In-app updates install only what this signature covers (phonyscreen/updater.py). The secret key
+      # is the repository secret PHONYSCREEN_SIGNING_KEY (docs/RELEASING.md); without it, no release.
+      - name: Sign the release (version tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          PHONYSCREEN_SIGNING_KEY: ${{ secrets.PHONYSCREEN_SIGNING_KEY }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = python -c "import phonyscreen; print(phonyscreen.__version__)"
+          if ("v$ver" -ne $tag) { throw "tag $tag doesn't match the app's version $ver (phonyscreen/__init__.py)" }
+          python tools/sign_release.py PhonyScreen-windows.zip $tag
+          if ($LASTEXITCODE -ne 0) { throw "signing failed: not publishing an unsigned release" }
+
       - name: Attach to release (version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: PhonyScreen-windows.zip
+          files: |
+            PhonyScreen-windows.zip
+            PhonyScreen-windows.zip.minisig
+            PhonyScreen-windows.zip.sha256
           generate_release_notes: true

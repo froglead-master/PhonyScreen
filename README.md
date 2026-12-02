@@ -50,6 +50,8 @@ Controls:
 
 PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
 
+**Updates**: PhonyScreen checks for a new version about once a day (Settings › About; you can turn it off) and shows a small notice with Install and Later. Nothing installs without your click. Every release is signed, and PhonyScreen refuses a download that doesn't verify. If the new version doesn't start, it goes back to the previous one by itself. Details: [docs/RELEASING.md](docs/RELEASING.md).
+
 If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`. Each session starts with a `==== PhonyScreen` line.
 
 ## Running from source
