@@ -26,7 +26,8 @@ logger = logging.getLogger("phonyscreen.instances")
 
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 TUNNEL_WORDS = ("start-tunnel", "tunneld")
-NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "analyze", "--version", "--help")
+NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "analyze", "--version", "--help",
+                "--apply-update")  # the update helper (updater.py) waits for the new version: never close it
 CLOSE_WAIT = 10.0  # seconds an earlier instance gets to close by itself
 
 

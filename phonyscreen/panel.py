@@ -16,7 +16,7 @@ import pygame
 from phonyscreen import style
 
 NAV_W = 132
-PAGES = ("General", "Touch", "Sound", "Window", "Connection")
+PAGES = ("General", "Touch", "Sound", "Window", "Connection", "About")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 SHARP_OPTIONS = (("sharp2", "Sharp \u00bd"), ("sharp3", "Sharp \u2153"), ("sharp4", "Sharp \u00bc"))
 GESTURES = (
@@ -76,9 +76,18 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
             Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
         ]
-    rows = [Row("info", label=k, value=v) for k, v in info.get("connection", [])]
-    rows.append(Row("note", hint=f"PhonyScreen {info.get('version', '')} · GPL-3.0 · github.com/froglead-master/PhonyScreen"))
-    return rows
+    if page == "About":
+        rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}"),
+                Row("button", "check_updates", "Check for updates", info.get("update_status", ""))]
+        if info.get("update_available"):
+            rows.append(Row("button", "install_update", f"Install {info['update_available']}",
+                            "PhonyScreen closes and opens the new version. The current one is kept, "
+                            "and comes back by itself if the new one doesn't start."))
+        rows += [Row("toggle", "auto_update", "Check for updates automatically",
+                     "About once a day. Nothing is installed without your click."),
+                 Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
+        return rows
+    return [Row("info", label=k, value=v) for k, v in info.get("connection", [])]
 
 
 @dataclass
@@ -257,9 +266,11 @@ class SettingsPanel:
             r = pygame.Rect(x, y + p(4), w, p(34))
             hov = self.hover == "button:" + row.key
             s.blit(style.round_rect(r.w, r.h, p(9), style.PILL_HOVER if hov else (44, 44, 48)), r.topleft)
-            style.blit_center(s, style.icon("folder", p(16), style.TEXT), (r.x + p(18), r.centery))
+            folder = row.key == "open_captures"
+            if folder:
+                style.blit_center(s, style.icon("folder", p(16), style.TEXT), (r.x + p(18), r.centery))
             img = style.text(row.label, fs, style.TEXT)
-            s.blit(img, (r.x + p(34), r.centery - img.get_height() // 2))
+            s.blit(img, (r.x + (p(34) if folder else p(14)), r.centery - img.get_height() // 2))
             hit("button:" + row.key, r)
             if row.hint:
                 hint_at(r.bottom + p(4), w)
