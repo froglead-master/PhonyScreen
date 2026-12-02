@@ -423,6 +423,8 @@ class Tunnels:
         _status_cb = set_status
         if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
             self._take_over()
+        if os.environ.get("PHONYSCREEN_TEST_NO_PHONE") == "1":  # tests (update end-to-end run): leave phones alone
+            raise RuntimeError("test run: not looking for an iPhone (PHONYSCREEN_TEST_NO_PHONE)")
         self.opens += 1
         self._tunneld_misses = 0
         self._dead = None
@@ -722,6 +724,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             show_error_box(f"PhonyScreen stopped: {e}")
         raise
     finally:
-        if getattr(sys, "frozen", False) and not CONSOLE_HIDDEN and sys.stdin and sys.stdin.isatty():
+        from phonyscreen import updater as _updater
+
+        if (getattr(sys, "frozen", False) and not CONSOLE_HIDDEN and sys.stdin and sys.stdin.isatty()
+                and not _updater.quitting_for_update):  # closing for an update: the helper waits for us to exit
             with contextlib.suppress(Exception):
                 input("[PhonyScreen] Press Enter to close this window.")

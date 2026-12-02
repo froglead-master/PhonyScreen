@@ -53,13 +53,15 @@ def draw(surf: pygame.Surface, area: pygame.Rect, ui: float, upd: Updater, hover
         for n in notes_preview(rel.notes):
             for ln in style.wrap(n, small, inner)[:1]:
                 lines.append(("· " + ln, small, (200, 200, 206), "regular"))
-        lines.append(("Install closes PhonyScreen and opens the new version.", small, style.MUTED, "regular"))
+        for ln in style.wrap("Install closes PhonyScreen and opens the new version.", small, inner)[:2]:
+            lines.append((ln, small, style.MUTED, "regular"))
         buttons = [("install", "Install", True), ("later", "Later", False), ("notes", "Release notes", False)]
     elif upd.phase == "downloading":
         lines.append((f"Downloading PhonyScreen {rel.version}…  {int(upd.progress * 100)} %", fs, style.TEXT, "semibold"))
     elif upd.phase == "installing":
         lines.append((f"Installing PhonyScreen {rel.version}…", fs, style.TEXT, "semibold"))
-        lines.append(("PhonyScreen closes and the new version opens in a moment.", small, style.MUTED, "regular"))
+        for ln in style.wrap("PhonyScreen closes and the new version opens in a moment.", small, inner)[:2]:
+            lines.append((ln, small, style.MUTED, "regular"))
     else:  # refused / error
         lines.append(("Update not installed", fs, style.TEXT, "semibold"))
         for ln in style.wrap(upd.message or "Something went wrong.", small, inner):

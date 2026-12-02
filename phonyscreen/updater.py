@@ -60,6 +60,7 @@ MAX_ZIP = 1024 * 1024 * 1024
 START_TIMEOUT = 90.0  # the new version must show its window within this time, or it's rolled back
 HELPER_READY_TIMEOUT = 45.0
 MARKER_ENV = "PHONYSCREEN_UPDATE_MARKER"
+quitting_for_update = False  # set when PhonyScreen closes so the helper can replace it (no "Press Enter")
 # Test servers only (tests, the end-to-end run): the address of the "latest release" JSON. The
 # signature is still checked against PUBLIC_KEY, so another address can't install anything unsigned.
 API_ENV = "PHONYSCREEN_UPDATE_API"
@@ -318,8 +319,28 @@ def _rename(src: Path, dst: Path, timeout: float = 30.0) -> None:
 
 
 def _default_start(exe: Path, args: list[str], env: dict) -> subprocess.Popen:
+    # Nothing inherited from the helper's console: with a terminal as stdin the frozen app would wait
+    # for Enter after closing (seen in the end-to-end run), holding its files.
     return subprocess.Popen([str(exe), *args], cwd=str(exe.parent), env=env, close_fds=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
+def _end_others(install: Path, keep: int) -> None:
+    """Close any other PhonyScreen still running from the install folder (a second window, a stuck
+    copy): the user asked to replace it. Gracefully first (its own close), then for good."""
+    if sys.platform != "win32":
+        return
+    try:
+        from phonyscreen import instances
+
+        exe = str(install / EXE).lower()
+        for p in instances.list_processes():
+            if p["pid"] not in (os.getpid(), keep) and exe in (p.get("cmd") or "").lower():
+                logger.info("update helper: closing PhonyScreen pid %d (still running from the install folder): %s",
+                            p["pid"], instances.end_process(p["pid"], graceful=10.0))
+    except Exception:  # noqa: BLE001 - the rename below retries and reports
+        logger.exception("update helper: couldn't look for other PhonyScreen processes")
 
 
 def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid: int, restart_args: list[str],
@@ -332,6 +353,7 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
     end = time.monotonic() + 120
     while wait_pid and _pid_alive(wait_pid) and time.monotonic() < end:
         time.sleep(0.2)
+    _end_others(install, wait_pid)
     new = install.with_name(install.name + ".new")
     old = install.with_name(install.name + ".previous")
     failed = install.with_name(install.name + ".failed")
@@ -427,6 +449,9 @@ def take_result() -> Optional[dict]:
     if failed.exists():
         shutil.rmtree(failed, ignore_errors=True)
     path = state_file(install)
+    if read_state(path).get("phase") not in ("starting", "ready"):  # the helper is done with its marker
+        with _suppress():
+            install.with_name(f"{install.name}.update-started").unlink()
     st = read_state(path)
     if st.get("phase") in ("done", "rolled_back", "failed", "rollback_failed") and not st.get("shown"):
         write_state(path, **dict(st, shown=True))
@@ -525,5 +550,7 @@ class Updater:
             self.phase, self.message = "error", f"The update didn't work: {e}"
             return
         logger.info("update %s: the helper is ready; closing PhonyScreen so it can replace the files", rel.version)
+        global quitting_for_update
+        quitting_for_update = True
         if self.on_quit is not None:
             self.on_quit()

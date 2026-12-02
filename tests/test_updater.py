@@ -303,3 +303,27 @@ def test_notes_preview():
     notes = ("## What's Changed\n* Esc never quits by @someone in https://github.com/x/pull/13\n"
              "* **Sharp** setup window\n\n**Full Changelog**: https://github.com/x/compare/a...b")
     assert notes_preview(notes) == ["Esc never quits", "Sharp setup window"]
+
+
+def test_helper_closes_other_copies_running_from_the_install_folder(tmp_path, monkeypatch):
+    from phonyscreen import instances
+
+    install = tmp_path / "PhonyScreen"
+    exe = str(install / "PhonyScreen.exe")
+    procs = [{"pid": 11, "cmd": f'"{exe}" --usb'}, {"pid": 12, "cmd": f'"{exe}" pmd3 remote tunneld'},
+             {"pid": 13, "cmd": r'"C:\Other\PhonyScreen\PhonyScreen.exe"'}, {"pid": 14, "cmd": f'"{exe}"'}]
+    ended = []
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(instances, "list_processes", lambda: procs)
+    monkeypatch.setattr(instances, "end_process", lambda pid, graceful=0.0: ended.append(pid) or "closed")
+    updater._end_others(install, keep=14)
+    assert ended == [11, 12]  # not another install, not the one already being waited for
+
+
+def test_quitting_for_an_update_skips_the_enter_prompt():
+    import inspect
+
+    from phonyscreen import launcher
+
+    src = inspect.getsource(launcher.main)
+    assert "quitting_for_update" in src and src.index("quitting_for_update") < src.index("Press Enter")

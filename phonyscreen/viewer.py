@@ -2177,16 +2177,22 @@ def main(
     upd_auto_at = time.perf_counter() + 20.0  # first automatic check: a little after the start
     upd_marked = False
     upd_seen: tuple = ()
-    with contextlib.suppress(Exception):
-        res = updater.take_result()
-        if res:
-            ver, prev = res.get("version", ""), res.get("previous", "")
-            if res["phase"] == "done":
-                toast = (f"Updated to PhonyScreen {ver}", time.perf_counter() + 6.0)
-            else:
-                toast = (f"The update to {ver} didn't start, so PhonyScreen {prev} is back. Details in the log.",
-                         time.perf_counter() + 10.0)
-            logger.info("update result: %s", res)
+    upd_result_at = 0.0  # look again for an update's result once the helper heard from us
+
+    def update_result_toast() -> Optional[tuple[str, float]]:
+        """What the last update did (once): after it, or after a rollback."""
+        with contextlib.suppress(Exception):
+            res = updater.take_result()
+            if res:
+                logger.info("update result: %s", res)
+                ver, prev = res.get("version", ""), res.get("previous", "")
+                if res["phase"] == "done":
+                    return (f"Updated to PhonyScreen {ver}", time.perf_counter() + 6.0)
+                return (f"PhonyScreen {ver} didn't start, so {prev} is back. Details in the log.",
+                        time.perf_counter() + 10.0)
+        return None
+
+    toast = update_result_toast() or toast
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
@@ -2356,6 +2362,10 @@ def main(
         mirror: Optional[LeanMirror] = box.get("mirror")
         DEV["mirror"] = mirror
         idle = is_idle(mirror)
+        if upd_result_at and now >= upd_result_at:
+            upd_result_at = 0.0
+            toast = update_result_toast() or toast
+            redraw = True
         if (upd.phase, int(upd.progress * 100), upd.message, upd.dismissed) != upd_seen:  # the notice changed
             upd_seen = (upd.phase, int(upd.progress * 100), upd.message, upd.dismissed)
             redraw = True
@@ -3106,10 +3116,13 @@ def main(
         if toast is not None:
             notes.append((toast[0], (18, 18, 20, 235)))
         ny = lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))
-        for text_, bg in notes:
-            img = style.toast(text_, max(12, round(13 * ui)), bg=bg)
-            screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
-            ny += img.get_height() + px_ui(6)
+        for text_, bg in notes:  # wrapped to the screen: a long message (an update that rolled back) stays readable
+            nfs = max(12, round(13 * ui))
+            for line in style.wrap(text_, nfs, max(60, lay.screen.w - px_ui(56))):
+                img = style.toast(line, nfs, bg=bg)
+                screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
+                ny += img.get_height() + px_ui(2)
+            ny += px_ui(4)
         upd_hits = updatecard.draw(screen, lay.screen, ui, upd, upd_hover)
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
@@ -3148,6 +3161,8 @@ def main(
         pygame.display.flip()
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True
+            if os.environ.get(updater.MARKER_ENV):  # started by the update helper: it writes "done" in a moment
+                upd_result_at = time.perf_counter() + 2.0
             updater.mark_started()
 
     m_last = box.get("mirror")
