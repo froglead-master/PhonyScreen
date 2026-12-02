@@ -84,7 +84,7 @@ SPECIAL_KEYSYMS = {
     pygame.K_KP_ENTER: 0xFF8D, pygame.K_LEFT: 0xFF51, pygame.K_UP: 0xFF52,
     pygame.K_RIGHT: 0xFF53, pygame.K_DOWN: 0xFF54, pygame.K_DELETE: 0xFFFF,
     pygame.K_HOME: 0xFF50, pygame.K_END: 0xFF57, pygame.K_PAGEUP: 0xFF55,
-    pygame.K_PAGEDOWN: 0xFF56,
+    pygame.K_PAGEDOWN: 0xFF56, pygame.K_ESCAPE: 0xFF1B,  # Esc goes to the phone (it never quits PhonyScreen)
 }
 MODIFIER_KEYSYMS = {
     pygame.K_LSHIFT: 0xFFE1, pygame.K_RSHIFT: 0xFFE2,
@@ -2815,16 +2815,16 @@ def main(
                 ctrl = bool(ev.mod & pygame.KMOD_CTRL) and not altgr
                 if ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT | pygame.KMOD_MODE) and ev.key not in MODIFIER_KEYS:
                     logger.debug("key %s mod 0x%04X altgr=%s", pygame.key.name(ev.key), ev.mod, altgr)  # not plain typing
-                if ev.key == pygame.K_ESCAPE:
+                if ev.key == pygame.K_ESCAPE and (menu_on or settings_on or keypad_on):
+                    # Esc closes what PhonyScreen has open; otherwise it goes to the phone (dismisses
+                    # things there). It never quits: only the close button (and Alt+F4) does.
                     if menu_on:
                         menu_on, redraw = False, True
                     elif settings_on:
                         settings_on, redraw = False, True
                         relayout()
-                    elif keypad_on:
-                        keypad_on, redraw = False, True
                     else:
-                        running = False
+                        keypad_on, redraw = False, True
                 elif ctrl and ev.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_MINUS,
                                          pygame.K_KP_MINUS, pygame.K_0, pygame.K_KP0):
                     avail, content_h, actual = room()
