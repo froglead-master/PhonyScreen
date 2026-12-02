@@ -174,7 +174,8 @@ recorded traces are in the tests).
 mode and calls `run(d)` from SCRIPT on another thread. `d` feeds pointer, wheel, finger and raw
 touchpad events into the window loop (`mouse_down/move/up`, `wheel`, `finger`, `pad`), reads the
 touches sent and the content motion per frame (`mark`, `since_mark`, `content`, `wait_still`), and
-can `launch` apps and take `screenshot`s for the developer (keep them out of the repo). Use
+can `launch` apps and take `screenshot`s for the developer (keep them out of the repo). Pointer
+calls take picture pixels (they convert with `win()` themselves). Use
 `SDL_VIDEODRIVER=dummy` (no window) and `PHONYSCREEN_NO_RAW_TOUCHPAD=1` (ignore the real touchpad
 while you test). The video estimator underestimates fast motion (blocky frames, repeating text
 lines), so measure distances by matching a band of the still frames before and after, as the
