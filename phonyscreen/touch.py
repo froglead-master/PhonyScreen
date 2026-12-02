@@ -212,12 +212,14 @@ class Stroke:
     with its own timing, so even a flick shorter than the engage keeps its speed at the lift; the
     delay then shrinks while the fingers move (played at most CATCH_UP faster).
 
-    It starts at the pointer, pushed back along the scroll axis if needed so most of a scroll fits
-    in one stroke. Beyond the screen margin it rests briefly, lifts and grips again (a lift while
-    moving would fling)."""
+    It starts where the pointer is, like a finger put down there (only nudged so the engage move
+    stays on the screen). Beyond the screen margin it rests briefly, lifts and grips again at the
+    far side, with RUNWAY of the screen ahead (a lift while moving would fling). The first grip used
+    to get that runway too, so a swipe up with the pointer near the top started 60 % down the
+    screen: in Control Center, on the volume slider (2026-12-02, the owner's volume went up)."""
 
     REGRIP_REST = 0.1  # rest this long before lifting to grip again (no momentum)
-    RUNWAY = 0.6  # want this much of the screen ahead of the finger along the scroll axis
+    RUNWAY = 0.6  # a re-grip wants this much of the screen ahead of the finger along the scroll axis
     ENGAGE = 1.5  # engage move, in iOS slops (SLOP_PT)
     ENGAGE_T = 0.024  # s for the engage move
     SETTLE_T = 0.016  # s of rest (with tremor) after it, before the real motion
@@ -240,6 +242,17 @@ class Stroke:
         scr = self.scr
         m = scr.margin()
         x, y = scr.clamp(*at)
+        if self.grips == 0:  # the first grip: under the pointer, with room for the engage move only
+            e = SLOP_PT / scr.pt * self.ENGAGE + 1.0
+            if self.dir[1] < 0:
+                y = max(y, min(scr.h - 1, m * 0.5 + e))
+            elif self.dir[1] > 0:
+                y = min(y, max(0.0, scr.h - 1 - m * 0.5 - e))
+            if self.dir[0] < 0:
+                x = max(x, min(scr.w - 1, m * 0.5 + e))
+            elif self.dir[0] > 0:
+                x = min(x, max(0.0, scr.w - 1 - m * 0.5 - e))
+            return x, y
         if self.lock == (0.0, 1.0) or self.lock == (1.0, 1.0):
             span = scr.h - 1 - 2 * m
             need = span * self.RUNWAY

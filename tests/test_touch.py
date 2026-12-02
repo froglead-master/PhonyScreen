@@ -152,13 +152,21 @@ def test_stroke_timeshift_keeps_a_short_flick_fast():
     assert moves[-1][2] == "up" and moves[-2][4] - moves[-1][4] == 0  # lifts where the last move was
 
 
-def test_stroke_starts_where_it_has_room():
+def test_stroke_starts_where_the_pointer_is():
+    """2026-12-02: Control Center opened from the top right, then a two-finger swipe up with the
+    pointer still there. The stroke used to start 60 % down the screen (room for a long scroll):
+    on the volume slider, which the swipe then raised."""
+    m = SCR.margin()
+    for at in ((127, 400), (230, 60), (230, 30), (20, 520)):
+        for first in ((0.0, -1.0), (0.0, 1.0)):
+            out = []
+            tc.Stroke("k", SCR, at, (0.0, 1.0), first, 0.0, out)
+            x, y = out[0][3], out[0][4]
+            assert abs(x - min(max(at[0], m), SCR.w - 1 - m)) < 1e-6
+            assert abs(y - min(max(at[1], m), SCR.h - 1 - m)) <= SCR.margin() * 0.5 + 1  # under the pointer
     out = []
-    tc.Stroke("k", SCR, (127, 40), (0.0, 1.0), (0.0, -1.0), 0.0, out)  # pointer near the top, scrolling up
-    assert out[0][4] > SCR.h * 0.5  # pushed down so the content can move a long way
-    out = []
-    tc.Stroke("k", SCR, (127, 400), (0.0, 1.0), (0.0, -1.0), 0.0, out)  # enough room: stays at the pointer
-    assert out[0][4] == 400
+    tc.Stroke("k", SCR, (230, 40), (0.0, 1.0), (0.0, -1.0), 0.0, out)  # top right, swiping up
+    assert out[0][4] < SCR.h * 0.1  # not down on the volume slider
 
 
 def test_stroke_regrips_at_the_edge_without_a_fling():
