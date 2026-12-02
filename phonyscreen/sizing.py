@@ -7,7 +7,9 @@ exact fraction of the phone's own pixels (½ of 2622 = 1311 px), which looks cri
 - Presets: Small / Medium / Large (a share of the room on the monitor), Actual size (the screen
   as big as the real phone, from the monitor's physical size; None when the monitor doesn't
   report a believable one) and the sharp sizes ½, ⅓, ¼ that fit the monitor.
-- Ctrl + / Ctrl - step the size freely (mode "").
+- Mode "" is a free size (``size`` = share of the room), saved by the Ctrl + / Ctrl - shortcuts
+  of earlier versions (dropped 2026-12-02: they didn't work on the owner's Turkish keyboard, and
+  the owner doesn't need them).
 - ``plan`` turns a target height into the decoder's output size. The same function predicts the
   picture size for the window, so the window can take its new size before a frame arrives.
 """

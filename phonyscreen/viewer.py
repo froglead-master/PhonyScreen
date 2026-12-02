@@ -2261,7 +2261,7 @@ def main(
         _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(m.target_height))
         return (vh, vw) if rot in (90, 270) else (vw, vh)
 
-    def set_target(h: int, save_mode: Optional[str] = None) -> None:
+    def set_target(h: int) -> None:
         """New phone height: the decoder rescales (no stream restart); the window follows."""
         nonlocal target_h
         avail, _content_h, _actual = room()
@@ -2270,10 +2270,6 @@ def main(
         m = box.get("mirror")
         if m is not None:
             m.target_height = target_h
-        if save_mode is not None:
-            settings["size_mode"] = save_mode
-            settings["size"] = round(target_h / max(1, avail), 3)
-            update_config(settings=settings)
 
     def shaped_snapshot() -> pygame.Surface:
         """The window as it looks now, cut to its shape (for the minimize animation)."""
@@ -2825,17 +2821,6 @@ def main(
                         relayout()
                     else:
                         keypad_on, redraw = False, True
-                elif ctrl and ev.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_MINUS,
-                                         pygame.K_KP_MINUS, pygame.K_0, pygame.K_KP0):
-                    avail, content_h, actual = room()
-                    if ev.key in (pygame.K_0, pygame.K_KP0):
-                        settings["size_mode"] = DEFAULT_SETTINGS["size_mode"]
-                        set_target(sizing.target_height(settings["size_mode"], float(settings["size"]), content_h, avail, actual))
-                        update_config(settings=settings)
-                    else:
-                        grow = ev.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS)
-                        set_target(target_h + (1 if grow else -1) * round(avail * 0.06), save_mode="")
-                    redraw = True
                 elif mirror is None:
                     continue
                 elif ev.key == pygame.K_F1:

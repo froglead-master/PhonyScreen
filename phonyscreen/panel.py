@@ -51,9 +51,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
             Row("seg", "size_mode", "Sharp: every phone pixel, no blur",
                 options=tuple((k, label, k in info.get("sharp_ok", ())) for k, label in SHARP_OPTIONS)),
-            Row("note", hint="Ctrl + and Ctrl \u2212 change the size step by step."
-                + ("" if info.get("actual_ok") else " Actual size needs a monitor that reports its size.")
-                + ("" if len(info.get("sharp_ok", ())) == len(SHARP_OPTIONS) else " Greyed-out sharp sizes don't fit this screen.")),
+            Row("note", hint=(("" if info.get("actual_ok") else "Actual size needs a monitor that reports its size. ")
+                + ("" if len(info.get("sharp_ok", ())) == len(SHARP_OPTIONS) else "Greyed-out sharp sizes don't fit this screen.")).strip()),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
         ]

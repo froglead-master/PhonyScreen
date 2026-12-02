@@ -47,7 +47,7 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   admin-rights step (one line on why) and says Developer Mode can be turned off again later.
 - [x] **Sizes**: Small / Medium / Large / Actual size and Sharp ½ / ⅓ / ¼ presets in Settings
   (sharp = exact fractions of the phone's pixels after Windows scaling; greyed out when they don't
-  fit), Ctrl + / Ctrl − in steps. The free-resize grip was removed on 2026-12-01 (owner).
+  fit). The free-resize grip was removed on 2026-12-01 and the Ctrl + / Ctrl − shortcuts on 2026-12-02 (owner).
   Resizing must not restart the video stream (each restart shows iOS's "viewed remotely" banner).
 - [x] **Minimize animation** like macOS: the window scales into its taskbar icon with a slight
   fade (~250 ms) and back on restore; any monitor, taskbar on any side; no stream restart. Also
