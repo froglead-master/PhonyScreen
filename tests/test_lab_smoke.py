@@ -14,6 +14,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 import pygame  # noqa: E402
 
 from phonyscreen import config, gesturelab, gesturelab_analyze, viewer  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 W, H, PAD_W = 420, 912, 448  # visible picture, decoded width (multiple of 64)
 
@@ -139,10 +140,11 @@ def test_lab_window_loop(tmp_path, monkeypatch):
         except Exception as e:  # pragma: no cover
             errors.append(e)
         finally:
-            post(pygame.QUIT)
+            wait_until(post_quit, what="pygame to take the QUIT")
 
     threading.Thread(target=script, daemon=True).start()
-    assert viewer.main(["--lab"]) == 0
+    with deadline():
+        assert viewer.main(["--lab"]) == 0
     assert not errors
 
     def posted(t0, t1):

@@ -5,7 +5,6 @@ at 150 %: it opened before the viewer made the process DPI aware)."""
 import os
 import sys
 import threading
-import time
 
 import pytest
 
@@ -15,6 +14,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import chrome, setupwin, winwindow  # noqa: E402
 from tests.test_keys import run_window  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_for_size, wait_until  # noqa: E402
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -52,11 +52,9 @@ def test_main_window_redraws_at_a_new_scaling(monkeypatch, tmp_path):
     seen = {}
 
     def script(mirror):
-        time.sleep(0.8)
-        seen["before"] = pygame.display.get_surface().get_size()
+        seen["before"] = wait_for_size()
         scale["ui"] = 1.0  # the window is now on the other monitor
-        time.sleep(1.5)
-        seen["after"] = pygame.display.get_surface().get_size()
+        seen["after"] = wait_for_size(lambda size: size != seen["before"], what="the window to resize")
 
     run_window(monkeypatch, tmp_path, script)
     bar_150, bar_100 = chrome.origin_y(1.5), chrome.origin_y(1.0)
@@ -71,18 +69,23 @@ def test_setup_window_follows_the_scaling(monkeypatch):
     flow = setupwin.SetupFlow({"admin": lambda: (False, "")})
     flow.poll = 0.2
     win = setupwin.SetupWindow(flow)
-    sizes = []
+    sizes, errors = [], []
 
     def script():
-        time.sleep(0.8)
-        sizes.append(pygame.display.get_surface().get_size())
-        scale["ui"] = 1.5
-        time.sleep(1.2)
-        sizes.append(pygame.display.get_surface().get_size())
-        pygame.event.post(pygame.event.Event(pygame.QUIT))
+        try:
+            # it opens at 100 % and then takes its monitor's scaling; pygame.init() can take a while on CI
+            sizes.append(wait_for_size(lambda size: size != (setupwin.W, setupwin.H), what="the 125 % size"))
+            scale["ui"] = 1.5
+            sizes.append(wait_for_size(lambda size: size != sizes[0], what="the 150 % size"))
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+        finally:
+            wait_until(post_quit, what="pygame to take the QUIT")  # always, or run() never returns
 
     threading.Thread(target=script, daemon=True).start()
-    assert win.run() is False
+    with deadline():
+        assert win.run() is False
+    assert not errors
     assert sizes == [(round(setupwin.W * 1.25), round(setupwin.H * 1.25)),
                      (round(setupwin.W * 1.5), round(setupwin.H * 1.5))]
 

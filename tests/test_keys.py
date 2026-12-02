@@ -12,6 +12,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import config, viewer  # noqa: E402
 from tests.test_lab_smoke import FakeMirror  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
 def run_window(monkeypatch, tmp_path, script):
@@ -41,11 +42,12 @@ def run_window(monkeypatch, tmp_path, script):
             state["errors"].append(e)
         finally:
             state["quit_by_test"] = True
-            pygame.event.post(pygame.event.Event(pygame.QUIT))
+            wait_until(post_quit, what="pygame to take the QUIT")
 
     threading.Thread(target=runner, daemon=True).start()
     t0 = time.perf_counter()
-    assert viewer.main([]) == 0
+    with deadline():
+        assert viewer.main([]) == 0
     return mirror, state, time.perf_counter() - t0
 
 
