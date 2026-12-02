@@ -222,7 +222,7 @@ def menu_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[str] = None) -> None:
     box, rows = menu_rects(lay, st)
     ui = lay.ui
-    surf.blit(style.round_rect(box.w, box.h, px(12, ui), (34, 34, 38, 248)), box.topleft)
+    surf.blit(style.round_rect(box.w, box.h, px(12, ui), (34, 34, 38, 255)), box.topleft)  # opaque: nothing shows through
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), style.PANEL_EDGE, 1), box.topleft)
     fs = max(12, round(13 * ui))
     for key, label, icon in menu_items(st):
