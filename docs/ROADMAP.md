@@ -75,7 +75,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [ ] Keyboard shortcuts: Spotlight (Cmd+Space), Siri, lock, volume up/down, phone screenshot,
   and the PC's media keys (play/pause, next, previous) forwarded to the phone (Consumer page
   buttons through the same path as Home and Mute).
-- [ ] Drop a file on the window → its text or picture goes on the phone's clipboard.
+- [ ] Drop a file on the window → it goes on the phone's clipboard as what it is (text, picture, PDF
+  or other file), ready to paste in WhatsApp, Files, Notes... Research: docs/FEATURES.md.
 
 ## 4. v0.3: phone content on Windows 💤
 
