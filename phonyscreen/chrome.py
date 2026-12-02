@@ -4,7 +4,7 @@ Owner's choice (2026-12-01, after trying the side rail): the pill bar above the 
 orientations ("Bar A").
 - Always on the pill: Home, App Switcher, settings, "⋯", minimize, close. The passcode keypad
   button shows only while the phone is locked. (No resize grip, owner 2026-12-01: sizes are the
-  presets in Settings, sharp sizes included, and Ctrl + / Ctrl -.)
+  presets in Settings, sharp sizes included.)
 - "⋯" menu: Screenshot, Record / Stop recording, Rotate.
 - Empty pill space moves the window.
 - The settings panel (panel.py) opens to the right of the phone; the phone stays usable.

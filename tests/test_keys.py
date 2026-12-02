@@ -74,3 +74,24 @@ def test_esc_never_quits(monkeypatch, tmp_path):
 def _quit_pygame():
     yield
     pygame.quit()
+
+
+def test_ctrl_plus_minus_zero_go_to_the_phone(monkeypatch, tmp_path):
+    """The size shortcuts are gone (2026-12-02): Ctrl+= / Ctrl+- / Ctrl+0 are Cmd shortcuts on the phone."""
+    seen = {}
+
+    def script(mirror):
+        seen["h0"] = mirror.target_height
+        for k in (pygame.K_EQUALS, pygame.K_MINUS, pygame.K_0):
+            key(k, mod=pygame.KMOD_LCTRL)
+        time.sleep(0.5)
+        seen["posted"] = list(mirror.posted)
+        seen["h1"] = mirror.target_height
+
+    mirror, state, _ = run_window(monkeypatch, tmp_path, script)
+    keys = [e for _, e in seen["posted"] if e[0] == "key"]
+    for k in (pygame.K_EQUALS, pygame.K_MINUS, pygame.K_0):
+        assert [("key", True, viewer.CMD_KEYSYM), ("key", True, k), ("key", False, k),
+                ("key", False, viewer.CMD_KEYSYM)] == keys[:4]
+        keys = keys[4:]
+    assert seen["h1"] == seen["h0"]  # the phone's size didn't change
