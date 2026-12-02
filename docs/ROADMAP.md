@@ -67,7 +67,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   builds and a local fake GitHub. [PR #21](https://github.com/froglead-master/PhonyScreen/pull/21).
 - [x] **Every window per-monitor DPI aware** (2026-12-02): the setup window is sharp at 150 % and
   every window redraws at a new monitor's scaling. [PR #20](https://github.com/froglead-master/PhonyScreen/pull/20).
-- [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
+- [x] README screenshots of the real window (2026-12-02, [PR #25](https://github.com/froglead-master/PhonyScreen/pull/25)):
+  main window, ⋯ menu and settings panel on the owner's display at 150 % (phone on Settings ›
+  General), and the setup checklist's "All set" screen.
 - [x] A real move between two monitors with different scaling: confirmed by the owner on
   2026-12-02 (moved while running, no issues).
 - [ ] A real phone call while sound plays in PhonyScreen: the iPhone must unmute when its mirrored
