@@ -3028,10 +3028,6 @@ def main(
                 spanel.draw(surf, lay.panel, ui, settings, info)
                 panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
             screen.blit(panel_cache["surf"], lay.panel.topleft)
-        if menu_on:
-            chrome.draw_menu(screen, lay, bar, menu_hover)
-        else:
-            chrome.draw_tip(screen, lay, bar)
         notes: list[tuple[str, tuple]] = []
         if mirror is not None and mirror.recorder is not None:
             secs = int(mirror.recorder.seconds)
@@ -3043,6 +3039,11 @@ def main(
             img = style.toast(text_, max(12, round(13 * ui)), bg=bg)
             screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
             ny += img.get_height() + px_ui(6)
+        # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
+        if menu_on:
+            chrome.draw_menu(screen, lay, bar, menu_hover)
+        else:
+            chrome.draw_tip(screen, lay, bar)
         if restore_anim:  # the window is back but still invisible: draw it, then fly it out of the icon
             restore_anim = False
             pygame.display.flip()
