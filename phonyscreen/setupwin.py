@@ -22,7 +22,7 @@ from phonyscreen import style, winwindow
 logger = logging.getLogger(__name__)
 
 POLL = 3.0  # seconds between checks while a step waits for the user
-GUIDE_URL = "https://github.com/froglead-master/PhonyScreen#setup"
+GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 STORE_URL = "ms-windows-store://search/?query=Apple%20Devices"
 
 
@@ -38,6 +38,8 @@ class Step:
     body: list[str]
     note: str = ""
     action: Optional[tuple[str, str]] = None  # (id, label) of an extra button
+    art: tuple[str, ...] = ()  # small pictures of what to tap on the iPhone (see phone_art)
+    guide: str = ""  # its section in docs/SETUP.md ("Stuck? Open the guide" opens it there)
     state: str = "todo"  # todo, now, done, fail
     detail: str = ""  # under the title in the list
 
@@ -46,28 +48,34 @@ def default_steps() -> list[Step]:
     return [
         Step("admin", "Administrator rights", "Administrator rights",
              ["PhonyScreen creates a private network link to the iPhone, and Windows allows that only with "
-              "administrator rights. Windows asks each time PhonyScreen starts."]),
+              "administrator rights. Windows asks each time PhonyScreen starts."], guide="administrator-rights"),
         Step("apple", "Apple Devices app", "Install Apple Devices",
              ["It provides the iPhone's USB driver. It's free in the Microsoft Store.",
-              "Install it, then come back here."], action=("store", "Open Microsoft Store")),
+              "Install it, then come back here."], action=("store", "Open Microsoft Store"),
+             guide="apple-devices-app"),
         Step("phone", "iPhone connected", "Connect your iPhone",
              ["Connect the iPhone with a USB cable and unlock it.",
-              "The cable is only needed for this setup: afterwards PhonyScreen also connects over Wi-Fi."]),
+              "The cable is only needed for this setup: afterwards PhonyScreen also connects over Wi-Fi."],
+             guide="iphone-connected"),
         Step("trust", "Trust this computer", "Trust this computer",
-             ["On the iPhone, tap Trust and enter its passcode."]),
+             ["On the iPhone, tap Trust and enter its passcode.",
+              "No question on the iPhone? Unplug the cable, unlock the iPhone and plug it in again."],
+             art=("trust",), guide="trust-this-computer"),
         Step("devmode", "Developer Mode", "Turn on Developer Mode",
              ["1.  On the iPhone, open Settings › Privacy & Security.",
               "2.  Scroll down, tap Developer Mode and switch it on.",
               "3.  Tap Restart. After the restart, unlock the iPhone and tap Turn On."],
              note="Nothing is installed on the iPhone. You can turn Developer Mode off again later in the same "
-                  "place; PhonyScreen then stops working until it's on again."),
+                  "place; PhonyScreen then stops working until it's on again.",
+             art=("devmode",), guide="developer-mode"),
         Step("image", "Developer disk image", "Preparing the iPhone",
              ["PhonyScreen downloads Apple's developer disk image and mounts it on the iPhone. This takes up to "
-              "a minute. After every iPhone restart it happens again by itself."]),
+              "a minute. After every iPhone restart it happens again by itself."], guide="developer-disk-image"),
         Step("wifi", "Wi-Fi access", "Wi-Fi access",
-             ["Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on."]),
+             ["Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on."],
+             guide="wi-fi-access"),
         Step("firewall", "Windows Firewall", "Windows Firewall",
-             ["Lets the iPhone's picture through Windows Firewall."]),
+             ["Lets the iPhone's picture through Windows Firewall."], guide="windows-firewall"),
     ]
 
 
@@ -129,6 +137,94 @@ class SetupFlow:
         self.finished = True
 
 
+def guide_url(step: Optional[Step]) -> str:
+    return f"{GUIDE_URL}#{step.guide}" if step is not None and step.guide else GUIDE_URL
+
+
+# -- pictures of the iPhone ------------------------------------------------------------------------
+ART_W, ART_H = 150, 260  # one small phone (at 100 % scaling)
+IOS_BG, IOS_CELL, IOS_TEXT, IOS_DIM, IOS_BLUE = (22, 22, 24), (40, 40, 44), (245, 245, 247), (150, 150, 158), (10, 132, 255)
+
+
+def phone_art(kind: str, ui: float = 1.0) -> pygame.Surface:
+    """A small drawn iPhone showing what to tap: "trust" (the Trust This Computer? question) or
+    "devmode" (Settings > Privacy & Security > Developer Mode, switched on). The thing to tap is
+    ringed in the accent colour."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    w, h = p(ART_W), p(ART_H)
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    surf.blit(style.round_rect(w, h, p(24), (12, 12, 14)), (0, 0))
+    surf.blit(style.round_rect(w, h, p(24), (64, 64, 70), 1.2), (0, 0))
+    inner = pygame.Rect(p(6), p(6), w - p(12), h - p(12))
+    surf.blit(style.round_rect(inner.w, inner.h, p(19), IOS_BG), inner.topleft)
+    island = pygame.Rect(0, 0, p(40), p(11))
+    island.midtop = (w // 2, inner.top + p(6))
+    surf.blit(style.round_rect(island.w, island.h, island.h / 2, (0, 0, 0)), island.topleft)
+    fs, small = max(8, round(9.5 * ui)), max(7, round(8.5 * ui))
+
+    def ring(r: pygame.Rect) -> None:
+        g = r.inflate(p(6), p(6))
+        surf.blit(style.round_rect(g.w, g.h, min(g.h / 2, p(10)), IOS_BLUE, max(1.5, 2 * ui)), g.topleft)
+
+    def alert(title: str, body: list[str], buttons: tuple[str, str], tap: int) -> None:
+        dim = pygame.Surface(inner.size, pygame.SRCALPHA)
+        dim.blit(style.round_rect(inner.w, inner.h, p(19), (0, 0, 0, 120)), (0, 0))
+        for i in range(4):  # an app behind the question, dimmed
+            surf.blit(style.round_rect(inner.w - p(20), p(16), p(6), IOS_CELL), (inner.x + p(10), inner.y + p(34) + i * p(22)))
+        surf.blit(dim, inner.topleft)
+        box = pygame.Rect(0, 0, inner.w - p(16), p(104))
+        box.center = (w // 2, inner.centery + p(6))
+        surf.blit(style.round_rect(box.w, box.h, p(12), (52, 52, 58)), box.topleft)
+        y = box.y + p(10)
+        t = style.text(title, fs, IOS_TEXT, "semibold")
+        surf.blit(t, (box.centerx - t.get_width() // 2, y))
+        y += t.get_height() + p(2)
+        for line in body:
+            img = style.text(line, small, IOS_DIM)
+            surf.blit(img, (box.centerx - img.get_width() // 2, y))
+            y += img.get_height()
+        by = box.bottom - p(26)
+        pygame.draw.line(surf, (78, 78, 86), (box.x, by), (box.right - 1, by))
+        pygame.draw.line(surf, (78, 78, 86), (box.centerx, by), (box.centerx, box.bottom - 1))
+        for i, label in enumerate(buttons):
+            cell = pygame.Rect(box.x + i * box.w // 2, by, box.w // 2, box.bottom - by)
+            img = style.text(label, fs, IOS_BLUE, "semibold" if i == tap else "regular")
+            surf.blit(img, img.get_rect(center=cell.center))
+            if i == tap:
+                ring(img.get_rect(center=cell.center).inflate(p(8), p(2)))
+
+    if kind == "trust":
+        alert("Trust This Computer?", ["Your settings and data", "will be accessible from", "this computer."],
+              ("Trust", "Don't Trust"), 0)
+    elif kind == "devmode":
+        x, y = inner.x + p(8), inner.y + p(26)
+        back = style.text("‹ Privacy & Security", small, IOS_BLUE)
+        surf.blit(back, (x, y))
+        y += back.get_height() + p(8)
+        surf.blit(style.text("Developer Mode", max(9, round(11.5 * ui)), IOS_TEXT, "semibold"), (x, y))
+        y += p(22)
+        cell = pygame.Rect(x, y, inner.w - p(16), p(26))
+        surf.blit(style.round_rect(cell.w, cell.h, p(8), IOS_CELL), cell.topleft)
+        surf.blit(style.text("Developer Mode", small, IOS_TEXT), (cell.x + p(7), cell.centery - small // 2 - p(2)))
+        sw = pygame.Rect(0, 0, p(26), p(15))
+        sw.midright = (cell.right - p(6), cell.centery)
+        surf.blit(style.round_rect(sw.w, sw.h, sw.h / 2, style.GREEN), sw.topleft)
+        knob = p(13)
+        surf.blit(style.circle(knob, (255, 255, 255)), (sw.right - knob - p(1), sw.y + p(1)))
+        ring(sw)
+        y = cell.bottom + p(8)
+        for line in ("Developer Mode allows", "developer tools to run."):
+            surf.blit(style.text(line, small, IOS_DIM), (x + p(2), y))
+            y += small + p(3)
+        y += p(10)
+        for i in range(3):
+            surf.blit(style.round_rect(cell.w, p(18), p(6), IOS_CELL), (x, y))
+            y += p(22)
+    return surf
+
+
 # -- the window ------------------------------------------------------------------------------------
 W, H, LEFT_W = 880, 560, 300
 
@@ -140,6 +236,7 @@ class SetupWindow:
         self.hits: dict[str, pygame.Rect] = {}
         self.ui = 1.0
         self.hwnd: Optional[int] = None
+        self._art: dict[tuple[str, float], pygame.Surface] = {}
 
     def p(self, v: float) -> int:
         return max(1, round(v * self.ui))
@@ -177,7 +274,7 @@ class SetupWindow:
                         elif hit == "start":
                             return True
                         elif hit == "guide":
-                            _open(GUIDE_URL)
+                            _open(guide_url(self.flow.current))
                         elif hit == "store":
                             _open(STORE_URL)
                         elif hit is None and ev.pos[1] < self.p(60):
@@ -254,6 +351,15 @@ class SetupWindow:
             return
         if self.flow.error:
             self._text_block(s, cur.heading, [self.flow.error], "", x0, ty, cw)
+        elif cur.art:  # pictures of what to tap at the right, the text beside them
+            art_w = len(cur.art) * p(ART_W) + (len(cur.art) - 1) * p(12)
+            ax = x0 + cw - art_w
+            for i, kind in enumerate(cur.art):
+                key = (kind, ui)
+                if key not in self._art:
+                    self._art[key] = phone_art(kind, ui)
+                s.blit(self._art[key], (ax + i * (p(ART_W) + p(12)), ty + p(52)))
+            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw - art_w - p(24))
         else:
             self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw)
         # footer: status, guide, buttons

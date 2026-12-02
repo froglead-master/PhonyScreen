@@ -1,0 +1,97 @@
+# Setting up PhonyScreen
+
+The first time PhonyScreen starts on a PC, a setup checklist opens by itself. Every step ticks off
+as soon as PhonyScreen sees it done; **Check again** looks right away. This page explains each step
+and what to do when one doesn't tick off. ("Stuck? Open the guide" in the checklist opens this page
+at the step you're on.)
+
+Before you start: Windows 10 or 11, an iPhone on **iOS 27 or later**, a USB cable for the first
+connection, and an internet connection (for the developer disk image). Nothing is installed on the
+iPhone.
+
+If Windows SmartScreen says "Windows protected your PC" when you start PhonyScreen, click
+**More info → Run anyway**: PhonyScreen isn't code-signed. The source code is in this repository.
+
+## Administrator rights
+
+PhonyScreen creates a private network link to the iPhone (the same kind Apple's developer tools
+use), and Windows allows that only with administrator rights. Windows asks each time PhonyScreen
+starts; click **Yes**.
+
+- **No prompt appeared:** it may be behind other windows (look for a flashing taskbar button), or
+  your account isn't an administrator. Right-click PhonyScreen and choose **Run as administrator**.
+
+## Apple Devices app
+
+Apple Devices provides the iPhone's USB driver. Install it free from the Microsoft Store (**Open
+Microsoft Store** in the checklist searches for it), then come back: the step ticks off by itself.
+
+- **Installed but not ticked:** start Apple Devices once, then click **Check again**.
+
+## iPhone connected
+
+Connect the iPhone with a USB cable and unlock it. The cable is only needed for this setup:
+afterwards PhonyScreen also finds the iPhone on your Wi-Fi.
+
+- **Not ticked:** try another cable or USB port (some cables only charge), and unlock the iPhone.
+- **"PhonyScreen needs iOS 27 or later":** update the iPhone in **Settings › General › Software
+  Update**, then start setup again (`PhonyScreen.exe setup`).
+
+## Trust this computer
+
+The iPhone asks whether to trust this computer. Tap **Trust** and enter the iPhone's passcode.
+
+<img src="img/setup-trust.png" alt="The iPhone's Trust This Computer? question, with Trust ringed" width="150">
+
+- **No question on the iPhone:** unplug the cable, unlock the iPhone and plug it in again.
+- **You tapped Don't Trust:** the question comes back the next time you plug in. If it doesn't, reset
+  the choice in **Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy**
+  (this also resets location permissions of apps), then plug in again.
+
+## Developer Mode
+
+PhonyScreen uses Apple's developer screen sharing, so the iPhone has to allow it once.
+
+1. On the iPhone, open **Settings › Privacy & Security**.
+2. Scroll to the bottom, tap **Developer Mode** and switch it on.
+3. Tap **Restart**. After the restart, unlock the iPhone and tap **Turn On**, then enter the passcode.
+
+<img src="img/setup-devmode.png" alt="Settings › Privacy & Security › Developer Mode, with the switch ringed" width="150">
+
+- **No Developer Mode entry:** it appears once the iPhone has been asked for it. Keep the cable in,
+  click **Check again** in the checklist (PhonyScreen asks the iPhone), then look again at the
+  bottom of Privacy & Security.
+- **Still not ticked after the restart:** unlock the iPhone and tap **Turn On** in the question that
+  appears after it starts up.
+
+You can turn Developer Mode off again later in the same place; PhonyScreen then stops working until
+it's on again.
+
+## Developer disk image
+
+PhonyScreen downloads Apple's developer disk image and mounts it on the iPhone. This takes up to a
+minute. After every iPhone restart it happens again by itself when PhonyScreen connects.
+
+- **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
+  again**.
+
+## Wi-Fi access
+
+Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on. Nothing to do
+here while the cable is in.
+
+- **Later, PhonyScreen doesn't find the iPhone on Wi-Fi:** the PC and the iPhone must be on the same
+  network, and the iPhone awake (an asleep iPhone doesn't answer on Wi-Fi: wake it). Plugging the
+  cable in always works.
+
+## Windows Firewall
+
+Lets the iPhone's picture through Windows Firewall. PhonyScreen adds the rule itself.
+
+- **You dismissed a Windows Firewall prompt:** that creates rules that block PhonyScreen; PhonyScreen
+  removes them each time it starts. If the picture still doesn't come, restart PhonyScreen.
+
+## Still stuck?
+
+The log is at `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen`
+line). Open an issue at <https://github.com/froglead-master/PhonyScreen/issues> and attach it.
