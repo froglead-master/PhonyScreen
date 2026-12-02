@@ -9,6 +9,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 - Must work wirelessly. Latency must not feel clunky.
 - Must handle a locked phone gracefully (wake + passcode from the PC).
 - Polished, macOS-like window: rounded, no console window.
+- Theme: dark only for v0.1.0 (owner, 2026-12-02; the phone frame is dark like a real phone). A light theme / following Windows' light and dark mode is a later item (docs/ROADMAP.md, v0.2).
 - Not code-signed on purpose; README explains the SmartScreen "More info → Run anyway" step.
 
 ## Layout

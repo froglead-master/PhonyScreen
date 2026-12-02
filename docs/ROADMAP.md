@@ -96,6 +96,7 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [ ] Drop a file on the window → it goes on the phone's clipboard as what it is (text, picture, PDF
   or other file). Tested 2026-12-02: a PDF (up to 50 MB) pastes into Files, then shares to WhatsApp;
   WhatsApp's chat itself doesn't take a pasted PDF. docs/FEATURES.md.
+- [ ] Light theme, or follow Windows' light and dark mode (v0.1.0 is dark only, owner 2026-12-02).
 
 ## 4. v0.3: phone content on Windows 💤
 
@@ -140,3 +141,5 @@ simple documented protocol.
   before the v0.1.0 tag: a real two-monitor move and a first real update from GitHub.
 - 2026-12-02: the owner confirmed the two-monitor move; added a real call test before the tag;
   theme stays dark only for v0.1.0.
+- 2026-12-02: theme for v0.1.0 decided: dark only; a light theme / following Windows' mode is a
+  later item (v0.2).
