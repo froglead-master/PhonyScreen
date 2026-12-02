@@ -8,6 +8,8 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 
+<p align="center"><img src="docs/img/window.png" width="300" alt="The PhonyScreen window: the bar with Home, App Switcher, settings, more, minimize and close above an iPhone showing Settings, General"></p>
+
 ## What works
 
 - Live screen at up to 60 fps, decoded in software (about 12–18 ms added on the Windows side in testing)
@@ -32,6 +34,8 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 1. Download `PhonyScreen-windows.zip` from [Releases](../../releases) and unzip it.
    > Windows SmartScreen may say "Windows protected your PC" because PhonyScreen isn't code-signed. Click **More info → Run anyway**. The source code is all here if you'd rather build it yourself.
 2. **First time only:** plug the iPhone in by USB and start `PhonyScreen.exe`. A setup checklist opens and ticks each step off as soon as it's done: Windows' administrator prompt (PhonyScreen creates a private network link to the iPhone, which needs it), Apple Devices, trusting the PC, **Developer Mode** (Settings → Privacy & Security, needs a phone restart; you can turn it off again later), the developer disk image, Wi-Fi access and Windows Firewall. It also adds PhonyScreen to the Start menu and desktop. (`PhonyScreen.exe setup` opens the checklist again. If a step doesn't tick off, the [setup guide](docs/SETUP.md) explains each one.)
+
+   <img src="docs/img/setup-all-set.png" width="560" alt="The setup checklist with every step ticked off and All set">
 3. **After that:** start PhonyScreen. It uses USB if the phone is plugged in; otherwise it finds the phone on your Wi-Fi by itself (no IP address needed).
 
 Controls:
@@ -47,6 +51,8 @@ Controls:
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields
 - **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **F5** = screenshot · **F6** = record · **Esc** = closes an open menu, the settings or the keypad, else goes to the iPhone (it never quits; the close button does)
+
+<p align="center"><img src="docs/img/window-menu.png" width="250" alt="The more menu open: Screenshot F5, Record screen F6, Rotate to landscape"> <img src="docs/img/window-settings.png" width="609" alt="The settings panel beside the phone: General with phone size, sharp sizes, share clipboard and the screenshots folder"></p>
 
 PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
 
