@@ -12,6 +12,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import chrome, config, viewer  # noqa: E402
 from tests.test_lab_smoke import H, W, FakeMirror  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
 def run_window(monkeypatch, tmp_path, script):
@@ -41,10 +42,11 @@ def run_window(monkeypatch, tmp_path, script):
         except Exception as e:  # pragma: no cover
             errors.append(e)
         finally:
-            pygame.event.post(pygame.event.Event(pygame.QUIT))
+            wait_until(post_quit, what="pygame to take the QUIT")
 
     threading.Thread(target=runner, daemon=True).start()
-    assert viewer.main([]) == 0
+    with deadline():
+        assert viewer.main([]) == 0
     assert not errors
     return mirror
 

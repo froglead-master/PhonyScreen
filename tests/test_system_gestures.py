@@ -17,6 +17,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import config, touch as tc, viewer  # noqa: E402
 from tests.test_lab_smoke import FakeMirror, H, W  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
 # -- two fingers on the touchpad, raw contacts ------------------------------------------------------
@@ -175,10 +176,11 @@ def window(tmp_path, monkeypatch):
             except Exception as e:  # pragma: no cover
                 errors.append(e)
             finally:
-                post(pygame.QUIT)
+                wait_until(post_quit, what="pygame to take the QUIT")
 
         threading.Thread(target=body, daemon=True).start()
-        assert viewer.main([]) == 0
+        with deadline():
+            assert viewer.main([]) == 0
         assert not errors
 
     def mark(name):

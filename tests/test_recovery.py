@@ -19,6 +19,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import config, instances, launcher, logsetup, viewer  # noqa: E402
 from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError  # noqa: E402
+from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
 # -- noticing a dead connection ------------------------------------------------------------------
@@ -394,10 +395,11 @@ def test_window_shows_reconnecting_and_maps_the_new_connection(tmp_path, monkeyp
         except Exception as e:  # pragma: no cover
             errors.append(e)
         finally:
-            pygame.event.post(pygame.event.Event(pygame.QUIT))
+            wait_until(post_quit, what="pygame to take the QUIT")
 
     monkeypatch.setattr(viewer, "run_backend", fake_backend)
-    assert viewer.main([]) == 0
+    with deadline():
+        assert viewer.main([]) == 0
     assert not errors
     assert drawn and drawn[0] == "Opening a Wi-Fi tunnel to 192.168.50.115..."
 

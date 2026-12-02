@@ -30,7 +30,8 @@ jobs:
         run: python -m pyflakes phonyscreen phonyscreen.py tests
 
       - name: Tests
-        run: python -m pytest -q
+        timeout-minutes: 15  # a hung test fails the build instead of blocking it for hours
+        run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
         run: >

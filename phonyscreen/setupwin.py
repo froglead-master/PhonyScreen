@@ -243,24 +243,28 @@ class SetupWindow:
 
     def run(self) -> bool:
         """Show the window until setup is finished and the user starts PhonyScreen (True) or closes it (False)."""
+        winwindow.make_dpi_aware()  # sharp at 125 / 150 % (the launcher does it first; this is for direct use)
         pygame.init()
         style.reset()
         screen = pygame.display.set_mode((W, H), pygame.NOFRAME)
         pygame.display.set_caption("PhonyScreen setup")
         with contextlib.suppress(Exception):
             self.hwnd = pygame.display.get_wm_info()["window"]
-        self.ui = winwindow.ui_scale(self.hwnd)
-        size = (self.p(W), self.p(H))
-        if size != (W, H):
-            screen = pygame.display.set_mode(size, pygame.NOFRAME)
-        winwindow.set_shape(self.hwnd, [(0, 0, size[0], size[1], self.p(36))])
+        self.ui = 1.0
+        screen = self._fit_dpi(screen)
         self.flow.start()
         step = 0
+        dpi_checked = time.perf_counter()
         try:
             while True:
+                if time.perf_counter() - dpi_checked >= 0.5:  # moved to a monitor with other scaling
+                    dpi_checked = time.perf_counter()
+                    screen = self._fit_dpi(screen)
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
                         return False
+                    if ev.type in (getattr(pygame, "WINDOWDISPLAYCHANGED", -1), getattr(pygame, "WINDOWSIZECHANGED", -1)):
+                        screen = self._fit_dpi(screen)  # another monitor: its scaling, our size
                     if ev.type == pygame.MOUSEMOTION:
                         self.hover = self._hit(ev.pos)
                     if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
@@ -286,6 +290,23 @@ class SetupWindow:
         finally:
             self.flow.stop()
             pygame.quit()
+
+    def _fit_dpi(self, screen: pygame.Surface) -> pygame.Surface:
+        """Size the window for its monitor's scaling (physical pixels); again when that changes."""
+        ui = winwindow.ui_scale(self.hwnd)
+        current = pygame.display.get_surface()
+        if current is not None:
+            screen = current
+        if abs(ui - self.ui) < 0.01 and screen.get_size() == (self.p(W), self.p(H)):
+            return screen
+        if abs(ui - self.ui) >= 0.01:
+            logger.info("setup window: Windows scaling %d %%", round(ui * 100))
+        self.ui = ui
+        size = (self.p(W), self.p(H))
+        if screen.get_size() != size:
+            screen = pygame.display.set_mode(size, pygame.NOFRAME)
+        winwindow.set_shape(self.hwnd, [(0, 0, size[0], size[1], self.p(36))])
+        return screen
 
     def _hit(self, pos: tuple[int, int]) -> Optional[str]:
         for key, r in self.hits.items():
