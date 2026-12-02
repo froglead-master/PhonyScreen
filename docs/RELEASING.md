@@ -45,7 +45,13 @@ publish an update that every PhonyScreen installs with admin rights. It exists i
    requests from forks don't get it.
 2. **Your backup**: generated on 2026-12-02 into `C:\Users\cemto\PhonyScreen-release-signing-key-SECRET.txt`.
    Move the key line into your password manager (or another encrypted, offline place), then delete
-   the file. Don't email it, don't put it in OneDrive or a chat, never commit it.
+   the file. Don't email it, don't put it in OneDrive or a chat, never commit it. (2026-12-02: the
+   owner was asked to do this.)
+
+Anyone working on the code, Claude Code sessions included, never reads, prints, copies or commits
+the secret key or the file holding it, and never asks for it. Nothing but the release workflow
+needs it: tests sign with throwaway keys, and the app only knows the public key
+(`updater.PUBLIC_KEY`).
 
 Keeping it safe:
 - Protect the GitHub account (two-factor login, nobody else with admin access to the repository).
@@ -68,3 +74,29 @@ says it runs, PhonyScreen closes → the helper swaps the folders (the old one s
 `PhonyScreen.previous`) → starts the new version and waits up to 90 s for its window → if it
 doesn't come, puts `PhonyScreen.previous` back and starts it. The next start says what happened.
 Settings and logs (`%APPDATA%\PhonyScreen`) aren't touched.
+
+## Testing an update end to end
+
+How the update path was tested on 2026-12-02, before the first real release. The unit tests
+(`tests/test_updater.py`) cover the pieces; this runs the real thing:
+
+1. **Real builds**: two PyInstaller builds with CI's flags (`.github/workflows/build.yml`), an old
+   and a new `__version__`, in a short folder such as `C:\Users\cemto\pse2e` (long paths break
+   PyInstaller: MAX_PATH).
+2. **A fake GitHub**: a local HTTP server that answers like the "latest release" API, serving the
+   new build's zip and its `.minisig`. Point the app at it with `PHONYSCREEN_UPDATE_API`. The
+   signature is still checked against the embedded `updater.PUBLIC_KEY`, so build the test copies
+   with a throwaway pair's public key in it (`signing.generate()`) and sign the test zip with that
+   throwaway secret (`tools/sign_release.py`, with the throwaway in `PHONYSCREEN_SIGNING_KEY` for
+   that one command), never with the real key.
+3. **No phone, no admin prompt**: start the test copies with `PHONYSCREEN_NO_ELEVATE=1` and
+   `PHONYSCREEN_TEST_NO_PHONE=1` (an earlier run found the owner's iPhone on USB and connected).
+4. **Clicks**: `SetCursorPos` + `PostMessage` (SDL takes a click's position from the real pointer,
+   so both are needed). **Pictures**: `PrintWindow` (other windows may cover the test window).
+5. Check: the notice appears, Install swaps the folders (`PhonyScreen.previous` kept) and the new
+   version starts; with a new version that can't start, the helper puts the old one back.
+
+The scripts lived in a session's scratchpad; rebuild them from this description.
+
+Not tested yet: a real update from GitHub (v0.1.0 → v0.1.1), run as admin, ideally with the app
+installed under Program Files.

@@ -64,9 +64,16 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   (version, Check for updates, check automatically about once a day, on by default), a small notice
   with Install / Later, signed releases (Ed25519, key in a GitHub secret, docs/RELEASING.md), the
   previous version kept and put back if the new one doesn't start. Tested end to end with real
-  builds and a local fake GitHub.
+  builds and a local fake GitHub. [PR #21](https://github.com/froglead-master/PhonyScreen/pull/21).
+- [x] **Every window per-monitor DPI aware** (2026-12-02): the setup window is sharp at 150 % and
+  every window redraws at a new monitor's scaling. [PR #20](https://github.com/froglead-master/PhonyScreen/pull/20).
 - [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
-- [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag).
+- [ ] A real move between two monitors with different scaling (only simulated so far).
+- [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag; the tag must
+  equal `__version__`, and the workflow signs with the secret `PHONYSCREEN_SIGNING_KEY` and refuses
+  otherwise; docs/RELEASING.md).
+- [ ] A first real update v0.1.0 → v0.1.1 from GitHub, as admin, ideally installed under Program
+  Files (so far only local builds and a fake GitHub; docs/RELEASING.md).
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
 
@@ -123,3 +130,5 @@ simple documented protocol.
 - 2026-12-01: after trying it, the owner replaced the side rail with the pill bar above the phone
   (no battery on the bar; screenshot, record, rotate in "⋯"). No v0.1.0 tag yet: the owner tests
   step by step first.
+- 2026-12-02: DPI awareness (PR #20) and in-app updates (PR #21) merged; added the items left
+  before the v0.1.0 tag: a real two-monitor move and a first real update from GitHub.
