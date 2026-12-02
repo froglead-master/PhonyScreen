@@ -68,7 +68,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] **Every window per-monitor DPI aware** (2026-12-02): the setup window is sharp at 150 % and
   every window redraws at a new monitor's scaling. [PR #20](https://github.com/froglead-master/PhonyScreen/pull/20).
 - [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
-- [ ] A real move between two monitors with different scaling (only simulated so far).
+- [x] A real move between two monitors with different scaling: confirmed by the owner on
+  2026-12-02 (moved while running, no issues).
 - [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag; the tag must
   equal `__version__`, and the workflow signs with the secret `PHONYSCREEN_SIGNING_KEY` and refuses
   otherwise; docs/RELEASING.md).
