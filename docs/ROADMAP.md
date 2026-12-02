@@ -68,7 +68,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] **Every window per-monitor DPI aware** (2026-12-02): the setup window is sharp at 150 % and
   every window redraws at a new monitor's scaling. [PR #20](https://github.com/froglead-master/PhonyScreen/pull/20).
 - [ ] README screenshots of the real window (owner picks what the phone shows: they're public).
-- [ ] A real move between two monitors with different scaling (only simulated so far).
+- [x] A real move between two monitors with different scaling: confirmed by the owner on
+  2026-12-02 (moved while running, no issues).
+- [ ] A real phone call while sound plays in PhonyScreen: the iPhone must unmute when its mirrored
+  sound goes quiet, so the caller can be heard on the phone (the call fix,
+  [PR #8](https://github.com/froglead-master/PhonyScreen/pull/8) /
+  [PR #11](https://github.com/froglead-master/PhonyScreen/pull/11); untested in a real call).
+- [x] Theme decided: dark only for v0.1.0 (owner, 2026-12-02; the 2026-12-01 pick stands).
 - [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag; the tag must
   equal `__version__`, and the workflow signs with the secret `PHONYSCREEN_SIGNING_KEY` and refuses
   otherwise; docs/RELEASING.md).
@@ -132,3 +138,5 @@ simple documented protocol.
   step by step first.
 - 2026-12-02: DPI awareness (PR #20) and in-app updates (PR #21) merged; added the items left
   before the v0.1.0 tag: a real two-monitor move and a first real update from GitHub.
+- 2026-12-02: the owner confirmed the two-monitor move; added a real call test before the tag;
+  theme stays dark only for v0.1.0.
