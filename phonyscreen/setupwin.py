@@ -164,8 +164,6 @@ class SetupWindow:
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
                         return False
-                    if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
-                        return False
                     if ev.type == pygame.MOUSEMOTION:
                         self.hover = self._hit(ev.pos)
                     if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
