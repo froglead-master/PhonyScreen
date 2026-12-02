@@ -8,18 +8,17 @@ Apple's tools, or a test on the phone) and what still has to be tried.
 **The wish:** drop a PDF from the laptop on PhonyScreen and send it in WhatsApp on the iPhone,
 with no app installed on the iPhone.
 
-**Short answer:** most likely yes, through the iPhone's clipboard: PhonyScreen puts the file on the
-phone's pasteboard as a PDF, and you paste it where you want it. This needs no iPhone app, and
-PhonyScreen already puts pictures there the same way. Two things are unknown until tried on the
-phone: whether WhatsApp's chat accepts a pasted PDF (if not, Files or Notes does, and WhatsApp's
-share button takes it from there), and what name the pasted file gets. No route writes straight into
-WhatsApp.
+**Short answer (tested on the phone, 2026-12-02):** yes, in two steps. PhonyScreen can put the file
+on the phone's clipboard as a PDF (no iPhone app needed, up to at least 50 MB), and it pastes into
+the **Files** app as a real PDF. From there, WhatsApp's share button sends it. Pasting straight into a
+WhatsApp chat does **not** work: WhatsApp's message field doesn't offer Paste for a PDF. The pasted
+file is always named "PDF document" (then "PDF document 2"...); the name can't be passed along.
 
 ### Routes
 
 | Route | Without an iPhone app | Reaches WhatsApp | Notes |
 |---|---|---|---|
-| **1. Phone clipboard (pasteboard) with a file type** | Yes | Paste in the chat, if WhatsApp accepts it; else paste into Files or Notes, then share | Recommended. Same service as today's clipboard sync |
+| **1. Phone clipboard (pasteboard) with a file type** | Yes | Paste into Files, then share to WhatsApp (pasting in the chat doesn't work) | Recommended. Tested: works up to 50 MB |
 | 2. An app's Documents folder over USB/Wi-Fi (`house_arrest`) | Yes, but only apps with file sharing on | Open in Files › On My iPhone › that app, then share | Not for WhatsApp; needs an app like Pages or VLC |
 | 3. CoreDevice file service (`appDataContainer`) | No | No | Apple's `devicectl device copy to`; meant for developers' own apps |
 | 4. iCloud Drive for Windows | Yes (iCloud on both) | Files › iCloud Drive, then share | Works today without PhonyScreen; seconds to minutes; needs iCloud for Windows |
@@ -30,17 +29,25 @@ WhatsApp.
 already uses) takes a SET with items of any type: `data_item(uti, data)` in pymobiledevice3. Today
 PhonyScreen sends text and `public.png`. A PDF would go as `com.adobe.pdf`, and other files by their
 type (`public.jpeg`, `org.openxmlformats.wordprocessingml.document`, `public.zip-archive`...). Then
-the user long-presses a text field and taps **Paste**, or presses Ctrl+V in PhonyScreen while a field
-has focus (sent to the phone as Cmd+V, as today). Facts already known: the service carries large
-data in pieces (HTTP/2 frames sized to the peer's window), and a SET needs no app on the phone. To
-try on the phone:
-- The size limit: a SET of a 1 MB, 10 MB and 50 MB PDF; how long each takes over USB and Wi-Fi.
-- Where a pasted PDF lands: Files (paste into a folder), Notes (as an attachment), Mail (compose),
-  WhatsApp (the chat's text field; check what the preview offers before anything is sent).
-- The file name: a pasted item may arrive as "Pasted PDF" or similar. Check whether the item's
-  metadata can carry a name (iOS's own pasteboard items can have a suggested name; whether this
-  service passes one is unknown).
-- More than one file at once (one pasteboard item per file).
+the user pastes it in an app that takes files: in Files, Cmd+V (Ctrl+V in PhonyScreen) in a folder,
+or tap and hold an empty spot, then Paste.
+
+**Tested on the owner's iPhone 17 (iOS 27.2), 2026-12-02, over Wi-Fi (in-process tunnel):**
+
+| What | Result |
+|---|---|
+| SET of a 50 KB PDF as `com.adobe.pdf` | 0.11 s; read back intact (same 49,852 bytes, type `com.adobe.pdf`) |
+| SET of a 10 MB PDF | 4.2 s (2.5 MB/s); the reply confirms the exact size |
+| SET of a 50 MB PDF | 16 s (3.2 MB/s); the reply confirms the exact size |
+| Paste into Files (Cmd+V in a folder) | Works: a real PDF with its thumbnail, named "PDF document"; the 50 MB one appeared within 1 s (the data was already on the phone) |
+| Paste into a WhatsApp chat (own "My notes (You)" chat) | Doesn't work: Cmd+V does nothing, and tap and hold offers only AutoFill, no Paste. Nothing was sent |
+| A name for the file | Not possible: an extra key on the item (`suggestedName`) makes the service drop the connection. A copy made inside Files carries its name only as a bookmark to the file on the phone (`com.apple.DocumentManager.FINode.File`, an archived file URL), which a PC can't provide |
+| Apple Notes, Mail | Not installed on the owner's phone; not tried |
+
+Not measured: USB (the phone wasn't on the cable; the kernel tunnel is likely faster than the
+in-process one used here), several files at once (one pasteboard item per file), and other file
+types (Word, ZIP...) in Files. The test files were deleted afterwards and the phone's previous
+clipboard (a picture) was put back.
 
 **2. App Documents (`house_arrest`).** `com.apple.mobile.house_arrest` (pymobiledevice3:
 `HouseArrestService`, `apps afc --documents BUNDLE`) opens an app's Documents folder over AFC, but
@@ -60,18 +67,11 @@ so only a fallback.
 
 ### Suggested design (not built)
 
-- Drop a file on the PhonyScreen window: a PDF, picture or other file goes onto the phone's
-  pasteboard as its type. A toast says "On the iPhone's clipboard: tap and hold a text field, then
-  Paste". Text files keep today's behaviour (their text).
-- A big file shows progress, and a file over the limit (found in the test) says so.
+- Drop a file on the PhonyScreen window: a PDF or other file goes onto the phone's clipboard as its
+  type (pictures as pictures, text files as text, as today). A toast says "On the iPhone's
+  clipboard: paste it in Files, then share it to WhatsApp" (pictures can be pasted straight into
+  WhatsApp, as today).
+- A big file shows progress (about 3 MB/s over Wi-Fi: 50 MB takes ~16 s).
+- Optional shortcut after the drop: open Files on the phone (via Search, as in the test; CoreDevice's
+  app launcher refused to start system apps), so the user only has to pick a folder and paste.
 - Later: "Save to iPhone" for apps with file sharing (route 2), if the owner has one.
-
-### Test plan (safe actions, owner's OK first)
-
-1. Put a small PDF on the phone's pasteboard with the existing `PasteboardMonitor` plus a
-   `com.adobe.pdf` item, and read the pasteboard back to confirm the type and size.
-2. Paste into Notes (a new note, deleted after), into Files (a new folder), and into Mail compose
-   (cancelled, not sent).
-3. WhatsApp: paste into the owner's own chat ("Message yourself") and look at the preview; send
-   only if the owner says so.
-4. Repeat with 10 MB and 50 MB PDFs, over USB and Wi-Fi; note times and failures.
