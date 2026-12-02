@@ -55,6 +55,43 @@ if sys.platform == "win32":
 
 MONITOR_DEFAULTTONEAREST = 2
 MDT_RAW_DPI = 2
+DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+_dpi_mode: Optional[str] = None
+
+
+def make_dpi_aware() -> str:
+    """Draw at the screen's real pixels in every PhonyScreen window: per-monitor DPI aware (V2),
+    before any window exists. Without it Windows draws a window at 100 % and stretches the picture
+    (blurry at 125 / 150 %): the setup window opened before the viewer set this (2026-12-02).
+    Returns how it went ("per-monitor-v2", "per-monitor", "system", "already", "unavailable")."""
+    global _dpi_mode
+    if _dpi_mode is not None:
+        return _dpi_mode
+    mode = "unavailable"
+    if sys.platform == "win32":
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        with contextlib.suppress(Exception):
+            fn = user32.SetProcessDpiAwarenessContext
+            fn.argtypes = [ctypes.c_void_p]
+            fn.restype = wintypes.BOOL
+            if fn(ctypes.c_void_p(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)):
+                mode = "per-monitor-v2"
+            elif ctypes.get_last_error() == 5:  # ERROR_ACCESS_DENIED: set already (manifest or earlier call)
+                mode = "already"
+        if mode == "unavailable":
+            with contextlib.suppress(Exception):
+                shcore = ctypes.WinDLL("shcore")
+                shcore.SetProcessDpiAwareness.argtypes = [ctypes.c_int]
+                shcore.SetProcessDpiAwareness.restype = ctypes.c_long
+                hr = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE (Windows 8.1)
+                mode = "per-monitor" if hr == 0 else "already" if hr == -2147024891 else mode
+        if mode == "unavailable":
+            with contextlib.suppress(Exception):
+                user32.SetProcessDPIAware.restype = wintypes.BOOL
+                if user32.SetProcessDPIAware():
+                    mode = "system"
+    _dpi_mode = mode
+    return mode
 
 
 def dpi(hwnd: Optional[int]) -> int:

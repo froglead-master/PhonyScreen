@@ -677,9 +677,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
 
-    from phonyscreen import logsetup
+    from phonyscreen import logsetup, winwindow
 
+    dpi_mode = winwindow.make_dpi_aware()  # before any window or message box: sharp at 125 / 150 %
     logsetup.setup(verbose="-v" in argv or "--verbose" in argv, role="launcher")
+    logger.debug("DPI awareness: %s", dpi_mode)
 
     parser = argparse.ArgumentParser(prog="phonyscreen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", choices=["connect", "setup", "gesturelab"], default="connect")

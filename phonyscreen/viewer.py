@@ -2074,11 +2074,7 @@ def main(
     args = parser.parse_args(argv)
     logsetup.setup(args.verbose, role="viewer")  # usually done by the launcher already; then this only adds -v
 
-    if sys.platform == "win32":  # real pixels, not Windows-scaled blur
-        with contextlib.suppress(Exception):
-            import ctypes
-
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    winwindow.make_dpi_aware()  # real pixels, not Windows-scaled blur (usually done by the launcher already)
 
     cfg = load_config()
     pos = cfg.get("window_pos")
@@ -2326,6 +2322,8 @@ def main(
 
     restore_anim = False  # the window came back from the taskbar: play the animation after drawing
     running = True
+    dpi_checked = 0.0
+    size_fix = False
     while running:
         busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (box.get("mirror") and box["mirror"].phone_clip
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
@@ -2339,6 +2337,25 @@ def main(
         mirror: Optional[LeanMirror] = box.get("mirror")
         DEV["mirror"] = mirror
         idle = is_idle(mirror)
+        if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
+            dpi_checked = now
+            new_ui = winwindow.ui_scale(hwnd)
+            if abs(new_ui - ui) > 0.01:
+                logger.info("Windows scaling here: %d %% (was %d %%): redrawing at the new size", round(new_ui * 100),
+                            round(ui * 100))
+                ui = new_ui
+                set_target(size_from_settings())  # the size presets are shares of this monitor
+                relayout(force=True)
+                redraw = True
+            else:  # SDL resizes the window to Windows' suggestion on a DPI change, without telling us
+                size_fix = True
+        if size_fix:  # resized from outside (Windows' suggested size on a DPI change): back to ours
+            size_fix = False
+            wr = winwindow.window_rect(hwnd)
+            if wr is not None and wr[0] > -30000 and (wr[2] - wr[0], wr[3] - wr[1]) != win_size:
+                win_size = (0, 0)
+                relayout(force=True)
+                redraw = True
 
         def press_key(keysym: int) -> None:
             mirror.post_input("key", True, keysym)  # type: ignore[union-attr]
@@ -2605,6 +2622,12 @@ def main(
                 minimizer.minimized(hwnd, winwindow.window_rect(hwnd))  # also Win+D, Win+M: restore animates
             elif ev.type == getattr(pygame, "WINDOWRESTORED", -1) and minimizer.pending is not None:
                 restore_anim, redraw = True, True
+            elif ev.type in (getattr(pygame, "WINDOWDISPLAYCHANGED", -1), getattr(pygame, "WINDOWSIZECHANGED", -1)):
+                # On another monitor Windows reports a new DPI and SDL takes Windows' suggested size
+                # (2/3 of it going from 150 % to 100 %): look at the scaling now, and give the window
+                # its own size back if nothing else changed
+                dpi_checked = 0.0
+                size_fix = True  # checked against the window's real size below
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
