@@ -54,7 +54,7 @@ EXE = "PhonyScreen.exe"
 # The release key's public half. The secret half is the GitHub secret PHONYSCREEN_SIGNING_KEY
 # (docs/RELEASING.md). Never read a key from anywhere else: the app runs as administrator, and a
 # key from the environment or config.json would let any program on the account install code.
-PUBLIC_KEY = "RWS35WaUmUeXGbVVvtXdFBp5AWtwQbfto6rgzcEZxS+2yDPiLVxMbLiZ"
+PUBLIC_KEY = "RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy"
 CHECK_EVERY = 24 * 3600.0  # automatic checks: about once a day
 MAX_ZIP = 1024 * 1024 * 1024
 START_TIMEOUT = 90.0  # the new version must show its window within this time, or it's rolled back

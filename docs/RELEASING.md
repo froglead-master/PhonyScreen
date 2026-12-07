@@ -33,7 +33,7 @@ permissions as the app itself), never in a temp folder another program could cha
 
 You can check a release by hand with [minisign](https://jedisct1.github.io/minisign/):
 
-    minisign -Vm PhonyScreen-windows.zip -P RWS35WaUmUeXGbVVvtXdFBp5AWtwQbfto6rgzcEZxS+2yDPiLVxMbLiZ
+    minisign -Vm PhonyScreen-windows.zip -P RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy
 
 ## The signing key
 
