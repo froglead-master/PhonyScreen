@@ -33,7 +33,7 @@ permissions as the app itself), never in a temp folder another program could cha
 
 You can check a release by hand with [minisign](https://jedisct1.github.io/minisign/):
 
-    minisign -Vm PhonyScreen-windows.zip -P RWS35WaUmUeXGbVVvtXdFBp5AWtwQbfto6rgzcEZxS+2yDPiLVxMbLiZ
+    minisign -Vm PhonyScreen-windows.zip -P RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy
 
 ## The signing key
 
@@ -43,10 +43,22 @@ publish an update that every PhonyScreen installs with admin rights. It exists i
 1. **GitHub**: repository secret `PHONYSCREEN_SIGNING_KEY` (Settings › Secrets and variables ›
    Actions). GitHub never shows it again, and only workflows of this repository can use it. Pull
    requests from forks don't get it.
-2. **Your backup**: generated on 2026-12-02 into `C:\Users\cemto\PhonyScreen-release-signing-key-SECRET.txt`.
-   Move the key line into your password manager (or another encrypted, offline place), then delete
-   the file. Don't email it, don't put it in OneDrive or a chat, never commit it. (2026-12-02: the
-   owner was asked to do this.)
+2. **Your backup**: in your password manager (or another encrypted, offline place). The tool below
+   writes it to `%USERPROFILE%\PhonyScreen-release-signing-key-SECRET.txt`: copy the line into the
+   password manager, check it's there, then delete the file and empty the Recycle Bin. Don't email
+   it, don't put it in OneDrive or a chat, never commit it. (The first key, made on 2026-12-02, was
+   never backed up: its file was deleted before the line was saved anywhere. It was replaced before
+   any release, so no installed copy trusted it.)
+
+**Making a new pair** (first setup, or after a leak or a loss). Run it yourself, in the project
+folder:
+
+    .venv\Scripts\python tools\new_signing_key.py
+
+It makes the pair, checks it, writes the backup file (never over an existing one, never in a
+OneDrive folder), sets the GitHub secret with `gh` (the value goes in on standard input), and puts
+the public key into `updater.PUBLIC_KEY` and the `minisign` line above. It shows only the public
+key. Commit those two files through a pull request.
 
 Anyone working on the code, Claude Code sessions included, never reads, prints, copies or commits
 the secret key or the file holding it, and never asks for it. Nothing but the release workflow
@@ -58,8 +70,7 @@ Keeping it safe:
   Whoever can change the workflow on `main` and push a tag can sign a release.
 - Only `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
 
-If the key leaks: generate a new pair (`python -c "from phonyscreen import signing; print(*signing.generate(), sep='\n')"`),
-put the new secret in GitHub, the new public key in `updater.PUBLIC_KEY`, and publish a release.
+If the key leaks: make a new pair (above), merge the new public key, and publish a release.
 Installed copies only trust the old key, so they would accept updates signed by whoever holds the
 leaked key until they have the new version. Say so in the release notes, and ask users to download
 that release by hand.
