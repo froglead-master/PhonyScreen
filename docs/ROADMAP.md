@@ -75,11 +75,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [ ] A real phone call while sound plays in PhonyScreen: the iPhone must unmute when its mirrored
   sound goes quiet, so the caller can be heard on the phone (the call fix,
   [PR #8](https://github.com/froglead-master/PhonyScreen/pull/8) /
-  [PR #11](https://github.com/froglead-master/PhonyScreen/pull/11); untested in a real call).
+  [PR #11](https://github.com/froglead-master/PhonyScreen/pull/11); untested in a real call). Still
+  open: the owner released v0.1.0 before trying it (2026-12-07).
 - [x] Theme decided: dark only for v0.1.0 (owner, 2026-12-02; the 2026-12-01 pick stands).
-- [ ] Owner confirms stability → tag `v0.1.0` (CI publishes the release from the tag; the tag must
-  equal `__version__`, and the workflow signs with the secret `PHONYSCREEN_SIGNING_KEY` and refuses
-  otherwise; docs/RELEASING.md).
+- [x] Owner confirmed stability → tagged `v0.1.0` on 2026-12-07: the
+  [release](https://github.com/froglead-master/PhonyScreen/releases/tag/v0.1.0) was published by CI,
+  signed with the release key made on 2026-12-07
+  ([PR #27](https://github.com/froglead-master/PhonyScreen/pull/27); the first key was never backed
+  up and never used).
 - [ ] A first real update v0.1.0 → v0.1.1 from GitHub, as admin, ideally installed under Program
   Files (so far only local builds and a fake GitHub; docs/RELEASING.md).
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
@@ -145,3 +148,5 @@ simple documented protocol.
   theme stays dark only for v0.1.0.
 - 2026-12-02: theme for v0.1.0 decided: dark only; a light theme / following Windows' mode is a
   later item (v0.2).
+- 2026-12-07: a new release signing key (PR #27); the owner confirmed stability and v0.1.0 was
+  tagged and released (the real call test is still open).
