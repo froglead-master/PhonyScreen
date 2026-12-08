@@ -97,3 +97,52 @@ def test_ctrl_plus_minus_zero_go_to_the_phone(monkeypatch, tmp_path):
                 ("key", False, viewer.CMD_KEYSYM)] == keys[:4]
         keys = keys[4:]
     assert seen["h1"] == seen["h0"]  # the phone's size didn't change
+
+
+# -- TEXTINPUT (2026-12-08): Unicode input comes without a KEYDOWN -------------------------------------
+def test_typed_text_skips_only_the_keydowns_own_character():
+    t = viewer.TypedText()
+    t.key_down("ı", 1.0)
+    assert t.to_send("ı", 1.01) == ""  # sent on KEYDOWN
+    assert t.to_send("ı", 1.02) == "ı"  # a second one is new text
+    t.key_down("a", 2.0)
+    assert t.to_send("b", 2.01) == "b"
+    t.key_down("a", 3.0)
+    assert t.to_send("a", 3.0 + viewer.TypedText.WINDOW + 0.1) == "a"  # not its KEYDOWN's any more
+    t.key_down("", 4.0)  # F5, Esc ...: no character
+    assert t.to_send("x", 4.0) == "x"
+
+
+def test_text_input_events_like_keydown():
+    K = lambda c: [("key", True, ord(c)), ("key", False, ord(c))]  # noqa: E731
+    assert viewer.text_input_events("iI.") == K("i") + K("I") + K(".")
+    assert viewer.text_input_events("ıİç") == [("type_text", "ıİç")]
+    assert viewer.text_input_events("a😀b\n") == K("a") + [("type_text", "😀")] + K("b")
+
+
+def test_textinput_reaches_the_phone_once(monkeypatch, tmp_path):
+    seen = {}
+
+    def batch(*events):  # one batch, like SDL queues them
+        for t, kw in events:
+            pygame.event.post(pygame.event.Event(t, **kw))
+        time.sleep(0.1)
+
+    def script(mirror):
+        dn = dict(key=pygame.K_i, mod=0, scancode=12)
+        # Turkish Q: the I key gives ı on KEYDOWN and TEXTINPUT
+        batch((pygame.KEYDOWN, dict(dn, unicode="ı")), (pygame.TEXTINPUT, dict(text="ı")),
+              (pygame.KEYUP, dict(dn, unicode="")))
+        # Shift+I and "." as keys
+        batch((pygame.KEYDOWN, dict(dn, mod=pygame.KMOD_LSHIFT, unicode="I")), (pygame.TEXTINPUT, dict(text="I")),
+              (pygame.KEYUP, dict(dn, mod=pygame.KMOD_LSHIFT, unicode="")))
+        # Unicode input: TEXTINPUT only
+        batch(*[(pygame.TEXTINPUT, dict(text=c)) for c in "iIıİç"])
+        time.sleep(0.4)
+        seen["posted"] = [e for _, e in mirror.posted if e[0] in ("key", "type_text")]
+
+    mirror, state, _ = run_window(monkeypatch, tmp_path, script)
+    assert not state["errors"]
+    I = viewer.text_input_events  # noqa: E741
+    assert seen["posted"] == ([("type_text", "ı")] + [("key", True, ord("I")), ("key", False, ord("I"))]
+                              + I("i") + I("I") + I("ı") + I("İ") + I("ç"))

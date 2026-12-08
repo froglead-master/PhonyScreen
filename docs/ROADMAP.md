@@ -72,11 +72,11 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   General), and the setup checklist's "All set" screen.
 - [x] A real move between two monitors with different scaling: confirmed by the owner on
   2026-12-02 (moved while running, no issues).
-- [ ] A real phone call while sound plays in PhonyScreen: the iPhone must unmute when its mirrored
+- [x] A real phone call while sound plays in PhonyScreen: the iPhone must unmute when its mirrored
   sound goes quiet, so the caller can be heard on the phone (the call fix,
   [PR #8](https://github.com/froglead-master/PhonyScreen/pull/8) /
-  [PR #11](https://github.com/froglead-master/PhonyScreen/pull/11); untested in a real call). Still
-  open: the owner released v0.1.0 before trying it (2026-12-07).
+  [PR #11](https://github.com/froglead-master/PhonyScreen/pull/11)). Confirmed by the owner in a
+  real call on 2026-12-08 (after the v0.1.0 release).
 - [x] Theme decided: dark only for v0.1.0 (owner, 2026-12-02; the 2026-12-01 pick stands).
 - [x] Owner confirmed stability → tagged `v0.1.0` on 2026-12-07: the
   [release](https://github.com/froglead-master/PhonyScreen/releases/tag/v0.1.0) was published by CI,
@@ -150,3 +150,7 @@ simple documented protocol.
   later item (v0.2).
 - 2026-12-07: a new release signing key (PR #27); the owner confirmed stability and v0.1.0 was
   tagged and released (the real call test is still open).
+- 2026-12-08: the owner confirmed a real call works. Two fixes for v0.1.1: text that comes only as
+  TEXTINPUT (Unicode input: automation tools, likely the emoji panel, touch keyboard, IMEs and voice
+  typing) now reaches the phone, and the backend keeps reconnecting after a CancelledError from
+  closing the in-process tunnel (seen on a Wi-Fi connection loss; the window stayed open but dead).

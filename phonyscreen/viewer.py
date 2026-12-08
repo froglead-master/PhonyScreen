@@ -142,6 +142,69 @@ def describe(e: BaseException) -> str:
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 
+def stray_cancel(e: BaseException) -> bool:
+    """A CancelledError that nobody asked for: raised by a library's own cleanup (2026-12-08:
+    pymobiledevice3's in-process tunnel close, after the phone stopped answering over Wi-Fi), not
+    by a cancel() of the task we run in. It's an error like any other; a real cancel must go on."""
+    if not isinstance(e, asyncio.CancelledError):
+        return False
+    task = asyncio.current_task()
+    return task is None or not task.cancelling()
+
+
+async def settle(aw: Any, timeout: float) -> None:
+    """A cleanup step: await it for at most ``timeout`` s and swallow its errors, a stray
+    CancelledError included (it's a BaseException, so ``contextlib.suppress(Exception)`` let one
+    through and the backend thread ended: no more reconnects)."""
+    try:
+        await asyncio.wait_for(aw, timeout)
+    except asyncio.CancelledError as e:
+        if not stray_cancel(e):
+            raise
+        logger.debug("cleanup step was cancelled by its own code; carrying on")
+    except Exception as e:
+        logger.debug("cleanup step failed: %s", describe(e))
+
+
+class TypedText:
+    """Text typed on Windows comes twice: KEYDOWN (``ev.unicode``) and then TEXTINPUT. Unicode input
+    (SendInput with KEYEVENTF_UNICODE, which automation tools use; likely also the emoji panel, the
+    touch keyboard, IMEs and voice typing) comes only as TEXTINPUT. Keys send their character on
+    KEYDOWN, so a TEXTINPUT that only repeats the KEYDOWN just before it is skipped."""
+
+    WINDOW = 0.25  # s: the TEXTINPUT follows its KEYDOWN in the same batch of events
+
+    def __init__(self) -> None:
+        self._last = ("", 0.0)
+
+    def key_down(self, char: str, now: float) -> None:
+        self._last = (char, now)
+
+    def to_send(self, text: str, now: float) -> str:
+        """What of a TEXTINPUT still has to go to the phone ("" = its KEYDOWN sent it)."""
+        char, t = self._last
+        self._last = ("", 0.0)
+        return "" if char and text == char and now - t <= self.WINDOW else text
+
+
+def text_input_events(text: str) -> list[tuple[Any, ...]]:
+    """The phone input for a piece of text, like KEYDOWN sends it: ASCII as US key positions,
+    everything else (ç ş ğ ı İ ü ö, emoji ...) pasted through the phone's clipboard."""
+    out: list[tuple[Any, ...]] = []
+    run = ""
+    for c in text:
+        if 0x20 <= ord(c) <= 0x7E:
+            if run:
+                out.append(("type_text", run))
+                run = ""
+            out += [("key", True, ord(c)), ("key", False, ord(c))]
+        elif c.isprintable():
+            run += c
+    if run:
+        out.append(("type_text", run))
+    return out
+
+
 def userspace_no_delay() -> None:
     """Same for pymobiledevice3's in-process TCP stack (the --userspace tunnel): its sockets start
     with Nagle on and the relay can't be reached per connection, so change the default."""
@@ -714,8 +777,7 @@ class LeanMirror(vs.VncStreamServer):
     async def _close_mute_hid(self) -> None:
         ihs, self._mute_hid = self._mute_hid, None
         if ihs is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(ihs.close(), 1.0)
+            await settle(ihs.close(), 1.0)
 
     async def _sync_phone_mute(self, force: bool = False) -> None:
         """Mute is a toggle on iOS: press it to mute while the phone's sound plays on the PC, press
@@ -1158,22 +1220,22 @@ class LeanMirror(vs.VncStreamServer):
                 logger.warning("the iPhone speaker stays muted: the next PhonyScreen launch unmutes it")
         await self._close_mute_hid()
         if self._clipboard_monitor is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(self._clipboard_monitor.stop(), timeout=1.0 if lost else 3.0)
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(self._stop_lean_audio(), 3.0)
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(self._stop_hid(), 2.0)
-        with contextlib.suppress(Exception):
+            await settle(self._clipboard_monitor.stop(), 1.0 if lost else 3.0)
+        await settle(self._stop_lean_audio(), 3.0)
+        await settle(self._stop_hid(), 2.0)
+
+        async def stop_video() -> None:
             async with self._video_lock:
                 await asyncio.wait_for(self._stop_video(), 3.0)
+
+        await settle(stop_video(), 4.0)
         if not lost:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(vs.DisplayService.stop_all_streams(self._rsd), timeout=6.0)
+            await settle(vs.DisplayService.stop_all_streams(self._rsd), 6.0)
 
     def request_stop(self) -> None:
         if self._loop is not None and self.stop_event is not None:
-            self._loop.call_soon_threadsafe(self.stop_event.set)
+            with contextlib.suppress(RuntimeError):  # the backend's loop is already closed
+                self._loop.call_soon_threadsafe(self.stop_event.set)
 
 
 def userspace_wifi_tunnel(ip: str) -> Any:
@@ -1274,16 +1336,20 @@ def run_backend(
         while time.perf_counter() < end and not box.get("quit"):
             await asyncio.sleep(0.2)
 
+    # Carried across connections, and across a restart of the event loop below:
+    # "muted" = the phone's speaker is muted by us (Mute is a toggle on the phone; None = not known
+    # yet, read from config.json), "lost" = why the last connection ended.
+    state: dict[str, Any] = {"muted": None, "lost": None}
+
     async def main() -> None:
         asyncio.get_running_loop().set_exception_handler(logsetup.asyncio_exception_handler)
         failures = 0  # connect attempts in a row that failed
-        muted: Optional[bool] = None  # the phone's speaker is muted by us (carried across connections
-        # and launches: Mute is a toggle); None = not known yet, read from config.json
-        lost: Optional[str] = None  # why the last connection ended
         while not box.get("quit"):
             try:
                 rsd, close, check = await connect()
-            except Exception as e:
+            except (Exception, asyncio.CancelledError) as e:
+                if not isinstance(e, Exception) and not stray_cancel(e):
+                    raise
                 if box.get("quit"):
                     return
                 failures += 1
@@ -1305,48 +1371,64 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
-            if muted is None:
+            if state["muted"] is None:
                 with contextlib.suppress(Exception):
                     from phonyscreen.config import load_config
 
-                    muted = saved_phone_muted(load_config(), getattr(rsd, "udid", None))
-            mirror._phone_muted = bool(muted)
+                    state["muted"] = saved_phone_muted(load_config(), getattr(rsd, "udid", None))
+            mirror._phone_muted = bool(state["muted"])
             mirror.link_check = check
-            mirror.clear_stale = lost is not None  # the dead connection's media sessions may linger on the phone
-            if lost is not None:
+            mirror.clear_stale = state["lost"] is not None  # the dead connection's media sessions may linger
+            if state["lost"] is not None:
                 logger.info("reconnected")
             box["mirror"] = mirror
             box.pop("reconnecting", None)
             ready.set()
             try:
                 await mirror.run()
-            except Exception as e:
+            except (Exception, asyncio.CancelledError) as e:
+                if not isinstance(e, Exception) and not stray_cancel(e):
+                    raise
                 logger.warning("mirroring stopped: %s", describe(e), exc_info=not is_link_error(e))
                 if mirror.lost is None:
                     mirror.lost = describe(e)
             finally:
-                muted = mirror._phone_muted
+                state["muted"] = mirror._phone_muted
                 if getattr(mirror, "frame_seq", 0) > 0 and hasattr(link, "mark_ok"):
                     link.mark_ok()  # it worked: the next connection needn't mount the disk image again
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(close(), 5.0)
+                await settle(close(), 5.0)
             if mirror.lost is None or box.get("quit"):
                 return  # the window closed
-            lost = mirror.lost
-            if muted:
+            state["lost"] = mirror.lost
+            if state["muted"]:
                 logger.info("the iPhone speaker stays muted until the connection is back (Mute is a toggle)")
-            box["reconnecting"] = lost
+            box["reconnecting"] = state["lost"]
             box["mirror"] = None
             set_status("Reconnecting...")
             await release()  # a new tunnel: the old one may be what died
             await pause(1.0)
 
+    crashes = 0  # the event loop ended with an error; a new one connects again (never leave a dead window)
     try:
-        asyncio.run(main())
-    except Exception as e:
-        box["error"] = e
-        set_status(f"Couldn't connect: {e}")
-        logger.exception("backend stopped")
+        while True:
+            try:
+                asyncio.run(main())
+                return
+            except (Exception, asyncio.CancelledError) as e:
+                if box.get("quit"):
+                    return
+                crashes += 1
+                logger.exception("backend stopped (%s); connecting again", describe(e))
+                state["lost"] = state["lost"] or describe(e)
+                box["mirror"] = None  # its event loop is gone
+                box["reconnecting"] = state["lost"]
+                set_status("Reconnecting...")
+                if link is not None:
+                    with contextlib.suppress(Exception):
+                        link.close()
+                end = time.perf_counter() + RECONNECT_DELAYS[min(crashes, len(RECONNECT_DELAYS)) - 1]
+                while time.perf_counter() < end and not box.get("quit"):
+                    time.sleep(0.1)
     finally:
         ready.set()
         with contextlib.suppress(Exception):
@@ -2160,6 +2242,7 @@ def main(
     rot_flip = False  # Rotate in the "⋯" menu: portrait <-> landscape
     rot_shown = 0
     pressed_keysyms: dict[int, int] = {}
+    typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # the left mouse button holds a finger on the phone
     mouse_home = tc.HomeSwipe()
     keypad_on = False
@@ -2899,6 +2982,7 @@ def main(
                     lab.rec("decide", what="app_switcher", src="touch")
                     mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.KEYDOWN:
+                typed.key_down(ev.unicode, now)
                 # Windows reports AltGr as Ctrl+Alt: AltGr+Q (@ on Turkish Q) is a character, not Ctrl+Q
                 altgr = bool(ev.unicode) and ev.unicode.isprintable() and bool(
                     ev.mod & (pygame.KMOD_RALT | pygame.KMOD_MODE)
@@ -2963,6 +3047,13 @@ def main(
                     if keysym:
                         pressed_keysyms[ev.key] = keysym
                         mirror.post_input("key", True, keysym)
+            elif ev.type == pygame.TEXTINPUT:
+                # Unicode input (automation tools, likely the emoji panel, touch keyboard, IMEs and
+                # voice typing) comes only as TEXTINPUT; normal typing also as KEYDOWN, sent above
+                text = typed.to_send(ev.text, now)
+                if text and mirror is not None:
+                    for e in text_input_events(text):
+                        mirror.post_input(*e)
             elif ev.type == pygame.KEYUP:
                 keysym = pressed_keysyms.pop(ev.key, 0)
                 if keysym and mirror is not None:
