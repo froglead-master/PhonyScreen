@@ -719,3 +719,115 @@ def test_redirected_log_path(monkeypatch, tmp_path):
 def _quit_pygame():
     yield
     pygame.quit()
+
+
+# -- a CancelledError from a library's cleanup (2026-12-08) --------------------------------------------
+def test_backend_survives_a_cancelled_error_from_closing_the_tunnel(monkeypatch):
+    """pymobiledevice3's in-process tunnel close raised CancelledError after the phone stopped
+    answering over Wi-Fi; contextlib.suppress(Exception) let it through and the backend thread
+    ended: the window stayed open but never reconnected."""
+    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(config, "load_config", lambda: {})
+    rsds = []
+
+    class Rsd(FakeRsd):
+        def __init__(self, addr):
+            super().__init__(addr)
+            rsds.append(self)
+
+        async def connect(self):
+            pass
+
+        async def close(self):
+            self.closed = True
+            if len(rsds) == 1:
+                raise asyncio.CancelledError()  # like close_stream_writer's cancelled close waiter
+
+    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    mirrors = []
+    box = {}
+
+    class FakeMirror:
+        def __init__(self, rsd, target_h):
+            self.lost = None
+            self._phone_muted = False
+            mirrors.append(self)
+
+        async def run(self):
+            if len(mirrors) == 1:
+                self._phone_muted = True
+                self.lost = "the phone stopped answering (no answer within 5 s)"
+                return
+            assert self._phone_muted is True and self.clear_stale is True
+            box["quit"] = True
+
+    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    link = FakeLink(fail_first=False)
+    t = threading.Thread(target=viewer.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive()
+    assert len(mirrors) == 2 and link.opens == 2  # reconnected
+
+
+def test_backend_starts_again_when_its_event_loop_dies(monkeypatch):
+    """Whatever ends the event loop, the backend connects again instead of leaving a dead window."""
+    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(config, "load_config", lambda: {})
+
+    class Rsd(FakeRsd):
+        async def connect(self):
+            pass
+
+    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    mirrors = []
+    box = {}
+
+    class FakeMirror:
+        def __init__(self, rsd, target_h):
+            self.lost = None
+            self._phone_muted = False
+            mirrors.append(self)
+
+        async def run(self):
+            if len(mirrors) == 1:
+                self._phone_muted = True
+                asyncio.current_task().cancel()  # a real cancel of the backend's task: not swallowed
+                await asyncio.sleep(1)
+            assert self._phone_muted is True and self.clear_stale is True  # carried into the new loop
+            box["quit"] = True
+
+    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    link = FakeLink(fail_first=False)
+    t = threading.Thread(target=viewer.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive()
+    assert len(mirrors) == 2 and link.opens == 2 and link.closes >= 1
+
+
+def test_settle_swallows_errors_but_not_a_real_cancel():
+    async def boom(exc):
+        raise exc
+
+    async def main():
+        await viewer.settle(boom(RuntimeError("x")), 1.0)
+        await viewer.settle(boom(asyncio.CancelledError()), 1.0)  # stray: swallowed
+        await viewer.settle(asyncio.sleep(5), 0.05)  # timeout: swallowed
+
+        async def cancelled():
+            asyncio.current_task().cancel()
+            await viewer.settle(asyncio.sleep(1), 2.0)
+
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(cancelled())
+
+    asyncio.run(main())
+
+
+def test_request_stop_after_the_loop_closed():
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    loop = asyncio.new_event_loop()
+    m._loop, m.stop_event = loop, asyncio.Event()
+    loop.close()
+    m.request_stop()  # no "Event loop is closed" when the window closes
