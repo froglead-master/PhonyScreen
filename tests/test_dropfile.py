@@ -40,8 +40,8 @@ def test_files_go_as_what_they_are(tmp_path):
     assert (d.kind, d.uti, d.data, d.name) == ("file", "com.adobe.pdf", b"%PDF-1.7 x", "Report 2026.PDF")
     assert dropfile.read(write(tmp_path, "a.docx", b"PK")).uti == "org.openxmlformats.wordprocessingml.document"
     assert dropfile.read(write(tmp_path, "a.zip", b"PK")).uti == "public.zip-archive"
-    assert dropfile.read(write(tmp_path, "a.weird", b"x")).uti == "public.data"
-    assert dropfile.read(write(tmp_path, "noext", b"x")).uti == "public.data"
+    assert dropfile.read(write(tmp_path, "a.weird", b"x")).uti == "public.content"  # Files ignores public.data
+    assert dropfile.read(write(tmp_path, "noext", b"x")).uti == "public.content"
 
 
 def test_pictures_and_text(tmp_path):
@@ -81,6 +81,8 @@ def test_items_and_messages(tmp_path):
     assert its[1]["data"]["public.utf8-plain-text"] == {"data": b"hi"}
     assert "Files" in dropfile.done_message([pdf]) and "Files" in dropfile.done_message([pdf, pic])
     assert "picture" in dropfile.done_message([pic]) and "Text" in dropfile.done_message([txt])
+    other = dropfile.Dropped("file", "x.weird", dropfile.OTHER, b"x")
+    assert dropfile.done_message([pdf, other]).endswith('rename "content" to end in .weird')
     assert dropfile.what([pdf]) == "a.pdf" and dropfile.what([pdf, pic]) == "2 files"
     assert len(dropfile.what([dropfile.Dropped("file", "x" * 60 + ".pdf")])) <= 28
     assert (dropfile.size_text(900), dropfile.size_text(1536 * 1024), dropfile.size_text(50 << 20)) == ("1 KB", "1.5 MB", "50 MB")

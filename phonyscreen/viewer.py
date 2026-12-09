@@ -3023,11 +3023,17 @@ def main(
         def send_dropped(paths: list[str]) -> None:
             """Files dropped on the window: read on another thread (big ones take a moment), then onto
             the phone's clipboard as what they are (dropfile.py)."""
-            nonlocal toast
+            nonlocal toast, last_clip_seqno
             target = mirror
             if target is None:
                 toast = ("Not connected to the iPhone yet", now + 2.5)
                 return
+            with contextlib.suppress(Exception):
+                from phonyscreen import winclip
+
+                # what Windows' clipboard holds now counts as seen: the click into the window after the
+                # drop (focus gained) or the Ctrl+V must not send it to the phone over the dropped file
+                last_clip_seqno = winclip.sequence_number()
             if box.get("dropping") is not None:
                 toast = ("Still sending the last one", now + 2.5)
                 return

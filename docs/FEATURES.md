@@ -65,7 +65,31 @@ whether it opens WhatsApp's container (almost certainly refused for App Store ap
 Drive folder; it appears in Files › iCloud Drive on the phone. Slow and needs iCloud on both sides,
 so only a fallback.
 
-### Suggested design (not built)
+### Built (2026-12-09): `phonyscreen/dropfile.py`
+
+Dropping files on the window puts them on the phone's clipboard, one pasteboard item per file.
+Tested on the owner's iPhone 17 (iOS 27.2) over Wi-Fi, through the window's own drop handling, into a
+test folder in Files › On My iPhone (created for the test and deleted afterwards), with Ctrl+V:
+
+| Dropped | Sent as | In Files |
+|---|---|---|
+| PDF (6 KB) | `com.adobe.pdf` | "PDF document" |
+| Word .docx | `org.openxmlformats.wordprocessingml.document` | "Office Open XML word processing document" |
+| ZIP | `public.zip-archive` | "Zip archive.zip" |
+| JPEG | `public.jpeg` | "JPEG image" |
+| .txt (as text) | the text types | a file named "text" |
+| Unknown ending as `public.data` or `public.item` | | nothing: the paste is ignored |
+| Unknown ending as `public.content` | | a file named "content", no ending (the user renames it) |
+| The same as `public.archive` / `public.text` | | "file archive" / "text" |
+| PDF + ZIP in one drop (two items) | | both: "PDF document 2", "Zip archive 2.zip" |
+
+Each small file was on the clipboard 0.1-0.3 s after the drop. So unknown types go as
+`public.content`, and the note tells the user to rename "content" with its ending. Not tried: other
+entries of the type table (Excel, PowerPoint, audio, video...), big files through the new path (the
+50 MB test above used the same SET), and a drop from Explorer onto the elevated window
+(`winwindow.allow_drops`).
+
+### Suggested design (written before it was built)
 
 - Drop a file on the PhonyScreen window: a PDF or other file goes onto the phone's clipboard as its
   type (pictures as pictures, text files as text, as today). A toast says "On the iPhone's

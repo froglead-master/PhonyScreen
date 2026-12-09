@@ -37,7 +37,9 @@ FILES = {  # extension -> Apple's type name (UTI)
     ".epub": "org.idpf.epub-container", ".svg": "public.svg-image", ".vcf": "public.vcard",
     ".ics": "com.apple.ical.ics",
 }
-OTHER = "public.data"  # any other file
+# Any other file. Files pastes "public.content" as a file named "content" without an ending, which the user
+# renames; it ignores a paste of "public.data" and "public.item" (phone test 2026-12-09).
+OTHER = "public.content"
 
 
 class DropRefused(Exception):
@@ -134,4 +136,9 @@ def done_message(drops: list[Dropped]) -> str:
         return "Text on the iPhone's clipboard: paste it with Ctrl+V"
     if kinds == {"picture"}:
         return "On the iPhone's clipboard: paste the picture with Ctrl+V"
+    unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
+    if unknown:
+        ext = os.path.splitext(unknown[0].name)[1]
+        return ("On the iPhone's clipboard: open Files there, Ctrl+V, then rename \"content\""
+                + (f" to end in {ext}" if ext and len(ext) <= 8 else " to its real name"))
     return "On the iPhone's clipboard: open Files there, then Ctrl+V"
