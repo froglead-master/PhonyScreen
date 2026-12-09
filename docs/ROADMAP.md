@@ -88,12 +88,16 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   the owner updated from v0.1.0 in the app (Settings › About) and it restarted as 0.1.1.
 - The froglead.com download page moved to milestone 7 (owner, 2026-12-09).
 
-## 3. v0.2: everyday tools ⏳
+## 3. v0.2: everyday tools 🔨
 
 - Screenshot, screen recording and battery moved to v0.1.0 (the rail shows them).
-- [ ] Mini mode: a small always-on-top window (builds on "Keep PhonyScreen on top"). 🔨 Built 2026-12-09
-  (owner's pick: small and fully usable; "⋯" > Mini mode or F7, slim pill with Home / back to full size / close,
-  its own position): waiting for the owner's try.
+- [x] Mini mode (2026-12-09, owner's pick: small and fully usable): "⋯" > Mini mode or F7, a slim pill (Home,
+  [keypad], back to full size, close), always on top, its size in Settings > Window (25-60 % of the screen,
+  default 40 %), snaps to the nearest corner (setting, on by default), each mode keeps its own place.
+  PRs [#40](https://github.com/froglead-master/PhonyScreen/pull/40), [#41](https://github.com/froglead-master/PhonyScreen/pull/41)
+  ("Keep on top" never worked before), [#42](https://github.com/froglead-master/PhonyScreen/pull/42),
+  [#43](https://github.com/froglead-master/PhonyScreen/pull/43), [#44](https://github.com/froglead-master/PhonyScreen/pull/44).
+  Confirmed by the owner on their desktop.
 - [ ] Tray icon (show/hide, quit), start with Windows, a global show/hide hotkey
   (`RegisterHotKey`). Note: the kernel tunnel needs admin, so "start with Windows" likely needs a
   scheduled task with highest privileges rather than a plain Startup shortcut.
@@ -217,3 +221,5 @@ simple documented protocol.
   companion app (now milestone 8). v0.1.0's last item is the first real update to v0.1.1.
 - 2026-12-09: v0.1.1 released; the owner's real update from v0.1.0 through GitHub worked. v0.1.0
   is done; v0.2 is next.
+- 2026-12-09: v0.1.2 released (the iPhone's own keyboard and camera work while connected). v0.2
+  started: mini mode done and confirmed by the owner; updates moved into Settings > About.
