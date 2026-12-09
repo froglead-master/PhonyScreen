@@ -32,6 +32,7 @@ import queue
 import sys
 import threading
 import time
+import unicodedata
 from collections import deque
 from functools import lru_cache
 from typing import Any, Callable, Optional
@@ -67,6 +68,7 @@ HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
+BACKSPACE_GAP = 0.012  # between the reports of the Backspaces before a word is pasted again
 KEYFRAME_WAIT = 1.0  # after a decode problem, wait this long for a keyframe before restarting
 # Connection health (see LeanMirror._health_loop): a dead tunnel looks like a long stream pause, so
 # the phone is asked something small when there are signs of trouble.
@@ -185,6 +187,70 @@ class TypedText:
         char, t = self._last
         self._last = ("", 0.0)
         return "" if char and text == char and now - t <= self.WINDOW else text
+
+
+def one_grapheme_each(text: str) -> bool:
+    """Every character is a whole letter on the phone (one Backspace deletes it): no combining
+    marks, variation selectors (❤️), joiners, skin tones, flags, keycaps, tags or control characters."""
+    for c in text:
+        o = ord(c)
+        if (o < 0x20 or unicodedata.combining(c) or 0xFE00 <= o <= 0xFE0F or o in (0x200D, 0x20E3)
+                or 0x1F3FB <= o <= 0x1F3FF or 0x1F1E6 <= o <= 0x1F1FF or 0xE0000 <= o <= 0xE007F):
+            return False
+    return True
+
+
+class TypedWord:
+    """What PhonyScreen typed since the last space, so a paste never lands right after a letter.
+
+    Non-ASCII text is pasted (``_type_text``), and iOS's smart insert puts a space in front of a
+    paste that follows a letter: k, i, ş, i came out as "ki şi" (2026-12-08). So a paste in the
+    middle of a word deletes the part of the word we typed and pastes it again with the new text:
+    then a space (or whatever was there before we started typing) comes before the paste.
+
+    Only text we typed is ever deleted, and only while we know the cursor stayed behind it: a
+    touch, a button, an arrow or any other key, a Cmd/Ctrl/Alt combo, the window losing focus or
+    a pause of ``EXPIRE`` s forgets the word (the next paste is a plain one, as before).
+    Known limit: a first letter iOS capitalized on its own (start of a sentence) comes back as typed."""
+
+    EXPIRE = 10.0  # s without typing: the user may have touched the phone itself
+    MAX = 40  # characters: longer runs aren't words, paste plainly
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.t = 0.0
+
+    def forget(self) -> None:
+        self.text = ""
+
+    def _fresh(self, now: float) -> None:
+        if now - self.t > self.EXPIRE:
+            self.text = ""
+        self.t = now
+
+    def key(self, keysym: int, now: float) -> None:
+        """A key press sent to the phone (the character's keysym, as the window sends it)."""
+        self._fresh(now)
+        if keysym in (0xFFE1, 0xFFE2):  # Shift doesn't move the cursor
+            return
+        if 0x21 <= keysym <= 0x7E:
+            self.text += chr(keysym)
+        elif keysym == 0xFF08:  # Backspace: our last character is gone ("" = nothing of ours left)
+            self.text = self.text[:-1]
+        else:  # space, Enter, Tab (a boundary), or arrows, Delete, Esc ... (the cursor may have moved)
+            self.text = ""
+
+    def paste(self, text: str, now: float) -> tuple[int, str]:
+        """How to type ``text``: (Backspaces first, what to paste). Remembers the result."""
+        self._fresh(now)
+        before = self.text
+        if before and text and len(before) + len(text) <= self.MAX and one_grapheme_each(before + text):
+            erase, out = len(before), before + text
+        else:
+            erase, out = 0, text
+        tail = out.split()[-1] if out.split() else ""
+        self.text = "" if not out or out[-1].isspace() else tail
+        return erase, out
 
 
 def text_input_events(text: str) -> list[tuple[Any, ...]]:
@@ -456,6 +522,7 @@ class LeanMirror(vs.VncStreamServer):
         self._clip_seq = 0
         # Typing what the virtual keyboard can't (ç, ş, ğ, @ via AltGr, ...) goes through the phone's clipboard:
         self._typed_texts: set[str] = set()  # texts put there to type them: never a copy on the phone
+        self._typed_word = TypedWord()  # a paste mid-word pastes the whole word (iOS's smart insert)
         # The phone clipboard's real text as far as we know (from Windows, a phone copy, or at start);
         # put back after typing. Not read back before typing: a read right after one of our writes
         # can return stale contents.
@@ -531,6 +598,8 @@ class LeanMirror(vs.VncStreamServer):
         if event[0] == "touch":  # straight to the pump: not queued behind slow events (typing, buttons)
             if self.pump is not None:
                 loop.call_soon_threadsafe(self.pump.feed, *event[1:])
+            if event[2] == "down":  # may move the cursor: in order with the typing queued before it
+                loop.call_soon_threadsafe(self._push_input, ("cursor_moved",))
             return
         loop.call_soon_threadsafe(self._push_input, event)
 
@@ -553,11 +622,21 @@ class LeanMirror(vs.VncStreamServer):
             try:
                 if ev[0] == "key":
                     await self._handle_key(self.client, ev[1], ev[2])
+                    if ev[1]:
+                        c = self.client
+                        if c.mod_cmd or c.mod_ctrl or c.mod_alt:  # Cmd+V, Cmd+A ...: not typing
+                            self._typed_word.forget()
+                        else:
+                            self._typed_word.key(ev[2], time.perf_counter())
+                elif ev[0] == "cursor_moved":  # a touch, the window lost focus ...
+                    self._typed_word.forget()
                 elif ev[0] == "phone_mute_sync":
                     await self._sync_phone_mute()
                 elif ev[0] == "swipe_up":
+                    self._typed_word.forget()
                     await self._swipe_up_from_bottom(ev[1])
                 elif ev[0] == "app_switcher":
+                    self._typed_word.forget()
                     if len(ev) > 1 and ev[1]:
                         await asyncio.sleep(ev[1])  # after the touch that asked for it has lifted
                     await self._open_app_switcher()
@@ -565,7 +644,8 @@ class LeanMirror(vs.VncStreamServer):
                     text = ev[1]
                     while buf and buf[0][0] == "type_text":  # typed during the last paste: one paste
                         text += buf.popleft()[1]
-                    await self._type_text(text)
+                    erase, text = self._typed_word.paste(text, time.perf_counter())
+                    await self._type_text(text, erase)
                 elif ev[0] == "clip_to_phone":
                     if self._clipboard_monitor is not None:
                         await self._clipboard_monitor.set_text(ev[1])
@@ -578,6 +658,7 @@ class LeanMirror(vs.VncStreamServer):
                         self._clip_known = None  # typing ç/ş can't put a picture back
                         await self._clipboard_set_done()
                 elif ev[0] == "button":
+                    self._typed_word.forget()
                     page, code = ev[1]
                     if len(ev) > 2 and ev[2]:
                         await asyncio.sleep(ev[2])  # after the touch that asked for it has lifted
@@ -868,10 +949,11 @@ class LeanMirror(vs.VncStreamServer):
             self._clip_change = change
             self._on_device_clipboard(content)
 
-    async def _type_text(self, text: str) -> None:
+    async def _type_text(self, text: str, erase: int = 0) -> None:
         """Type text the virtual keyboard can't (it sends US key positions, so no ç, ş, ğ, ı, emoji,
         and AltGr symbols depend on the phone's layout): put it on the phone's clipboard and press
-        Cmd+V. The clipboard's real text comes back once typing pauses (RESTORE_AFTER)."""
+        Cmd+V, after ``erase`` Backspaces (the start of the word, pasted again: see TypedWord). The
+        clipboard's real text comes back once typing pauses (RESTORE_AFTER)."""
         if self._clip_restore_task is not None and not self._clip_restore_task.done():
             self._clip_restore_task.cancel()  # still typing: restore after the last paste
         try:
@@ -882,11 +964,16 @@ class LeanMirror(vs.VncStreamServer):
             await self._ensure_keyboard()
             assert self._uhs is not None and self._kb_service_id is not None
             held = set(self.client.pressed_keys)  # e.g. Shift for Ç: Cmd+Shift+V would be another command
+            for _ in range(erase):  # explicit reports too: Shift+Backspace isn't promised to be Backspace
+                for keys in ({hs.KEY_BACKSPACE}, set()):
+                    await self._uhs.send_keyboard(self._kb_service_id, keys)
+                    await asyncio.sleep(BACKSPACE_GAP)
             for keys in ({hs.KEY_LEFT_GUI}, {hs.KEY_LEFT_GUI, hs.KEY_V}, {hs.KEY_LEFT_GUI}):
                 await self._uhs.send_keyboard(self._kb_service_id, keys)
                 await asyncio.sleep(0.03)
             await self._uhs.send_keyboard(self._kb_service_id, held)
-            logger.info("typed %d character(s) through the phone clipboard", len(text))
+            logger.info("typed %d character(s) through the phone clipboard%s", len(text),
+                        f" (the word again, after {erase} Backspace(s))" if erase else "")
         finally:
             self._clip_restore_task = asyncio.create_task(self._restore_phone_clipboard())
 
@@ -2783,6 +2870,8 @@ def main(
                 dpi_checked = 0.0
                 size_fix = True  # checked against the window's real size below
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
+                if mirror is not None:
+                    mirror.post_input("cursor_moved")  # the user may type on the phone itself now
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):

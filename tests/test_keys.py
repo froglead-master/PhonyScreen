@@ -1,5 +1,6 @@
 """Keys in the real window loop (SDL dummy driver, fake phone): Esc never quits PhonyScreen."""
 
+import asyncio
 import os
 import threading
 import time
@@ -146,3 +147,137 @@ def test_textinput_reaches_the_phone_once(monkeypatch, tmp_path):
     I = viewer.text_input_events  # noqa: E741
     assert seen["posted"] == ([("type_text", "ı")] + [("key", True, ord("I")), ("key", False, ord("I"))]
                               + I("i") + I("I") + I("ı") + I("İ") + I("ç"))
+
+
+# -- iOS's smart insert puts a space before a paste that follows a letter (2026-12-08) ----------------
+def typed(word, steps, t=0.0):
+    """Feed keys (str of ASCII) and pastes (("paste", text)); return the (erase, paste) plans."""
+    plans = []
+    for s in steps:
+        t += 0.1
+        if isinstance(s, tuple):
+            plans.append(word.paste(s[1], t))
+        else:
+            for c in s:
+                word.key(ord(c) if len(c) == 1 else c, t)
+    return plans
+
+
+def test_midword_paste_pastes_the_word_again():
+    w = viewer.TypedWord()
+    # k i ş i -> "kiş" pasted after 2 Backspaces, then i as a key: "kişi"
+    assert typed(w, ["ki", ("paste", "ş"), "i"]) == [(2, "kiş")]
+    assert w.text == "kişi"
+    # görüşürüz: every paste after the first letter brings the word so far with it
+    w = viewer.TypedWord()
+    assert typed(w, ["g", ("paste", "ö"), "r", ("paste", "ü"), ("paste", "ş"), ("paste", "ü"), "r",
+                     ("paste", "ü"), "z"]) == [(1, "gö"), (3, "görü"), (4, "görüş"), (5, "görüşü"), (7, "görüşürü")]
+
+
+def test_paste_at_a_word_start_is_plain():
+    w = viewer.TypedWord()
+    assert typed(w, [("paste", "ş"), "u"]) == [(0, "ş")]  # nothing of ours before it
+    assert w.text == "şu"
+    w.key(0x20, 1.0)  # space: a new word
+    assert w.paste("ç", 1.1) == (0, "ç")
+    w.key(0xFF0D, 1.2)  # Enter
+    assert w.paste("ğ", 1.3) == (0, "ğ")
+    assert w.paste("x yz", 1.4) == (1, "ğx yz") and w.text == "yz"
+    assert w.paste("ü ", 1.5) == (2, "yzü ") and w.text == ""
+
+
+def test_typed_word_forgets_when_the_cursor_may_have_moved():
+    w = viewer.TypedWord()
+    for k in (0xFF51, 0xFF53, 0xFF52, 0xFFFF, 0xFF1B, 0xFF09):  # arrows, Delete, Esc, Tab
+        w.key(ord("a"), 1.0)
+        w.key(k, 1.0)
+        assert w.paste("ş", 1.0) == (0, "ş")
+        w.forget()
+    w.key(ord("a"), 1.0)
+    w.forget()  # a touch, a button, focus lost
+    assert w.paste("ş", 1.0) == (0, "ş")
+    w.forget()
+    w.key(ord("a"), 1.0)
+    assert w.paste("ş", 1.0 + viewer.TypedWord.EXPIRE + 1) == (0, "ş")  # the user may have used the phone
+    w.forget()
+    w.key(ord("a"), 1.0)
+    w.key(0xFFE1, 1.0)  # Shift for İ doesn't move the cursor
+    assert w.paste("İ", 1.0) == (1, "aİ")
+
+
+def test_typed_word_backspace():
+    w = viewer.TypedWord()
+    typed(w, ["kix"])
+    w.key(0xFF08, 1.0)
+    assert w.paste("ş", 1.0) == (2, "kiş")
+    w.forget()
+    typed(w, ["k"])
+    w.key(0xFF08, 1.0)
+    w.key(0xFF08, 1.0)  # past what we typed: nothing of ours is ever deleted
+    assert w.paste("ş", 1.0) == (0, "ş")
+
+
+def test_typed_word_leaves_complex_characters_alone():
+    assert viewer.one_grapheme_each("kişi😊İçğ@")
+    for s in ("❤️", "é", "👍🏽", "🇹🇷", "👨‍👩‍👧", "1️⃣", "a\tb"):
+        assert not viewer.one_grapheme_each(s), s
+    w = viewer.TypedWord()
+    w.key(ord("a"), 1.0)
+    assert w.paste("❤️", 1.0) == (0, "❤️")  # how many Backspaces is ❤️? Not guessed
+    assert w.paste("ş", 1.0) == (0, "ş")
+    w = viewer.TypedWord()
+    for c in "a" * viewer.TypedWord.MAX:
+        w.key(ord(c), 1.0)
+    assert w.paste("ş", 1.0) == (0, "ş")  # not a word
+
+
+def test_worker_erases_and_pastes_the_word(monkeypatch):
+    """Through LeanMirror's input worker: keys, a touch, Cmd+V and pastes with the real TypedWord."""
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    sent = []
+
+    class Client:
+        mod_cmd = mod_ctrl = mod_alt = False
+        pressed_keys = set()
+
+    async def handle_key(client, down, keysym):
+        if keysym == viewer.CMD_KEYSYM:
+            client.mod_cmd = down
+        sent.append(("key", down, keysym))
+
+    async def type_text(text, erase=0):
+        sent.append(("paste", erase, text))
+
+    m.client = Client()
+    m._handle_key = handle_key
+    m._type_text = type_text
+    m._typed_word = viewer.TypedWord()
+    m.input_buf = viewer.deque()
+    m._loop = None
+
+    def keys(s):
+        for c in s:
+            m.input_buf.extend([("key", True, ord(c)), ("key", False, ord(c))])
+
+    async def main():
+        m.input_evt = asyncio.Event()
+        keys("ki")
+        m.input_buf.append(("type_text", "ş"))
+        keys("i")
+        m.input_buf.append(("key", True, 0x20))
+        keys("t")
+        m.input_buf.append(("cursor_moved",))  # a touch down
+        m.input_buf.append(("type_text", "ğ"))
+        keys("a")
+        for e in (("key", True, viewer.CMD_KEYSYM), ("key", True, ord("v")), ("key", False, ord("v")),
+                  ("key", False, viewer.CMD_KEYSYM)):
+            m.input_buf.append(e)
+        m.input_buf.append(("type_text", "ç"))
+        task = asyncio.create_task(m._input_worker())
+        while m.input_buf:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
+        task.cancel()
+
+    asyncio.run(main())
+    assert [e for e in sent if e[0] == "paste"] == [("paste", 2, "kiş"), ("paste", 0, "ğ"), ("paste", 0, "ç")]
