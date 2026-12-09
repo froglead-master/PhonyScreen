@@ -98,9 +98,11 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   ("Keep on top" never worked before), [#42](https://github.com/froglead-master/PhonyScreen/pull/42),
   [#43](https://github.com/froglead-master/PhonyScreen/pull/43), [#44](https://github.com/froglead-master/PhonyScreen/pull/44).
   Confirmed by the owner on their desktop.
-- [ ] Tray icon (show/hide, quit), start with Windows, a global show/hide hotkey
-  (`RegisterHotKey`). Note: the kernel tunnel needs admin, so "start with Windows" likely needs a
-  scheduled task with highest privileges rather than a plain Startup shortcut.
+- [x] Tray icon (Show / Hide, Mini mode, Quit), a global show / hide hotkey (Win + Shift + I), the close
+  button hides to the tray (setting), and Settings > Window > Start when you log in (a scheduled task with
+  highest privileges, only for an install under Program Files; off by default). 2026-12-09, PRs
+  [#46](https://github.com/froglead-master/PhonyScreen/pull/46), [#47](https://github.com/froglead-master/PhonyScreen/pull/47).
+  Start at login is not yet tried on a real install.
 - [ ] Keyboard shortcuts: Spotlight (Cmd+Space), Siri, lock, volume up/down, phone screenshot,
   and the PC's media keys (play/pause, next, previous) forwarded to the phone (Consumer page
   buttons through the same path as Home and Mute).

@@ -104,6 +104,29 @@ MODIFIER_KEYSYMS = {
     pygame.K_LSHIFT: 0xFFE1, pygame.K_RSHIFT: 0xFFE2,
 }
 CMD_KEYSYM = 0xFFEB  # Super_L -> the iPhone's Command key
+SHIFT_KEYSYM = 0xFFE1
+# Keys for the phone itself (v0.2). Buttons are Consumer-page usages through the same path as Home.
+BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
+SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
+_SDLK = 1 << 30  # SDL keycodes of keys without a character: scancode | this (pygame names none of the media keys)
+K_MEDIA_NEXT, K_MEDIA_PREV, K_MEDIA_PLAY = _SDLK | 258, _SDLK | 259, _SDLK | 261
+
+
+def _chord(*keysyms: int) -> list[tuple[Any, ...]]:
+    """Keys pressed in order and let go in reverse, as input events."""
+    return [("key", True, k) for k in keysyms] + [("key", False, k) for k in reversed(keysyms)]
+
+
+PHONE_SHORTCUTS: dict[int, tuple[str, list[tuple[Any, ...]]]] = {
+    pygame.K_F8: ("Spotlight", _chord(CMD_KEYSYM, 0x20)),  # Cmd+Space, as on a hardware keyboard
+    pygame.K_F9: ("Siri", [("button", vs._BTN_SIRI, 0, SIRI_HOLD)]),
+    pygame.K_F10: ("iPhone screenshot", _chord(CMD_KEYSYM, SHIFT_KEYSYM, ord("3"))),  # Cmd+Shift+3
+    pygame.K_F11: ("volume down", [("button", vs._BTN_VOL_DOWN)]),
+    pygame.K_F12: ("volume up", [("button", vs._BTN_VOL_UP)]),
+    K_MEDIA_PLAY: ("play / pause", [("button", BTN_PLAY_PAUSE)]),
+    K_MEDIA_NEXT: ("next track", [("button", BTN_NEXT_TRACK)]),
+    K_MEDIA_PREV: ("previous track", [("button", BTN_PREV_TRACK)]),
+}
 MODIFIER_KEYS = {pygame.K_LCTRL, pygame.K_RCTRL, pygame.K_LALT, pygame.K_RALT, pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_MODE}
 
 
@@ -712,8 +735,10 @@ class LeanMirror(vs.VncStreamServer):
                     if len(ev) > 2 and ev[2]:
                         await asyncio.sleep(ev[2])  # after the touch that asked for it has lifted
                     await self._send_hid_button(page, code, down=True)
-                    await asyncio.sleep(0.05)
-                    await self._send_hid_button(page, code, down=False)
+                    try:
+                        await asyncio.sleep(ev[3] if len(ev) > 3 else 0.05)
+                    finally:  # never leave a button held down, even when cancelled
+                        await self._send_hid_button(page, code, down=False)
             except Exception as e:
                 if is_link_error(e):
                     self.note_link_error(f"input {ev[0]}", e)
@@ -3468,6 +3493,11 @@ def main(
                 elif ev.key == pygame.K_F7:
                     set_mini(not mini)
                     redraw = True
+                elif ev.key in PHONE_SHORTCUTS and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT):
+                    what, events = PHONE_SHORTCUTS[ev.key]
+                    logger.info("key %s -> %s", pygame.key.name(ev.key) or hex(ev.key), what)
+                    for e in events:
+                        mirror.post_input(*e)
                 else:
                     if ev.key in MODIFIER_KEYSYMS:
                         keysym = MODIFIER_KEYSYMS[ev.key]

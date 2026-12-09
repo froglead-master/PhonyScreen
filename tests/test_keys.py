@@ -372,3 +372,64 @@ def test_keyboard_detached_after_idle_and_on_focus_loss(monkeypatch):
         worker.cancel()
 
     asyncio.run(main())
+
+
+# -- keys for the phone itself (v0.2): Spotlight, Siri, its own screenshot, volume, media keys ---------
+def test_phone_shortcut_keys(monkeypatch, tmp_path):
+    seen = {}
+    C, S = viewer.CMD_KEYSYM, viewer.SHIFT_KEYSYM
+    keys = (pygame.K_F8, pygame.K_F9, pygame.K_F10, pygame.K_F11, pygame.K_F12,
+            viewer.K_MEDIA_PLAY, viewer.K_MEDIA_NEXT, viewer.K_MEDIA_PREV)
+
+    def script(mirror):
+        for k in keys:
+            key(k)
+        time.sleep(0.4)
+        seen["posted"] = [e for _, e in mirror.posted if e[0] in ("key", "button")]
+
+    run_window(monkeypatch, tmp_path, script)
+    assert seen["posted"] == [
+        ("key", True, C), ("key", True, 0x20), ("key", False, 0x20), ("key", False, C),  # Cmd+Space
+        ("button", (0x0C, 0xCF), 0, viewer.SIRI_HOLD),
+        ("key", True, C), ("key", True, S), ("key", True, ord("3")),  # Cmd+Shift+3
+        ("key", False, ord("3")), ("key", False, S), ("key", False, C),
+        ("button", (0x0C, 0xEA)), ("button", (0x0C, 0xE9)),
+        ("button", (0x0C, 0xCD)), ("button", (0x0C, 0xB5)), ("button", (0x0C, 0xB6)),
+    ]
+
+
+def test_media_keycodes_are_sdls():
+    pygame.init()
+    for name, k in (("audionext", viewer.K_MEDIA_NEXT), ("audioprev", viewer.K_MEDIA_PREV),
+                    ("audioplay", viewer.K_MEDIA_PLAY)):
+        assert pygame.key.key_code(name) == k
+
+
+def test_button_hold_and_release_when_cancelled():
+    """Siri's button is held SIRI_HOLD; a button is let go even if the worker is cancelled mid-hold."""
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    sent = []
+
+    async def send(page, code, *, down):
+        sent.append((code, down, time.perf_counter()))
+
+    m._send_hid_button = send
+    m._typed_word = viewer.TypedWord()
+    m.input_buf = viewer.deque()
+    m.client = None
+
+    async def main():
+        m.input_evt = asyncio.Event()
+        m.input_buf.append(("button", (0x0C, 0xCF), 0, 0.2))
+        m.input_buf.append(("button", (0x0C, 0x40)))
+        m.input_buf.append(("button", (0x0C, 0xCF), 0, 5.0))
+        task = asyncio.create_task(m._input_worker())
+        await asyncio.sleep(0.5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert [(c, d) for c, d, _ in sent] == [(0xCF, True), (0xCF, False), (0x40, True), (0x40, False),
+                                            (0xCF, True), (0xCF, False)]
+    assert 0.18 < sent[1][2] - sent[0][2] < 0.4 and sent[3][2] - sent[2][2] < 0.15
