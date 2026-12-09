@@ -114,7 +114,10 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   doesn't take a pasted PDF. Tested on the phone with PDF, Word, ZIP, JPEG, text, an unknown type and
   two files at once (docs/FEATURES.md). A drop from Explorer onto the window running as admin is
   still to be tried by the owner.
-- [ ] Light theme, or follow Windows' light and dark mode (v0.1.0 is dark only, owner 2026-12-02).
+- [x] Light theme and following Windows' light and dark mode (owner 2026-12-09: both). Settings > Window >
+  Theme: Like Windows (the default), Dark, Light. The pill bar, its menu, the settings panel and the setup
+  window follow it; the phone's frame and what is drawn over the phone's picture stay dark. Checked as
+  drawings of both themes; the owner's look at the real window is still to come.
 
 ## 4. v0.3: phone content on Windows 💤
 
