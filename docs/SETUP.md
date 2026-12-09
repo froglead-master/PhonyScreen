@@ -9,6 +9,13 @@ Before you start: Windows 10 or 11, an iPhone on **iOS 27 or later**, a USB cabl
 connection, and an internet connection (for the developer disk image). Nothing is installed on the
 iPhone.
 
+**Where to put PhonyScreen:** unzip the download and move the `PhonyScreen` folder into
+`C:\Program Files` before the first start (Windows asks for permission). PhonyScreen runs with
+administrator rights, and only administrators can change files there, so no other program can swap
+it. Settings › Window › **Start when you log in** only works from there. Setup makes the Start menu
+and desktop shortcuts for the place PhonyScreen is in, so move it first. It also runs from any other
+folder.
+
 If Windows SmartScreen says "Windows protected your PC" when you start PhonyScreen, click
 **More info → Run anyway**: PhonyScreen isn't code-signed. The source code is in this repository.
 
