@@ -101,6 +101,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "close_to_tray", "Close button hides it in the tray",
                 "It stays connected next to the clock; Win + Shift + I shows it. Quit from the tray icon's menu "
                 "or with Alt+F4."),
+            Row("toggle", "tray_pause", "Pause while hidden in the tray",
+                "No picture or sound comes from the iPhone while PhonyScreen is hidden, so its camera and "
+                "speaker work as usual. It stays connected and is back in a moment."),
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
     if page == "About":

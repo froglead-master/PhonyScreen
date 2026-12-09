@@ -534,6 +534,8 @@ class LeanMirror(vs.VncStreamServer):
 
     restart_t = 0.0  # when the stream was last restarted (any reason)
     camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
+    tray_paused = False  # hidden in the tray with "Pause while hidden" on: streams stopped until it is shown
+    _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
 
     def __init__(self, rsd: Any, target_height: int) -> None:
         phoneclip.install()  # Gmail/browser copies often carry only HTML inline: read their text from it
@@ -662,7 +664,7 @@ class LeanMirror(vs.VncStreamServer):
     def post_input(self, *event: Any) -> None:
         if lab.REC is not None:
             lab.on_post(event)
-        if self.camera_paused and event[0] in ("touch", "key", "type_text", "swipe_up"):
+        if self.streams_paused and event[0] in ("touch", "key", "type_text", "swipe_up"):
             return  # no stream: the phone takes no touches or keys (and the window says why)
         loop = self._loop
         if loop is None or self.input_evt is None:
@@ -1357,19 +1359,55 @@ class LeanMirror(vs.VncStreamServer):
                         await self._resume_after_camera(f"the camera couldn't be checked for {CAMERA_BLIND:.0f} s")
                 await asyncio.sleep(3.0)
 
+    @property
+    def streams_paused(self) -> bool:
+        """No video or sound from the phone on purpose: its camera is on, or PhonyScreen is hidden in
+        the tray. The connection stays (tunnel, buttons, clipboard, battery)."""
+        return self.camera_paused or self.tray_paused
+
     async def _pause_for_camera(self) -> None:
         logger.info("the phone's camera is on: mirror paused (any stream from the phone blanks its camera)")
         self.camera_paused = True
         self.status = ""
-        await settle(self._stop_lean_audio(), 3.0)
-        await settle(self._stop_video(), 5.0)
-        self._push_input(("phone_mute_sync",))  # no sound here now: the phone gets its speaker back
+        await self._apply_pause("the phone's camera is on")
 
     async def _resume_after_camera(self, why: str) -> None:
         if not self.camera_paused:
             return
-        logger.info("mirror resumed: %s", why)
         self.camera_paused = False
+        await self._apply_pause(why)
+
+    def set_tray_paused(self, on: bool) -> None:
+        """Hidden in the tray / shown again (thread-safe): stop the streams, keep the connection."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._set_tray_paused(on)))
+
+    async def _set_tray_paused(self, on: bool) -> None:
+        if on == self.tray_paused:
+            return
+        self.tray_paused = on
+        await self._apply_pause("hidden in the tray" if on else "shown again")
+
+    async def _apply_pause(self, why: str) -> None:
+        """Stop or start the streams to match ``streams_paused``. One at a time: a quick hide and show,
+        or the camera closing while hidden, must not start and stop them at once."""
+        lock = self.__dict__.setdefault("_pause_lock", asyncio.Lock())
+        async with lock:
+            want = self.streams_paused
+            if want == self._streams_stopped:
+                return
+            self._streams_stopped = want
+            if want:
+                logger.info("mirror paused: %s", why)
+                await settle(self._stop_lean_audio(), 3.0)
+                await settle(self._stop_video(), 5.0)
+                self._push_input(("phone_mute_sync",))  # no sound here now: the phone gets its speaker back
+            else:
+                logger.info("mirror resumed: %s", why)
+                await self._start_streams()
+
+    async def _start_streams(self) -> None:
         now = time.perf_counter()
         self.restart_t = self.last_feed_t = self.feed_since = self.last_frame_t = now  # the watchdog waits as after a restart
         try:
@@ -1430,8 +1468,8 @@ class LeanMirror(vs.VncStreamServer):
 
     # -- stream watchdog -----------------------------------------------------
     async def _restart_stream(self, why: str) -> None:
-        if self.camera_paused:
-            return  # a stream would take the phone's camera away again
+        if self.streams_paused:
+            return  # a stream would take the phone's camera away again / paused in the tray
         logger.info("restarting stream: %s", why)
         self.restart_t = time.perf_counter()
         try:
@@ -1448,7 +1486,7 @@ class LeanMirror(vs.VncStreamServer):
         backoff = RESTART_BACKOFF
         while True:
             await asyncio.sleep(0.1)
-            if self.camera_paused:
+            if self.streams_paused:
                 continue
             now = time.perf_counter()
             # 1) Broken references and the phone ignored our keyframe request.
@@ -1796,6 +1834,7 @@ DEFAULT_SETTINGS = {
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
+    "tray_pause": True,  # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09)
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
@@ -2873,7 +2912,7 @@ def main(
         nonlocal stream_stopped, screen_off
         if m is None or "error" in box:
             return False
-        if m.camera_paused:  # no video on purpose: the camera view explains it
+        if m.camera_paused or getattr(m, "tray_paused", False):  # no video on purpose
             stream_stopped = screen_off = False
             return False
         quiet = time.perf_counter() - m.last_feed_t
@@ -3212,6 +3251,19 @@ def main(
 
                 threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
 
+        def apply_tray_pause() -> None:
+            """Hidden in the tray with the setting on: the phone sends no picture or sound (its camera and
+            speaker are its own again), the connection stays. Not while recording. Also called every
+            turn of the loop: a connection made while hidden pauses too."""
+            m = mirror
+            if m is None or not hasattr(m, "set_tray_paused"):
+                return
+            want = bool(window_hidden and settings["tray_pause"] and m.recorder is None)
+            if want != m.tray_paused:
+                m.set_tray_paused(want)
+
+        apply_tray_pause()
+
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
             nonlocal window_hidden, menu_on
@@ -3220,6 +3272,7 @@ def main(
             winwindow.hide_window(hwnd)
             window_hidden = True
             logger.info("hidden in the tray")
+            apply_tray_pause()
             if tray is not None and not load_config().get("tray_hint_shown"):
                 tray.notify("PhonyScreen is still running",
                             f"It's in the tray, next to the clock. {traymod.HOTKEY_TEXT} shows it again. "
@@ -3231,6 +3284,7 @@ def main(
             nonlocal window_hidden
             winwindow.show_window(hwnd)
             window_hidden = False
+            apply_tray_pause()
 
         def set_mini(on: bool) -> None:
             """Mini mode on / off: a small phone, always on top, slim pill; each mode keeps its own position."""

@@ -15,12 +15,12 @@ from tests.test_lab_smoke import H, W, FakeMirror  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
-def run_window(monkeypatch, tmp_path, script, saved=None):
+def run_window(monkeypatch, tmp_path, script, saved=None, cfg=None):
     """The real window loop with a fake phone; ``script(mirror)`` runs on a thread, then it quits.
-    ``saved`` (a list) collects what the window writes to config.json."""
+    ``saved`` (a list) collects what the window writes to config.json; ``cfg`` is what it reads."""
     mirror = FakeMirror()
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
-    monkeypatch.setattr(config, "load_config", lambda: {})
+    monkeypatch.setattr(config, "load_config", lambda: dict(cfg or {}))
     monkeypatch.setattr(config, "update_config", lambda **kw: saved.append(kw) if saved is not None else None)
     monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
 
@@ -31,6 +31,7 @@ def run_window(monkeypatch, tmp_path, script, saved=None):
 
     monkeypatch.setattr(viewer, "run_backend", fake_backend)
     errors = []
+    ended = threading.Event()  # the window loop is over
 
     def runner():
         try:
@@ -43,11 +44,16 @@ def run_window(monkeypatch, tmp_path, script, saved=None):
         except Exception as e:  # pragma: no cover
             errors.append(e)
         finally:
-            wait_until(post_quit, what="pygame to take the QUIT")
+            # not once the window ended by itself (the close button, the tray's Quit): the QUIT would
+            # wait for the next test's window and close that one (2026-12-09)
+            wait_until(lambda: ended.is_set() or post_quit(), what="pygame to take the QUIT")
 
     threading.Thread(target=runner, daemon=True).start()
-    with deadline():
-        assert viewer.main([]) == 0
+    try:
+        with deadline():
+            assert viewer.main([]) == 0
+    finally:
+        ended.set()
     assert not errors
     return mirror
 
