@@ -1698,6 +1698,7 @@ DEFAULT_SETTINGS = {
     # sharp<k> / fit, or "" for the free size (sizing.py)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
+    "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2469,7 +2470,7 @@ def main(
 
     def mini_size() -> int:
         wa = winwindow.work_area(hwnd, screen_wh)
-        return sizing.mini_height(wa[3] - wa[1], room()[0], ui)
+        return sizing.mini_height(wa[3] - wa[1], room()[0], ui, float(settings.get("mini_size", sizing.MINI_SHARE)))
 
     def wanted_height() -> int:
         """The phone height for the current mode: mini mode's, or the size setting's."""

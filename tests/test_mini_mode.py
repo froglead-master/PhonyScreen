@@ -29,6 +29,16 @@ def test_mini_height():
     assert sizing.mini_height(700, 650, 1.0) == 300  # small screens: the floor
     assert sizing.mini_height(600, 650, 1.0) == 300
     assert sizing.mini_height(700, 280, 1.0) == 280  # never more than fits
+    assert sizing.mini_height(1488, 1400, 1.5, 0.5) == 744  # the setting
+    assert sizing.mini_height(1488, 1400, 1.5, 0.9) == 893  # clamped to MINI_SHARES (60 %)
+
+
+def test_mini_size_setting_in_window_page():
+    from phonyscreen import panel
+
+    row = next(r for r in panel.page_rows("Window", {}) if r.key == "mini_size")
+    assert (row.kind, row.lo, row.hi, row.step) == ("slider", 0.25, 0.60, 0.05)
+    assert viewer.load_settings({})["mini_size"] == sizing.MINI_SHARE
 
 
 def test_f7_toggles_mini_mode(monkeypatch, tmp_path):

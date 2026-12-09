@@ -25,13 +25,15 @@ MIN_H = 360
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
 
-MINI_SHARE = 0.40  # mini mode: the phone is 40 % of the monitor's height (a third felt small to the owner)
+MINI_SHARE = 0.40  # mini mode: the phone is 40 % of the monitor's height by default (a third felt small to the owner)
+MINI_SHARES = (0.25, 0.60)  # the range of Settings > Window > Mini mode size
 MINI_MIN = 300  # ... but at least this tall (x Windows' scaling): the slim pill's buttons must fit
 
 
-def mini_height(work_h: int, avail: int, ui: float) -> int:
-    """The phone picture's height in mini mode."""
-    return min(avail, max(round(MINI_MIN * max(1.0, ui)), round(work_h * MINI_SHARE)))
+def mini_height(work_h: int, avail: int, ui: float, share: float = MINI_SHARE) -> int:
+    """The phone picture's height in mini mode: ``share`` of the monitor's work area (the setting)."""
+    share = min(MINI_SHARES[1], max(MINI_SHARES[0], share))
+    return min(avail, max(round(MINI_MIN * max(1.0, ui)), round(work_h * share)))
 
 
 def min_height(ui: float) -> int:
