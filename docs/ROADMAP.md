@@ -85,8 +85,7 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   up and never used).
 - [ ] A first real update v0.1.0 → v0.1.1 from GitHub, as admin, ideally installed under Program
   Files (so far only local builds and a fake GitHub; docs/RELEASING.md).
-- [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
-  preview deployment only, **not live until the owner has reviewed it**.
+- The froglead.com download page moved to milestone 7 (owner, 2026-12-09).
 
 ## 3. v0.2: everyday tools 💤
 
@@ -168,7 +167,14 @@ sees and controls is on Windows.
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 7. Later, separate project: iOS companion app 💤
+## 7. froglead.com download page 💤
+
+Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
+
+- [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
+  preview deployment only, **not live until the owner has reviewed it**.
+
+## 8. Later, separate project: iOS companion app 💤
 
 A paid iOS app, **separate program, no GPL code inside it**, talking to PhonyScreen over a
 simple documented protocol.
@@ -204,3 +210,5 @@ simple documented protocol.
 - 2026-12-09: agent mode added as milestone 6, after everything else planned: supervised use with
   no guarantees, unlocked phone only, blocked apps by default, a text-only action log. The iOS
   companion app is now milestone 7.
+- 2026-12-09: the froglead.com download page moved from v0.1.0 to milestone 7, just before the iOS
+  companion app (now milestone 8). v0.1.0's last item is the first real update to v0.1.1.
