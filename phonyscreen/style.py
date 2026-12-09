@@ -17,22 +17,79 @@ import pygame
 
 SS = 4  # supersampling factor
 
-# Palette (dark, macOS/iOS-like)
-BACKDROP = (22, 22, 24)
-PANEL = (30, 30, 33)
-PANEL_EDGE = (64, 64, 70)
-HAIRLINE = (50, 50, 55)
-CONTROL = (58, 58, 64)
-CONTROL_OFF = (74, 74, 80)
-TEXT = (245, 245, 247)
-MUTED = (152, 152, 160)
+# Palettes (macOS/iOS-like). The names below are module attributes, set by ``set_theme``: drawing code
+# reads ``style.TEXT`` and so on when it draws, never at import time (no ``color=style.TEXT`` defaults).
+# Themed: the pill bar, its menu, the settings panel and the setup window. The phone's frame and everything
+# drawn over the phone's picture (locked view, keypad, notes, connecting screen) stay dark: ON_DARK*.
+THEMES: dict[str, dict[str, tuple]] = {
+    "dark": dict(
+        BACKDROP=(22, 22, 24), PANEL=(30, 30, 33), PANEL_EDGE=(64, 64, 70), HAIRLINE=(50, 50, 55),
+        CONTROL=(58, 58, 64), CONTROL_OFF=(74, 74, 80), TEXT=(245, 245, 247), MUTED=(152, 152, 160),
+        GREEN=(48, 209, 88), WARN=(255, 159, 10), RED=(255, 69, 58),
+        PILL=(32, 32, 35), PILL_HOVER=(66, 66, 72), PILL_ACTIVE=(24, 78, 150),
+        NAV_BG=(25, 25, 28), NAV_LINE=(46, 46, 51), TEXT_SOFT=(216, 216, 222), TEXT_OFF=(100, 100, 106),
+        SCROLLBAR=(110, 110, 118), TRACK=(72, 72, 78), SEG_BG=(42, 42, 46), ROW_LINE=(44, 44, 49),
+        BUTTON=(44, 44, 48), MENU_BG=(34, 34, 38, 255), LINK=(77, 163, 255), BODY=(226, 226, 232),
+        DONE_TEXT=(200, 200, 206), NOW_ROW=(38, 50, 74), FAIL_ROW=(70, 30, 30), RING=(85, 85, 92),
+    ),
+    "light": dict(
+        BACKDROP=(243, 243, 246), PANEL=(250, 250, 252), PANEL_EDGE=(204, 204, 211), HAIRLINE=(216, 216, 222),
+        CONTROL=(228, 228, 233), CONTROL_OFF=(200, 200, 207), TEXT=(28, 28, 30), MUTED=(108, 108, 116),
+        GREEN=(40, 190, 80), WARN=(210, 120, 0), RED=(225, 45, 35),
+        PILL=(248, 248, 250), PILL_HOVER=(224, 224, 230), PILL_ACTIVE=(10, 132, 255),
+        NAV_BG=(238, 238, 242), NAV_LINE=(214, 214, 220), TEXT_SOFT=(58, 58, 64), TEXT_OFF=(172, 172, 180),
+        SCROLLBAR=(176, 176, 184), TRACK=(208, 208, 214), SEG_BG=(230, 230, 235), ROW_LINE=(228, 228, 233),
+        BUTTON=(232, 232, 237), MENU_BG=(250, 250, 252, 255), LINK=(0, 102, 221), BODY=(44, 44, 50),
+        DONE_TEXT=(92, 92, 100), NOW_ROW=(222, 234, 252), FAIL_ROW=(253, 226, 226), RING=(188, 188, 196),
+    ),
+}
+theme = "dark"
+globals().update(THEMES["dark"])
+# the same in both themes
 ACCENT = (10, 132, 255)
-GREEN = (48, 209, 88)
-WARN = (255, 159, 10)
+ACCENT_HOVER = (40, 150, 255)
+ON_ACCENT = (255, 255, 255)  # text and icons on ACCENT / PILL_ACTIVE (light) / a switch's knob
 CLOSE_HOVER = (232, 17, 35)
-PILL = (32, 32, 35)
-PILL_HOVER = (66, 66, 72)
-PILL_ACTIVE = (24, 78, 150)
+ON_DARK = (245, 245, 247)  # text and icons over the phone's picture, on notes and tooltips
+ON_DARK_MUTED = (152, 152, 160)
+ON_DARK_SOFT = (222, 222, 230)
+ON_DARK_WARN = (255, 159, 10)
+NOTE_BG = (18, 18, 20, 235)
+
+
+def set_theme(name: str) -> bool:
+    """Switch the palette ("dark" / "light"); True if it changed (callers redraw and drop cached drawings)."""
+    global theme
+    name = name if name in THEMES else "dark"
+    if name == theme:
+        return False
+    theme = name
+    globals().update(THEMES[name])
+    return True
+
+
+def active_on() -> tuple:
+    """Colour of text and icons on PILL_ACTIVE."""
+    return ON_ACCENT if theme == "light" else globals()["TEXT"]
+
+
+def windows_is_light() -> bool:
+    """Windows' app mode (Settings > Personalization > Colors): True for light. Dark if it can't be read."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+    except Exception:  # noqa: BLE001 - not Windows, or the value is missing
+        return False
+
+
+def resolve(setting: object) -> str:
+    """The theme for the setting "system" (follow Windows) / "dark" / "light"."""
+    if setting in ("dark", "light"):
+        return str(setting)
+    return "light" if windows_is_light() else "dark"
 
 _FONT_FILES = {"regular": "segoeui.ttf", "semibold": "seguisb.ttf", "bold": "segoeuib.ttf"}
 
@@ -278,7 +335,6 @@ _ICONS = {
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
 }
-RED = (255, 69, 58)
 
 
 @lru_cache(maxsize=256)
@@ -309,7 +365,7 @@ def vertical_gradient(w: int, h: int, top: tuple, bottom: tuple) -> pygame.Surfa
 
 
 @lru_cache(maxsize=64)
-def toast(s: str, size: int, color: tuple = TEXT, bg: tuple = (0, 0, 0, 175), weight: str = "regular") -> pygame.Surface:
+def toast(s: str, size: int, color: tuple = ON_DARK, bg: tuple = (0, 0, 0, 175), weight: str = "regular") -> pygame.Surface:
     """Text on a rounded translucent capsule."""
     img = text(s, size, color, weight)
     pad_x, pad_y = int(size * 0.9), int(size * 0.35)

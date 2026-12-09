@@ -246,6 +246,7 @@ class SetupWindow:
         winwindow.make_dpi_aware()  # sharp at 125 / 150 % (the launcher does it first; this is for direct use)
         pygame.init()
         style.reset()
+        style.set_theme(style.resolve(self._theme_setting()))
         screen = pygame.display.set_mode((W, H), pygame.NOFRAME)
         pygame.display.set_caption("PhonyScreen setup")
         with contextlib.suppress(Exception):
@@ -260,6 +261,7 @@ class SetupWindow:
                 if time.perf_counter() - dpi_checked >= 0.5:  # moved to a monitor with other scaling
                     dpi_checked = time.perf_counter()
                     screen = self._fit_dpi(screen)
+                    style.set_theme(style.resolve(self._theme_setting()))  # Windows switched light / dark
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
                         return False
@@ -295,6 +297,15 @@ class SetupWindow:
             self.flow.stop()
             pygame.quit()
 
+    @staticmethod
+    def _theme_setting() -> object:
+        """Settings > Window > Theme, as saved by the main window ("system" on a first run)."""
+        with contextlib.suppress(Exception):
+            from phonyscreen.config import load_config
+
+            return (load_config().get("settings") or {}).get("theme", "system")
+        return "system"
+
     def _fit_dpi(self, screen: pygame.Surface) -> pygame.Surface:
         """Size the window for its monitor's scaling (physical pixels); again when that changes."""
         ui = winwindow.ui_scale(self.hwnd)
@@ -324,8 +335,8 @@ class SetupWindow:
         self.hits = {}
         s.fill(style.PANEL)
         left = pygame.Rect(0, 0, p(LEFT_W), h)
-        s.fill((25, 25, 28), left)
-        pygame.draw.line(s, (46, 46, 51), (left.right, 0), (left.right, h))
+        s.fill(style.NAV_BG, left)
+        pygame.draw.line(s, style.NAV_LINE, (left.right, 0), (left.right, h))
         # title with the app icon
         with contextlib.suppress(Exception):
             from phonyscreen import appicon
@@ -338,19 +349,19 @@ class SetupWindow:
         for st in self.flow.steps:
             row = pygame.Rect(p(12), y, left.w - p(24), p(48))
             if st.state in ("now", "fail"):
-                s.blit(style.round_rect(row.w, row.h, p(10), (38, 50, 74) if st.state == "now" else (70, 30, 30)), row.topleft)
+                s.blit(style.round_rect(row.w, row.h, p(10), style.NOW_ROW if st.state == "now" else style.FAIL_ROW), row.topleft)
             c = (row.x + p(20), row.y + p(18))
             d = p(20)
             if st.state == "done":
                 style.blit_center(s, style.circle(d, style.GREEN), c)
-                style.blit_center(s, style.icon("check", p(14), (255, 255, 255)), c)
+                style.blit_center(s, style.icon("check", p(14), style.ON_ACCENT), c)
             elif st.state == "now":
                 style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), c)
             elif st.state == "fail":
                 style.blit_center(s, style.icon("warning", d, style.RED), c)
             else:
-                style.blit_center(s, style.round_rect(d, d, d / 2, (85, 85, 92), 1.5), c)
-            title_color = style.TEXT if st.state in ("now", "fail") else ((200, 200, 206) if st.state == "done" else style.MUTED)
+                style.blit_center(s, style.round_rect(d, d, d / 2, style.RING, 1.5), c)
+            title_color = style.TEXT if st.state in ("now", "fail") else (style.DONE_TEXT if st.state == "done" else style.MUTED)
             s.blit(style.text(st.title, fs, title_color), (row.x + p(40), row.y + p(7)))
             if st.detail:
                 s.blit(style.text(st.detail, small, style.MUTED), (row.x + p(40), row.y + p(26)))
@@ -360,7 +371,8 @@ class SetupWindow:
             r = pygame.Rect(w - p(14) - (i + 1) * p(34), p(14), p(32), p(32))
             if self.hover == name:
                 s.blit(style.round_rect(r.w, r.h, p(9), style.CLOSE_HOVER if name == "close" else style.PILL_HOVER), r.topleft)
-            style.blit_center(s, style.icon(name, p(16), style.TEXT), r.center)
+            on = style.ON_ACCENT if self.hover == name == "close" else style.TEXT
+            style.blit_center(s, style.icon(name, p(16), on), r.center)
             self.hits[name] = r
         # the current step
         x0, cw = left.right + p(32), w - left.right - p(64)
@@ -389,19 +401,19 @@ class SetupWindow:
             self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw)
         # footer: status, guide, buttons
         fy = h - p(74)
-        pygame.draw.line(s, (46, 46, 51), (x0, fy - p(14)), (w - p(32), fy - p(14)))
+        pygame.draw.line(s, style.NAV_LINE, (x0, fy - p(14)), (w - p(32), fy - p(14)))
         bx = w - p(32)
         bx = self._button(s, "again", "Check again", bx, fy, primary=True, right=True)
         if cur.action and not self.flow.error:
             bx = self._button(s, cur.action[0], cur.action[1], bx - p(10), fy, right=True)
-        guide = style.text("Stuck? Open the guide", fs, (77, 163, 255))
+        guide = style.text("Stuck? Open the guide", fs, style.LINK)
         gr = pygame.Rect(x0, fy + p(36) + p(8), guide.get_width(), guide.get_height())
         s.blit(guide, gr.topleft)
         self.hits["guide"] = gr
         status = self.flow.status
         if status:
             for i, line in enumerate(style.wrap(status, fs, bx - x0 - p(16))[:2]):
-                s.blit(style.text(line, fs, (200, 200, 206)), (x0, fy + p(4) + i * (fs + p(4))))
+                s.blit(style.text(line, fs, style.DONE_TEXT), (x0, fy + p(4) + i * (fs + p(4))))
 
     def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int) -> None:
         p, ui = self.p, self.ui
@@ -410,7 +422,7 @@ class SetupWindow:
         fs = max(12, round(14 * ui))
         for para in body:
             for line in style.wrap(para, fs, w):
-                s.blit(style.text(line, fs, (226, 226, 232)), (x, y))
+                s.blit(style.text(line, fs, style.BODY), (x, y))
                 y += fs + p(8)
             y += p(8)
         if note:
@@ -423,14 +435,14 @@ class SetupWindow:
     def _button(self, s: pygame.Surface, key: str, label: str, x: int, y: int, primary: bool = False,
                 right: bool = False) -> int:
         p, ui = self.p, self.ui
-        img = style.text(label, max(12, round(13 * ui)), (255, 255, 255), "semibold" if primary else "regular")
+        img = style.text(label, max(12, round(13 * ui)), style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
         r = pygame.Rect(0, y, img.get_width() + p(32), p(36))
         if right:
             r.right = x
         else:
             r.x = x
         hov = self.hover == key
-        color = (style.ACCENT if not hov else (40, 150, 255)) if primary else (style.PILL_HOVER if hov else (48, 48, 53))
+        color = (style.ACCENT if not hov else style.ACCENT_HOVER) if primary else (style.PILL_HOVER if hov else style.BUTTON)
         s.blit(style.round_rect(r.w, r.h, p(10), color), r.topleft)
         style.blit_center(s, img, r.center)
         self.hits[key] = r

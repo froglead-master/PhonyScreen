@@ -180,7 +180,8 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             d = min(rect.w, rect.h) - px(2, ui)
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
-        style.blit_center(surf, style.icon(name, size, style.TEXT), rect.center)
+        on = style.active_on() if bg == style.PILL_ACTIVE else (style.ON_ACCENT if bg == style.CLOSE_HOVER else style.TEXT)
+        style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
             dot = px(7, ui)
             color = style.RED if name == "more" else style.ACCENT
@@ -201,7 +202,7 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     rect = bar_rects(lay, st).get(st.hover)
     if not text or rect is None:
         return
-    img = style.toast(text, max(12, round(12.5 * lay.ui)), bg=(18, 18, 20, 235))
+    img = style.toast(text, max(12, round(12.5 * lay.ui)), bg=style.NOTE_BG)
     surf.blit(img, tip_pos(lay, rect, img))
 
 
@@ -242,7 +243,7 @@ def menu_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[str] = None) -> None:
     box, rows = menu_rects(lay, st)
     ui = lay.ui
-    surf.blit(style.round_rect(box.w, box.h, px(12, ui), (34, 34, 38, 255)), box.topleft)  # opaque: nothing shows through
+    surf.blit(style.round_rect(box.w, box.h, px(12, ui), style.MENU_BG), box.topleft)  # opaque: nothing shows through
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), style.PANEL_EDGE, 1), box.topleft)
     fs = max(12, round(13 * ui))
     for key, label, icon in menu_items(st):
