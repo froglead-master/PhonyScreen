@@ -97,3 +97,24 @@ def test_positions_are_kept_per_mode():
 def _quit_pygame():
     yield
     pygame.quit()
+
+
+def test_corners():
+    area = (0, 0, 2304, 1488)  # the owner's work area at 150 %
+    assert viewer.nearest_corner((1900, 900, 2160, 1500), area) == "br"
+    assert viewer.nearest_corner((10, 10, 270, 600), area) == "tl"
+    assert viewer.nearest_corner((1500, 100, 1760, 700), area) == "tr"
+    assert viewer.nearest_corner((300, 800, 560, 1400), area) == "bl"
+    assert viewer.corner_position("br", (260, 700), area, 24) == (2304 - 260 - 24, 1488 - 700 - 24)
+    assert viewer.corner_position("tl", (260, 700), area, 24) == (24, 24)
+    second = (2304, 0, 4224, 1040)  # a monitor to the right
+    assert viewer.corner_position("tr", (200, 500), second, 16) == (4224 - 216, 16)
+    assert viewer.nearest_corner((2400, 600, 2600, 1000), second) == "bl"
+
+
+def test_snap_setting():
+    from phonyscreen import panel
+
+    row = next(r for r in panel.page_rows("Window", {}) if r.key == "mini_snap")
+    assert row.kind == "toggle"
+    assert viewer.load_settings({})["mini_snap"] is True
