@@ -69,6 +69,10 @@ HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
 BACKSPACE_GAP = 0.012  # between the reports of the Backspaces before a word is pasted again
+# While PhonyScreen's virtual keyboard is attached, iOS hides its own on-screen keyboard (it counts as a
+# hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
+# without PC typing, or when the window loses focus (tested on the phone 2026-12-09).
+KEYBOARD_IDLE = 10.0
 KEYFRAME_WAIT = 1.0  # after a decode problem, wait this long for a keyframe before restarting
 # Connection health (see LeanMirror._health_loop): a dead tunnel looks like a long stream pause, so
 # the phone is asked something small when there are signs of trouble.
@@ -523,6 +527,7 @@ class LeanMirror(vs.VncStreamServer):
         # Typing what the virtual keyboard can't (ç, ş, ğ, @ via AltGr, ...) goes through the phone's clipboard:
         self._typed_texts: set[str] = set()  # texts put there to type them: never a copy on the phone
         self._typed_word = TypedWord()  # a paste mid-word pastes the whole word (iOS's smart insert)
+        self._kb_used_t = 0.0  # last PC typing through the virtual keyboard (KEYBOARD_IDLE)
         # The phone clipboard's real text as far as we know (from Windows, a phone copy, or at start);
         # put back after typing. Not read back before typing: a read right after one of our writes
         # can return stale contents.
@@ -622,14 +627,20 @@ class LeanMirror(vs.VncStreamServer):
             try:
                 if ev[0] == "key":
                     await self._handle_key(self.client, ev[1], ev[2])
+                    self._kb_used_t = time.perf_counter()
                     if ev[1]:
                         c = self.client
                         if c.mod_cmd or c.mod_ctrl or c.mod_alt:  # Cmd+V, Cmd+A ...: not typing
                             self._typed_word.forget()
                         else:
                             self._typed_word.key(ev[2], time.perf_counter())
-                elif ev[0] == "cursor_moved":  # a touch, the window lost focus ...
+                elif ev[0] == "cursor_moved":  # a touch down ...
                     self._typed_word.forget()
+                elif ev[0] == "focus_lost":  # the user may type on the phone itself now
+                    self._typed_word.forget()
+                    await self._release_keyboard("the window lost focus")
+                elif ev[0] == "release_keyboard":
+                    await self._release_keyboard(ev[1])
                 elif ev[0] == "phone_mute_sync":
                     await self._sync_phone_mute()
                 elif ev[0] == "swipe_up":
@@ -646,6 +657,7 @@ class LeanMirror(vs.VncStreamServer):
                         text += buf.popleft()[1]
                     erase, text = self._typed_word.paste(text, time.perf_counter())
                     await self._type_text(text, erase)
+                    self._kb_used_t = time.perf_counter()
                 elif ev[0] == "clip_to_phone":
                     if self._clipboard_monitor is not None:
                         await self._clipboard_monitor.set_text(ev[1])
@@ -1042,6 +1054,37 @@ class LeanMirror(vs.VncStreamServer):
         await super()._ensure_indigo()
         no_delay(self._indigo)
 
+    async def _release_keyboard(self, why: str) -> None:
+        """Detach the virtual keyboard so the iPhone shows its own on-screen keyboard again.
+
+        pymobiledevice3 has no call to remove a registered keyboard; closing the connection it was
+        registered on removes it (tested on the phone 2026-12-09: the iPhone's keyboard came back on
+        the next tap in a text field). Touch reports share that connection, so a new one is opened
+        straight away (``_warm_hid``), and nothing happens while a finger is down: closing would cut
+        the drag (the idle check tries again a second later). Keys still held are let go with it."""
+        if self._kb_service_id is None:
+            return
+        if self.pump is not None and self.pump.fingers:
+            return
+        c = self.client
+        c.pressed_keys.clear()
+        c.active_typing.clear()
+        c.mod_ctrl = c.mod_shift = c.mod_alt = c.mod_cmd = False
+        self._typed_word.forget()
+        async with self._hid_lock:
+            uhs, self._uhs = self._uhs, None
+            self._kb_service_id = self._touch_service_id = None
+        if uhs is not None:
+            await settle(uhs.close(), 2.0)
+        logger.info("PC keyboard detached from the phone (%s): the iPhone's own keyboard can show again", why)
+        self._warm_hid()
+
+    async def _keyboard_idle_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            if self._kb_service_id is not None and time.perf_counter() - self._kb_used_t > KEYBOARD_IDLE:
+                self._push_input(("release_keyboard", f"no typing on the PC for {KEYBOARD_IDLE:.0f} s"))
+
     def _warm_hid(self) -> None:
         """Connect the touch surface now: done on the first touch instead, it takes ~200 ms, and a
         click's release then follows its press almost at once (iOS ignores such short taps)."""
@@ -1275,6 +1318,7 @@ class LeanMirror(vs.VncStreamServer):
                 asyncio.create_task(self._health_loop()),
                 asyncio.create_task(self._battery_loop()),
                 asyncio.create_task(self._phone_mute_loop()),
+                asyncio.create_task(self._keyboard_idle_loop()),
             ]
             await self.stop_event.wait()
         except Exception as e:
@@ -2871,7 +2915,7 @@ def main(
                 size_fix = True  # checked against the window's real size below
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
                 if mirror is not None:
-                    mirror.post_input("cursor_moved")  # the user may type on the phone itself now
+                    mirror.post_input("focus_lost")  # the user may type on the phone itself now
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):

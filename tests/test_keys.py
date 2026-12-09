@@ -281,3 +281,94 @@ def test_worker_erases_and_pastes_the_word(monkeypatch):
 
     asyncio.run(main())
     assert [e for e in sent if e[0] == "paste"] == [("paste", 2, "kiş"), ("paste", 0, "ğ"), ("paste", 0, "ç")]
+
+
+def _keyboard_mirror(events):
+    """A LeanMirror with a fake HID connection holding a registered virtual keyboard."""
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+
+    class Uhs:
+        async def close(self):
+            events.append("closed")
+
+    class Client:
+        mod_cmd = mod_ctrl = mod_alt = mod_shift = False
+
+        def __init__(self):
+            self.pressed_keys = {0x04}  # a key still held
+            self.active_typing = {ord("a"): (0x04,)}
+
+    class Pump:
+        fingers = {}
+
+    m.client = Client()
+    m._typed_word = viewer.TypedWord()
+    m._hid_lock = asyncio.Lock()
+    m._uhs, m._kb_service_id, m._touch_service_id = Uhs(), 7, 3
+    m.pump = Pump()
+    m._warm_hid = lambda: events.append("warm")
+    m.input_buf = viewer.deque()
+    m._loop = None
+    return m
+
+
+def test_release_keyboard_closes_its_connection_and_reconnects_touch():
+    """iOS hides its own keyboard while ours is attached (2026-12-09): closing the connection it was
+    registered on removes it; touch gets a fresh connection at once; held keys are let go."""
+    events = []
+    m = _keyboard_mirror(events)
+    asyncio.run(m._release_keyboard("test"))
+    assert events == ["closed", "warm"]
+    assert m._uhs is None and m._kb_service_id is None and m._touch_service_id is None
+    assert not m.client.pressed_keys and not m.client.active_typing
+    asyncio.run(m._release_keyboard("again"))  # nothing attached: nothing to do
+    assert events == ["closed", "warm"]
+
+
+def test_release_keyboard_waits_for_lifted_fingers():
+    events = []
+    m = _keyboard_mirror(events)
+    m.pump.fingers = {"mouse": object()}  # a drag on the same connection
+    asyncio.run(m._release_keyboard("test"))
+    assert events == [] and m._kb_service_id == 7
+
+
+def test_keyboard_detached_after_idle_and_on_focus_loss(monkeypatch):
+    """Through the input worker: PC typing keeps the keyboard; KEYBOARD_IDLE without typing or the
+    window losing focus detaches it."""
+    events = []
+    m = _keyboard_mirror(events)
+
+    async def handle_key(client, down, keysym):
+        m._kb_service_id = 7  # (re)attached by typing
+        events.append(("key", keysym))
+
+    m._handle_key = handle_key
+    uhs_cls = type(m._uhs)
+    now = [100.0]
+    monkeypatch.setattr(viewer.time, "perf_counter", lambda: now[0])
+    real_sleep = asyncio.sleep
+
+    async def main():
+        m.input_evt = asyncio.Event()
+        m._push_input = lambda e: (m.input_buf.append(e), m.input_evt.set())
+        worker = asyncio.create_task(m._input_worker())
+        m._push_input(("key", True, ord("a")))
+        await real_sleep(0.01)
+        monkeypatch.setattr(viewer.asyncio, "sleep", lambda s: real_sleep(0.001))
+        idle = asyncio.create_task(m._keyboard_idle_loop())
+        now[0] += viewer.KEYBOARD_IDLE - 1  # still typing recently: kept
+        await real_sleep(0.02)
+        assert "closed" not in events
+        now[0] += 2  # past KEYBOARD_IDLE
+        await real_sleep(0.05)
+        assert events.count("closed") == 1 and m._kb_service_id is None
+        idle.cancel()
+        m._uhs = uhs_cls()  # touch reconnected (warm)
+        m._push_input(("key", True, ord("b")))
+        m._push_input(("focus_lost",))
+        await real_sleep(0.02)
+        assert events.count("closed") == 2
+        worker.cancel()
+
+    asyncio.run(main())
