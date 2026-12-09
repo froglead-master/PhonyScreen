@@ -32,6 +32,11 @@ PILL_W = 290  # preferred pill width (never wider than the phone)
 BUTTON = 30  # largest pill button
 DIVIDER = 9
 SPACER_MIN = 12
+# mini mode's pill: shorter, and only as wide as its buttons (+ a little room to drag it by), not the phone's width
+MINI_BAR_H = 26
+MINI_GAP = 4
+MINI_BUTTON = 24
+MINI_DRAG = 28
 
 TIPS = {
     "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "keypad": "Passcode keypad", "settings": "Settings",
@@ -64,19 +69,23 @@ def px(v: float, ui: float) -> int:
     return max(1, round(v * ui))
 
 
-def origin_y(ui: float) -> int:
+def origin_y(ui: float, mini: bool = False) -> int:
     """Top of the phone frame: below the pill."""
-    return px(BAR_H, ui) + px(GAP, ui)
+    return px(MINI_BAR_H, ui) + px(MINI_GAP, ui) if mini else px(BAR_H, ui) + px(GAP, ui)
 
 
 def compute(disp: tuple[int, int], bz: int, ui: float, panel_open: bool = False, mini: bool = False) -> Layout:
     panel_open = panel_open and not mini
     lay = Layout(disp, bz, ui, panel_open, portrait=disp[1] >= disp[0], mini=mini)
     fw, fh = disp[0] + 2 * bz, disp[1] + 2 * bz
-    lay.y0 = origin_y(ui)
+    lay.y0 = origin_y(ui, mini)
     lay.frame = pygame.Rect(0, lay.y0, fw, fh)
-    pw = min(fw, max(px(PILL_W, ui), round(fw * 0.62)))
-    lay.bar = pygame.Rect((fw - pw) // 2, 0, pw, px(BAR_H, ui))
+    if mini:  # room for 4 buttons (home, keypad, expand, close) and a bit to drag it by
+        pw = min(fw, px(4 * MINI_BUTTON + MINI_DRAG + 8, ui))
+        lay.bar = pygame.Rect((fw - pw) // 2, 0, pw, px(MINI_BAR_H, ui))
+    else:
+        pw = min(fw, max(px(PILL_W, ui), round(fw * 0.62)))
+        lay.bar = pygame.Rect((fw - pw) // 2, 0, pw, px(BAR_H, ui))
     height = lay.y0 + fh
     right = fw
     if panel_open:
@@ -124,7 +133,7 @@ def bar_rects(lay: Layout, st: BarState) -> dict[str, pygame.Rect]:
         fixed = items.count("|") * px(DIVIDER, ui) + px(SPACER_MIN, ui)
         return (r.w - 2 * pad - fixed) // max(1, n_btn)
 
-    b = max(px(16, ui), min(px(BUTTON, ui), r.h, room(items)))
+    b = max(px(16, ui), min(px(MINI_BUTTON if st.mini else BUTTON, ui), r.h, room(items)))
     used = sum(px(DIVIDER, ui) if i == "|" else b for i in items if i != "~")
     spacer = max(0, r.w - 2 * pad - used)
     out: dict[str, pygame.Rect] = {}
