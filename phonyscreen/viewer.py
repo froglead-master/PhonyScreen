@@ -1834,7 +1834,8 @@ DEFAULT_SETTINGS = {
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
-    "tray_pause": True,  # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09)
+    # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
+    "tray_pause": False,
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)

@@ -115,6 +115,9 @@ def _quit_pygame():
 
 
 # -- "Pause while hidden in the tray" (owner 2026-12-09): streams stop, the connection stays -----------
+PAUSE_ON = {"settings": {"tray_pause": True}}
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_hiding_pauses_the_mirror_and_showing_resumes_it(monkeypatch, tmp_path, fake_tray):
     got = {}
@@ -128,7 +131,7 @@ def test_hiding_pauses_the_mirror_and_showing_resumes_it(monkeypatch, tmp_path, 
         time.sleep(0.4)
         got["shown"] = list(mirror.tray_calls)
 
-    run_window(monkeypatch, tmp_path, script)
+    run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
     assert got == {"start": [], "hidden": [True], "shown": [True, False]}
 
 
@@ -145,12 +148,12 @@ def test_no_pause_while_recording(monkeypatch, tmp_path, fake_tray):
         time.sleep(0.4)
         got["after_recording"] = list(mirror.tray_calls)
 
-    run_window(monkeypatch, tmp_path, script)
+    run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
     assert got == {"recording": [], "after_recording": [True]}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-def test_no_pause_with_the_setting_off(monkeypatch, tmp_path, fake_tray):
+def test_no_pause_unless_the_setting_is_on(monkeypatch, tmp_path, fake_tray):
     got = {}
 
     def script(mirror):
@@ -158,13 +161,13 @@ def test_no_pause_with_the_setting_off(monkeypatch, tmp_path, fake_tray):
         time.sleep(0.4)
         got["hidden"] = (list(fake_tray), list(mirror.tray_calls))
 
-    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"tray_pause": False}})
+    run_window(monkeypatch, tmp_path, script)  # the default: off
     assert got["hidden"] == (["hide"], [])  # hidden, still streaming
 
 
 
 def test_tray_pause_setting():
-    assert viewer.DEFAULT_SETTINGS["tray_pause"] is True
+    assert viewer.DEFAULT_SETTINGS["tray_pause"] is False  # optional (owner, 2026-12-09)
     assert any(r.key == "tray_pause" for r in panel.page_rows("Window", {}))
 
 
