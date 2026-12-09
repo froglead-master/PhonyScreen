@@ -1,0 +1,137 @@
+"""Files dropped on the window go on the iPhone's clipboard as what they are (v0.2, docs/FEATURES.md).
+
+A PDF or other document is pasted in the Files app (Ctrl+V in a folder) and shared from there; a
+picture pastes into any app that takes pictures; a small text file arrives as text. The pasteboard
+service can't pass a file name (docs/FEATURES.md), so Files names the paste after its type
+("PDF document").
+
+``read(path)`` turns one dropped path into a ``Dropped``; ``items(drops)`` builds the pasteboard
+items for one SET. No phone and no window here: unit-tested in tests/test_dropfile.py.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+from dataclasses import dataclass
+from typing import Any, Optional
+
+MAX_BYTES = 100 * 1024 * 1024  # 50 MB was tested (16 s over Wi-Fi); the file is held in memory
+MAX_TEXT_BYTES = 256 * 1024  # a .txt up to this size arrives as text; bigger ones as a file
+
+PICTURES = {  # sent as they are: iOS reads these
+    ".png": "public.png", ".jpg": "public.jpeg", ".jpeg": "public.jpeg", ".gif": "com.compuserve.gif",
+    ".heic": "public.heic", ".heif": "public.heif",
+}
+CONVERTED = {".bmp", ".webp", ".tif", ".tiff", ".ico"}  # pictures iOS's pasteboard may not take: sent as PNG
+FILES = {  # extension -> Apple's type name (UTI)
+    ".pdf": "com.adobe.pdf",
+    ".doc": "com.microsoft.word.doc", ".docx": "org.openxmlformats.wordprocessingml.document",
+    ".xls": "com.microsoft.excel.xls", ".xlsx": "org.openxmlformats.spreadsheetml.sheet",
+    ".ppt": "com.microsoft.powerpoint.ppt", ".pptx": "org.openxmlformats.presentationml.presentation",
+    ".zip": "public.zip-archive", ".csv": "public.comma-separated-values-text", ".rtf": "public.rtf",
+    ".html": "public.html", ".htm": "public.html", ".json": "public.json", ".xml": "public.xml",
+    ".txt": "public.plain-text", ".md": "net.daringfireball.markdown",
+    ".mp3": "public.mp3", ".m4a": "com.apple.m4a-audio", ".wav": "com.microsoft.waveform-audio",
+    ".mp4": "public.mpeg-4", ".mov": "com.apple.quicktime-movie", ".m4v": "com.apple.m4v-video",
+    ".epub": "org.idpf.epub-container", ".svg": "public.svg-image", ".vcf": "public.vcard",
+    ".ics": "com.apple.ical.ics",
+}
+OTHER = "public.data"  # any other file
+
+
+class DropRefused(Exception):
+    """The dropped thing can't go to the phone; the message is for the user."""
+
+
+@dataclass
+class Dropped:
+    kind: str  # "text", "picture" or "file"
+    name: str  # the file's name on the PC (for messages; the phone doesn't get it)
+    uti: str = ""
+    data: bytes = b""
+    text: str = ""
+
+    @property
+    def size(self) -> int:
+        return len(self.data) if self.kind != "text" else len(self.text.encode("utf-8"))
+
+
+def _as_text(data: bytes) -> Optional[str]:
+    for enc in ("utf-8-sig", "utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig",):
+        try:
+            text = data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+        if "\x00" not in text:
+            return text
+    return None
+
+
+def _to_png(data: bytes) -> bytes:
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
+        out = io.BytesIO()
+        img.convert("RGBA" if img.mode in ("RGBA", "LA", "P") else "RGB").save(out, "PNG")
+        return out.getvalue()
+
+
+def read(path: str) -> Dropped:
+    name = os.path.basename(path.rstrip("\\/")) or path
+    if os.path.isdir(path):
+        raise DropRefused(f"{name} is a folder: drop files")
+    try:
+        size = os.path.getsize(path)
+        if size > MAX_BYTES:
+            raise DropRefused(f"{name} is too big ({size // (1024 * 1024)} MB; up to {MAX_BYTES // (1024 * 1024)} MB)")
+        with open(path, "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+    except OSError as e:
+        raise DropRefused(f"Couldn't read {name}: {e.strerror or e}") from e
+    if len(data) > MAX_BYTES:
+        raise DropRefused(f"{name} is too big (up to {MAX_BYTES // (1024 * 1024)} MB)")
+    if not data:
+        raise DropRefused(f"{name} is empty")
+    ext = os.path.splitext(name)[1].lower()
+    if ext == ".txt" and len(data) <= MAX_TEXT_BYTES:
+        text = _as_text(data)
+        if text is not None and text.strip():
+            return Dropped("text", name, text=text)
+    if ext in PICTURES:
+        return Dropped("picture", name, PICTURES[ext], data)
+    if ext in CONVERTED:
+        try:
+            return Dropped("picture", name, "public.png", _to_png(data))
+        except Exception:  # noqa: BLE001 - not a picture after all: as a file
+            pass
+    return Dropped("file", name, FILES.get(ext, OTHER), data)
+
+
+def items(drops: list[Dropped]) -> list[dict[str, Any]]:
+    """The pasteboard items of one SET: one per dropped file."""
+    from pymobiledevice3.remote.core_device import pasteboard_service as pb
+
+    return [pb.text_item(d.text) if d.kind == "text" else pb.data_item(d.uti, d.data) for d in drops]
+
+
+def size_text(n: int) -> str:
+    if n >= 1024 * 1024:
+        return f"{n / (1024 * 1024):.0f} MB" if n >= 10 * 1024 * 1024 else f"{n / (1024 * 1024):.1f} MB"
+    return f"{max(1, n // 1024)} KB"
+
+
+def what(drops: list[Dropped]) -> str:
+    """Short name of what was dropped, for messages."""
+    if len(drops) == 1:
+        return drops[0].name if len(drops[0].name) <= 28 else drops[0].name[:25] + "…"
+    return f"{len(drops)} files"
+
+
+def done_message(drops: list[Dropped]) -> str:
+    kinds = {d.kind for d in drops}
+    if kinds == {"text"}:
+        return "Text on the iPhone's clipboard: paste it with Ctrl+V"
+    if kinds == {"picture"}:
+        return "On the iPhone's clipboard: paste the picture with Ctrl+V"
+    return "On the iPhone's clipboard: open Files there, then Ctrl+V"

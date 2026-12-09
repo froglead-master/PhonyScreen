@@ -53,6 +53,8 @@ if sys.platform == "win32":
         _user32.ReleaseCapture.restype = wintypes.BOOL
         _user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         _user32.SendMessageW.restype = wintypes.LPARAM
+        _user32.ChangeWindowMessageFilterEx.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.DWORD, ctypes.c_void_p]
+        _user32.ChangeWindowMessageFilterEx.restype = wintypes.BOOL
         _gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
         _gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
         _gdi32.CombineRgn.argtypes = [wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int]
@@ -173,6 +175,19 @@ def set_topmost(hwnd: Optional[int], on: bool) -> bool:
     with contextlib.suppress(Exception):
         after = wintypes.HWND(-1 if on else -2)  # HWND_TOPMOST / HWND_NOTOPMOST
         return bool(_user32.SetWindowPos(hwnd, after, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010))  # NOMOVE|NOSIZE|NOACTIVATE
+    return False
+
+
+def allow_drops(hwnd: Optional[int]) -> bool:
+    """Let file drops from Explorer reach an elevated window: PhonyScreen runs as admin, Explorer
+    doesn't, and Windows (UIPI) filters the drop's messages from a lower-privileged process."""
+    if _user32 is None or not hwnd:
+        return False
+    ok = True
+    with contextlib.suppress(Exception):
+        for msg in (0x0233, 0x004A, 0x0049):  # WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA
+            ok = bool(_user32.ChangeWindowMessageFilterEx(hwnd, msg, 1, None)) and ok  # MSGFLT_ALLOW
+        return ok
     return False
 
 
