@@ -233,3 +233,7 @@ simple documented protocol.
   is done; v0.2 is next.
 - 2026-12-09: v0.1.2 released (the iPhone's own keyboard and camera work while connected). v0.2
   started: mini mode done and confirmed by the owner; updates moved into Settings > About.
+- 2026-12-09: v0.2.0 released with every v0.2 item built: keys for the phone (PR #50), file drop (PR #51),
+  light theme / following Windows (PR #52), after mini mode, the tray icon and start at login. Still for
+  the owner to try on the installed app before v0.3 starts: real media keys, a drop from Explorer onto
+  the admin window, the light theme on the desktop, start at login.
