@@ -29,6 +29,18 @@ GESTURES = (
     ("Ctrl + wheel, or pinch", "Zoom"),
     ("Ctrl + C, Ctrl + V", "Copy, paste"),
 )
+KEYS = (
+    ("F1", "Home"),
+    ("F2", "Lock / wake"),
+    ("F4", "App Switcher"),
+    ("F5, F6", "Screenshot, record"),
+    ("F7", "Mini mode"),
+    ("F8", "Spotlight search"),
+    ("F9", "Siri"),
+    ("F10", "iPhone's own screenshot"),
+    ("F11, F12", "iPhone volume down, up"),
+    ("Media keys", "Play / pause, next, previous"),
+)
 
 
 @dataclass
@@ -63,6 +75,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("slider", "pinch_speed", "Pinch speed", "Ctrl + wheel, or pinch on the touchpad.", 0.1, 2.0, 0.1),
             Row("header", label="Gestures"),
             *[Row("gesture", label=a, value=b) for a, b in GESTURES],
+            Row("header", label="Keys"),
+            *[Row("gesture", label=a, value=b) for a, b in KEYS],
         ]
     if page == "Sound":
         return [

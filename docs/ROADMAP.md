@@ -98,12 +98,16 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   ("Keep on top" never worked before), [#42](https://github.com/froglead-master/PhonyScreen/pull/42),
   [#43](https://github.com/froglead-master/PhonyScreen/pull/43), [#44](https://github.com/froglead-master/PhonyScreen/pull/44).
   Confirmed by the owner on their desktop.
-- [ ] Tray icon (show/hide, quit), start with Windows, a global show/hide hotkey
-  (`RegisterHotKey`). Note: the kernel tunnel needs admin, so "start with Windows" likely needs a
-  scheduled task with highest privileges rather than a plain Startup shortcut.
-- [ ] Keyboard shortcuts: Spotlight (Cmd+Space), Siri, lock, volume up/down, phone screenshot,
-  and the PC's media keys (play/pause, next, previous) forwarded to the phone (Consumer page
-  buttons through the same path as Home and Mute).
+- [x] Tray icon (Show / Hide, Mini mode, Quit), a global show / hide hotkey (Win + Shift + I), the close
+  button hides to the tray (setting), and Settings > Window > Start when you log in (a scheduled task with
+  highest privileges, only for an install under Program Files; off by default). 2026-12-09, PRs
+  [#46](https://github.com/froglead-master/PhonyScreen/pull/46), [#47](https://github.com/froglead-master/PhonyScreen/pull/47).
+  Start at login is not yet tried on a real install.
+- [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot
+  (Cmd+Shift+3), F11 / F12 volume down / up, and the keyboard's media keys (play/pause, next, previous)
+  while the window is active; Lock was already F2. Listed in Settings > Touch > Keys. All tested on the
+  phone; a volume key isn't sent while PhonyScreen holds the iPhone muted (it would un-mute it,
+  docs/FINDINGS.md #23). Real media keys on the owner's keyboard still to be tried.
 - [ ] Drop a file on the window → it goes on the phone's clipboard as what it is (text, picture, PDF
   or other file). Tested 2026-12-02: a PDF (up to 50 MB) pastes into Files, then shares to WhatsApp;
   WhatsApp's chat itself doesn't take a pasted PDF. docs/FEATURES.md.

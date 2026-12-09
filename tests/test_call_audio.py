@@ -41,6 +41,7 @@ def make_mirror(clock):
     m.mute_phone_wanted = m.sound_wanted = True
     m.player = Player()
     m._phone_muted = False
+    m._mute_lock = asyncio.Lock()
     m._sound_t = -1e9
     m._mute_press_t = -1e9
     m.presses = []
