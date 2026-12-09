@@ -95,6 +95,7 @@ class BarState:
     settings_on: bool = False
     menu_on: bool = False
     recording: bool = False
+    update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
     hover: Optional[str] = None
 
@@ -163,9 +164,10 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
         style.blit_center(surf, style.icon(name, size, style.TEXT), rect.center)
-        if name == "more" and st.recording:  # a red dot while recording
+        if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
             dot = px(7, ui)
-            style.blit_center(surf, style.circle(dot, style.RED), (rect.right - dot // 2 - px(1, ui), rect.top + dot // 2 + px(1, ui)))
+            color = style.RED if name == "more" else style.ACCENT
+            style.blit_center(surf, style.circle(dot, color), (rect.right - dot // 2 - px(1, ui), rect.top + dot // 2 + px(1, ui)))
 
 
 def tip_pos(lay: Layout, rect: pygame.Rect, img: pygame.Surface) -> tuple[int, int]:
@@ -178,7 +180,7 @@ def tip_pos(lay: Layout, rect: pygame.Rect, img: pygame.Surface) -> tuple[int, i
 def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     if not st.hover or st.menu_on:
         return
-    text = TIPS.get(st.hover)
+    text = "Settings  ·  Update available" if st.hover == "settings" and st.update else TIPS.get(st.hover)
     rect = bar_rects(lay, st).get(st.hover)
     if not text or rect is None:
         return

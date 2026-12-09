@@ -2509,8 +2509,6 @@ def main(
     panel_cache: dict[str, Any] = {}
     toast: Optional[tuple[str, float]] = None  # (message, until)
     upd = updater.Updater(on_quit=lambda: pygame.event.post(pygame.event.Event(pygame.QUIT)))
-    upd_hits: dict[str, pygame.Rect] = {}
-    upd_hover: Optional[str] = None
     upd_auto_at = time.perf_counter() + 20.0  # first automatic check: a little after the start
     upd_marked = False
     upd_seen: tuple = ()
@@ -2853,7 +2851,9 @@ def main(
             return {"connection": rows, "status_short": short, "connected": connected, "actual_ok": actual is not None,
                     "sharp_ok": sharp_ok, "captures": str(capture.pictures_dir()), "version": __version__,
                     "update_status": ustatus,
-                    "update_available": upd.release.version if upd.phase == "available" and upd.release else ""}
+                    "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
+                    "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
+                    if upd.phase == "available" and upd.release else ()}
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -2890,6 +2890,10 @@ def main(
                     update_config(update_checked=time.time())
                 elif act[0] == "button" and act[1] == "install_update":
                     upd.install(restart_args())
+                elif act[0] == "button" and act[1] == "release_notes" and upd.release is not None:
+                    import webbrowser
+
+                    webbrowser.open(upd.release.page)
 
         def take_screenshot() -> None:
             nonlocal toast, flash_until
@@ -2961,6 +2965,8 @@ def main(
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
             elif hit == "settings":
                 settings_on = not settings_on
+                if settings_on and bar.update:  # the dot brought them here: show the update
+                    spanel.page, spanel.scroll = "About", 0.0
                 relayout()
             elif hit == "more":
                 menu_on = not menu_on
@@ -2987,21 +2993,6 @@ def main(
 
         def restart_args() -> list[str]:
             return [a for a in sys.argv[1:] if a != "setup"]
-
-        def press_notice(pos: tuple[int, int]) -> bool:
-            """A press on the update notice; True if it was its."""
-            if upd.notice is None or "box" not in upd_hits or not upd_hits["box"].collidepoint(pos):
-                return False
-            hit = next((k for k, r in upd_hits.items() if k != "box" and r.collidepoint(pos)), None)
-            if hit == "install":
-                upd.install(restart_args())
-            elif hit == "later":
-                upd.later()
-            elif hit == "notes" and upd.release is not None:
-                import webbrowser
-
-                webbrowser.open(upd.release.page)
-            return True
 
         def press_chrome(pos: tuple[int, int]) -> bool:
             """A press on the pill, the "⋯" menu or the panel; True if it was theirs."""
@@ -3050,8 +3041,6 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
-            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_notice(ev.pos):
-                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
@@ -3372,6 +3361,7 @@ def main(
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.recording = mirror is not None and mirror.recorder is not None
+        bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
         bar.landscape = rot_shown in (90, 270)
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
@@ -3458,7 +3448,8 @@ def main(
         if lay.panel is not None:
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
-                    tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"])
+                    tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
+                    info["update_notes"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
@@ -3478,7 +3469,6 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
-        upd_hits = updatecard.draw(screen, lay.screen, ui, upd, upd_hover)
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)

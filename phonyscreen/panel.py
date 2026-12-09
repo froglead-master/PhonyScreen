@@ -80,9 +80,14 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}"),
                 Row("button", "check_updates", "Check for updates", info.get("update_status", ""))]
         if info.get("update_available"):
+            notes = info.get("update_notes") or ()
+            if notes:
+                rows.append(Row("header", label=f"What's new in {info['update_available']}"))
+                rows += [Row("note", hint="· " + n) for n in notes]
             rows.append(Row("button", "install_update", f"Install {info['update_available']}",
                             "PhonyScreen closes and opens the new version. The current one is kept, "
                             "and comes back by itself if the new one doesn't start."))
+            rows.append(Row("button", "release_notes", "Release notes on GitHub"))
         rows += [Row("toggle", "auto_update", "Check for updates automatically",
                      "About once a day. Nothing is installed without your click."),
                  Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
@@ -265,11 +270,13 @@ class SettingsPanel:
         elif row.kind == "button":
             r = pygame.Rect(x, y + p(4), w, p(34))
             hov = self.hover == "button:" + row.key
-            s.blit(style.round_rect(r.w, r.h, p(9), style.PILL_HOVER if hov else (44, 44, 48)), r.topleft)
+            primary = row.key == "install_update"
+            bg = ((40, 150, 255) if hov else style.ACCENT) if primary else (style.PILL_HOVER if hov else (44, 44, 48))
+            s.blit(style.round_rect(r.w, r.h, p(9), bg), r.topleft)
             folder = row.key == "open_captures"
             if folder:
                 style.blit_center(s, style.icon("folder", p(16), style.TEXT), (r.x + p(18), r.centery))
-            img = style.text(row.label, fs, style.TEXT)
+            img = style.text(row.label, fs, (255, 255, 255) if primary else style.TEXT, "semibold" if primary else "regular")
             s.blit(img, (r.x + (p(34) if folder else p(14)), r.centery - img.get_height() // 2))
             hit("button:" + row.key, r)
             if row.hint:
