@@ -48,7 +48,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import appicon, capture, chrome, logsetup, minimize, models, phoneclip, sizing, style, winwindow
+from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import panel as setpanel
@@ -73,6 +73,9 @@ BACKSPACE_GAP = 0.012  # between the reports of the Backspaces before a word is 
 # hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
 # without PC typing, or when the window loses focus (tested on the phone 2026-12-09).
 KEYBOARD_IDLE = 10.0
+# A dropped file's way onto the phone's clipboard (measured 2.5-3.2 MB/s over Wi-Fi, docs/FEATURES.md):
+DROP_TIMEOUT = 20.0  # given up after this long ...
+DROP_MIN_RATE = 500_000  # ... plus the time its size takes at this many bytes a second
 # Any stream from the phone (video or sound) makes its camera show black (docs/FINDINGS.md #22). The camera
 # driver's IORegistry entry says whether a camera is streaming, also while we stream nothing: read it every
 # CAMERA_POLL s; while a camera is on, the mirror pauses; it resumes once CAMERA_OFF_POLLS reads in a row say off.
@@ -593,6 +596,8 @@ class LeanMirror(vs.VncStreamServer):
         # can return stale contents.
         self._clip_known: Optional[str] = None
         self._clip_restore_task: Optional[asyncio.Task[None]] = None
+        self.drop_result: Optional[tuple[int, str]] = None  # (sequence, message) of the last file drop
+        self._drop_task: Optional[asyncio.Task[None]] = None
         # Connection health. ``lost`` is set (and run() returns) once the tunnel or the phone stops
         # answering; the backend then builds a new tunnel and a new LeanMirror.
         self.lost: Optional[str] = None
@@ -1009,6 +1014,50 @@ class LeanMirror(vs.VncStreamServer):
                 if self._mute_fails in (1, 10) or self._mute_fails % 100 == 0:
                     logger.warning("Mute key press failed (%d in a row; trying again): %s",
                                    self._mute_fails, describe(e) or type(e).__name__)
+
+    def send_drop(self, drops: list["dropfile.Dropped"]) -> None:
+        """Files dropped on the window go on the phone's clipboard (thread-safe). Not through the
+        input queue: typing and buttons don't wait for a big file. ``drop_result`` says how it went."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(self._start_drop, drops)
+
+    def _start_drop(self, drops: list["dropfile.Dropped"]) -> None:
+        self._drop_task = asyncio.ensure_future(self._send_drop(drops))
+
+    async def _send_drop(self, drops: list["dropfile.Dropped"]) -> None:
+        from pymobiledevice3.remote.core_device import pasteboard_service as pb
+
+        name, total, t0 = dropfile.what(drops), sum(d.size for d in drops), time.perf_counter()
+        try:
+            if self._clip_restore_task is not None and not self._clip_restore_task.done():
+                self._clip_restore_task.cancel()  # "put the old text back" after a typed ç would replace the file
+            for d in drops:
+                if d.kind == "picture":  # not a copy made on the phone when it is read back
+                    self._pushed_images.add(hashlib.sha1(d.data).hexdigest())
+            first = drops[0]
+            payload = first.text.encode("utf-8") if first.kind == "text" else first.data
+            timeout = DROP_TIMEOUT + total / DROP_MIN_RATE
+            monitor = self._clipboard_monitor
+            if monitor is not None:  # the monitor recognises its own change
+                await asyncio.wait_for(monitor._set(dropfile.items(drops), pb._fingerprint(payload), 5.0), timeout)
+                await self._clipboard_set_done(timeout)
+                if monitor._set_tasks:
+                    raise TimeoutError("the iPhone didn't confirm it")
+            else:
+                async with pb.PasteboardService(self._rsd) as service:
+                    await asyncio.wait_for(service.set(dropfile.items(drops)), timeout)
+            self._clip_known = first.text if len(drops) == 1 and first.kind == "text" else None
+            logger.info("dropped %s -> phone clipboard (%s as %s, %.1f s)", "file" if len(drops) == 1 else f"{len(drops)} files",
+                        dropfile.size_text(total), ", ".join(sorted({d.uti or "text" for d in drops})),
+                        time.perf_counter() - t0)
+            msg = dropfile.done_message(drops)
+        except Exception as e:  # noqa: BLE001 - told to the user
+            if is_link_error(e):
+                self.note_link_error("file drop", e)
+            logger.warning("dropped file not sent (%s): %s", dropfile.size_text(total), describe(e) or type(e).__name__)
+            msg = f"Couldn't send {name} to the iPhone"
+        self.drop_result = ((self.drop_result[0] if self.drop_result else 0) + 1, msg)
 
     def pull_phone_clipboard(self, delay: float = 0.0) -> None:
         """Ask for a fresh look at the phone's clipboard (thread-safe), e.g. when PhonyScreen loses
@@ -2559,6 +2608,8 @@ def main(
     screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
     apply_window_shape(lay)
     set_always_on_top(on_top_now())
+    with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
+        winwindow.allow_drops(pygame.display.get_wm_info()["window"])
     minimizer = minimize.Minimizer(str(settings.get("minimize_effect", "scale")))
     minimizer.attach(hwnd)
     if winwindow.window_rect(hwnd):
@@ -2577,6 +2628,7 @@ def main(
     settings_on = False
     last_clip_seq = 0
     last_image_seq = 0
+    drop_paths: list[str] = []
     last_clip_seqno = -1  # Windows' clipboard counter when we last read or wrote it
     last_synced_clip: Optional[str] = None
     last_seq = -1
@@ -2975,6 +3027,44 @@ def main(
             threading.Thread(target=send_picture, daemon=True, name="clipboard-picture").start()
             return then_paste
 
+        def send_dropped(paths: list[str]) -> None:
+            """Files dropped on the window: read on another thread (big ones take a moment), then onto
+            the phone's clipboard as what they are (dropfile.py)."""
+            nonlocal toast, last_clip_seqno
+            target = mirror
+            if target is None:
+                toast = ("Not connected to the iPhone yet", now + 2.5)
+                return
+            with contextlib.suppress(Exception):
+                from phonyscreen import winclip
+
+                # what Windows' clipboard holds now counts as seen: the click into the window after the
+                # drop (focus gained) or the Ctrl+V must not send it to the phone over the dropped file
+                last_clip_seqno = winclip.sequence_number()
+            if box.get("dropping") is not None:
+                toast = ("Still sending the last one", now + 2.5)
+                return
+            box["dropping"], box["drop_seq"] = target, (getattr(target, "drop_result", None) or (0,))[0]
+
+            def work() -> None:
+                try:
+                    drops = [dropfile.read(p) for p in paths]
+                    total = sum(d.size for d in drops)
+                    if total > dropfile.MAX_BYTES:
+                        raise dropfile.DropRefused(f"Too big together ({dropfile.size_text(total)}; up to "
+                                                   f"{dropfile.size_text(dropfile.MAX_BYTES)})")
+                except dropfile.DropRefused as e:
+                    box["toast"], box["dropping"] = str(e), None
+                    return
+                except Exception:  # noqa: BLE001
+                    logger.exception("dropped file not read")
+                    box["toast"], box["dropping"] = "Couldn't read the dropped file", None
+                    return
+                box["toast"] = (f"Sending {dropfile.what(drops)} ({dropfile.size_text(total)}) to the iPhone…", 600.0)
+                target.send_drop(drops)
+
+            threading.Thread(target=work, daemon=True, name="file-drop").start()
+
         def panel_info() -> dict[str, Any]:
             m = mirror
             st = (m.status if m is not None else box.get("status", "")) or ("Connected" if m is not None else "")
@@ -3293,6 +3383,14 @@ def main(
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):
                 push_windows_clipboard()
+            elif ev.type == pygame.DROPBEGIN:
+                drop_paths = []
+            elif ev.type == pygame.DROPFILE:
+                drop_paths.append(ev.file)
+            elif ev.type == pygame.DROPCOMPLETE:
+                if drop_paths:
+                    send_dropped(drop_paths)
+                    drop_paths, redraw = [], True
             elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION) and getattr(
                 ev, "touch", False
             ):
@@ -3614,8 +3712,14 @@ def main(
             if mirror.target_height != target_h:  # a new connection starts with the size it was given
                 mirror.target_height = target_h
         msg = box.pop("toast", None)
-        if msg:
-            toast, redraw = (msg, now + 2.5), True
+        if msg:  # text, or (text, seconds)
+            toast, redraw = ((msg[0], now + msg[1]) if isinstance(msg, tuple) else (msg, now + 2.5)), True
+        if box.get("dropping") is not None:  # a file drop on its way to the phone
+            res = getattr(box["dropping"], "drop_result", None)
+            if box["dropping"] is not mirror:  # the connection went away under it
+                box["dropping"], toast, redraw = None, ("Couldn't send it: the connection dropped", now + 4.0), True
+            elif res is not None and res[0] != box.get("drop_seq"):
+                box["dropping"], toast, redraw = None, (res[1], now + 5.0), True
         if "clip_seqno" in box:
             last_clip_seqno = box.pop("clip_seqno")
         if toast is not None and now > toast[1]:
