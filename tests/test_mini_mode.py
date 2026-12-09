@@ -20,6 +20,11 @@ def test_slim_pill_and_no_panel():
     assert lay.panel is None and lay.mini
     rects = chrome.bar_rects(lay, chrome.BarState(mini=True))
     assert all(r.w >= 16 for k, r in rects.items() if k != "~")  # the buttons fit the small pill
+    # slim (owner, 2026-12-09: the full-width bar looked too big on the small phone)
+    assert lay.bar.h == round(chrome.MINI_BAR_H * 1.5) and lay.bar.w < lay.frame.w
+    assert lay.bar.centerx == lay.frame.centerx and lay.y0 == chrome.origin_y(1.5, mini=True)
+    locked = chrome.bar_rects(lay, chrome.BarState(mini=True, locked=True))
+    assert locked["~"].w >= round(chrome.MINI_DRAG * 1.5) - 2  # still room to drag it by with the keypad button
     assert ("mini", "Mini mode  ·  F7", "mini") in chrome.menu_items(chrome.BarState())
 
 
@@ -71,8 +76,14 @@ def test_set_topmost_really_sets_it():
     if sys.platform != "win32" or winwindow._user32 is None:
         pytest.skip("Windows only")
     import ctypes
+    from ctypes import wintypes
 
-    hwnd = ctypes.windll.user32.CreateWindowExW(0, "STATIC", "t", 0, 0, 0, 10, 10, None, None, None, None)
+    u32 = ctypes.WinDLL("user32", use_last_error=True)  # own prototypes: a truncated HWND made this test flaky
+    u32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD] +         [ctypes.c_int] * 4 + [wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    u32.CreateWindowExW.restype = wintypes.HWND
+    u32.DestroyWindow.argtypes = [wintypes.HWND]
+    # visible popup off-screen: Windows may ignore TOPMOST for a hidden window of a background process
+    hwnd = u32.CreateWindowExW(0x80, "STATIC", "t", 0x80000000 | 0x10000000, -32000, -32000, 10, 10, None, None, None, None)
     if not hwnd:
         pytest.skip("no window")
     try:
@@ -84,7 +95,7 @@ def test_set_topmost_really_sets_it():
         assert winwindow.is_topmost(hwnd) is True
         assert winwindow.set_topmost(hwnd, False) and winwindow.is_topmost(hwnd) is False
     finally:
-        ctypes.windll.user32.DestroyWindow(ctypes.c_void_p(hwnd))
+        u32.DestroyWindow(hwnd)
 
 
 def test_positions_are_kept_per_mode():
