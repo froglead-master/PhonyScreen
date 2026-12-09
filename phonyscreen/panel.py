@@ -73,6 +73,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "minimize_effect", "Minimize animation",
                 options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
                          ("off", "Off", True))),
+            Row("toggle", "close_to_tray", "Close button hides PhonyScreen in the tray",
+                "It stays connected next to the clock; Win + Shift + I shows it. Quit from the tray icon's menu "
+                "or with Alt+F4."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
             Row("slider", "mini_size", "Mini mode size", "Share of the screen's height. Mini mode: F7, or Mini mode in the ··· menu.",
                 0.25, 0.60, 0.05),

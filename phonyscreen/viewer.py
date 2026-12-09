@@ -89,6 +89,7 @@ PROBE_SUSPECT = 2.0  # after a connection error (a failed touch, stream restart.
 LINK_CHECK_INTERVAL = 2.0  # how often the tunnel itself is asked whether it's still up
 RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # between reconnect attempts that fail
 NEWFRAME = pygame.USEREVENT + 1
+TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the show / hide hotkey: event.action = toggle / show / mini / quit
 DEV: dict[str, Any] = {}  # live state for the developer test driver (phonyscreen/devdrive.py)
 
 # pygame key -> X11 keysym for keys without a printable character.
@@ -1700,6 +1701,7 @@ DEFAULT_SETTINGS = {
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
+    "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2612,6 +2614,19 @@ def main(
             pad_reader = TouchpadReader(pad.on_report)
             if not pad_reader.start():
                 pad_reader = None
+    tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
+    window_hidden = False  # hidden in the tray
+    if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_TRAY"):
+        with contextlib.suppress(Exception):
+            from phonyscreen import tray as traymod
+
+            def tray_event(action: str) -> None:
+                with contextlib.suppress(Exception):
+                    pygame.event.post(pygame.event.Event(TRAY_EVENT, action=action))
+
+            tray = traymod.Tray(tray_event, lambda: (not window_hidden and winwindow.is_shown(hwnd), mini))
+            if not tray.start():
+                logger.info("no tray icon: the close button quits")
     bezel = BezelDrag()  # presses on the frame around the screen
     system = SystemSwipe()  # drags from the frame below the screen: Home / App Switcher, no touches
 
@@ -3002,6 +3017,26 @@ def main(
 
                 threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
 
+        def hide_to_tray() -> None:
+            """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
+            nonlocal window_hidden, menu_on
+            menu_on = False
+            bar.hover = None
+            winwindow.hide_window(hwnd)
+            window_hidden = True
+            logger.info("hidden in the tray")
+            if tray is not None and not load_config().get("tray_hint_shown"):
+                tray.notify("PhonyScreen is still running",
+                            f"It's in the tray, next to the clock. {traymod.HOTKEY_TEXT} shows it again. "
+                            "To quit, right-click the icon.")
+                with contextlib.suppress(Exception):
+                    update_config(tray_hint_shown=True)
+
+        def show_from_tray() -> None:
+            nonlocal window_hidden
+            winwindow.show_window(hwnd)
+            window_hidden = False
+
         def set_mini(on: bool) -> None:
             """Mini mode on / off: a small phone, always on top, slim pill; each mode keeps its own position."""
             nonlocal mini, settings_on, menu_on, normal_pos, mini_pos, place_mini
@@ -3053,7 +3088,10 @@ def main(
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on
             if hit == "close":
-                running = False
+                if settings["close_to_tray"] and tray is not None and tray.ok:
+                    hide_to_tray()
+                else:
+                    running = False
             elif hit == "minimize":
                 bar.hover = None
                 minimizer.minimize(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
@@ -3117,8 +3155,20 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
-            if ev.type == pygame.QUIT:
+            if ev.type == pygame.QUIT:  # Alt+F4, a new launch taking over (WM_CLOSE), an update: always quits
                 running = False
+            elif ev.type == TRAY_EVENT:
+                action = getattr(ev, "action", "")
+                if action == "quit":
+                    running = False
+                elif action == "mini":
+                    set_mini(not mini)
+                    show_from_tray()
+                elif action == "show" or (action == "toggle" and (window_hidden or not winwindow.is_shown(hwnd))):
+                    show_from_tray()
+                elif action == "toggle":
+                    hide_to_tray()
+                redraw = True
             elif ev.type == NEWFRAME:
                 redraw = True
             elif ev.type == getattr(pygame, "WINDOWMINIMIZED", -1):
@@ -3632,6 +3682,8 @@ def main(
     backend.join(timeout=8.0)  # let the backend release the device's media session
     if pad_reader is not None:
         pad_reader.stop()
+    if tray is not None:
+        tray.stop()
     lab.stop()
     pygame.quit()
     return 0

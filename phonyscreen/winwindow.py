@@ -35,6 +35,16 @@ if sys.platform == "win32":
         _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                          ctypes.c_int, wintypes.UINT]
         _user32.SetWindowPos.restype = wintypes.BOOL
+        _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        _user32.ShowWindow.restype = wintypes.BOOL
+        _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        _user32.IsWindowVisible.restype = wintypes.BOOL
+        _user32.IsIconic.argtypes = [wintypes.HWND]
+        _user32.IsIconic.restype = wintypes.BOOL
+        _user32.GetForegroundWindow.argtypes = []
+        _user32.GetForegroundWindow.restype = wintypes.HWND
+        _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        _user32.SetForegroundWindow.restype = wintypes.BOOL
         _user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
         _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
         _user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
@@ -182,6 +192,34 @@ def cursor_pos() -> Optional[tuple[int, int]]:
         if _user32.GetCursorPos(ctypes.byref(p)):
             return (p.x, p.y)
     return None
+
+
+def is_shown(hwnd: Optional[int]) -> bool:
+    """Visible, not minimized and in front: what the show / hide hotkey hides (anything else, it shows)."""
+    if _user32 is None or not hwnd:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(_user32.IsWindowVisible(hwnd)) and not _user32.IsIconic(hwnd) and _user32.GetForegroundWindow() == hwnd
+    return True
+
+
+def hide_window(hwnd: Optional[int]) -> None:
+    if _user32 is not None and hwnd:
+        with contextlib.suppress(Exception):
+            _user32.ShowWindow(hwnd, 0)  # SW_HIDE: no taskbar button either
+
+
+def show_window(hwnd: Optional[int]) -> None:
+    """Back from the tray (or from behind other windows): shown and in front. A minimized window is
+    restored, so the minimize animation's restore path reveals it as usual."""
+    if _user32 is None or not hwnd:
+        return
+    with contextlib.suppress(Exception):
+        if _user32.IsIconic(hwnd):
+            _user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        else:
+            _user32.ShowWindow(hwnd, 5)  # SW_SHOW
+        _user32.SetForegroundWindow(hwnd)  # allowed: the hotkey / tray click gave this process the foreground
 
 
 def move_window(hwnd: Optional[int], x: int, y: int) -> None:
