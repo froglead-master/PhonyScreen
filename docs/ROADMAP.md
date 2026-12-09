@@ -112,12 +112,12 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   or other file; several at once; up to 100 MB), with a note while it is sent and when it is there
   (2026-12-09). Paste it in Files (Ctrl+V in a folder) and share from there; WhatsApp's chat itself
   doesn't take a pasted PDF. Tested on the phone with PDF, Word, ZIP, JPEG, text, an unknown type and
-  two files at once (docs/FEATURES.md). A drop from Explorer onto the window running as admin is
-  still to be tried by the owner.
+  two files at once (docs/FEATURES.md). A drop from Explorer onto the window running as admin:
+  confirmed by the owner (2026-12-09, a picture into a WhatsApp chat).
 - [x] Light theme and following Windows' light and dark mode (owner 2026-12-09: both). Settings > Window >
-  Theme: Like Windows (the default), Dark, Light. The pill bar, its menu, the settings panel and the setup
-  window follow it; the phone's frame and what is drawn over the phone's picture stay dark. Checked as
-  drawings of both themes; the owner's look at the real window is still to come.
+  Theme: Auto (like Windows; the default), Dark, Light. The pill bar, its menu, the settings panel and the setup
+  window follow it; the phone's frame and what is drawn over the phone's picture stay dark. Confirmed by
+  the owner on the real window (2026-12-09); the first choice was renamed from "Like Windows" to "Auto".
 
 ## 4. v0.3: phone content on Windows 💤
 

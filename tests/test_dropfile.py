@@ -80,7 +80,8 @@ def test_items_and_messages(tmp_path):
     assert its[0] == {"types": ["com.adobe.pdf"], "data": {"com.adobe.pdf": {"data": b"%PDF"}}}
     assert its[1]["data"]["public.utf8-plain-text"] == {"data": b"hi"}
     assert "Files" in dropfile.done_message([pdf]) and "Files" in dropfile.done_message([pdf, pic])
-    assert "picture" in dropfile.done_message([pic]) and "Text" in dropfile.done_message([txt])
+    assert dropfile.done_message([pic]) == dropfile.done_message([txt]) == "On the iPhone's clipboard: Ctrl+V pastes it"
+    assert all(len(dropfile.done_message(d)) <= 46 for d in ([pdf], [pic], [txt]))  # one line on a Medium phone
     other = dropfile.Dropped("file", "x.weird", dropfile.OTHER, b"x")
     assert dropfile.done_message([pdf, other]).endswith('rename "content" to end in .weird')
     assert dropfile.what([pdf]) == "a.pdf" and dropfile.what([pdf, pic]) == "2 files"
