@@ -433,3 +433,33 @@ def test_button_hold_and_release_when_cancelled():
     assert [(c, d) for c, d, _ in sent] == [(0xCF, True), (0xCF, False), (0x40, True), (0x40, False),
                                             (0xCF, True), (0xCF, False)]
     assert 0.18 < sent[1][2] - sent[0][2] < 0.4 and sent[3][2] - sent[2][2] < 0.15
+
+
+def test_volume_keys_are_not_sent_while_we_hold_the_phone_muted():
+    """A volume key un-mutes a muted iPhone (phone test 2026-12-09): Mute is a toggle we only count,
+    so the key stays here while PhonyScreen has the phone muted."""
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    sent = []
+
+    async def send(page, code, *, down):
+        sent.append((code, down))
+
+    m._send_hid_button = send
+    m._typed_word = viewer.TypedWord()
+    m.input_buf = viewer.deque()
+    m.client = None
+    m._mute_lock = asyncio.Lock()
+
+    async def main():
+        m.input_evt = asyncio.Event()
+        task = asyncio.create_task(m._input_worker())
+        for muted in (True, False):
+            m._phone_muted = muted
+            m.input_buf.extend([("button", (0x0C, 0xE9)), ("button", (0x0C, 0xEA)), ("button", (0x0C, 0xCD))])
+            m.input_evt.set()
+            await asyncio.sleep(0.3)
+        task.cancel()
+
+    asyncio.run(main())
+    play = [(0xCD, True), (0xCD, False)]
+    assert sent == play + [(0xE9, True), (0xE9, False), (0xEA, True), (0xEA, False)] + play
