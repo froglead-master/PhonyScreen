@@ -319,6 +319,7 @@ def test_backend_stops_when_the_window_closes(monkeypatch):
 # -- the window while reconnecting -------------------------------------------------------------------
 class WindowMirror:
     W, H, PAD_W = 420, 912, 448
+    camera_paused = False
 
     def __init__(self, shade):
         self.posted = []

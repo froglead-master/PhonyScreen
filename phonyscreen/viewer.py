@@ -73,6 +73,12 @@ BACKSPACE_GAP = 0.012  # between the reports of the Backspaces before a word is 
 # hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
 # without PC typing, or when the window loses focus (tested on the phone 2026-12-09).
 KEYBOARD_IDLE = 10.0
+# Any stream from the phone (video or sound) makes its camera show black (docs/FINDINGS.md #22). The camera
+# driver's IORegistry entry says whether a camera is streaming, also while we stream nothing: read it every
+# CAMERA_POLL s; while a camera is on, the mirror pauses; it resumes once CAMERA_OFF_POLLS reads in a row say off.
+CAMERA_POLL = 1.0
+CAMERA_OFF_POLLS = 2
+CAMERA_BLIND = 15.0  # paused, but the camera can't be read for this long: resume rather than stay paused
 KEYFRAME_WAIT = 1.0  # after a decode problem, wait this long for a keyframe before restarting
 # Connection health (see LeanMirror._health_loop): a dead tunnel looks like a long stream pause, so
 # the phone is asked something small when there are signs of trouble.
@@ -357,6 +363,33 @@ def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
     update_config(phone_muted=(udid or True) if muted else None)
 
 
+def camera_streaming(props: Any) -> Optional[bool]:
+    """From the camera driver's IORegistry entry (AppleH16CamIn on an iPhone 17): is any camera streaming?
+    Keys like BackCameraStreaming, BackSuperWideCameraStreaming, FrontCameraStreaming. Face ID's infrared
+    camera (FrontIRCameraStreaming) doesn't count: unlocking would pause the mirror. None = no such keys."""
+    if not isinstance(props, dict):
+        return None
+    flags = {k: v for k, v in props.items() if isinstance(k, str) and k.endswith("CameraStreaming")}
+    if not flags:
+        return None
+    return any(bool(v) for k, v in flags.items() if "IR" not in k)
+
+
+def find_camera_driver(plane: Any) -> Optional[str]:
+    """The camera driver's class in an IOService plane dump (AppleH16CamIn; the number follows the chip)."""
+    import re
+
+    stack = [plane]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            cls = n.get("className")
+            if isinstance(cls, str) and re.fullmatch(r"AppleH\d+CamIn", cls):
+                return cls
+            stack.extend(n.get("children") or [])
+    return None
+
+
 def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
     """(percent, charging) from the IOPMPowerSource registry entry, or None."""
     cur, top = info.get("CurrentCapacity"), info.get("MaxCapacity")
@@ -472,6 +505,7 @@ class LeanMirror(vs.VncStreamServer):
     """pymobiledevice3's stream server with the VNC side replaced by a local window."""
 
     restart_t = 0.0  # when the stream was last restarted (any reason)
+    camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
 
     def __init__(self, rsd: Any, target_height: int) -> None:
         phoneclip.install()  # Gmail/browser copies often carry only HTML inline: read their text from it
@@ -597,6 +631,8 @@ class LeanMirror(vs.VncStreamServer):
     def post_input(self, *event: Any) -> None:
         if lab.REC is not None:
             lab.on_post(event)
+        if self.camera_paused and event[0] in ("touch", "key", "type_text", "swipe_up"):
+            return  # no stream: the phone takes no touches or keys (and the window says why)
         loop = self._loop
         if loop is None or self.input_evt is None:
             return
@@ -1180,6 +1216,78 @@ class LeanMirror(vs.VncStreamServer):
                 self._lose(f"the phone stopped answering ({why})")
                 return
 
+    async def _camera_loop(self) -> None:
+        """Pause the mirror while the phone's camera is on, resume when it's off (docs/FINDINGS.md #22).
+
+        Measured 2026-12-09 (iPhone 17, iOS 27.2): any media stream makes the Camera app show black;
+        with all streams stopped its picture comes back within ~10 s. The camera driver's IORegistry entry
+        (diagnostics relay, ~0.1-0.3 s a read) says BackCameraStreaming / FrontCameraStreaming ... = True
+        while a camera is on, with or without our streams, and False once the camera app closes."""
+        from pymobiledevice3.services.diagnostics import DiagnosticsService
+
+        driver: Optional[str] = None
+        off = 0
+        blind_since = 0.0  # paused and the last reads failed since then
+        while self.lost is None:
+            try:
+                async with DiagnosticsService(self._rsd) as diag:
+                    if driver is None:
+                        driver = find_camera_driver(await asyncio.wait_for(diag.ioregistry(plane="IOService"), 20.0))
+                        if driver is None:
+                            logger.info("camera driver not found: no pause while the phone's camera is on")
+                            return
+                    while self.lost is None:
+                        on = camera_streaming(await asyncio.wait_for(diag.ioregistry(ioclass=driver), 10.0))
+                        blind_since = 0.0
+                        if on:
+                            off = 0
+                            if not self.camera_paused:
+                                await self._pause_for_camera()
+                        elif on is False and self.camera_paused:
+                            off += 1
+                            if off >= CAMERA_OFF_POLLS:
+                                off = 0
+                                await self._resume_after_camera("the phone's camera is off")
+                        await asyncio.sleep(CAMERA_POLL)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.debug("camera check failed: %s", describe(e))
+                if self.camera_paused:
+                    now = time.perf_counter()
+                    blind_since = blind_since or now
+                    if now - blind_since >= CAMERA_BLIND:
+                        blind_since = 0.0
+                        await self._resume_after_camera(f"the camera couldn't be checked for {CAMERA_BLIND:.0f} s")
+                await asyncio.sleep(3.0)
+
+    async def _pause_for_camera(self) -> None:
+        logger.info("the phone's camera is on: mirror paused (any stream from the phone blanks its camera)")
+        self.camera_paused = True
+        self.status = ""
+        await settle(self._stop_lean_audio(), 3.0)
+        await settle(self._stop_video(), 5.0)
+        self._push_input(("phone_mute_sync",))  # no sound here now: the phone gets its speaker back
+
+    async def _resume_after_camera(self, why: str) -> None:
+        if not self.camera_paused:
+            return
+        logger.info("mirror resumed: %s", why)
+        self.camera_paused = False
+        now = time.perf_counter()
+        self.restart_t = self.last_feed_t = self.feed_since = self.last_frame_t = now  # the watchdog waits as after a restart
+        try:
+            await self._start_video()
+            self._warm_hid()
+        except Exception as e:
+            logger.warning("couldn't start the video again (%s); the watchdog retries", describe(e))
+        if self.sound_wanted:
+            try:
+                await self._start_lean_audio()
+            except Exception as e:
+                logger.warning("phone audio unavailable: %s", describe(e))
+        self._push_input(("phone_mute_sync",))
+
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > Connection: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
         every BATTERY_EVERY s. Never essential: failures only leave it out."""
@@ -1226,6 +1334,8 @@ class LeanMirror(vs.VncStreamServer):
 
     # -- stream watchdog -----------------------------------------------------
     async def _restart_stream(self, why: str) -> None:
+        if self.camera_paused:
+            return  # a stream would take the phone's camera away again
         logger.info("restarting stream: %s", why)
         self.restart_t = time.perf_counter()
         try:
@@ -1242,6 +1352,8 @@ class LeanMirror(vs.VncStreamServer):
         backoff = RESTART_BACKOFF
         while True:
             await asyncio.sleep(0.1)
+            if self.camera_paused:
+                continue
             now = time.perf_counter()
             # 1) Broken references and the phone ignored our keyframe request.
             if self.dirty_since and now - self.dirty_since > KEYFRAME_WAIT:
@@ -1296,7 +1408,6 @@ class LeanMirror(vs.VncStreamServer):
                 except Exception as e:  # sound is a nice-to-have; never block mirroring on it
                     logger.warning("phone audio unavailable: %s", describe(e))
             self._clip_pull_evt = asyncio.Event()
-            self._audio_tasks.append(asyncio.create_task(self._clip_pull_loop()))
             self._muted_from_before()
             with contextlib.suppress(Exception):
                 await self._sync_phone_mute()
@@ -1319,6 +1430,8 @@ class LeanMirror(vs.VncStreamServer):
                 asyncio.create_task(self._battery_loop()),
                 asyncio.create_task(self._phone_mute_loop()),
                 asyncio.create_task(self._keyboard_idle_loop()),
+                asyncio.create_task(self._clip_pull_loop()),  # not with the audio tasks: those stop with the sound
+                asyncio.create_task(self._camera_loop()),
             ]
             await self.stop_event.wait()
         except Exception as e:
@@ -2206,6 +2319,16 @@ def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str) -> 
     screen.blit(cached_overlay(("locked", w, h, title), w, h, lambda s: _build_locked(s, w, h, title)), (0, y0))
 
 
+CAMERA_TITLE = "iPhone camera is on"
+CAMERA_TEXT = "The mirror comes back when the camera closes."
+
+
+def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
+    """Over the blurred last picture while the phone's camera is on (streams paused: docs/FINDINGS.md #22)."""
+    screen.blit(cached_overlay(("camera", w, h), w, h,
+                               lambda s: _build_locked(s, w, h, CAMERA_TITLE, CAMERA_TEXT, icon="camera")), (0, y0))
+
+
 def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
     """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
     title = "Reconnecting to your iPhone"
@@ -2546,6 +2669,9 @@ def main(
         stopped or only sends black frames."""
         nonlocal stream_stopped, screen_off
         if m is None or "error" in box:
+            return False
+        if m.camera_paused:  # no video on purpose: the camera view explains it
+            stream_stopped = screen_off = False
             return False
         quiet = time.perf_counter() - m.last_feed_t
         if m.backlight is not None:
@@ -3257,9 +3383,12 @@ def main(
         reconnecting = mirror is None and "reconnecting" in box
         if idle:
             status = ""  # the locked view explains it
-        if not (redraw or status or reconnecting or idle != box.get("_idle_drawn")):
+        camera_on = mirror is not None and mirror.camera_paused
+        if camera_on:
+            status = ""
+        if not (redraw or status or reconnecting or (idle, camera_on) != box.get("_idle_drawn")):
             continue
-        box["_idle_drawn"] = idle
+        box["_idle_drawn"] = (idle, camera_on)
         if mirror is not None:
             mirror.newframe_pending.clear()
         slot = None
@@ -3303,7 +3432,7 @@ def main(
                             phone=getattr(mirror, "_display_size", None))
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
-        if picture is not None and (idle or reconnecting):
+        if picture is not None and (idle or reconnecting or camera_on):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
                 blur_cache.update(key=key, surf=privacy_blur(picture))
@@ -3315,6 +3444,8 @@ def main(
         got_picture = got_picture or picture is not None
         if reconnecting and picture is not None:
             draw_reconnecting(view, y0, disp[0], disp[1], status, now)
+        elif camera_on:
+            draw_camera_on(view, y0, disp[0], disp[1])
         elif idle and not keypad_on:
             title = "Waiting for your iPhone" if stream_stopped and not screen_off else "iPhone is locked"
             draw_locked(view, y0, disp[0], disp[1], title)
