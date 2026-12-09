@@ -2271,6 +2271,16 @@ def position_on_screen(x: int, y: int) -> bool:
     return False
 
 
+def saved_position(pos: Any) -> Optional[tuple[int, int]]:
+    """A window position from config.json, if it is still on a monitor."""
+    if isinstance(pos, (list, tuple)) and len(pos) == 2:
+        with contextlib.suppress(TypeError, ValueError):
+            x, y = int(pos[0]), int(pos[1])
+            if position_on_screen(x, y):
+                return x, y
+    return None
+
+
 KEYPAD_LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"}
 
 
@@ -2415,9 +2425,12 @@ def main(
     winwindow.make_dpi_aware()  # real pixels, not Windows-scaled blur (usually done by the launcher already)
 
     cfg = load_config()
-    pos = cfg.get("window_pos")
-    if isinstance(pos, list) and len(pos) == 2 and position_on_screen(int(pos[0]), int(pos[1])):
-        os.environ["SDL_VIDEO_WINDOW_POS"] = f"{int(pos[0])},{int(pos[1])}"
+    mini = bool(cfg.get("mini")) and not args.height  # closed in mini mode: open in it again
+    normal_pos = saved_position(cfg.get("window_pos"))  # where the full-size window goes
+    mini_pos = saved_position(cfg.get("mini_pos"))  # where mini mode goes (None: bottom-right corner)
+    pos = mini_pos if mini else normal_pos
+    if pos is not None:
+        os.environ["SDL_VIDEO_WINDOW_POS"] = f"{pos[0]},{pos[1]}"
     os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")  # touchscreen handled as real fingers
 
     pygame.init()
@@ -2458,17 +2471,28 @@ def main(
         avail, content_h, actual = room()
         return sizing.target_height(str(settings.get("size_mode", "")), float(settings["size"]), content_h, avail, actual)
 
+    def mini_size() -> int:
+        wa = winwindow.work_area(hwnd, screen_wh)
+        return sizing.mini_height(wa[3] - wa[1], room()[0], ui)
+
+    def wanted_height() -> int:
+        """The phone height for the current mode: mini mode's, or the size setting's."""
+        return mini_size() if mini else size_from_settings()
+
+    def on_top_now() -> bool:
+        return mini or bool(settings["on_top"])
+
     box: dict[str, Any] = {}
-    target_h = args.height or max(sizing.min_height(ui), size_from_settings())
+    target_h = args.height or (mini_size() if mini else max(sizing.min_height(ui), size_from_settings()))
     placeholder = (int(target_h * 0.46), target_h)
     bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
-    lay = chrome.compute(placeholder, bz, ui)
+    lay = chrome.compute(placeholder, bz, ui, mini=mini)
     set_phone_origin_y(lay.y0)
     y0 = lay.y0
     win_size = lay.size
     screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
     apply_window_shape(lay)
-    set_always_on_top(bool(settings["on_top"]))
+    set_always_on_top(on_top_now())
     minimizer = minimize.Minimizer(str(settings.get("minimize_effect", "scale")))
     minimizer.attach(hwnd)
     if winwindow.window_rect(hwnd):
@@ -2530,6 +2554,7 @@ def main(
     toast = update_result_toast() or toast
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
+    place_mini = mini and mini_pos is None  # put the mini window in the corner once it has its size
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
     wheel = tc.WheelScroll()
     geom: dict[str, Any] = {"disp": disp, "bz": bz, "hwnd": None, "blocked": True}  # read by the touchpad thread
@@ -2583,8 +2608,8 @@ def main(
 
     def relayout(force: bool = False) -> None:
         """Window size and shape for the current picture size, orientation and panel."""
-        nonlocal lay, y0, win_size, screen, panel_shift
-        new = chrome.compute(disp, bz, ui, settings_on)
+        nonlocal lay, y0, win_size, screen, panel_shift, place_mini
+        new = chrome.compute(disp, bz, ui, settings_on, mini=mini)
         opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None
         if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
             lay = new
@@ -2596,9 +2621,13 @@ def main(
             win_size = lay.size
             screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
         apply_window_shape(lay)
-        set_always_on_top(bool(settings["on_top"]))
+        set_always_on_top(on_top_now())
         minimizer.attach(hwnd)
         wr, wa = winwindow.window_rect(hwnd), winwindow.work_area(hwnd, screen_wh)
+        if place_mini and mini and wr is not None and (box.get("mirror") is None or max(disp) <= target_h + 2):
+            place_mini = False  # at its mini size now: the bottom-right corner of the monitor
+            margin = px_ui(16)
+            winwindow.move_window(hwnd, wa[2] - lay.size[0] - margin, wa[3] - lay.size[1] - margin)
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
             if over > 0:
@@ -2620,7 +2649,8 @@ def main(
         """New phone height: the decoder rescales (no stream restart); the window follows."""
         nonlocal target_h
         avail, _content_h, _actual = room()
-        target_h = max(sizing.min_height(ui), min(avail, int(h)))
+        floor = min(avail, round(sizing.MINI_MIN * max(1.0, ui))) if mini else sizing.min_height(ui)
+        target_h = max(floor, min(avail, int(h)))
         box["target_h"] = target_h
         m = box.get("mirror")
         if m is not None:
@@ -2720,7 +2750,7 @@ def main(
                 logger.info("Windows scaling here: %d %% (was %d %%): redrawing at the new size", round(new_ui * 100),
                             round(ui * 100))
                 ui = new_ui
-                set_target(size_from_settings())  # the size presets are shares of this monitor
+                set_target(wanted_height())  # the size presets (and mini mode) are shares of this monitor
                 relayout(force=True)
                 redraw = True
             else:  # SDL resizes the window to Windows' suggestion on a DPI change, without telling us
@@ -2881,7 +2911,7 @@ def main(
                     if key == "mute_phone" and mirror is not None:
                         mirror.set_mute_phone(bool(settings["mute_phone"]))
                     if key == "on_top":
-                        set_always_on_top(bool(settings["on_top"]))
+                        set_always_on_top(on_top_now())
                     update_config(settings=settings)
                 elif act[0] == "button" and act[1] == "open_captures":
                     capture.open_folder(capture.pictures_dir())
@@ -2954,6 +2984,35 @@ def main(
 
                 threading.Thread(target=finish, daemon=True, name="recorder-stop").start()
 
+        def set_mini(on: bool) -> None:
+            """Mini mode on / off: a small phone, always on top, slim pill; each mode keeps its own position."""
+            nonlocal mini, settings_on, menu_on, normal_pos, mini_pos, place_mini
+            if on == mini:
+                return
+            wp = window_position()
+            if on:
+                normal_pos = wp or normal_pos
+                settings_on = menu_on = False
+                mini = True
+                place_mini = mini_pos is None
+                set_target(mini_size())
+                relayout(force=True)
+                if mini_pos is not None:
+                    winwindow.move_window(hwnd, *mini_pos)
+            else:
+                mini_pos = wp or mini_pos
+                mini = False
+                place_mini = False
+                set_target(size_from_settings())
+                relayout(force=True)
+                if normal_pos is not None:
+                    winwindow.move_window(hwnd, *normal_pos)
+            bar.mini = mini
+            logger.info("mini mode %s", "on" if mini else "off")
+            with contextlib.suppress(Exception):
+                update_config(mini=mini, **({"mini_pos": list(mini_pos)} if mini_pos else {}),
+                              **({"window_pos": list(normal_pos)} if normal_pos else {}))
+
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on
             if hit == "close":
@@ -2980,12 +3039,16 @@ def main(
                 toggle_recording()
             elif hit == "drag":
                 start_window_drag()
+            elif hit == "expand":
+                set_mini(False)
 
         def menu_action(hit: Optional[str]) -> None:
             nonlocal menu_on, rot_flip
             menu_on = False
             if hit == "rotate":
                 rot_flip = not rot_flip
+            elif hit == "mini":
+                set_mini(True)
             elif hit == "screenshot":
                 take_screenshot()
             elif hit == "record":
@@ -3267,6 +3330,9 @@ def main(
                 elif ev.key == pygame.K_F6:
                     toggle_recording()
                     redraw = True
+                elif ev.key == pygame.K_F7:
+                    set_mini(not mini)
+                    redraw = True
                 else:
                     if ev.key in MODIFIER_KEYSYMS:
                         keysym = MODIFIER_KEYSYMS[ev.key]
@@ -3361,6 +3427,7 @@ def main(
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.recording = mirror is not None and mirror.recorder is not None
+        bar.mini = mini
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
         bar.landscape = rot_shown in (90, 270)
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
@@ -3516,8 +3583,11 @@ def main(
         rec.stop()
     box["quit"] = True  # the backend stops reconnecting
     wp = window_position()
+    if mini:  # the mini window's place; the full-size window keeps where it was
+        mini_pos, wp = wp or mini_pos, normal_pos
     with contextlib.suppress(Exception):
-        update_config(**({"window_pos": list(wp)} if wp else {}))
+        update_config(mini=mini, **({"window_pos": list(wp)} if wp else {}),
+                      **({"mini_pos": list(mini_pos)} if mini_pos else {}))
     mirror = box.get("mirror")
     if mirror is not None:
         mirror.request_stop()

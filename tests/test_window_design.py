@@ -101,7 +101,7 @@ def test_pill_items_and_keypad_only_while_locked():
         assert name in items
     for name in ("keypad", "battery", "screenshot", "record", "rotate", "grip"):
         assert name not in items  # keypad only while locked; no battery, no grip; the rest in the "⋯" menu
-    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate"]
+    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate", "mini"]
     st.locked = True
     assert "keypad" in chrome.bar_items(st)
     rects = chrome.bar_rects(lay, st)
