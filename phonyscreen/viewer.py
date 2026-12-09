@@ -1699,6 +1699,7 @@ DEFAULT_SETTINGS = {
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
+    "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2268,6 +2269,22 @@ def position_on_screen(x: int, y: int) -> bool:
     return False
 
 
+CORNERS = ("tl", "tr", "bl", "br")
+
+
+def nearest_corner(rect: tuple[int, int, int, int], area: tuple[int, int, int, int]) -> str:
+    """The corner of ``area`` (left, top, right, bottom) nearest to the middle of ``rect``."""
+    cx, cy = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    return ("t" if cy < (area[1] + area[3]) / 2 else "b") + ("l" if cx < (area[0] + area[2]) / 2 else "r")
+
+
+def corner_position(corner: str, size: tuple[int, int], area: tuple[int, int, int, int], margin: int) -> tuple[int, int]:
+    """Top-left of a window of ``size`` in ``corner`` of ``area``, ``margin`` from its edges."""
+    x = area[0] + margin if corner.endswith("l") else area[2] - size[0] - margin
+    y = area[1] + margin if corner.startswith("t") else area[3] - size[1] - margin
+    return x, y
+
+
 def saved_position(pos: Any) -> Optional[tuple[int, int]]:
     """A window position from config.json, if it is still on a monitor."""
     if isinstance(pos, (list, tuple)) and len(pos) == 2:
@@ -2552,6 +2569,7 @@ def main(
     flash_until = 0.0  # screenshot flash
     panel_shift = 0  # how far the window moved left so the open panel fits the monitor
     place_mini = mini and mini_pos is None  # put the mini window in the corner once it has its size
+    mini_corner = cfg.get("mini_corner") if cfg.get("mini_corner") in CORNERS else "br"  # where mini mode snaps to
     scroll, pinch, fingers = ScrollGesture(touchpad_up_sign()), PinchGesture(), FingerTracker()
     wheel = tc.WheelScroll()
     geom: dict[str, Any] = {"disp": disp, "bz": bz, "hwnd": None, "blocked": True}  # read by the touchpad thread
@@ -2621,10 +2639,11 @@ def main(
         set_always_on_top(on_top_now())
         minimizer.attach(hwnd)
         wr, wa = winwindow.window_rect(hwnd), winwindow.work_area(hwnd, screen_wh)
-        if place_mini and mini and wr is not None and (box.get("mirror") is None or max(disp) <= target_h + 2):
+        if mini and wr is not None and settings["mini_snap"]:  # in its corner at any size (the window grows from its top-left)
+            winwindow.move_window(hwnd, *corner_position(mini_corner, lay.size, wa, px_ui(16)))
+        elif place_mini and mini and wr is not None and (box.get("mirror") is None or max(disp) <= target_h + 2):
             place_mini = False  # at its mini size now: the bottom-right corner of the monitor
-            margin = px_ui(16)
-            winwindow.move_window(hwnd, wa[2] - lay.size[0] - margin, wa[3] - lay.size[1] - margin)
+            winwindow.move_window(hwnd, *corner_position("br", lay.size, wa, px_ui(16)))
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
             if over > 0:
@@ -2995,8 +3014,8 @@ def main(
                 mini = True
                 place_mini = mini_pos is None
                 set_target(mini_size())
-                relayout(force=True)
-                if mini_pos is not None:
+                relayout(force=True)  # snapping: into its corner of this monitor
+                if mini_pos is not None and not settings["mini_snap"]:
                     winwindow.move_window(hwnd, *mini_pos)
             else:
                 mini_pos = wp or mini_pos
@@ -3011,6 +3030,25 @@ def main(
             with contextlib.suppress(Exception):
                 update_config(mini=mini, **({"mini_pos": list(mini_pos)} if mini_pos else {}),
                               **({"window_pos": list(normal_pos)} if normal_pos else {}))
+
+        def snap_after_drag() -> None:
+            """Mini mode, dropped after a drag: slide into the nearest corner of the monitor it's on now."""
+            nonlocal mini_corner, mini_pos
+            wr = winwindow.window_rect(hwnd)
+            if not (mini and settings["mini_snap"]) or wr is None:
+                return
+            wa = winwindow.work_area(hwnd, screen_wh)
+            mini_corner = nearest_corner(wr, wa)
+            x1, y1 = corner_position(mini_corner, (wr[2] - wr[0], wr[3] - wr[1]), wa, px_ui(16))
+            x0, y0_ = wr[0], wr[1]
+            steps = 8
+            for i in range(1, steps + 1):  # ~0.1 s, easing out
+                f = 1 - (1 - i / steps) ** 3
+                winwindow.move_window(hwnd, round(x0 + (x1 - x0) * f), round(y0_ + (y1 - y0_) * f))
+                time.sleep(0.012)
+            mini_pos = (x1, y1)
+            with contextlib.suppress(Exception):
+                update_config(mini_corner=mini_corner, mini_pos=list(mini_pos))
 
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on
@@ -3037,7 +3075,8 @@ def main(
             elif hit == "record":
                 toggle_recording()
             elif hit == "drag":
-                start_window_drag()
+                start_window_drag()  # returns when the mouse button is let go (Windows' move loop)
+                snap_after_drag()
             elif hit == "expand":
                 set_mini(False)
 
@@ -3585,7 +3624,7 @@ def main(
     if mini:  # the mini window's place; the full-size window keeps where it was
         mini_pos, wp = wp or mini_pos, normal_pos
     with contextlib.suppress(Exception):
-        update_config(mini=mini, **({"window_pos": list(wp)} if wp else {}),
+        update_config(mini=mini, mini_corner=mini_corner, **({"window_pos": list(wp)} if wp else {}),
                       **({"mini_pos": list(mini_pos)} if mini_pos else {}))
     mirror = box.get("mirror")
     if mirror is not None:
