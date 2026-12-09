@@ -1,0 +1,63 @@
+"""Mini mode (v0.2, owner's pick 2026-12-09): a small phone, always on top, slim pill, its own position."""
+
+import os
+import time
+
+import pytest
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+
+import pygame  # noqa: E402
+
+from phonyscreen import chrome, sizing, viewer  # noqa: E402
+from tests.test_overlays import run_window  # noqa: E402
+
+
+def test_slim_pill_and_no_panel():
+    assert chrome.bar_items(chrome.BarState(mini=True)) == ["home", "~", "expand", "close"]
+    assert chrome.bar_items(chrome.BarState(mini=True, locked=True)) == ["home", "keypad", "~", "expand", "close"]
+    lay = chrome.compute((230, 500), 12, 1.5, panel_open=True, mini=True)
+    assert lay.panel is None and lay.mini
+    rects = chrome.bar_rects(lay, chrome.BarState(mini=True))
+    assert all(r.w >= 16 for k, r in rects.items() if k != "~")  # the buttons fit the small pill
+    assert ("mini", "Mini mode  ·  F7", "mini") in chrome.menu_items(chrome.BarState())
+
+
+def test_mini_height():
+    assert sizing.mini_height(1488, 1400, 1.5) == 491  # owner's 2304 x 1536 at 150 %: a third of the work area
+    assert sizing.mini_height(1040, 1000, 1.0) == 343
+    assert sizing.mini_height(700, 650, 1.0) == 300  # small screens: the floor
+    assert sizing.mini_height(700, 280, 1.0) == 280  # never more than fits
+
+
+def test_f7_toggles_mini_mode(monkeypatch, tmp_path):
+    got = {"on_top": [], "saved": []}
+
+    def script(mirror):
+        monkeypatch.setattr(viewer, "set_always_on_top", lambda on: got["on_top"].append(on))
+        got["full"] = mirror.target_height
+        for want in ("mini", "full"):
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F7, mod=0, unicode="", scancode=0))
+            time.sleep(0.5)
+            got[want + "_after"] = mirror.target_height
+            got[want + "_on_top"] = got["on_top"][-1] if got["on_top"] else None
+
+    run_window(monkeypatch, tmp_path, script, saved=got["saved"])
+    assert got["mini_after"] < got["full"]
+    assert got["mini_on_top"] is True  # always on top while mini
+    assert got["full_after"] == got["full"]
+    assert got["full_on_top"] is False  # the setting (off) again
+    flags = [kw.get("mini") for kw in got["saved"] if "mini" in kw]
+    assert flags[:2] == [True, False]
+
+
+def test_positions_are_kept_per_mode():
+    assert viewer.saved_position(None) is None
+    assert viewer.saved_position(["x", 1]) is None
+    assert viewer.saved_position([10, 20]) in ((10, 20), None)  # None only if no monitor shows (10, 20)
+
+
+@pytest.fixture(autouse=True)
+def _quit_pygame():
+    yield
+    pygame.quit()

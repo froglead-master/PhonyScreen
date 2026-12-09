@@ -25,6 +25,15 @@ MIN_H = 360
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
 
+MINI_SHARE = 0.33  # mini mode: the phone is about a third of the monitor's height
+MINI_MIN = 300  # ... but at least this tall (x Windows' scaling): the slim pill's buttons must fit
+
+
+def mini_height(work_h: int, avail: int, ui: float) -> int:
+    """The phone picture's height in mini mode."""
+    return min(avail, max(round(MINI_MIN * max(1.0, ui)), round(work_h * MINI_SHARE)))
+
+
 def min_height(ui: float) -> int:
     """Smallest phone picture: the pill bar's buttons must fit across it at Windows' scaling."""
     return round(MIN_H * max(1.0, ui))

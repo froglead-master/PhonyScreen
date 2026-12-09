@@ -91,7 +91,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 ## 3. v0.2: everyday tools ⏳
 
 - Screenshot, screen recording and battery moved to v0.1.0 (the rail shows them).
-- [ ] Mini mode: a small always-on-top window (builds on "Keep PhonyScreen on top").
+- [ ] Mini mode: a small always-on-top window (builds on "Keep PhonyScreen on top"). 🔨 Built 2026-12-09
+  (owner's pick: small and fully usable; "⋯" > Mini mode or F7, slim pill with Home / back to full size / close,
+  its own position): waiting for the owner's try.
 - [ ] Tray icon (show/hide, quit), start with Windows, a global show/hide hotkey
   (`RegisterHotKey`). Note: the kernel tunnel needs admin, so "start with Windows" likely needs a
   scheduled task with highest privileges rather than a plain Startup shortcut.

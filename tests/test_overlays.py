@@ -15,12 +15,13 @@ from tests.test_lab_smoke import H, W, FakeMirror  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
-def run_window(monkeypatch, tmp_path, script):
-    """The real window loop with a fake phone; ``script(mirror)`` runs on a thread, then it quits."""
+def run_window(monkeypatch, tmp_path, script, saved=None):
+    """The real window loop with a fake phone; ``script(mirror)`` runs on a thread, then it quits.
+    ``saved`` (a list) collects what the window writes to config.json."""
     mirror = FakeMirror()
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
     monkeypatch.setattr(config, "load_config", lambda: {})
-    monkeypatch.setattr(config, "update_config", lambda **kw: None)
+    monkeypatch.setattr(config, "update_config", lambda **kw: saved.append(kw) if saved is not None else None)
     monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
 
     def fake_backend(box, target_h, ready, rsd_addr, prepare):

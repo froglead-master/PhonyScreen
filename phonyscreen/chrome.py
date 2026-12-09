@@ -8,6 +8,8 @@ orientations ("Bar A").
 - "⋯" menu: Screenshot, Record / Stop recording, Rotate.
 - Empty pill space moves the window.
 - The settings panel (panel.py) opens to the right of the phone; the phone stays usable.
+- Mini mode (v0.2, owner's pick "small, fully usable", 2026-12-09): a small phone, always on top, with a
+  slim pill: Home, [keypad], back to full size, close. No settings panel and no "⋯" menu while mini.
 
 All sizes are physical pixels (the viewer is per-monitor DPI aware); ``ui`` is Windows' scaling
 (1.0 = 100 %), so the chrome is as big as other apps' at any scaling.
@@ -33,7 +35,8 @@ SPACER_MIN = 12
 
 TIPS = {
     "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "keypad": "Passcode keypad", "settings": "Settings",
-    "more": "Screenshot, record, rotate", "minimize": "Minimize", "close": "Close",
+    "more": "Screenshot, record, rotate, mini mode", "minimize": "Minimize", "close": "Close",
+    "expand": "Back to full size  ·  F7",
 }
 
 
@@ -44,6 +47,7 @@ class Layout:
     ui: float
     panel_open: bool
     portrait: bool = True
+    mini: bool = False
     y0: int = 0  # top of the phone frame
     frame: pygame.Rect = field(default_factory=lambda: pygame.Rect(0, 0, 0, 0))
     bar: pygame.Rect = field(default_factory=lambda: pygame.Rect(0, 0, 0, 0))
@@ -65,8 +69,9 @@ def origin_y(ui: float) -> int:
     return px(BAR_H, ui) + px(GAP, ui)
 
 
-def compute(disp: tuple[int, int], bz: int, ui: float, panel_open: bool = False) -> Layout:
-    lay = Layout(disp, bz, ui, panel_open, portrait=disp[1] >= disp[0])
+def compute(disp: tuple[int, int], bz: int, ui: float, panel_open: bool = False, mini: bool = False) -> Layout:
+    panel_open = panel_open and not mini
+    lay = Layout(disp, bz, ui, panel_open, portrait=disp[1] >= disp[0], mini=mini)
     fw, fh = disp[0] + 2 * bz, disp[1] + 2 * bz
     lay.y0 = origin_y(ui)
     lay.frame = pygame.Rect(0, lay.y0, fw, fh)
@@ -97,11 +102,14 @@ class BarState:
     recording: bool = False
     update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
+    mini: bool = False  # mini mode: the slim pill
     hover: Optional[str] = None
 
 
 def bar_items(st: BarState) -> list[str]:
     """Left to right; "~" is the empty part that moves the window, "|" a divider."""
+    if st.mini:
+        return ["home"] + (["keypad"] if st.locked else []) + ["~", "expand", "close"]
     return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "settings", "more", "|", "minimize", "close"]
 
 
@@ -146,9 +154,9 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     surf.blit(style.round_rect(r.w, r.h, r.h / 2, style.PILL), r.topleft)
     surf.blit(style.round_rect(r.w, r.h, r.h / 2, style.PANEL_EDGE, 1), r.topleft)
     rects = bar_rects(lay, st)
-    close_left = rects["minimize"].left
-    x = close_left - px(DIVIDER, ui) // 2 - 1
-    pygame.draw.line(surf, style.HAIRLINE, (x, r.y + px(9, ui)), (x, r.bottom - px(9, ui)), max(1, round(ui)))
+    if "minimize" in rects:
+        x = rects["minimize"].left - px(DIVIDER, ui) // 2 - 1
+        pygame.draw.line(surf, style.HAIRLINE, (x, r.y + px(9, ui)), (x, r.bottom - px(9, ui)), max(1, round(ui)))
     for name, rect in rects.items():
         if name == "~":
             continue
@@ -195,6 +203,7 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
         ("screenshot", "Screenshot  ·  F5", "screenshot"),
         ("record", "Stop recording  ·  F6" if st.recording else "Record screen  ·  F6", "stop" if st.recording else "record"),
         ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
+        ("mini", "Mini mode  ·  F7", "mini"),
     ]
 
 

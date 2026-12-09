@@ -198,6 +198,18 @@ def _icon_camera(s, u):
     _stroke(s, _arc_pts(12, 13.5, 3.5, 0, 2 * math.pi, 32), 1.7, u, closed=True)
 
 
+def _icon_mini(s, u):  # a window with a small one in its corner
+    _stroke(s, _rrect_pts(3, 5, 18, 14, 2.5), 1.7, u, closed=True)
+    pygame.draw.rect(s, _WHITE, pygame.Rect(11.5 * u, 11 * u, 7 * u, 5.5 * u), border_radius=int(1.4 * u))
+
+
+def _icon_expand(s, u):  # two arrows out to the corners
+    _stroke(s, [(14, 4), (20, 4), (20, 10)], 1.7, u)
+    _stroke(s, [(20, 4), (13.5, 10.5)], 1.7, u)
+    _stroke(s, [(10, 20), (4, 20), (4, 14)], 1.7, u)
+    _stroke(s, [(4, 20), (10.5, 13.5)], 1.7, u)
+
+
 def _icon_phone(s, u):
     _stroke(s, _rrect_pts(6.5, 2.5, 11, 19, 2.8), 1.7, u, closed=True)
     _stroke(s, [(10.5, 5.2), (13.5, 5.2)], 1.6, u)
@@ -262,7 +274,7 @@ def _icon_folder(s, u):
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
-    "phone": _icon_phone, "camera": _icon_camera, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
+    "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
 }
