@@ -1,0 +1,252 @@
+"""The tray icon (next to the clock) and the global show / hide hotkey (Win + Shift + I).
+
+v0.2, owner's choices (2026-12-09): a tray icon with Show / Hide, Mini mode and Quit; the window's
+close button hides PhonyScreen in the tray when Settings > Window says so (the default); Win + Shift + I
+shows or hides it from anywhere (Ctrl + Alt combinations are out: on a Turkish keyboard they are AltGr).
+
+Runs on its own thread with a hidden window of its own (Shell_NotifyIcon and RegisterHotKey send their
+messages to a window; the popup menu needs a real, if invisible, top-level window to close properly).
+Clicks and the hotkey reach the viewer through ``on_event(name)``: "toggle", "show", "mini", "quit".
+Every Win32 call has a full prototype on private DLL handles (the 64-bit truncation trap: CLAUDE.md).
+"""
+
+from __future__ import annotations
+
+import ctypes
+import io
+import logging
+import threading
+from ctypes import wintypes as wt
+from typing import Callable, Optional
+
+logger = logging.getLogger("phonyscreen.tray")
+
+WM_CLOSE = 0x0010
+WM_NULL = 0x0000
+WM_HOTKEY = 0x0312
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONUP = 0x0205
+WM_CONTEXTMENU = 0x007B
+WM_APP_TRAY = 0x8000 + 1
+NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
+NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO, NIF_SHOWTIP = 0x1, 0x2, 0x4, 0x10, 0x80
+NIIF_USER, NIIF_NOSOUND = 0x4, 0x10
+MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x4, 0x8, 0x4000
+HOTKEY_ID = 1
+HOTKEY_TEXT = "Win + Shift + I"
+MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1000
+TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
+CMD_SHOW, CMD_MINI, CMD_QUIT = 1, 2, 3
+
+LRESULT = ctypes.c_ssize_t
+WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+
+class NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("hWnd", wt.HWND), ("uID", wt.UINT), ("uFlags", wt.UINT),
+                ("uCallbackMessage", wt.UINT), ("hIcon", wt.HICON), ("szTip", wt.WCHAR * 128),
+                ("dwState", wt.DWORD), ("dwStateMask", wt.DWORD), ("szInfo", wt.WCHAR * 256),
+                ("uVersion", wt.UINT), ("szInfoTitle", wt.WCHAR * 64), ("dwInfoFlags", wt.DWORD),
+                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wt.HICON)]
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [("style", wt.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON),
+                ("hCursor", wt.HANDLE), ("hbrBackground", wt.HBRUSH), ("lpszMenuName", wt.LPCWSTR),
+                ("lpszClassName", wt.LPCWSTR)]
+
+
+def _dlls() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32.GetModuleHandleW.restype, kernel32.GetModuleHandleW.argtypes = wt.HMODULE, [wt.LPCWSTR]
+    user32.DefWindowProcW.restype = LRESULT
+    user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.RegisterClassW.restype, user32.RegisterClassW.argtypes = wt.ATOM, [ctypes.POINTER(WNDCLASSW)]
+    user32.CreateWindowExW.restype = wt.HWND
+    user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+    user32.DestroyWindow.argtypes = [wt.HWND]
+    user32.PostQuitMessage.argtypes = [ctypes.c_int]
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
+    user32.TranslateMessage.argtypes = [ctypes.POINTER(wt.MSG)]
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]
+    user32.DispatchMessageW.restype = LRESULT
+    user32.RegisterWindowMessageW.restype, user32.RegisterWindowMessageW.argtypes = wt.UINT, [wt.LPCWSTR]
+    user32.RegisterHotKey.restype = wt.BOOL
+    user32.RegisterHotKey.argtypes = [wt.HWND, ctypes.c_int, wt.UINT, wt.UINT]
+    user32.UnregisterHotKey.argtypes = [wt.HWND, ctypes.c_int]
+    user32.CreatePopupMenu.restype = wt.HMENU
+    user32.AppendMenuW.argtypes = [wt.HMENU, wt.UINT, ctypes.c_size_t, wt.LPCWSTR]
+    user32.TrackPopupMenu.restype = wt.BOOL  # with TPM_RETURNCMD: the command id
+    user32.TrackPopupMenu.argtypes = [wt.HMENU, wt.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, wt.LPVOID]
+    user32.DestroyMenu.argtypes = [wt.HMENU]
+    user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
+    user32.SetForegroundWindow.argtypes = [wt.HWND]
+    user32.CreateIconFromResourceEx.restype = wt.HICON
+    user32.CreateIconFromResourceEx.argtypes = [ctypes.c_void_p, wt.DWORD, wt.BOOL, wt.DWORD, ctypes.c_int,
+                                               ctypes.c_int, wt.UINT]
+    user32.DestroyIcon.argtypes = [wt.HICON]
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    shell32.Shell_NotifyIconW.restype = wt.BOOL
+    shell32.Shell_NotifyIconW.argtypes = [wt.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+    return user32, kernel32, shell32
+
+
+def icon_png(size: int) -> bytes:
+    """The app icon (appicon.py's drawing) as PNG bytes; Windows makes an icon from them in memory."""
+    from phonyscreen import appicon
+
+    buf = io.BytesIO()
+    appicon.render(size).save(buf, "PNG")
+    return buf.getvalue()
+
+
+class Tray:
+    """Tray icon + global hotkey on a thread of their own. ``on_event(name)`` runs on that thread.
+    ``state()`` gives (window shown, mini mode) for the menu's labels."""
+
+    def __init__(self, on_event: Callable[[str], None], state: Callable[[], tuple[bool, bool]]) -> None:
+        self.on_event = on_event
+        self.state = state
+        self.ok = False  # the icon is there
+        self.hotkey_ok = False
+        self.hwnd: Optional[int] = None
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="tray")
+        self._icon: Optional[int] = None
+        self._balloon: Optional[tuple[str, str]] = None
+
+    def start(self, timeout: float = 3.0) -> bool:
+        self._thread.start()
+        self._ready.wait(timeout)
+        return self.ok
+
+    def stop(self) -> None:
+        if self.hwnd:
+            u = ctypes.WinDLL("user32")
+            u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+            u.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+        self._thread.join(timeout=2.0)
+
+    def notify(self, title: str, text: str) -> None:
+        """A Windows notification from the tray icon (e.g. "still running here")."""
+        self._balloon = (title, text)
+        if self.hwnd:
+            u = ctypes.WinDLL("user32")
+            u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+            u.PostMessageW(self.hwnd, WM_APP_TRAY + 1, 0, 0)
+
+    # -- the thread ----------------------------------------------------------------------------------
+    def _nid(self) -> NOTIFYICONDATAW:
+        nid = NOTIFYICONDATAW()
+        nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        nid.hWnd = self.hwnd
+        nid.uID = 1
+        return nid
+
+    def _add_icon(self, user32: ctypes.WinDLL, shell32: ctypes.WinDLL) -> bool:
+        nid = self._nid()
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
+        nid.uCallbackMessage = WM_APP_TRAY
+        nid.hIcon = self._icon
+        nid.szTip = "PhonyScreen"
+        return bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)))
+
+    def _menu(self, user32: ctypes.WinDLL) -> None:
+        shown, mini = self.state()
+        menu = user32.CreatePopupMenu()
+        user32.AppendMenuW(menu, MF_STRING | MF_DEFAULT, CMD_SHOW,
+                           ("Hide PhonyScreen" if shown else "Show PhonyScreen") + f"\t{HOTKEY_TEXT}")
+        user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if mini else 0), CMD_MINI, "Mini mode\tF7")
+        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "Quit PhonyScreen")
+        pt = wt.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        user32.SetForegroundWindow(self.hwnd)  # or the menu doesn't close when clicking elsewhere
+        cmd = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, self.hwnd, None)
+        user32.PostMessageW(self.hwnd, WM_NULL, 0, 0)
+        user32.DestroyMenu(menu)
+        name = {CMD_SHOW: "toggle", CMD_MINI: "mini", CMD_QUIT: "quit"}.get(cmd)
+        if name:
+            self.on_event(name)
+
+    def _run(self) -> None:
+        try:
+            user32, kernel32, shell32 = _dlls()
+        except Exception as e:  # not Windows
+            logger.info("tray off: %s", e)
+            self._ready.set()
+            return
+        taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")  # Explorer restarted: add the icon again
+
+        def proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+            try:
+                if msg == WM_APP_TRAY:
+                    if lparam == WM_LBUTTONUP:
+                        self.on_event("toggle")
+                    elif lparam in (WM_RBUTTONUP, WM_CONTEXTMENU):
+                        self._menu(user32)
+                    return 0
+                if msg == WM_APP_TRAY + 1 and self._balloon:
+                    nid = self._nid()
+                    nid.uFlags = NIF_INFO
+                    nid.szInfoTitle, nid.szInfo = self._balloon[0][:63], self._balloon[1][:255]
+                    nid.dwInfoFlags = NIIF_USER | NIIF_NOSOUND
+                    shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
+                    return 0
+                if msg == WM_HOTKEY and wparam == HOTKEY_ID:
+                    self.on_event("toggle")
+                    return 0
+                if msg == taskbar_created and taskbar_created:
+                    self._add_icon(user32, shell32)
+                    return 0
+                if msg == WM_CLOSE:
+                    nid = self._nid()
+                    shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
+                    if self.hotkey_ok:
+                        user32.UnregisterHotKey(hwnd, HOTKEY_ID)
+                    if self._icon:
+                        user32.DestroyIcon(self._icon)
+                    user32.DestroyWindow(hwnd)
+                    user32.PostQuitMessage(0)
+                    return 0
+            except Exception:
+                logger.exception("tray message %#x", msg)
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        self._proc = WNDPROC(proc)  # keep a reference: Windows calls it
+        try:
+            hinst = kernel32.GetModuleHandleW(None)
+            wc = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName="PhonyScreenTray")
+            user32.RegisterClassW(ctypes.byref(wc))
+            # a hidden top-level window (not message-only): the popup menu needs one to close properly
+            self.hwnd = user32.CreateWindowExW(0, "PhonyScreenTray", "PhonyScreen tray", 0, 0, 0, 0, 0,
+                                               None, None, hinst, None)
+            if not self.hwnd:
+                raise OSError(f"CreateWindowEx failed ({ctypes.get_last_error()})")
+            size = max(16, user32.GetSystemMetrics(49))  # SM_CXSMICON at the system's scaling
+            png = icon_png(size)
+            buf = ctypes.create_string_buffer(png, len(png))
+            self._icon = user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000, size, size, 0)
+            self.ok = self._add_icon(user32, shell32)
+            if not self.ok:
+                logger.info("tray icon couldn't be added (%d)", ctypes.get_last_error())
+            self.hotkey_ok = bool(user32.RegisterHotKey(self.hwnd, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
+                                                        ord("I")))
+            if self.hotkey_ok:
+                logger.info("show / hide hotkey: %s", HOTKEY_TEXT)
+            else:
+                logger.warning("the %s hotkey is taken by another program (%d)", HOTKEY_TEXT, ctypes.get_last_error())
+        except Exception as e:
+            logger.info("tray off: %s", e)
+            self._ready.set()
+            return
+        self._ready.set()
+        msg = wt.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
