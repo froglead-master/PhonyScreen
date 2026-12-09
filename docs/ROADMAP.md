@@ -108,9 +108,12 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   while the window is active; Lock was already F2. Listed in Settings > Touch > Keys. All tested on the
   phone; a volume key isn't sent while PhonyScreen holds the iPhone muted (it would un-mute it,
   docs/FINDINGS.md #23). Real media keys on the owner's keyboard still to be tried.
-- [ ] Drop a file on the window → it goes on the phone's clipboard as what it is (text, picture, PDF
-  or other file). Tested 2026-12-02: a PDF (up to 50 MB) pastes into Files, then shares to WhatsApp;
-  WhatsApp's chat itself doesn't take a pasted PDF. docs/FEATURES.md.
+- [x] Drop a file on the window → it goes on the phone's clipboard as what it is (text, picture, PDF
+  or other file; several at once; up to 100 MB), with a note while it is sent and when it is there
+  (2026-12-09). Paste it in Files (Ctrl+V in a folder) and share from there; WhatsApp's chat itself
+  doesn't take a pasted PDF. Tested on the phone with PDF, Word, ZIP, JPEG, text, an unknown type and
+  two files at once (docs/FEATURES.md). A drop from Explorer onto the window running as admin is
+  still to be tried by the owner.
 - [ ] Light theme, or follow Windows' light and dark mode (v0.1.0 is dark only, owner 2026-12-02).
 
 ## 4. v0.3: phone content on Windows 💤
