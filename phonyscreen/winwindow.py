@@ -35,6 +35,8 @@ if sys.platform == "win32":
         _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                          ctypes.c_int, wintypes.UINT]
         _user32.SetWindowPos.restype = wintypes.BOOL
+        _user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
         _user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
         _user32.SetWindowRgn.restype = ctypes.c_int
         _user32.ReleaseCapture.argtypes = []
@@ -150,6 +152,25 @@ def window_rect(hwnd: Optional[int]) -> Optional[Rect]:
         r = wintypes.RECT()
         if _user32.GetWindowRect(hwnd, ctypes.byref(r)):
             return (r.left, r.top, r.right, r.bottom)
+    return None
+
+
+def set_topmost(hwnd: Optional[int], on: bool) -> bool:
+    """Keep the window above all others (or not). Needs the prototypes: through ``ctypes.windll`` the
+    call failed silently (HWND_TOPMOST is the pointer -1; tested 2026-12-09)."""
+    if _user32 is None or not hwnd:
+        return False
+    with contextlib.suppress(Exception):
+        after = wintypes.HWND(-1 if on else -2)  # HWND_TOPMOST / HWND_NOTOPMOST
+        return bool(_user32.SetWindowPos(hwnd, after, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010))  # NOMOVE|NOSIZE|NOACTIVATE
+    return False
+
+
+def is_topmost(hwnd: Optional[int]) -> Optional[bool]:
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        return bool(_user32.GetWindowLongPtrW(hwnd, -20) & 0x8)  # GWL_EXSTYLE, WS_EX_TOPMOST
     return None
 
 

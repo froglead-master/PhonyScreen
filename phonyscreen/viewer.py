@@ -2225,14 +2225,10 @@ def apply_window_shape(lay: "chrome.Layout") -> None:
 
 
 def set_always_on_top(on: bool) -> None:
-    if sys.platform != "win32":
-        return
+    """HWND_TOPMOST on or off. pygame's set_mode drops it on every resize (SDL repositions with
+    HWND_NOTOPMOST), so it is set again after each one, and the window loop checks it twice a second."""
     with contextlib.suppress(Exception):
-        import ctypes
-
-        hwnd = pygame.display.get_wm_info()["window"]
-        # HWND_TOPMOST / HWND_NOTOPMOST; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        ctypes.windll.user32.SetWindowPos(hwnd, -1 if on else -2, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+        winwindow.set_topmost(pygame.display.get_wm_info()["window"], on)
 
 
 def start_window_drag() -> None:
@@ -2745,6 +2741,8 @@ def main(
                 update_config(update_checked=time.time())
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
+            if on_top_now() and winwindow.is_topmost(hwnd) is False:  # something took it away (a resize)
+                set_always_on_top(True)
             new_ui = winwindow.ui_scale(hwnd)
             if abs(new_ui - ui) > 0.01:
                 logger.info("Windows scaling here: %d %% (was %d %%): redrawing at the new size", round(new_ui * 100),

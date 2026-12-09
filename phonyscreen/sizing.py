@@ -25,7 +25,7 @@ MIN_H = 360
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
 
-MINI_SHARE = 0.33  # mini mode: the phone is about a third of the monitor's height
+MINI_SHARE = 0.40  # mini mode: the phone is 40 % of the monitor's height (a third felt small to the owner)
 MINI_MIN = 300  # ... but at least this tall (x Windows' scaling): the slim pill's buttons must fit
 
 

@@ -24,9 +24,10 @@ def test_slim_pill_and_no_panel():
 
 
 def test_mini_height():
-    assert sizing.mini_height(1488, 1400, 1.5) == 491  # owner's 2304 x 1536 at 150 %: a third of the work area
-    assert sizing.mini_height(1040, 1000, 1.0) == 343
+    assert sizing.mini_height(1488, 1400, 1.5) == 595  # owner's 2304 x 1536 at 150 %: 40 % of the work area
+    assert sizing.mini_height(1040, 1000, 1.0) == 416
     assert sizing.mini_height(700, 650, 1.0) == 300  # small screens: the floor
+    assert sizing.mini_height(600, 650, 1.0) == 300
     assert sizing.mini_height(700, 280, 1.0) == 280  # never more than fits
 
 
@@ -49,6 +50,27 @@ def test_f7_toggles_mini_mode(monkeypatch, tmp_path):
     assert got["full_on_top"] is False  # the setting (off) again
     flags = [kw.get("mini") for kw in got["saved"] if "mini" in kw]
     assert flags[:2] == [True, False]
+
+
+def test_set_topmost_really_sets_it():
+    """2026-12-09: "on top" did nothing (SetWindowPos without prototypes) and a resize drops it."""
+    import sys
+
+    from phonyscreen import winwindow
+
+    if sys.platform != "win32" or winwindow._user32 is None:
+        pytest.skip("Windows only")
+    import ctypes
+
+    hwnd = ctypes.windll.user32.CreateWindowExW(0, "STATIC", "t", 0, 0, 0, 10, 10, None, None, None, None)
+    if not hwnd:
+        pytest.skip("no window")
+    try:
+        assert winwindow.is_topmost(hwnd) is False
+        assert winwindow.set_topmost(hwnd, True) and winwindow.is_topmost(hwnd) is True
+        assert winwindow.set_topmost(hwnd, False) and winwindow.is_topmost(hwnd) is False
+    finally:
+        ctypes.windll.user32.DestroyWindow(ctypes.c_void_p(hwnd))
 
 
 def test_positions_are_kept_per_mode():
