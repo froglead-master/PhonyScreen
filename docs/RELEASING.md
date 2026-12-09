@@ -109,5 +109,6 @@ How the update path was tested on 2026-12-02, before the first real release. The
 
 The scripts lived in a session's scratchpad; rebuild them from this description.
 
-Not tested yet: a real update from GitHub (v0.1.0 → v0.1.1), run as admin, ideally with the app
-installed under Program Files.
+A real update from GitHub worked on 2026-12-09: the owner's v0.1.0, run as admin, installed the
+published v0.1.1 from Settings › About and restarted as 0.1.1. Not checked separately: an install
+under Program Files, and a rollback from a published release that fails to start.

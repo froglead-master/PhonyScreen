@@ -26,7 +26,7 @@ Done 2026-12-01 in [PR #3](https://github.com/froglead-master/PhonyScreen/pull/3
 - [x] Measured on the phone (0 touch reports, no page motion for all six cases) and confirmed by
   the owner with their own touchpad and touchscreen.
 
-## 2. v0.1.0: design pass and first release 🔨
+## 2. v0.1.0: design pass and first release ✅
 
 Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nMYj (private to the owner).
 
@@ -83,11 +83,12 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   signed with the release key made on 2026-12-07
   ([PR #27](https://github.com/froglead-master/PhonyScreen/pull/27); the first key was never backed
   up and never used).
-- [ ] A first real update v0.1.0 → v0.1.1 from GitHub, as admin, ideally installed under Program
-  Files (so far only local builds and a fake GitHub; docs/RELEASING.md).
+- [x] A first real update v0.1.0 → v0.1.1 from GitHub: v0.1.1 released on 2026-12-09
+  ([PR #33](https://github.com/froglead-master/PhonyScreen/pull/33), signed and published by CI);
+  the owner updated from v0.1.0 in the app (Settings › About) and it restarted as 0.1.1.
 - The froglead.com download page moved to milestone 7 (owner, 2026-12-09).
 
-## 3. v0.2: everyday tools 💤
+## 3. v0.2: everyday tools ⏳
 
 - Screenshot, screen recording and battery moved to v0.1.0 (the rail shows them).
 - [ ] Mini mode: a small always-on-top window (builds on "Keep PhonyScreen on top").
@@ -212,3 +213,5 @@ simple documented protocol.
   companion app is now milestone 7.
 - 2026-12-09: the froglead.com download page moved from v0.1.0 to milestone 7, just before the iOS
   companion app (now milestone 8). v0.1.0's last item is the first real update to v0.1.1.
+- 2026-12-09: v0.1.1 released; the owner's real update from v0.1.0 through GitHub worked. v0.1.0
+  is done; v0.2 is next.
