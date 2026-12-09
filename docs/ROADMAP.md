@@ -121,7 +121,54 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   read back through the diagnostics relay to check the result. Open question: how to trigger the
   Shortcut from the PC without touching the phone.
 
-## 6. Later, separate project: iOS companion app 💤
+## 6. Agent mode: AI agents drive the phone, supervised 💤
+
+Decided with the owner on 2026-12-09, after an evaluation of the code (no code yet). Starts only
+once everything above is done. A local MCP server lets AI agents (Claude Code, Claude Desktop, any
+MCP client) see the screen and operate the owner's own iPhone, for apps with no API or web
+version. Opt-in, off by default.
+
+**Supervised, no guarantees** (owner: "like Tesla's self-driving"): the owner is at the PC and
+watching. Confirmation before irreversible actions and the app allowlist are best effort, and the
+docs say so. Nothing is designed to hide from apps or from the user that an agent is in control.
+There is no indicator on the phone (undocumented Apple service, no iOS app): everything the user
+sees and controls is on Windows.
+
+- [ ] **Phone spike first**, one session. Questions to answer:
+  - Do the developer services' app-state notifications name the foreground app, and do they work
+    over PhonyScreen's own tunnel?
+  - Does CoreDevice open a third-party app over that tunnel (system apps are refused)?
+  - Does injected input keep the phone from auto-locking?
+  - Does anything lasting show on the phone during a session? So far only the "viewed remotely"
+    banner at each stream start is known.
+- [ ] MCP server inside the viewer process, reached by a small `phonyscreen mcp` stdio relay over a
+  named pipe that only the user's own processes can open. A second process with its own tunnel
+  would knock the viewer's off the phone. The relay skips the admin relaunch and instance takeover.
+- [ ] Tools: screenshot (with frame id and age), tap, long press, swipe, scroll, type, keys,
+  Home, App Switcher, wait until the screen settles, status. Not offered: Lock / wake, Mute (a
+  toggle PhonyScreen tracks), the passcode, reading the phone's clipboard, uninstalling apps.
+- [ ] Agent input enters at `LeanMirror` with its own coordinates (screenshot pixels → 0..65535),
+  not as window events, so the owner's own input can always be told apart. Actions planned on a
+  frame that has since changed are refused ("take a new screenshot").
+- [ ] Safety on Windows: an "agent is driving" look on the window, a global kill hotkey (lifts any
+  agent finger, drops queued typing), auto-pause on any mouse / keyboard / touch in the mirror,
+  and a per-session "Allow agent control?" prompt.
+- [ ] **Unlocked phone only**: the agent pauses when the phone's screen goes to sleep (auto-lock or
+  side button); only the owner resumes it, from the window, after unlocking. The agent can't wake
+  the phone and never enters the passcode.
+- [ ] **Blocked apps by default** (suggested: banking, Wallet, Passwords, Messages, Mail, Settings;
+  overridable). Enforced only if the spike finds a reliable foreground-app signal; if the app is
+  unknown, the agent pauses.
+- [ ] Action log: text only (time, action, coordinates, result); **no screenshots kept on disk**.
+  Screenshots still go to the agent: they are its only way to see the phone, and its app keeps
+  them in its own history.
+- [ ] Docs: supervised use, the no-guarantee wording, and a tip to turn on a Focus mode during
+  agent sessions (notification previews from other apps show up in screenshots and can carry text
+  aimed at the agent).
+- Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
+  confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
+
+## 7. Later, separate project: iOS companion app 💤
 
 A paid iOS app, **separate program, no GPL code inside it**, talking to PhonyScreen over a
 simple documented protocol.
@@ -154,3 +201,6 @@ simple documented protocol.
   TEXTINPUT (Unicode input: automation tools, likely the emoji panel, touch keyboard, IMEs and voice
   typing) now reaches the phone, and the backend keeps reconnecting after a CancelledError from
   closing the in-process tunnel (seen on a Wi-Fi connection loss; the window stayed open but dead).
+- 2026-12-09: agent mode added as milestone 6, after everything else planned: supervised use with
+  no guarantees, unlocked phone only, blocked apps by default, a text-only action log. The iOS
+  companion app is now milestone 7.
