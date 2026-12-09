@@ -1702,6 +1702,7 @@ DEFAULT_SETTINGS = {
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
+    "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2614,6 +2615,48 @@ def main(
             pad_reader = TouchpadReader(pad.on_report)
             if not pad_reader.start():
                 pad_reader = None
+    autostart_state = {"busy": False, "error": ""}  # Settings > Window > Start PhonyScreen when you log in
+
+    def autostart_check() -> None:
+        from phonyscreen import autostart
+
+        settings["autostart"] = autostart.sync()
+        with contextlib.suppress(Exception):
+            pygame.event.post(pygame.event.Event(NEWFRAME))
+
+    def autostart_toggle() -> None:
+        from phonyscreen import autostart
+
+        want = not settings["autostart"]
+        autostart_state.update(busy=True, error="")
+
+        def work() -> None:
+            try:
+                err = autostart.enable() if want else autostart.disable()
+            except Exception as e:  # never let the window loop see it
+                err = f"Something went wrong: {e}"
+            if not err:
+                settings["autostart"] = want
+                with contextlib.suppress(Exception):
+                    update_config(settings=settings)
+            autostart_state.update(busy=False, error=err or "")
+            with contextlib.suppress(Exception):
+                pygame.event.post(pygame.event.Event(NEWFRAME))
+
+        threading.Thread(target=work, daemon=True, name="autostart").start()
+
+    def autostart_hint() -> str:
+        from phonyscreen import autostart
+
+        if autostart_state["busy"]:
+            return "Setting it up…"
+        if autostart_state["error"]:
+            return autostart_state["error"]
+        why = None if settings["autostart"] else autostart.unavailable_reason()
+        return why or "Starts with the admin rights it needs, without a prompt."
+
+    if sys.platform == "win32":
+        threading.Thread(target=autostart_check, daemon=True, name="autostart-check").start()
     tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
     window_hidden = False  # hidden in the tray
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_TRAY"):
@@ -2916,7 +2959,8 @@ def main(
                     "update_status": ustatus,
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
-                    if upd.phase == "available" and upd.release else ()}
+                    if upd.phase == "available" and upd.release else (),
+                    "autostart_hint": autostart_hint()}
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -2935,6 +2979,9 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
+                elif act[0] == "toggle" and act[1] == "autostart":
+                    if not autostart_state["busy"]:
+                        autostart_toggle()
                 elif act[0] == "toggle":
                     key = act[1]
                     settings[key] = not settings[key]
@@ -3604,7 +3651,7 @@ def main(
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
-                    info["update_notes"])
+                    info["update_notes"], info["autostart_hint"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
