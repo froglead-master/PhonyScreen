@@ -1698,6 +1698,7 @@ DEFAULT_SETTINGS = {
     # sharp<k> / fit, or "" for the free size (sizing.py)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
+    "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2225,14 +2226,10 @@ def apply_window_shape(lay: "chrome.Layout") -> None:
 
 
 def set_always_on_top(on: bool) -> None:
-    if sys.platform != "win32":
-        return
+    """HWND_TOPMOST on or off. pygame's set_mode drops it on every resize (SDL repositions with
+    HWND_NOTOPMOST), so it is set again after each one, and the window loop checks it twice a second."""
     with contextlib.suppress(Exception):
-        import ctypes
-
-        hwnd = pygame.display.get_wm_info()["window"]
-        # HWND_TOPMOST / HWND_NOTOPMOST; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        ctypes.windll.user32.SetWindowPos(hwnd, -1 if on else -2, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+        winwindow.set_topmost(pygame.display.get_wm_info()["window"], on)
 
 
 def start_window_drag() -> None:
@@ -2473,7 +2470,7 @@ def main(
 
     def mini_size() -> int:
         wa = winwindow.work_area(hwnd, screen_wh)
-        return sizing.mini_height(wa[3] - wa[1], room()[0], ui)
+        return sizing.mini_height(wa[3] - wa[1], room()[0], ui, float(settings.get("mini_size", sizing.MINI_SHARE)))
 
     def wanted_height() -> int:
         """The phone height for the current mode: mini mode's, or the size setting's."""
@@ -2745,6 +2742,8 @@ def main(
                 update_config(update_checked=time.time())
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
+            if on_top_now() and winwindow.is_topmost(hwnd) is False:  # something took it away (a resize)
+                set_always_on_top(True)
             new_ui = winwindow.ui_scale(hwnd)
             if abs(new_ui - ui) > 0.01:
                 logger.info("Windows scaling here: %d %% (was %d %%): redrawing at the new size", round(new_ui * 100),

@@ -74,6 +74,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
                          ("off", "Off", True))),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
+            Row("slider", "mini_size", "Mini mode size", "Share of the screen's height. Mini mode: F7, or Mini mode in the ··· menu.",
+                0.25, 0.60, 0.05),
             Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
         ]
     if page == "About":
