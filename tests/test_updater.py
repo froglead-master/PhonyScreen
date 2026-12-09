@@ -327,3 +327,33 @@ def test_quitting_for_an_update_skips_the_enter_prompt():
 
     src = inspect.getsource(launcher.main)
     assert "quitting_for_update" in src and src.index("quitting_for_update") < src.index("Press Enter")
+
+
+def test_update_shows_in_settings_about_not_over_the_phone():
+    """2026-12-09 (owner): the notice box over the phone was in the way. The update lives in Settings ›
+    About (what's new, Install, release notes) and the settings button gets a dot."""
+    from phonyscreen import chrome, panel
+
+    info = {"version": "0.1.1", "update_status": "PhonyScreen 0.1.2 is available.", "update_available": "0.1.2",
+            "update_notes": ("Keyboard fix", "Camera fix")}
+    rows = panel.page_rows("About", info)
+    kinds = [(r.kind, r.key or r.label or r.hint) for r in rows]
+    assert ("header", "What's new in 0.1.2") in kinds
+    assert ("note", "· Keyboard fix") in kinds and ("note", "· Camera fix") in kinds
+    assert ("button", "install_update") in kinds and ("button", "release_notes") in kinds
+    plain = panel.page_rows("About", dict(info, update_available="", update_notes=()))
+    assert not any(r.key in ("install_update", "release_notes") or r.kind == "header" for r in plain)
+    st = chrome.BarState(update=True, hover="settings")
+    assert chrome.TIPS["settings"] == "Settings"
+    import pygame
+
+    pygame.init()
+    try:
+        surf = pygame.Surface((800, 200), pygame.SRCALPHA)
+        lay = chrome.compute((400, 900), 16, 1.0)
+        chrome.draw_bar(surf, lay, st)  # draws the dot without error
+    finally:
+        pygame.quit()
+    import phonyscreen.updatecard as uc
+
+    assert not hasattr(uc, "draw")  # no notice over the phone any more
