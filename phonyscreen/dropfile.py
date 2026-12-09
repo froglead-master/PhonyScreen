@@ -132,13 +132,12 @@ def what(drops: list[Dropped]) -> str:
 
 def done_message(drops: list[Dropped]) -> str:
     kinds = {d.kind for d in drops}
-    if kinds == {"text"}:
-        return "Text on the iPhone's clipboard: paste it with Ctrl+V"
-    if kinds == {"picture"}:
-        return "On the iPhone's clipboard: paste the picture with Ctrl+V"
+    # short: a note wider than the phone's picture wraps (the owner's first drop: "Ctrl+V" alone on a line)
+    if kinds <= {"text", "picture"}:
+        return "On the iPhone's clipboard: Ctrl+V pastes it"
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]
-        return ("On the iPhone's clipboard: open Files there, Ctrl+V, then rename \"content\""
+        return ("On the iPhone's clipboard: open Files, Ctrl+V, then rename \"content\""
                 + (f" to end in {ext}" if ext and len(ext) <= 8 else " to its real name"))
-    return "On the iPhone's clipboard: open Files there, then Ctrl+V"
+    return "On the iPhone's clipboard: open Files, Ctrl+V"
