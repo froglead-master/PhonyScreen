@@ -312,3 +312,27 @@ def test_handing_frames_never_blocks_the_decoder():
     for i in range(20000):
         rec.add_frame(i)
     assert time.perf_counter() - t < 0.5 and rec._latest == 19999
+
+
+def test_settings_window_page_grouped_and_long_switch_labels_wrap():
+    """2026-12-09 (owner's screenshot): "Close button hides PhonyScreen in the tray" ran under its switch, and
+    the Window page mixed everything. Now: headings, shorter labels, and a long label wraps beside the switch."""
+    import pygame
+
+    from phonyscreen import panel, style
+
+    rows = panel.page_rows("Window", {})
+    heads = [r.label for r in rows if r.kind == "header"]
+    assert heads == ["Mini mode", "Tray and startup"]
+    keys = [r.key for r in rows if r.kind != "header"]
+    assert keys.index("mini_size") > keys.index("stats") and keys.index("autostart") > keys.index("close_to_tray")
+    assert style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10) == ["Win\u00a0+\u00a0Shift\u00a0+\u00a0I", "shows", "it"]
+    pygame.init()
+    try:
+        style.reset()
+        sp = panel.SettingsPanel()
+        short = sp._row_h(panel.Row("toggle", "x", "Short"), 1.5, 300)
+        long = sp._row_h(panel.Row("toggle", "x", "A very long label that cannot fit beside the switch at all"), 1.5, 300)
+        assert long > short  # wrapped onto more lines instead of running under the switch
+    finally:
+        pygame.quit()

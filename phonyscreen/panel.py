@@ -53,6 +53,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 options=tuple((k, label, k in info.get("sharp_ok", ())) for k, label in SHARP_OPTIONS)),
             Row("note", hint=(("" if info.get("actual_ok") else "Actual size needs a monitor that reports its size. ")
                 + ("" if len(info.get("sharp_ok", ())) == len(SHARP_OPTIONS) else "Greyed-out sharp sizes don't fit this screen.")).strip()),
+            Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
         ]
@@ -73,16 +74,17 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "minimize_effect", "Minimize animation",
                 options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
                          ("off", "Off", True))),
-            Row("toggle", "close_to_tray", "Close button hides PhonyScreen in the tray",
-                "It stays connected next to the clock; Win + Shift + I shows it. Quit from the tray icon's menu "
-                "or with Alt+F4."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
-            Row("toggle", "autostart", "Start PhonyScreen when you log in", info.get("autostart_hint", "")),
-            Row("slider", "mini_size", "Mini mode size", "Share of the screen's height. Mini mode: F7, or Mini mode in the ··· menu.",
-                0.25, 0.60, 0.05),
-            Row("toggle", "mini_snap", "Mini mode snaps to a corner",
-                "Drop it anywhere: it moves to the nearest corner of the screen."),
             Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
+            Row("header", label="Mini mode"),
+            Row("slider", "mini_size", "Size", "Share of the screen's height. Turn mini mode on with F7, or in the ··· menu.",
+                0.25, 0.60, 0.05),
+            Row("toggle", "mini_snap", "Snap to a corner", "Drop it anywhere: it moves to the nearest corner."),
+            Row("header", label="Tray and startup"),
+            Row("toggle", "close_to_tray", "Close button hides it in the tray",
+                "It stays connected next to the clock; Win + Shift + I shows it. Quit from the tray icon's menu "
+                "or with Alt+F4."),
+            Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
     if page == "About":
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}"),
@@ -180,11 +182,15 @@ class SettingsPanel:
             return max(1, round(v * ui))
 
         small = max(11, round(11.5 * ui))
+        fs = max(12, round(13.5 * ui))
         hint_lines = len(style.wrap(row.hint, small, cw - (p(56) if row.kind == "toggle" else 0))) if row.hint else 0
         hint_h = hint_lines * (small + p(5))
+        extra = 0
+        if row.kind == "toggle":  # a label too long for the room beside the switch wraps
+            extra = (len(style.wrap(row.label, fs, cw - p(56))) - 1) * (fs + p(6))
         return {
-            "slider": p(48) + hint_h,
-            "toggle": p(34) + hint_h + p(8),
+            "slider": p(48) + hint_h + (p(8) if hint_h else 0),
+            "toggle": p(34) + extra + hint_h + p(8),
             "seg": p(64),
             "note": hint_h + p(12),
             "header": p(34),
@@ -234,8 +240,12 @@ class SettingsPanel:
                 hint_at(ty + p(14), w)
         elif row.kind == "toggle":
             on = bool(settings.get(row.key))
-            label = style.text(row.label, fs, style.TEXT)
-            s.blit(label, (x, y + p(6)))
+            ly = y + p(6)
+            for line in style.wrap(row.label, fs, w - p(56)):  # never under the switch
+                label = style.text(line, fs, style.TEXT)
+                s.blit(label, (x, ly))
+                ly += fs + p(6)
+            ly -= fs + p(6)
             th, tw = p(24), p(42)
             t = pygame.Rect(x + w - tw, y + p(4), tw, th)
             s.blit(style.round_rect(tw, th, th / 2, style.GREEN if on else style.CONTROL_OFF), t.topleft)
@@ -245,7 +255,7 @@ class SettingsPanel:
             style.blit_center(s, style.circle(kd, (255, 255, 255)), (kx, t.centery))
             hit("toggle:" + row.key, pygame.Rect(x, y, w, p(34)))
             if row.hint:
-                hint_at(y + p(6) + label.get_height() + p(4), w - p(56))
+                hint_at(ly + label.get_height() + p(4), w - p(56))
         elif row.kind == "seg":
             s.blit(style.text(row.label, fs, style.TEXT), (x, y + p(2)))
             bar = pygame.Rect(x, y + p(26), w, p(32))

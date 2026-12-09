@@ -61,7 +61,7 @@ def wrap(s: str, size: int, max_w: int, weight: str = "regular") -> list[str]:
     lines: list[str] = []
     for paragraph in s.split("\n"):
         line = ""
-        for word in paragraph.split():
+        for word in (w for w in paragraph.split(" ") if w):  # not at no-break spaces ("Win + Shift")
             trial = f"{line} {word}".strip()
             if f.size(trial)[0] <= max_w or not line:
                 line = trial
