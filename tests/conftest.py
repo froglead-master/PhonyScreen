@@ -4,3 +4,17 @@ import os
 
 # No real tray icon or global hotkey from window tests (tests that need one use a fake: test_tray.py)
 os.environ.setdefault("PHONYSCREEN_NO_TRAY", "1")
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _dark_theme(monkeypatch):
+    """The dark palette whatever this PC's Windows mode is (GitHub's runners are in light mode); tests of
+    the theme set their own."""
+    from phonyscreen import style
+
+    monkeypatch.setattr(style, "windows_is_light", lambda: False)
+    style.set_theme("dark")
+    yield
+    style.set_theme("dark")

@@ -88,6 +88,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "minimize_effect", "Minimize animation",
                 options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
                          ("off", "Off", True))),
+            Row("seg", "theme", "Theme", options=(("system", "Like Windows", True), ("dark", "Dark", True),
+                                                  ("light", "Light", True))),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
             Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
             Row("header", label="Mini mode"),
@@ -140,9 +142,9 @@ class SettingsPanel:
         surf.blit(style.round_rect(rect.w, rect.h, radius, style.PANEL), rect.topleft)
         nav = pygame.Rect(rect.x, rect.y, p(NAV_W), rect.h)
         nav_bg = pygame.Surface(nav.size, pygame.SRCALPHA)
-        nav_bg.blit(style.round_rect(rect.w, rect.h, radius, (25, 25, 28)), (0, 0))
+        nav_bg.blit(style.round_rect(rect.w, rect.h, radius, style.NAV_BG), (0, 0))
         surf.blit(nav_bg, nav.topleft)
-        pygame.draw.line(surf, (46, 46, 51), (nav.right, rect.y + p(10)), (nav.right, rect.bottom - p(10)))
+        pygame.draw.line(surf, style.NAV_LINE, (nav.right, rect.y + p(10)), (nav.right, rect.bottom - p(10)))
         surf.blit(style.round_rect(rect.w, rect.h, radius, style.PANEL_EDGE, 1), rect.topleft)
         fs, small = max(12, round(13 * ui)), max(11, round(11.5 * ui))
         title = style.text("Settings", max(14, round(16 * ui)), style.TEXT, "semibold")
@@ -153,7 +155,7 @@ class SettingsPanel:
             sel = name == self.page
             if sel or self.hover == "page:" + name:
                 surf.blit(style.round_rect(r.w, r.h, p(8), style.PILL_ACTIVE if sel else style.PILL_HOVER), r.topleft)
-            img = style.text(name, fs, (255, 255, 255) if sel else (216, 216, 222))
+            img = style.text(name, fs, style.active_on() if sel else style.TEXT_SOFT)
             surf.blit(img, (r.x + p(10), r.centery - img.get_height() // 2))
             self._hits["page:" + name] = r
             y += p(34)
@@ -189,7 +191,7 @@ class SettingsPanel:
         if total > content.h:  # scroll indicator
             bar_h = max(p(24), content.h * content.h // total)
             by = content.y + int((content.h - bar_h) * self.scroll / max(1, total - content.h))
-            surf.blit(style.round_rect(p(4), bar_h, p(2), (110, 110, 118)), (content.right - p(7), by))
+            surf.blit(style.round_rect(p(4), bar_h, p(2), style.SCROLLBAR), (content.right - p(7), by))
 
     def _row_h(self, row: Row, ui: float, cw: int) -> int:
         def p(v: float) -> int:
@@ -239,13 +241,13 @@ class SettingsPanel:
             ty = y + p(4) + label.get_height() + p(10)
             frac = (v - row.lo) / (row.hi - row.lo) if row.hi > row.lo else 0
             track = pygame.Rect(x, ty, w, p(4))
-            s.blit(style.round_rect(track.w, track.h, track.h / 2, (72, 72, 78)), track.topleft)
+            s.blit(style.round_rect(track.w, track.h, track.h / 2, style.TRACK), track.topleft)
             fw = max(track.h, int(track.w * frac))
             s.blit(style.round_rect(fw, track.h, track.h / 2, style.ACCENT), track.topleft)
             kd = p(18)
             kx = track.x + int(track.w * frac)
             style.blit_center(s, style.circle(kd + p(2), (0, 0, 0, 80)), (kx, track.centery + p(1)))
-            style.blit_center(s, style.circle(kd, (255, 255, 255)), (kx, track.centery))
+            style.blit_center(s, style.circle(kd, style.ON_ACCENT), (kx, track.centery))
             grab = pygame.Rect(track.x - kd // 2, track.y - p(12), track.w + kd, track.h + p(24))
             hit("slider:" + row.key, grab)
             if grab.move(content.x, content.y).clip(content).h > 0:
@@ -266,14 +268,14 @@ class SettingsPanel:
             kd = th - p(4)
             kx = t.right - p(2) - kd / 2 if on else t.left + p(2) + kd / 2
             style.blit_center(s, style.circle(kd + p(2), (0, 0, 0, 70)), (kx, t.centery + 1))
-            style.blit_center(s, style.circle(kd, (255, 255, 255)), (kx, t.centery))
+            style.blit_center(s, style.circle(kd, style.ON_ACCENT), (kx, t.centery))
             hit("toggle:" + row.key, pygame.Rect(x, y, w, p(34)))
             if row.hint:
                 hint_at(ly + label.get_height() + p(4), w - p(56))
         elif row.kind == "seg":
             s.blit(style.text(row.label, fs, style.TEXT), (x, y + p(2)))
             bar = pygame.Rect(x, y + p(26), w, p(32))
-            s.blit(style.round_rect(bar.w, bar.h, p(9), (42, 42, 46)), bar.topleft)
+            s.blit(style.round_rect(bar.w, bar.h, p(9), style.SEG_BG), bar.topleft)
             n = max(1, len(row.options))
             cur = str(settings.get(row.key, ""))
             for i, (key, label, enabled) in enumerate(row.options):
@@ -283,7 +285,7 @@ class SettingsPanel:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)
                 elif self.hover == hit_key and enabled:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.PILL_HOVER), r.topleft)
-                color = (255, 255, 255) if key == cur else ((216, 216, 222) if enabled else (100, 100, 106))
+                color = style.ON_ACCENT if key == cur else (style.TEXT_SOFT if enabled else style.TEXT_OFF)
                 img = style.text(label, max(11, round(12.5 * ui)), color, "semibold" if key == cur else "regular")
                 style.blit_center(s, img, r.center)
                 if enabled:
@@ -298,17 +300,17 @@ class SettingsPanel:
             b = style.text(row.value, max(11, round(12.5 * ui)), style.MUTED if row.kind == "gesture" else style.TEXT)
             s.blit(a, (x, y + (p(28) - a.get_height()) // 2))
             s.blit(b, (x + w - b.get_width(), y + (p(28) - b.get_height()) // 2))
-            pygame.draw.line(s, (44, 44, 49), (x, y + p(28) - 1), (x + w, y + p(28) - 1))
+            pygame.draw.line(s, style.ROW_LINE, (x, y + p(28) - 1), (x + w, y + p(28) - 1))
         elif row.kind == "button":
             r = pygame.Rect(x, y + p(4), w, p(34))
             hov = self.hover == "button:" + row.key
             primary = row.key == "install_update"
-            bg = ((40, 150, 255) if hov else style.ACCENT) if primary else (style.PILL_HOVER if hov else (44, 44, 48))
+            bg = (style.ACCENT_HOVER if hov else style.ACCENT) if primary else (style.PILL_HOVER if hov else style.BUTTON)
             s.blit(style.round_rect(r.w, r.h, p(9), bg), r.topleft)
             folder = row.key == "open_captures"
             if folder:
                 style.blit_center(s, style.icon("folder", p(16), style.TEXT), (r.x + p(18), r.centery))
-            img = style.text(row.label, fs, (255, 255, 255) if primary else style.TEXT, "semibold" if primary else "regular")
+            img = style.text(row.label, fs, style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
             s.blit(img, (r.x + (p(34) if folder else p(14)), r.centery - img.get_height() // 2))
             hit("button:" + row.key, r)
             if row.hint:

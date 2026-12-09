@@ -1798,6 +1798,7 @@ DEFAULT_SETTINGS = {
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
+    "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -2404,20 +2405,20 @@ def _build_keypad(s: pygame.Surface, w: int, h: int) -> None:
     panel, keys = keypad_layout(w, h)
     ts = text_size(h)
     s.fill((0, 0, 0, 150))
-    style.blit_center(s, style.text("Enter Passcode", ts + 4, style.TEXT, "semibold"), (panel.centerx, panel.top + 16))
+    style.blit_center(s, style.text("Enter Passcode", ts + 4, style.ON_DARK, "semibold"), (panel.centerx, panel.top + 16))
     for label, r in keys.items():
         if label == "show":  # iOS may time the passcode screen out; this brings it back
             s.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 46)), r.topleft)
-            style.blit_center(s, style.text("Show passcode screen", ts, style.TEXT, "semibold"), r.center)
+            style.blit_center(s, style.text("Show passcode screen", ts, style.ON_DARK, "semibold"), r.center)
         elif label == "del":
-            style.blit_center(s, style.icon("backspace", int(r.width * 0.42), style.TEXT), r.center)
+            style.blit_center(s, style.icon("backspace", int(r.width * 0.42), style.ON_DARK), r.center)
         else:
             style.blit_center(s, style.circle(r.width, (255, 255, 255, 46)), r.center)
             letters = KEYPAD_LETTERS.get(label)
-            digit = style.text(label, int(r.width * 0.40), style.TEXT)
+            digit = style.text(label, int(r.width * 0.40), style.ON_DARK)
             if letters:
                 style.blit_center(s, digit, (r.centerx, r.centery - r.height * 0.09))
-                style.blit_center(s, style.text(letters, max(9, int(r.width * 0.115)), style.TEXT, "semibold"),
+                style.blit_center(s, style.text(letters, max(9, int(r.width * 0.115)), style.ON_DARK, "semibold"),
                                   (r.centerx, r.centery + r.height * 0.24))
             else:
                 style.blit_center(s, digit, r.center)
@@ -2458,7 +2459,7 @@ def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: s
     screen.blit(cached_overlay(("reconnecting", w, h, sub), w, h,
                                lambda s: _build_locked(s, w, h, title, sub, icon=None)), (0, y0))
     d = max(76, min(w, h) // 4)
-    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.TEXT), (w // 2, y0 + int(h * 0.44)))
+    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.ON_DARK), (w // 2, y0 + int(h * 0.44)))
 
 
 def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Click to wake",
@@ -2470,8 +2471,8 @@ def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Cli
     if icon == "":
         icon = "phone" if title.startswith("Waiting") else "lock"
     if icon:
-        style.blit_center(s, style.icon(icon, int(d * 0.46), style.TEXT), (cx, cy))
-    head = style.text(title, max(20, h // 36), style.TEXT, "semibold")
+        style.blit_center(s, style.icon(icon, int(d * 0.46), style.ON_DARK), (cx, cy))
+    head = style.text(title, max(20, h // 36), style.ON_DARK, "semibold")
     y = cy + d // 2 + 22
     style.blit_center(s, head, (cx, y + head.get_height() // 2))
     y += head.get_height() + 6
@@ -2490,23 +2491,23 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
     cx, cy = w // 2, y0 + int(h * 0.36)
     size = max(64, w // 6)
     style.blit_center(screen, app_icon(size), (cx, cy))
-    name = style.text("PhonyScreen", max(22, h // 32), style.TEXT, "semibold")
+    name = style.text("PhonyScreen", max(22, h // 32), style.ON_DARK, "semibold")
     y = cy + size // 2 + 16
     screen.blit(name, (cx - name.get_width() // 2, y))
     y += name.get_height() + 30
     ts = text_size(h)
     if failed:
-        style.blit_center(screen, style.icon("warning", 30, style.WARN), (cx, y + 15))
+        style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
         y += 42
-        head = style.text("Couldn't connect", ts + 2, style.TEXT, "semibold")
+        head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
         screen.blit(head, (cx - head.get_width() // 2, y))
         y += head.get_height() + 6
         status = status.removeprefix("Couldn't connect: ")
     else:
-        style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.MUTED), (cx, y + 12))
+        style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
         y += 40
     for line in style.wrap(status, ts, w - 72):
-        img = style.text(line, ts, style.MUTED)
+        img = style.text(line, ts, style.ON_DARK_MUTED)
         screen.blit(img, (cx - img.get_width() // 2, y))
         y += img.get_height() + 2
 
@@ -2550,6 +2551,8 @@ def main(
     info = pygame.display.Info()
     screen_wh = (info.current_w if info.current_w > 0 else 1920, info.current_h if info.current_h > 0 else 1080)
     settings = load_settings(cfg.get("settings"))
+    style.set_theme(style.resolve(settings.get("theme")))
+    _OVERLAYS.clear()
     if args.lab:
         lab.start(settings)
     if sys.platform == "win32" and not getattr(sys, "frozen", False):
@@ -2917,6 +2920,10 @@ def main(
                 update_config(update_checked=time.time())
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
+            if style.set_theme(style.resolve(settings.get("theme"))):  # Windows switched between light and dark
+                logger.info("theme: %s", style.theme)
+                _OVERLAYS.clear()
+                redraw = True
             if on_top_now() and winwindow.is_topmost(hwnd) is False:  # something took it away (a resize)
                 set_always_on_top(True)
             new_ui = winwindow.ui_scale(hwnd)
@@ -3109,6 +3116,11 @@ def main(
                     settings["size_mode"] = mode
                     set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
                     update_config(settings=settings)
+                elif act[0] == "set" and act[1] == "theme":
+                    settings["theme"] = act[2]
+                    update_config(settings=settings)
+                    if style.set_theme(style.resolve(act[2])):
+                        _OVERLAYS.clear()
                 elif act[0] == "set" and act[1] == "minimize_effect":
                     settings["minimize_effect"] = act[2]
                     minimizer.set_effect(act[2], hwnd)
