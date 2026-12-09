@@ -12,7 +12,7 @@ import pygame  # noqa: E402
 
 from phonyscreen import panel, tray, viewer, winwindow  # noqa: E402
 from tests.test_lab_smoke import H, W  # noqa: E402
-from tests.test_overlays import run_window  # noqa: E402
+from tests.test_overlays import Recorder, run_window  # noqa: E402
 
 
 class FakeTray:
@@ -85,14 +85,13 @@ def test_close_button_hides_and_the_tray_brings_it_back(monkeypatch, tmp_path, f
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_close_button_quits_with_the_setting_off(monkeypatch, tmp_path, fake_tray):
-    from phonyscreen import config
-
-    monkeypatch.setattr(config, "load_config", lambda: {"settings": {"close_to_tray": False}})
     def script(mirror):
         close_button(mirror)
         time.sleep(0.4)  # the window loop ends on the click; run_window waits for it
 
-    run_window(monkeypatch, tmp_path, script)
+    # (until 2026-12-09 the setting never reached the window here, and the test passed on a QUIT left
+    # over from the test before it)
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"close_to_tray": False}})
     assert fake_tray == []  # nothing hidden: the close button quit
     assert FakeTray.instances[0].stopped
 
@@ -113,3 +112,136 @@ def test_tray_icon_png():
 def _quit_pygame():
     yield
     pygame.quit()
+
+
+# -- "Pause while hidden in the tray" (owner 2026-12-09): streams stop, the connection stays -----------
+PAUSE_ON = {"settings": {"tray_pause": True}}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_hiding_pauses_the_mirror_and_showing_resumes_it(monkeypatch, tmp_path, fake_tray):
+    got = {}
+
+    def script(mirror):
+        got["start"] = list(mirror.tray_calls)
+        close_button(mirror)
+        time.sleep(0.4)
+        got["hidden"] = list(mirror.tray_calls)
+        FakeTray.instances[0].on_event("toggle")
+        time.sleep(0.4)
+        got["shown"] = list(mirror.tray_calls)
+
+    run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
+    assert got == {"start": [], "hidden": [True], "shown": [True, False]}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_no_pause_while_recording(monkeypatch, tmp_path, fake_tray):
+    got = {}
+
+    def script(mirror):
+        mirror.recorder = Recorder()  # a recording runs: hiding must not cut it
+        close_button(mirror)
+        time.sleep(0.4)
+        got["recording"] = list(mirror.tray_calls)
+        mirror.recorder = None  # recording over, still hidden: now it pauses
+        time.sleep(0.4)
+        got["after_recording"] = list(mirror.tray_calls)
+
+    run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
+    assert got == {"recording": [], "after_recording": [True]}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_no_pause_unless_the_setting_is_on(monkeypatch, tmp_path, fake_tray):
+    got = {}
+
+    def script(mirror):
+        close_button(mirror)
+        time.sleep(0.4)
+        got["hidden"] = (list(fake_tray), list(mirror.tray_calls))
+
+    run_window(monkeypatch, tmp_path, script)  # the default: off
+    assert got["hidden"] == (["hide"], [])  # hidden, still streaming
+
+
+
+def test_tray_pause_setting():
+    assert viewer.DEFAULT_SETTINGS["tray_pause"] is False  # optional (owner, 2026-12-09)
+    assert any(r.key == "tray_pause" for r in panel.page_rows("Window", {}))
+
+
+def _pausable():
+    """A LeanMirror whose stream starts and stops are recorded."""
+    import asyncio
+
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    log = []
+
+    async def stop_audio():
+        log.append("stop")
+        await asyncio.sleep(0.01)
+
+    async def stop_video():
+        await asyncio.sleep(0.01)
+
+    async def start():
+        log.append("start")
+        await asyncio.sleep(0.01)
+
+    m._stop_lean_audio, m._stop_video, m._start_streams = stop_audio, stop_video, start
+    m._push_input = lambda ev: None
+    m.status = "x"
+    return m, log
+
+
+def test_tray_pause_and_camera_pause_share_one_stop_and_start():
+    import asyncio
+
+    m, log = _pausable()
+
+    async def main():
+        await m._set_tray_paused(True)
+        assert log == ["stop"] and m.streams_paused
+        await m._pause_for_camera()  # the camera opens while hidden: already stopped
+        assert log == ["stop"]
+        await m._set_tray_paused(False)  # shown again, camera still on: stays paused
+        assert log == ["stop"] and m.streams_paused
+        await m._resume_after_camera("camera off")
+        assert log == ["stop", "start"] and not m.streams_paused
+        await m._pause_for_camera()
+        await m._set_tray_paused(True)
+        await m._resume_after_camera("camera off")  # camera closes while hidden: no stream starts
+        assert log == ["stop", "start", "stop"]
+        await m._set_tray_paused(False)
+        assert log == ["stop", "start", "stop", "start"]
+
+    asyncio.run(main())
+
+
+def test_quick_hide_and_show_ends_running():
+    """Hide and show at once (a double press of the hotkey): one after the other, and the streams end up on."""
+    import asyncio
+
+    m, log = _pausable()
+
+    async def main():
+        await asyncio.gather(m._set_tray_paused(True), m._set_tray_paused(False))
+        assert not m.streams_paused and not m._streams_stopped
+        assert log in ([], ["stop", "start"])
+        await asyncio.gather(m._set_tray_paused(True), m._set_tray_paused(False), m._set_tray_paused(True))
+        assert m.streams_paused and m._streams_stopped and log[-1] == "stop"
+
+    asyncio.run(main())
+
+
+def test_watchdog_and_restarts_wait_while_hidden():
+    import asyncio
+
+    m, _ = _pausable()
+    m.tray_paused = True
+    asyncio.run(m._restart_stream("test"))  # returns at once: would raise on the missing stream otherwise
+    m._loop = object()
+    m.input_evt = object()
+    m.pump = None
+    m.post_input("key", True, 97)  # dropped, like while the camera is on

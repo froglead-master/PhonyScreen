@@ -103,6 +103,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   highest privileges, only for an install under Program Files; off by default). 2026-12-09, PRs
   [#46](https://github.com/froglead-master/PhonyScreen/pull/46), [#47](https://github.com/froglead-master/PhonyScreen/pull/47).
   Start at login is not yet tried on a real install.
+- [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
+  (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot
   (Cmd+Shift+3), F11 / F12 volume down / up, and the keyboard's media keys (play/pause, next, previous)
   while the window is active; Lock was already F2. Listed in Settings > Touch > Keys. All tested on the

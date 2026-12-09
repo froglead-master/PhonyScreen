@@ -34,6 +34,8 @@ class FakeMirror:
         self.target_height = H
         self.recorder = self.battery = self.frame_geometry = self.last_av_frame = None
         self.camera_paused = False
+        self.tray_paused = False
+        self.tray_calls = []
         self.slot = (bytes(PAD_W * H * 3), PAD_W, H, W, H, time.perf_counter(), 1)
 
     @property
@@ -53,6 +55,10 @@ class FakeMirror:
 
     def set_sound(self, on):
         pass
+
+    def set_tray_paused(self, on):
+        self.tray_paused = on
+        self.tray_calls.append(on)
 
     def set_mute_phone(self, on):
         pass
