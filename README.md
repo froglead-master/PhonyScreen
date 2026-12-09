@@ -4,7 +4,7 @@
 
 PhonyScreen shows your iPhone's screen in a window on Windows and lets you use it with your mouse, keyboard or touchscreen. Nothing is installed on the iPhone. It uses the screen-streaming service built into iOS 27 (the one Xcode's device mirroring uses), via [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
 
-> **Status: early preview (v0.1).** Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
+> **Status: early preview (v0.2).** Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 
@@ -20,6 +20,13 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 - Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
 - The window takes your iPhone's real shape: its screen's proportions and corner radius
 - Locked phone: wake it and enter your passcode from the laptop with the built-in keypad (iOS hides its own number pad from screen capture)
+- Drop a file on the window to send it to the iPhone (a PDF, a picture, any document)
+- Mini mode: a small phone that stays on top of your other windows, in a corner of the screen
+- A tray icon, **Win + Shift + I** to show or hide PhonyScreen from anywhere, and an option to start with Windows
+- Keys for Spotlight, Siri, the iPhone's volume and screenshot; your keyboard's media keys control what plays on the iPhone
+- Light and dark theme (follows Windows)
+- The iPhone's own keyboard and camera keep working while it's connected (the mirror pauses while the camera is on)
+- Updates from inside the app, signed and checked before anything is installed
 - Video restarts on its own if the stream stops
 
 ## Requirements
@@ -31,7 +38,7 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 
 ## Quick start (.exe)
 
-1. Download `PhonyScreen-windows.zip` from [Releases](../../releases) and unzip it.
+1. Download `PhonyScreen-windows.zip` from [Releases](../../releases), unzip it, and move the `PhonyScreen` folder into **`C:\Program Files`** (Windows asks for permission). PhonyScreen runs with administrator rights, and only administrators can change files in Program Files, so no other program can swap it there. **Start when you log in** only works from there. Do this before the first start: setup makes the Start menu and desktop shortcuts for the place PhonyScreen is in.
    > Windows SmartScreen may say "Windows protected your PC" because PhonyScreen isn't code-signed. Click **More info → Run anyway**. The source code is all here if you'd rather build it yourself.
 2. **First time only:** plug the iPhone in by USB and start `PhonyScreen.exe`. A setup checklist opens and ticks each step off as soon as it's done: Windows' administrator prompt (PhonyScreen creates a private network link to the iPhone, which needs it), Apple Devices, trusting the PC, **Developer Mode** (Settings → Privacy & Security, needs a phone restart; you can turn it off again later), the developer disk image, Wi-Fi access and Windows Firewall. It also adds PhonyScreen to the Start menu and desktop. (`PhonyScreen.exe setup` opens the checklist again. If a step doesn't tick off, the [setup guide](docs/SETUP.md) explains each one.)
 
@@ -43,14 +50,18 @@ Controls:
 - **touchpad**: with the pointer over the phone, two fingers move it like one finger on its screen, at the speed your fingers move: flick and it coasts, flick sideways for the next page, stop and it stops. A two-finger swipe up with the pointer at the bottom of the phone (the frame below the screen or the bottom strip of the screen) goes Home; rest your fingers a moment before lifting for the App Switcher. **Pinch** to zoom
 - **mouse wheel**: each notch scrolls smoothly by a fixed step (**Shift** + wheel scrolls sideways; **Ctrl** + wheel zooms)
 - **touchscreen laptops**: use your fingers directly, including two-finger pinch
-- **the bar above the phone**: Home, App Switcher, settings, **⋯** (screenshot, record, rotate), minimize and close. The passcode keypad button appears while the phone is locked. Drag an empty part of the bar to move the window.
+- **the bar above the phone**: Home, App Switcher, settings, **⋯** (screenshot, record, rotate, mini mode), minimize and close. The passcode keypad button appears while the phone is locked. Drag an empty part of the bar to move the window.
 - **size**: Settings › General: Small, Medium, Large, Actual size (as big as the real phone), and the sharp sizes ½, ⅓ and ¼ (an exact fraction of the phone's pixels, so text stays crisp; sizes that don't fit your screen are greyed out). Resizing never interrupts the picture.
 - **minimize**: the phone shrinks smoothly into PhonyScreen's taskbar icon and grows back out of it when you restore it (on any monitor, with the taskbar on any side). Settings › Window › Minimize animation: Scale, Genie, Windows' own, or Off. Turning off Windows' animation effects turns it off too.
-- **settings** (gear button): opens beside the phone, which stays usable. Phone size, shared clipboard, scroll and pinch speed, a list of gestures, sound on this PC, mute iPhone speaker, minimize animation, keep PhonyScreen on top, stats, and the connection's status. Changes are remembered.
+- **mini mode** (**⋯ → Mini mode** or **F7**): a small phone with a slim bar (Home, back to full size, close) that stays on top of other windows and is fully usable. It sits in a corner of the screen: drop it anywhere and it moves to the nearest one (Settings › Window › Snap to a corner). Its size is in Settings › Window.
+- **tray icon**: the close button hides PhonyScreen next to the clock, where it stays connected; click the icon or press **Win + Shift + I** anywhere to show or hide it. Quit from the tray icon's menu or with **Alt+F4**. To make the close button quit, turn off Settings › Window › Close button hides it in the tray.
+- **start with Windows** (off by default): Settings › Window › Start when you log in. PhonyScreen then starts when you log in, without the administrator prompt. It needs PhonyScreen to be in `C:\Program Files`.
+- **settings** (gear button): opens beside the phone, which stays usable. Phone size, shared clipboard, scroll and pinch speed, the lists of gestures and keys, sound on this PC, mute iPhone speaker, theme, minimize animation, keep PhonyScreen on top, mini mode, tray and startup, stats, the connection's status, and updates. Changes are remembered.
+- **the iPhone's camera**: while the Camera (or another app using the camera) is open on the iPhone, PhonyScreen pauses and shows "iPhone camera is on", because iOS gives the camera a black picture while the screen is streamed. It comes back by itself when the camera closes.
 - **screenshot** (**⋯ → Screenshot** or **F5**): saved in Pictures\PhonyScreen and copied to the clipboard. **Record** (**⋯ → Record screen** or **F6**): the screen at the phone's full resolution and a steady 30 frames a second, with the phone's sound, saved in Videos\PhonyScreen when you stop.
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
 - type normally, in any language: letters like ç, ş, ğ, ı, ü, ö and AltGr symbols like @ # { } work too (PhonyScreen pastes those through the phone's clipboard and puts its previous text back right after). Other **Ctrl** shortcuts go to the phone as **Cmd** shortcuts: Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z work in phone text fields
-- **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **F5** = screenshot · **F6** = record · **F7** = mini mode · **Esc** = closes an open menu, the settings or the keypad, else goes to the iPhone (it never quits; the close button does)
+- **F1** or right-click = Home · **F2** = Lock/wake · **F3** = stats · **F4** = App Switcher · **F5** = screenshot · **F6** = record · **F7** = mini mode · **Esc** = closes an open menu, the settings or the keypad, else goes to the iPhone (it never quits)
 - **drop a file on the window** and it goes on the iPhone's clipboard as what it is: a PDF or other document (up to 100 MB) is pasted in the iPhone's **Files** app (open a folder, **Ctrl+V**) and shared from there, a picture pastes into any app, a small .txt arrives as text. A file type the iPhone doesn't know arrives as "content": rename it there with its ending. The iPhone names a pasted document after its type ("PDF document"): the file's name can't be sent along
 - **light or dark**: PhonyScreen follows Windows' light / dark app mode; pick one yourself in Settings > Window > Theme
 - keys for the iPhone itself: **F8** = Spotlight search · **F9** = Siri · **F10** = the iPhone's own screenshot (into its Photos) · **F11** / **F12** = iPhone volume down / up (not while its sound plays on the PC: its speaker is muted then) · the keyboard's **media keys** (play/pause, next, previous) control what plays on the iPhone while PhonyScreen's window is active
@@ -59,7 +70,7 @@ Controls:
 
 PhonyScreen opens its own window and shows connection progress there; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), PhonyScreen shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
 
-**Updates**: PhonyScreen checks for a new version about once a day (Settings › About; you can turn it off) and shows a small notice with Install and Later. Nothing installs without your click. Every release is signed, and PhonyScreen refuses a download that doesn't verify. If the new version doesn't start, it goes back to the previous one by itself. Details: [docs/RELEASING.md](docs/RELEASING.md).
+**Updates**: PhonyScreen checks for a new version about once a day (Settings › About; you can turn it off). When there is one, the settings button gets a blue dot, and Settings › About shows what's new and an Install button. Nothing installs without your click. Every release is signed, and PhonyScreen refuses a download that doesn't verify. If the new version doesn't start, it goes back to the previous one by itself. Details: [docs/RELEASING.md](docs/RELEASING.md).
 
 If something misbehaves, the log is at `%APPDATA%\PhonyScreen\phonyscreen.log`. Each session starts with a `==== PhonyScreen` line.
 
@@ -82,7 +93,9 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, **⋯ → Rotate to landscape** (it toggles between portrait and landscape and never turns the picture upside down).
 - Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
 - To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
-- The shared clipboard handles text and pictures, not files.
+- A volume button pressed on the iPhone itself while its sound plays on the PC un-mutes the iPhone without PhonyScreen noticing, so its speaker can then play along with the PC.
+- While the iPhone's camera is on, the mirror is paused (see above): you can't see or control the Camera app from the PC.
+- The shared clipboard handles text and pictures. Files go one way, PC to iPhone, by dropping them on the window, and arrive without their name.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.
 
 ## How it works
