@@ -127,3 +127,19 @@ tunnel), counts only, no names:
   installed (admin) window into Explorer, which runs without admin.
 - Phone tests use `PHONYSCREEN_PHOTOS_SINCE=<unix time>`: only items taken after it are listed, so a
   test sees only the iPhone screenshots it took itself (F10), never the owner's photos.
+
+### Deleting photos on the iPhone (tried 2026-12-10, not built)
+
+The owner asked for Delete in the Photos panel, but only if it works over Wi-Fi. Tried on two test screenshots
+(F10), never on the owner's photos:
+
+- **Windows' iPhone channel (MTP / PTP, USB only)**: the phone shows up as the portable device "Apple iPhone"
+  (folders by month, e.g. `202612_a`). Deleting a file there (IFileOperation on the shell item, no dialog) deleted
+  it cleanly: gone from Photos with nothing broken, and **not** in Recently Deleted (permanent). Needs USB and an
+  unlocked phone; there is no such channel over Wi-Fi.
+- **Removing the file from `/DCIM` over AFC (works over Wi-Fi)**: the file is gone, but Photos still shows the
+  photo (from its own thumbnails / database), now with no original behind it. Unsafe: never delete camera-roll
+  files over AFC.
+
+So the panel has no Delete (owner, 2026-12-10: skip it if it doesn't work over Wi-Fi). If it ever comes back:
+USB only, through the portable device, with a confirmation that says it's permanent.
