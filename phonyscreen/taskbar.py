@@ -1,29 +1,21 @@
-"""Where PhonyScreen's taskbar button is, for the minimize animation to fly into.
+"""Where PhonyScreen's tray icon is, for the tray animation (minimize.py) to fly into.
 
-Windows doesn't tell other programs where a window's taskbar button is, so:
-1. Find the taskbar that shows our button: the one on the window's monitor (Windows 11 / 10 put
-   one on every monitor when "Show my taskbar on all displays" is on), else the main one.
-2. Find our icon on it: a screen capture of the taskbar, matched against the app icon at the sizes
-   a taskbar uses (masked sum of squared differences via FFT, a few ms per size). Runs on a
-   thread and is cached; the animation never waits for it. The notification area is left out:
-   PhonyScreen's own tray icon is the same picture, and until 2026-12-10 the minimize animation
-   flew into it next to the clock (owner). Larger sizes are tried first (a taskbar button is
-   bigger than a tray icon), the first good match wins.
-3. If the icon isn't found (hidden, grouped, unusual theme): the point of the taskbar nearest the
-   window, or its middle for a centered Windows 11 taskbar.
-The taskbar can be on any side; ``side`` says which ("bottom", "top", "left", "right").
+Windows gives the rect of our own tray icon (``Shell_NotifyIconGetRect``, asked by tray.py). Here:
+which taskbar it is on and on which side of its monitor (the Genie pours towards that edge), and a
+stand-in when the icon has no rect (it sits in the hidden icons, behind the ^ arrow): the start of
+the notification area, where the arrow is.
+
+Until v0.2.2 this module found the taskbar BUTTON in a screen capture of the taskbar, for a Scale /
+Genie minimize; it once matched our own tray icon instead (same picture). Minimizing uses Windows'
+own animation now (owner, 2026-12-10).
 """
 
 from __future__ import annotations
 
 import contextlib
-import logging
 import sys
-import threading
 from dataclasses import dataclass
 from typing import Optional
-
-logger = logging.getLogger(__name__)
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
 
@@ -32,7 +24,7 @@ Rect = tuple[int, int, int, int]  # left, top, right, bottom
 class Target:
     rect: Rect  # where the icon is (screen pixels)
     side: str  # which edge of its monitor the taskbar is on
-    found: bool  # True: our icon was seen there; False: a best guess
+    found: bool  # True: Windows said where the icon is; False: a stand-in
 
 
 def side_of(bar: Rect, monitor: Rect) -> str:
@@ -42,83 +34,44 @@ def side_of(bar: Rect, monitor: Rect) -> str:
     return "left" if abs(bar[0] - monitor[0]) < abs(monitor[2] - bar[2]) else "right"
 
 
-def guess(bar: Rect, side: str, window: Rect, centered: bool, icon: int) -> Rect:
-    """Where our button probably is when the icon can't be seen."""
-    wx, wy = (window[0] + window[2]) // 2, (window[1] + window[3]) // 2
+def _overlap(a: Rect, b: Rect) -> int:
+    return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def icon_square(button: Rect) -> Rect:
+    """The icon in its tray button: Windows gives the whole button (48 x 72 px at 150 % on Windows 11,
+    measured 2026-12-10), the picture is half its short side, in the middle."""
+    w, h = button[2] - button[0], button[3] - button[1]
+    s = max(16, min(w, h) // 2) if min(w, h) >= 32 else min(w, h)
+    cx, cy = (button[0] + button[2]) // 2, (button[1] + button[3]) // 2
+    return (cx - s // 2, cy - s // 2, cx - s // 2 + s, cy - s // 2 + s)
+
+
+def arrow_rect(notify: Rect, side: str, icon: int) -> Rect:
+    """Where the ^ arrow of the hidden icons is: the start of the notification area."""
     if side in ("bottom", "top"):
-        x = (bar[0] + bar[2]) // 2 if centered else min(max(wx, bar[0] + icon), bar[2] - icon)
-        y = (bar[1] + bar[3]) // 2
-    else:
-        y = min(max(wy, bar[1] + icon), bar[3] - icon)
-        x = (bar[0] + bar[2]) // 2
-    return (x - icon // 2, y - icon // 2, x + icon // 2, y + icon // 2)
+        cy = (notify[1] + notify[3]) // 2
+        return (notify[0], cy - icon // 2, notify[0] + icon, cy + icon // 2)
+    cx = (notify[0] + notify[2]) // 2
+    return (cx - icon // 2, notify[1], cx + icon // 2, notify[1] + icon)
 
 
-def match(strip, templates: list) -> Optional[tuple[int, int, int, float]]:
-    """Best (x, y, size, rms) of any RGBA template in an RGB strip (numpy arrays), on brightness,
-    masked to the template's opaque pixels (the taskbar shows through the rest)."""
-    import numpy as np
-
-    img = strip[..., :3].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
-    H, W = img.shape
-    best = None
-    ffts: dict = {}
-    for tpl in templates:
-        th, tw = tpl.shape[:2]
-        if th > H or tw > W:
-            continue
-        m = (tpl[..., 3] > 160).astype(np.float32)
-        n = float(m.sum())
-        if n < 20:
-            continue
-        shape = (H + th, W + tw)
-        if shape not in ffts:
-            ffts[shape] = (np.fft.rfft2(img, shape), np.fft.rfft2(img ** 2, shape))
-        fi, fi2 = ffts[shape]
-        t = (tpl[..., :3].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)) * m
-        sum_i2 = np.fft.irfft2(fi2 * np.fft.rfft2(m[::-1, ::-1], shape), shape)[th - 1:H, tw - 1:W]
-        cross = np.fft.irfft2(fi * np.fft.rfft2(t[::-1, ::-1], shape), shape)[th - 1:H, tw - 1:W]
-        ssd = sum_i2 - 2 * cross + float((t ** 2).sum())
-        y, x = np.unravel_index(np.argmin(ssd), ssd.shape)
-        rms = float(np.sqrt(max(0.0, float(ssd[y, x])) / n))
-        if best is None or rms < best[3]:
-            best = (int(x), int(y), tw, rms)
-    return best
-
-
-MATCH_RMS = 30.0  # accept the icon if its brightness differs by at most this much on average
-
-
-def find_icon(strip, sizes: list[int], hide: list[Rect] = ()) -> Optional[tuple[int, int, int, float]]:
-    """Our icon in a taskbar capture: ``hide`` (rects in the strip, the notification area) is blanked
-    first; sizes are tried largest first and the first match within MATCH_RMS wins."""
-    import numpy as np
-
-    strip = np.array(strip[..., :3], copy=True)
-    if hide:
-        bg = np.median(strip.reshape(-1, 3), axis=0).astype(strip.dtype)
-        for x0, y0, x1, y1 in hide:
-            strip[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = bg
-    best = None
-    for s in sorted(set(sizes), reverse=True):
-        m = match(strip, icon_templates([s]))
-        if m is not None and m[3] <= MATCH_RMS:
-            return m
-        if m is not None and (best is None or m[3] < best[3]):
-            best = m
-    return best
-
-
-def icon_templates(sizes: list[int]) -> list:
-    import numpy as np
-
-    from phonyscreen import appicon
-
-    out = []
-    for s in sizes:
-        out.append(np.asarray(appicon.render(s).convert("RGBA")))
-        out.append(np.asarray(appicon.render(64).convert("RGBA").resize((s, s), 1)))  # a downscaled big icon
-    return out
+def tray_target(icon: Optional[Rect], bars: list[Rect], notify_areas: list[Rect],
+                monitor_of, scale_of=lambda r: 1.0) -> Optional[Target]:
+    """The animation's target: our tray icon (``icon``, from Windows) on its taskbar, else the ^ arrow
+    of the main taskbar's notification area. ``monitor_of(rect)`` gives the monitor showing a rect."""
+    if icon is not None and icon[2] > icon[0] and icon[3] > icon[1]:
+        bar = next((b for b in bars if _overlap(b, icon) > 0), None)
+        side = side_of(bar, monitor_of(bar)) if bar else "bottom"
+        return Target(icon_square(icon), side, True)
+    if not bars or not notify_areas:
+        return None
+    bar = bars[0]  # the main taskbar holds the notification area
+    notify = next((n for n in notify_areas if _overlap(n, bar) > 0), None)
+    if notify is None:
+        return None
+    side = side_of(bar, monitor_of(bar))
+    return Target(arrow_rect(notify, side, round(24 * scale_of(bar))), side, False)
 
 
 # -- Windows ---------------------------------------------------------------------------------------
@@ -155,15 +108,6 @@ def _windows(parent_class: Optional[str], cls: str) -> list[Rect]:
     return out
 
 
-def _taskbars() -> list[Rect]:
-    return _windows(None, "Shell_TrayWnd") + _windows(None, "Shell_SecondaryTrayWnd")
-
-
-def _notify_areas() -> list[Rect]:
-    """The notification areas (tray icons and clock) of every taskbar."""
-    return [r for parent in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd") for r in _windows(parent, "TrayNotifyWnd")]
-
-
 def _monitor_of(rect: Rect) -> tuple[Rect, float]:
     """The monitor showing most of ``rect`` and its scaling."""
     if sys.platform != "win32":
@@ -191,83 +135,8 @@ def _monitor_of(rect: Rect) -> tuple[Rect, float]:
     return (m.left, m.top, m.right, m.bottom), scale
 
 
-def _centered() -> bool:
-    """Windows 11 centers taskbar icons unless "Taskbar alignment" is Left."""
-    if sys.platform != "win32" or sys.getwindowsversion().build < 22000:
-        return False
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced") as k:
-            return int(winreg.QueryValueEx(k, "TaskbarAl")[0]) != 0
-    except OSError:
-        return True
-
-
-def _overlap(a: Rect, b: Rect) -> int:
-    return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
-
-
-def locate(window: Rect, look: bool = True) -> Optional[Target]:
-    """Our taskbar button's rect for a window at ``window`` (screen pixels)."""
-    bars = _taskbars()
-    if not bars:
-        return None
-    wmon, _ = _monitor_of(window)
-    on_ours = [b for b in bars if _overlap(b, wmon) > 0]
-    bar = on_ours[0] if on_ours else bars[0]  # the first Shell_TrayWnd is the main taskbar
-    bmon, scale = _monitor_of(bar)
-    side = side_of(bar, bmon)
-    bar = (max(bar[0], bmon[0]), max(bar[1], bmon[1]), min(bar[2], bmon[2]), min(bar[3], bmon[3]))  # auto-hide: the visible part
-    icon = round(24 * scale)
-    if look and (bar[2] - bar[0]) > 8 and (bar[3] - bar[1]) > 8:
-        try:
-            import numpy as np
-            from PIL import ImageGrab
-
-            strip = np.asarray(ImageGrab.grab(bbox=bar, all_screens=True).convert("RGB"))
-            sizes = sorted({round(s * scale) for s in (16, 24, 32)})  # small / Windows 11 / Windows 10 large
-            hide = [(n[0] - bar[0], n[1] - bar[1], n[2] - bar[0], n[3] - bar[1])
-                    for n in _notify_areas() if _overlap(n, bar) > 0]
-            best = find_icon(strip, sizes, hide)
-            if best is not None and best[3] <= MATCH_RMS:
-                x, y, s, rms = best
-                logger.debug("taskbar icon found at %d,%d (%d px, rms %.1f)", bar[0] + x, bar[1] + y, s, rms)
-                return Target((bar[0] + x, bar[1] + y, bar[0] + x + s, bar[1] + y + s), side, True)
-            if best is not None:
-                logger.debug("taskbar icon not found (best rms %.1f)", best[3])
-        except Exception as e:  # a capture can fail (secure desktop, remote session): guess instead
-            logger.debug("taskbar capture failed: %s", e)
-    return Target(guess(bar, side, window, _centered(), icon), side, False)
-
-
-class TargetCache:
-    """Looks for the button on a thread; ``get`` returns the last answer at once (or a guess)."""
-
-    def __init__(self) -> None:
-        self._target: Optional[Target] = None
-        self._busy = False
-        self._lock = threading.Lock()
-
-    def refresh(self, window: Rect) -> None:
-        with self._lock:
-            if self._busy:
-                return
-            self._busy = True
-
-        def work() -> None:
-            try:
-                t = locate(window)
-                if t is not None:
-                    self._target = t
-            finally:
-                self._busy = False
-
-        threading.Thread(target=work, daemon=True, name="taskbar-icon").start()
-
-    def get(self, window: Rect) -> Optional[Target]:
-        t = self._target
-        if t is not None and t.found:
-            return t
-        return locate(window, look=False) or t
+def locate_tray(icon: Optional[Rect]) -> Optional[Target]:
+    """``tray_target`` with this PC's taskbars."""
+    bars = _windows(None, "Shell_TrayWnd") + _windows(None, "Shell_SecondaryTrayWnd")
+    notify = [r for parent in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd") for r in _windows(parent, "TrayNotifyWnd")]
+    return tray_target(icon, bars, notify, lambda r: _monitor_of(r)[0], lambda r: _monitor_of(r)[1])

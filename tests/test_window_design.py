@@ -171,7 +171,7 @@ def test_panel_toggles_slides_and_pages():
     assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
     assert not any("sharp" in k for k in sp3._hits)  # one row of sizes (2026-12-10)
     sp4, _ = _drawn_panel("Window")
-    assert sp4.press(sp4._hits["seg:minimize_effect:genie"].center) == [("set", "minimize_effect", "genie")]
+    assert sp4.press(sp4._hits["seg:tray_effect:genie"].center) == [("set", "tray_effect", "genie")]
 
 
 def test_panel_scrolls_when_short():

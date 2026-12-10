@@ -113,6 +113,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   normal and say "Normal" or "0.8×" instead of a percentage; the gesture and key lists moved to a Shortcuts page.
 - [x] The iPhone's camera is usable within 1-2 s of opening while connected (it stayed black ~10 s): the pause tells
   the phone the streams are over (owner 2026-12-10, phone-tested with the owner watching; docs/FINDINGS.md #24).
+- [x] Animations reworked (owner 2026-12-10): the minimize button uses Windows' own animation (no setting); Scale /
+  Genie play when the close button hides PhonyScreen in the tray, into the tray icon (Windows gives its position),
+  off by default. Checked as code and tests; the owner's look on the desktop is still to come.
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot

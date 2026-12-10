@@ -50,6 +50,10 @@ class NOTIFYICONDATAW(ctypes.Structure):
                 ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wt.HICON)]
 
 
+class NOTIFYICONIDENTIFIER(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("hWnd", wt.HWND), ("uID", wt.UINT), ("guidItem", ctypes.c_byte * 16)]
+
+
 class WNDCLASSW(ctypes.Structure):
     _fields_ = [("style", wt.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
                 ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON),
@@ -139,6 +143,25 @@ class Tray:
             u = ctypes.WinDLL("user32")
             u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
             u.PostMessageW(self.hwnd, WM_APP_TRAY + 1, 0, 0)
+
+    def icon_rect(self) -> Optional[tuple[int, int, int, int]]:
+        """Where our icon is on screen (physical px: the process is DPI aware), from Windows; None
+        while it sits in the hidden icons behind the ^ arrow, or without an icon."""
+        if not (self.ok and self.hwnd):
+            return None
+        try:
+            shell32 = ctypes.WinDLL("shell32")
+            shell32.Shell_NotifyIconGetRect.restype = ctypes.c_long  # HRESULT
+            shell32.Shell_NotifyIconGetRect.argtypes = [ctypes.POINTER(NOTIFYICONIDENTIFIER), ctypes.POINTER(wt.RECT)]
+            ident = NOTIFYICONIDENTIFIER()
+            ident.cbSize = ctypes.sizeof(NOTIFYICONIDENTIFIER)
+            ident.hWnd, ident.uID = self.hwnd, 1
+            r = wt.RECT()
+            if shell32.Shell_NotifyIconGetRect(ctypes.byref(ident), ctypes.byref(r)) != 0:
+                return None
+            return (r.left, r.top, r.right, r.bottom) if r.right > r.left and r.bottom > r.top else None
+        except (OSError, AttributeError):
+            return None
 
     # -- the thread ----------------------------------------------------------------------------------
     def _nid(self) -> NOTIFYICONDATAW:
