@@ -146,13 +146,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
   removed the completion. Fixed the same day (pulled forward from v0.3 by the owner): the word's start is selected with
   Shift+Left and pasted over; phone-tested in Spotlight and Settings' search (docs/FINDINGS.md #25).
-- [ ] Previous versions are removed automatically (owner, 2026-12-10). Today an in-app update keeps the old
-  version as `PhonyScreen.previous` next to the install folder for good (it is what a failed update rolls back
-  to), and a new download unzipped somewhere else leaves the older copy, its shortcuts and its folder behind.
-  To decide when we get there: delete `PhonyScreen.previous` once the new version has started fine (e.g. on
-  its next start), and whether a fresh copy started from a new place should remove older copies (their
-  folders, Start menu / desktop shortcuts and the start-at-login task pointing at them), ask first, or only
-  re-point the shortcuts. Settings and logs in `%APPDATA%\PhonyScreen` stay.
+- [x] The previous version is removed after an update (owner, 2026-12-10, pulled forward from v0.3): once the new
+  version has run fine for a minute, `PhonyScreen.previous` (~300 MB, kept for good before) and the update's state
+  file are deleted; if PhonyScreen closes sooner, its next start does it. The new version does it, so it works for the update to the
+  release that has it, and removes a `.previous` left by earlier updates.
+- [ ] Still open from the same request: a new download unzipped somewhere else leaves the older copy, its shortcuts
+  and folder behind. To decide: remove older copies, ask first, or only re-point the shortcuts and the
+  start-at-login task. Settings and logs in `%APPDATA%\PhonyScreen` stay.
 
 ## 5. v0.4: research first, build if feasible 💤
 

@@ -84,6 +84,10 @@ Install (a click; never on its own) → download → verify → unpack next to t
 says it runs, PhonyScreen closes → the helper swaps the folders (the old one stays as
 `PhonyScreen.previous`) → starts the new version and waits up to 90 s for its window → if it
 doesn't come, puts `PhonyScreen.previous` back and starts it. The next start says what happened.
+Once the new version has run fine for a minute, `PhonyScreen.previous` and the update's state file
+(`PhonyScreen.update.json`) are deleted (if PhonyScreen closes sooner, on its next start; since
+2026-12-10). The new version does this, so it already works for the update to the release that
+has it, and that release also removes a `PhonyScreen.previous` left by earlier updates.
 Settings and logs (`%APPDATA%\PhonyScreen`) aren't touched.
 
 ## Testing an update end to end
