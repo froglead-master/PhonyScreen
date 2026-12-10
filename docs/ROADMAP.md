@@ -242,3 +242,6 @@ simple documented protocol.
   light theme / following Windows (PR #52), after mini mode, the tray icon and start at login. Still for
   the owner to try on the installed app before v0.3 starts: real media keys, a drop from Explorer onto
   the admin window, the light theme on the desktop, start at login.
+- 2026-12-10: v0.2.1 released: the theme choice is "Auto", shorter notes after a file drop, and an optional
+  pause of the picture and sound while hidden in the tray (PRs #55, #56). The owner confirmed the themes
+  and a drop from Explorer onto the admin window on v0.2.0.
