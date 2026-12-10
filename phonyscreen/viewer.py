@@ -1400,12 +1400,21 @@ class LeanMirror(vs.VncStreamServer):
             self._streams_stopped = want
             if want:
                 logger.info("mirror paused: %s", why)
+                # Tell the phone first: closing our end only makes it give up on the session after ~10 s, and
+                # until then it keeps the camera blocked (owner 2026-12-10: Camera black for ~10 s). Stops our
+                # sound session too, which is stopping here anyway.
+                t0 = time.perf_counter()
+                await settle(self._release_phone_streams(), 6.0)
+                logger.info("the phone's media sessions stopped (%.1f s)", time.perf_counter() - t0)
                 await settle(self._stop_lean_audio(), 3.0)
                 await settle(self._stop_video(), 5.0)
                 self._push_input(("phone_mute_sync",))  # no sound here now: the phone gets its speaker back
             else:
                 logger.info("mirror resumed: %s", why)
                 await self._start_streams()
+
+    async def _release_phone_streams(self) -> None:
+        await vs.DisplayService.stop_all_streams(self._rsd)
 
     async def _start_streams(self) -> None:
         now = time.perf_counter()
@@ -2088,6 +2097,8 @@ def load_settings(saved: Optional[dict]) -> dict:
     saved.pop("scroll_speed", None)
     if "pinch_speed" in saved:  # the slider spans 0.1-0.9 since 2026-12-10 (normal 0.5 in its middle); it was 0.1-2.0
         saved["pinch_speed"] = min(0.9, max(0.1, float(saved["pinch_speed"])))
+    if saved.get("minimize_effect") not in (None, *minimize.EFFECTS):  # Windows' own and Off are gone (2026-12-10)
+        saved["minimize_effect"] = "scale"
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}

@@ -103,11 +103,16 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   highest privileges, only for an install under Program Files; off by default). 2026-12-09, PRs
   [#46](https://github.com/froglead-master/PhonyScreen/pull/46), [#47](https://github.com/froglead-master/PhonyScreen/pull/47).
   Start at login is not yet tried on a real install.
+- [x] Minimize animation (owner 2026-12-10): only Scale and Genie (Windows' own looked like Scale, Off looked
+  odd), and it flies into the taskbar button again: it had been finding PhonyScreen's own tray icon next to the
+  clock (same picture).
 - [x] Phone sizes in one row, smallest to largest (owner 2026-12-10: the Sharp row overlapped Small / Medium /
   Large and was out of order): Small / Medium / Large take a sharp size (½ ⅓ ¼ of the phone's pixels) when one
   is close, then Actual size.
 - [x] Settings › Touch made simpler (owner 2026-12-10): the speed sliders read Slower … Faster with a tick at
   normal and say "Normal" or "0.8×" instead of a percentage; the gesture and key lists moved to a Shortcuts page.
+- [x] The iPhone's camera is usable within 1-2 s of opening while connected (it stayed black ~10 s): the pause tells
+  the phone the streams are over (owner 2026-12-10, phone-tested with the owner watching; docs/FINDINGS.md #24).
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot

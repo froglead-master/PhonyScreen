@@ -99,8 +99,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
     if page == "Window":
         return [
             Row("seg", "minimize_effect", "Minimize animation",
-                options=(("scale", "Scale", True), ("genie", "Genie", True), ("windows", "Windows", True),
-                         ("off", "Off", True))),
+                options=(("scale", "Scale", True), ("genie", "Genie", True))),
             Row("seg", "theme", "Theme", options=(("system", "Auto", True), ("dark", "Dark", True),
                                                   ("light", "Light", True))),
             Row("note", hint="Auto follows Windows' light or dark mode."),
