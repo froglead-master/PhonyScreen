@@ -130,6 +130,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   source on Windows).
 - [ ] QR code detection in the picture, with "Open link" / "Copy".
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
+- [ ] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" comes out as "i iş" / "i iç"
+  after a short wait, or "iiş" / "iiç" when typed quickly (expected "iş" / "iç"). Both results carry the
+  extra "i": `TypedWord` re-pasted the word ("iş") after one Backspace, and that Backspace didn't delete the
+  "i" on the phone (with the wait, iOS's smart insert also added its space). The phone test of 2026-12-09
+  ("kişi", "görüşürüz", "çiçek") passed; what differs here is unknown: a one-letter word, the Turkish "i"
+  key (scancode 0x28 on Turkish Q), or iOS treating a lone "i" specially (autocorrect / capitalization).
+  Reproduce on the phone first (log shows "the word again, after 1 Backspace(s)"), then fix.
 - [ ] Previous versions are removed automatically (owner, 2026-12-10). Today an in-app update keeps the old
   version as `PhonyScreen.previous` next to the install folder for good (it is what a failed update rolls back
   to), and a new download unzipped somewhere else leaves the older copy, its shortcuts and its folder behind.
