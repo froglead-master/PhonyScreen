@@ -72,6 +72,8 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item README.md, LICENSE dist\PhonyScreen\
+          # another copy reads this to tell whether it is older (phonyscreen/oldcopies.py); it never runs our exe
+          python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows.zip
 
       - uses: actions/upload-artifact@v7

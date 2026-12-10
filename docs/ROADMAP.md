@@ -197,6 +197,9 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
   folder that looks like a PhonyScreen build is ever removed, never this copy. Settings and logs in
   `%APPDATA%\PhonyScreen` stay. Checked: the real CI build folder is recognised (238 MB); not run as a second copy
   here (it would have re-pointed the owner's real desktop shortcut).
+- Fix after v0.3.0 (owner, 2026-12-10, from reading the log): a fresh unzip of the same version in Downloads would have
+  offered to remove the Program Files install. Now only a really older copy is offered (versions recorded by each start
+  and written into the build), and a copy outside Program Files never offers the Program Files one. Not released yet.
 - Delete in the Photos panel (owner 2026-12-10): skipped, by the owner's choice, because the only clean way (Windows'
   USB portable-device channel; permanent, not in Recently Deleted) doesn't work over Wi-Fi; removing the file over the
   app's own connection leaves Photos showing a photo with no original (tested on test screenshots; docs/FEATURES.md).
