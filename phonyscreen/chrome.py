@@ -24,6 +24,12 @@ import pygame
 
 from phonyscreen import style
 
+
+def dark(name: str) -> tuple:
+    """The pill bar and its menu stay dark in both themes (owner 2026-12-10: a white pill over the desktop
+    was distracting); the theme is for the settings panel."""
+    return style.THEMES["dark"][name]
+
 BAR_H = 32  # pill height at 100 % scaling
 GAP = 6  # between the pill and the phone
 PANEL_GAP = 8  # between the phone and the settings panel
@@ -160,12 +166,12 @@ def bar_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 
 def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     r, ui = lay.bar, lay.ui
-    surf.blit(style.round_rect(r.w, r.h, r.h / 2, style.PILL), r.topleft)
-    surf.blit(style.round_rect(r.w, r.h, r.h / 2, style.PANEL_EDGE, 1), r.topleft)
+    surf.blit(style.round_rect(r.w, r.h, r.h / 2, dark("PILL")), r.topleft)
+    surf.blit(style.round_rect(r.w, r.h, r.h / 2, dark("PANEL_EDGE"), 1), r.topleft)
     rects = bar_rects(lay, st)
     if "minimize" in rects:
         x = rects["minimize"].left - px(DIVIDER, ui) // 2 - 1
-        pygame.draw.line(surf, style.HAIRLINE, (x, r.y + px(9, ui)), (x, r.bottom - px(9, ui)), max(1, round(ui)))
+        pygame.draw.line(surf, dark("HAIRLINE"), (x, r.y + px(9, ui)), (x, r.bottom - px(9, ui)), max(1, round(ui)))
     for name, rect in rects.items():
         if name == "~":
             continue
@@ -173,18 +179,18 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
                   or (name == "more" and st.menu_on))
         bg = None
         if st.hover == name:
-            bg = style.CLOSE_HOVER if name == "close" else style.PILL_HOVER
+            bg = style.CLOSE_HOVER if name == "close" else dark("PILL_HOVER")
         elif active:
-            bg = style.PILL_ACTIVE
+            bg = dark("PILL_ACTIVE")
         if bg:
             d = min(rect.w, rect.h) - px(2, ui)
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
-        on = style.active_on() if bg == style.PILL_ACTIVE else (style.ON_ACCENT if bg == style.CLOSE_HOVER else style.TEXT)
+        on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
         style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
             dot = px(7, ui)
-            color = style.RED if name == "more" else style.ACCENT
+            color = dark("RED") if name == "more" else style.ACCENT
             style.blit_center(surf, style.circle(dot, color), (rect.right - dot // 2 - px(1, ui), rect.top + dot // 2 + px(1, ui)))
 
 
@@ -243,16 +249,16 @@ def menu_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[str] = None) -> None:
     box, rows = menu_rects(lay, st)
     ui = lay.ui
-    surf.blit(style.round_rect(box.w, box.h, px(12, ui), style.MENU_BG), box.topleft)  # opaque: nothing shows through
-    surf.blit(style.round_rect(box.w, box.h, px(12, ui), style.PANEL_EDGE, 1), box.topleft)
+    surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("MENU_BG")), box.topleft)  # opaque: nothing shows through
+    surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("PANEL_EDGE"), 1), box.topleft)
     fs = max(12, round(13 * ui))
     for key, label, icon in menu_items(st):
         r = rows[key]
         if hover == key:
-            surf.blit(style.round_rect(r.w, r.h, px(8, ui), style.PILL_HOVER), r.topleft)
-        color = style.RED if key == "record" and st.recording else style.TEXT
+            surf.blit(style.round_rect(r.w, r.h, px(8, ui), dark("PILL_HOVER")), r.topleft)
+        color = dark("RED") if key == "record" and st.recording else dark("TEXT")
         style.blit_center(surf, style.icon(icon, max(12, round(17 * ui)), color), (r.x + px(18, ui), r.centery))
-        img = style.text(label, fs, style.TEXT)
+        img = style.text(label, fs, dark("TEXT"))
         surf.blit(img, (r.x + px(38, ui), r.centery - img.get_height() // 2))
 
 

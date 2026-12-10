@@ -9,7 +9,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 - Must work wirelessly. Latency must not feel clunky.
 - Must handle a locked phone gracefully (wake + passcode from the PC).
 - Polished, macOS-like window: rounded, no console window.
-- Theme (v0.2, owner 2026-12-09: "both"): Settings > Window > Theme = Auto (follows Windows; setting `theme` "system", the default) / Dark / Light; confirmed by the owner on the real window (2026-12-09; they asked for another label than "Like Windows", "Auto" is Claude's pick). The phone frame and everything drawn over the phone's picture stay dark, like a real phone. v0.1.x was dark only.
+- Theme (v0.2, owner 2026-12-09: "both"): Settings > Window > Theme = Auto (follows Windows; setting `theme` "system", the default) / Dark / Light; confirmed by the owner on the real window (2026-12-09; they asked for another label than "Like Windows", "Auto" is Claude's pick). The phone frame, the pill bar and its "⋯" menu (`chrome.dark`; owner 2026-12-10: a white pill was distracting) and everything drawn over the phone's picture stay dark, like a real phone: the theme is for the settings panel (and the setup window). Show stats sits on About under "Developer" (owner 2026-12-10). Keep settings hints to a few words (owner 2026-12-10: too much text). v0.1.x was dark only.
 - Not code-signed on purpose; README explains the SmartScreen "More info → Run anyway" step.
 
 ## Layout

@@ -2808,7 +2808,7 @@ def main(
         if autostart_state["error"]:
             return autostart_state["error"]
         why = None if settings["autostart"] else autostart.unavailable_reason()
-        return why or "Starts with the admin rights it needs, without a prompt."
+        return why or "No admin prompt."
 
     if sys.platform == "win32":
         threading.Thread(target=autostart_check, daemon=True, name="autostart-check").start()

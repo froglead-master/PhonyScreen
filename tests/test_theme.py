@@ -82,7 +82,7 @@ def test_bar_and_panel_follow_the_theme():
     assert sp.press(sp._hits["seg:theme:light"].center) == [("set", "theme", "light")]
     style.set_theme("light")
     s, lay, sp = _bar_and_panel()
-    assert sum(s.get_at(bar_px)[:3]) > 600 and sum(s.get_at(panel_px)[:3]) > 600  # light
+    assert sum(s.get_at(bar_px)[:3]) < 150 and sum(s.get_at(panel_px)[:3]) > 600  # light panel, the pill stays dark
 
 
 def test_window_switches_when_windows_does(monkeypatch, tmp_path):
@@ -102,3 +102,16 @@ def test_window_switches_when_windows_does(monkeypatch, tmp_path):
 
     run_window(monkeypatch, tmp_path, script)
     assert seen == {"start": "dark", "after_windows": "light", "back": "dark"}
+
+
+def test_pill_stays_dark_in_the_light_theme():
+    """Owner 2026-12-10: a white pill over the desktop was distracting; the theme is for the settings panel."""
+    style.set_theme("light")
+    s, lay, _sp = _bar_and_panel()
+    assert sum(s.get_at((lay.bar.x + lay.bar.w // 2, lay.bar.y + 3))[:3]) < 150  # the pill: dark
+    assert sum(s.get_at((lay.panel.right - 30, lay.panel.bottom - 30))[:3]) > 600  # the panel: light
+
+
+def test_show_stats_is_on_about():
+    keys = lambda page: [r.key for r in setpanel.page_rows(page, {})]  # noqa: E731
+    assert "stats" in keys("About") and "stats" not in keys("Window")
