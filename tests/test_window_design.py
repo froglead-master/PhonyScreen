@@ -370,3 +370,12 @@ def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "sharp4"})["size_mode"] == "small"
     assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
     assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == ["Phone size"]
+
+
+def test_iphone_model_is_the_phones_own():
+    """Settings > Connection names the phone the way it reports itself, not every model of its screen size."""
+    assert models.model_name("iPhone18,3") == "iPhone 17"
+    assert models.model_name("iPhone19,2") == "iPhone 18 Pro"
+    assert models.model_name("iPhone19,3") == "iPhone 18 Pro Max"  # "(US)" dropped
+    assert models.model_name("iPhone99,9") == "iPhone99,9"  # newer than the table: the identifier
+    assert models.model_name(None) == models.family()  # not known yet: the screen-size guess

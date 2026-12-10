@@ -3116,7 +3116,7 @@ def main(
             if mode_name:
                 rows.append(("Connection", mode_name))
             if m is not None:
-                rows.append(("iPhone", models.family()))
+                rows.append(("iPhone", models.model_name(getattr(getattr(m, "_rsd", None), "product_type", None))))
                 ver = getattr(getattr(m, "_rsd", None), "product_version", None)
                 if ver:
                     rows.append(("iOS", str(ver)))
