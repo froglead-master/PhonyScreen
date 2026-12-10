@@ -200,24 +200,66 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
 - Fix after v0.3.0 (owner, 2026-12-10, from reading the log): a fresh unzip of the same version in Downloads would have
   offered to remove the Program Files install. Now only a really older copy is offered (versions recorded by each start
   and written into the build), and a copy outside Program Files never offers the Program Files one. Not released yet.
+- Delete in the Photos panel (owner 2026-12-10): skipped, by the owner's choice, because the only clean way (Windows'
+  USB portable-device channel; permanent, not in Recently Deleted) doesn't work over Wi-Fi; removing the file over the
+  app's own connection leaves Photos showing a photo with no original (tested on test screenshots; docs/FEATURES.md).
 - Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
   link, and the older-copy card with a new download.
 
-## 5. v0.4: research first, build if feasible 💤
+## 5. v0.4: iPhone notifications and calls on Windows 💤
 
-- [ ] **Notifications and calls via Bluetooth ANCS**: phone notifications as Windows
-  notifications, Answer / Decline for calls. Research: WinRT GATT client access to ANCS, the
-  pairing / bonding flow, and coexistence with Phone Link (which may already hold the
-  connection). Write findings in `docs/FINDINGS.md`, then decide with the owner.
-  Desk research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"): open-source Windows apps already do it;
-  the owner's iPhone is paired with the PC and Phone Link runs there, so the first test is whether ANCS opens next
-  to Phone Link. Call sound would stay on the phone (HFP likely needs a packaged app).
-- [ ] **Dim the phone's screen**: test whether PhonyScreen can open a one-time iOS Shortcut that
-  sets brightness to minimum. HID brightness keys don't work (see CLAUDE.md); the level can be
-  read back through the diagnostics relay to check the result. Open question: how to trigger the
-  Shortcut from the PC without touching the phone.
-  Desk research done 2026-12-10: CoreDevice's launch request takes a `payloadURL`, so PhonyScreen may open
-  `shortcuts://run-shortcut?...` itself; first test whether the phone accepts that scheme there.
+Research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"), both items feasible on the owner's phone. Plan below
+written 2026-12-10, waiting for the owner's picks; work starts after the v0.3 release.
+
+Owner's requirements (2026-12-10): PhonyScreen instead of Phone Link (ready to unpair it); calls are an important
+part; notifications also while PhonyScreen is hidden in the tray, also with "Pause while hidden" on.
+
+What the tests showed (next to Phone Link, over Bluetooth LE, no app on the phone): notifications arrive; an incoming
+call shows its caller's name; Decline ends it, Answer picks it up on the iPhone; the ongoing call has a negative
+action (likely Hang Up). The call's sound stays on the iPhone or its AirPods: talking through the PC (Bluetooth
+Hands-Free) needs package identity, a restricted capability and the role Phone Link holds, and isn't in v0.4.
+
+- [ ] **Mockups first, the owner picks.** Where notifications and calls show:
+  - A: Windows' own notifications (Action Center, Windows' Do Not Disturb, an incoming-call toast with Answer /
+    Decline buttons). Risks to check first: toasts and their button clicks from an app running as admin, an
+    AppUserModelID registered for the unpackaged exe, Windows' look.
+  - B: PhonyScreen's own cards in a screen corner (dark like the pill; a ringing card with the caller and Answer /
+    Decline, then Hang Up while the call lasts). Full control of the look, no admin or AUMID questions;
+    Do Not Disturb read from Windows (`SHQueryUserNotificationState`); not kept in the Action Center.
+  - C: calls as B, other notifications as A.
+  Also to pick: notifications while the window is open and in front (the mirror shows them already), message
+  text on or off by default.
+- [ ] **Bluetooth link** (`phonyscreen/ancs.py`, own thread and asyncio loop like `tray.py`): the WinRT
+  `winrt-Windows.Devices.Bluetooth*` packages (bleak not needed; size to measure in the build); finds the paired
+  iPhone that matches the config's phone (name or lockdown's `BluetoothAddress`, to check); `GattSession.MaintainConnection`,
+  connection and session events, subscribe again after a drop; a Data Source parser that matches replies to its
+  own requests (Phone Link's come back too); app names through Get App Attributes. Runs from start to quit,
+  separate from the tunnel and the tray pause. Notification text stays in memory, never in the log (like typed
+  text); the log gets categories and counts only.
+- [ ] **Notifications** as picked, and Settings › Notifications: on / off, show message text, mute an app (learned
+  list with app names), sound, and the window-in-front choice. Dismissing on the PC leaves the phone alone unless
+  asked (ANCS's negative action clears or marks read). App icons from SpringBoard while the tunnel is up (memory
+  only, like the app search), a generic icon otherwise.
+- [ ] **Calls**: the ringing card / toast with the caller's name, Answer / Decline; Hang Up while a call lasts
+  (category 12's negative action, test it first); a missed call shown once (iOS rebuilds the missed-call list in
+  bursts of new UIDs). A note that the call is on the iPhone. Check the phone-mute logic during a call answered
+  from the PC.
+- [ ] **Setup and pairing**: a setup step "Notifications and calls": is the iPhone paired with Windows and is ANCS
+  there; a button opens Windows' Bluetooth settings to pair; on the iPhone: Allow, and Share System Notifications
+  (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section. If Phone Link runs: say every
+  notification would show twice, and how to turn its notifications off or unpair it.
+- [ ] **Phone tests** (safe actions, owner present): test calls from the owner's second phone (decline, answer, hang
+  up), a test notification, the window hidden in the tray with Pause on, the phone restarted (iOS sends nothing
+  until it is unlocked once), Bluetooth off and on, the PC asleep and awake, then Phone Link unpaired.
+- [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
+  Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
+  `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
+  (or at the next start after a crash), the level read back through the diagnostics relay. Tested 2026-12-10:
+  the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
+  back to the app that was open. Setting, off by default.
+
+Not in v0.4: call sound through the PC (Hands-Free; revisit with an installer / MSIX in the polish pass);
+replying to messages (ANCS can't); Apple Media Service (now playing, play / pause) is an idea for later.
 
 ## 6. Polish pass 💤
 
