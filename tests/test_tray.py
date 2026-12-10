@@ -189,16 +189,59 @@ def _pausable():
         log.append("start")
         await asyncio.sleep(0.01)
 
+    async def release():
+        log.append("release")
+
     m._stop_lean_audio, m._stop_video, m._start_streams = stop_audio, stop_video, start
+    m._release_phone_streams = release
     m._push_input = lambda ev: None
     m.status = "x"
     return m, log
 
 
-def test_tray_pause_and_camera_pause_share_one_stop_and_start():
+class _StopStart:
+    """The log without the "release" entries (compared like a list)."""
+
+    def __init__(self, full):
+        self.full = full
+
+    def _items(self):
+        return [e for e in self.full if e != "release"]
+
+    def __eq__(self, other):
+        return self._items() == list(other)
+
+    def __contains__(self, item):
+        return item in self._items()
+
+    def __getitem__(self, i):
+        return self._items()[i]
+
+    def __repr__(self):
+        return repr(self._items())
+
+
+def test_pausing_tells_the_phone_first():
+    """Owner 2026-12-10: the iPhone's camera stayed black ~10 s after the pause; closing our end of the
+    streams doesn't end the phone's session, its stop request does. It goes out before anything else."""
     import asyncio
 
     m, log = _pausable()
+
+    async def main():
+        await m._pause_for_camera()
+        assert log == ["release", "stop"]
+        await m._resume_after_camera("camera off")
+        assert log == ["release", "stop", "start"]  # nothing to release on the way back
+
+    asyncio.run(main())
+
+
+def test_tray_pause_and_camera_pause_share_one_stop_and_start():
+    import asyncio
+
+    m, full = _pausable()
+    log = _StopStart(full)
 
     async def main():
         await m._set_tray_paused(True)
@@ -223,12 +266,13 @@ def test_quick_hide_and_show_ends_running():
     """Hide and show at once (a double press of the hotkey): one after the other, and the streams end up on."""
     import asyncio
 
-    m, log = _pausable()
+    m, full = _pausable()
+    log = _StopStart(full)
 
     async def main():
         await asyncio.gather(m._set_tray_paused(True), m._set_tray_paused(False))
         assert not m.streams_paused and not m._streams_stopped
-        assert log in ([], ["stop", "start"])
+        assert log._items() in ([], ["stop", "start"])
         await asyncio.gather(m._set_tray_paused(True), m._set_tray_paused(False), m._set_tray_paused(True))
         assert m.streams_paused and m._streams_stopped and log[-1] == "stop"
 
