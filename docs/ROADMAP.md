@@ -211,10 +211,13 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
 - Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
   link, and the older-copy card with a new download.
 
-## 5. v0.4: iPhone notifications and calls on Windows 💤
+## 5. v0.4: installer, iPhone notifications and calls on Windows 💤
 
 Research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"), both items feasible on the owner's phone. Plan below
-written 2026-12-10, waiting for the owner's picks; work starts after the v0.3 release.
+written 2026-12-10, waiting for the owner's picks; work starts after the v0.3 release. The installer and the
+window without admin were added the same day (owner: an installer makes PhonyScreen easier to manage); they
+come first, because they settle how notifications can show (Windows' own notifications from an app running as
+admin were the main risk).
 
 Owner's requirements (2026-12-10): PhonyScreen instead of Phone Link (ready to unpair it); calls are an important
 part; notifications also while PhonyScreen is hidden in the tray, also with "Pause while hidden" on.
@@ -226,14 +229,38 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
 
 - [ ] **Mockups first, the owner picks.** Where notifications and calls show:
   - A: Windows' own notifications (Action Center, Windows' Do Not Disturb, an incoming-call toast with Answer /
-    Decline buttons). Risks to check first: toasts and their button clicks from an app running as admin, an
-    AppUserModelID registered for the unpackaged exe, Windows' look.
+    Decline buttons). Needs the installer's Start-menu shortcut (it carries the AppUserModelID) and is simplest
+    from a window running as the user (both below). Windows' look.
   - B: PhonyScreen's own cards in a screen corner (dark like the pill; a ringing card with the caller and Answer /
-    Decline, then Hang Up while the call lasts). Full control of the look, no admin or AUMID questions;
+    Decline, then Hang Up while the call lasts). Full control of the look, works from any install;
     Do Not Disturb read from Windows (`SHQueryUserNotificationState`); not kept in the Action Center.
   - C: calls as B, other notifications as A.
   Also to pick: notifications while the window is open and in front (the mirror shows them already), message
-  text on or off by default.
+  text on or off by default. The owner picks while the installer is built.
+- [ ] **Installer** (Inno Setup 6, already on GitHub's Windows runners; built in `build.yml` from the PyInstaller
+  folder): `PhonyScreen-Setup.exe`, minisign-signed like the zip, still not code-signed (SmartScreen's "More info
+  → Run anyway" once, as today). Per-machine into Program Files\PhonyScreen (an admin-only folder: nothing running
+  as the user can swap the exe or plant a DLL next to it), a Start-menu shortcut with PhonyScreen's
+  AppUserModelID, an entry in Settings › Apps with an uninstaller (removes the firewall rule, the start-at-login
+  task and the service below; config.json, screenshots and recordings stay unless the user ticks them). The
+  firewall rule is made once at install, narrowed to the tunnel's addresses. The first-run setup window opens
+  after the install as it does today.
+  - Updates: the updater downloads the signed setup, checks it as it checks the zip today, and runs it silently
+    (`/VERYSILENT /SUPPRESSMSGBOXES`); it closes PhonyScreen and starts the new version. To decide in the PR:
+    keep a rollback when the new version doesn't start (today's `.previous` folder) or rely on the installer.
+  - Moving today's users: v0.3's updater only knows the zip (`updater.ASSET`), so v0.4.0 still ships the signed
+    zip. The zip stays after that (owner 2026-12-10: try it from the zip first, then install): a zip copy works
+    as today (asks for admin, its own tunnel, no service, no start at login), offers to install once (runs the
+    setup, then removes its folder through `oldcopies`) and keeps an Install button in Settings › About; its
+    updates offer the installer too. README: download the zip to try, the setup to keep.
+  - Start at login keeps its rule (only an install under Program Files), now the normal case.
+- [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
+  Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
+  tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing
+  parsed from the phone (video, pictures, HTML) or dropped files with admin rights, drag and drop without the UIPI
+  workaround, Windows' notifications and their buttons as for any app, start at login as a plain Run entry. To
+  decide in the PR: how the window reaches the phone (the tunnel's network adapter, which every local program can
+  reach, or a pipe that only the signed-in user can open). Dev runs keep `--userspace`.
 - [ ] **Bluetooth link** (`phonyscreen/ancs.py`, own thread and asyncio loop like `tray.py`): the WinRT
   `winrt-Windows.Devices.Bluetooth*` packages (bleak not needed; size to measure in the build); finds the paired
   iPhone that matches the config's phone (name or lockdown's `BluetoothAddress`, to check); `GattSession.MaintainConnection`,
@@ -263,7 +290,8 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
   back to the app that was open. Setting, off by default.
 
-Not in v0.4: call sound through the PC (Hands-Free; revisit with an installer / MSIX in the polish pass);
+Not in v0.4: call sound through the PC (Hands-Free: needs package identity, which an Inno Setup install doesn't
+give; only an MSIX or a sparse package signed with a trusted certificate does, and Phone Link holds the role);
 replying to messages (ANCS can't); Apple Media Service (now playing, play / pause) is an idea for later.
 
 ## 6. Polish pass 💤
@@ -299,19 +327,8 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
 - [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
   key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
   never clipboard or typed text. To do, biggest first:
-  - **Run less as admin.** Today the whole app is elevated, so a flaw in anything it parses (HEVC video,
-    pictures and HTML from the phone, dropped files read with Pillow) would run with admin rights. Only the
-    tunnel needs admin: split it into a small elevated helper and run the window as the normal user. Also ends
-    the drag-and-drop UIPI workaround.
-  - **Install into Program Files.** An admin app unzipped into Downloads can be swapped, or a DLL planted next
-    to it, by anything running as the user, and the update's staging folder sits beside it. An installer
-    (per-machine, admin-only folder) or a check that refuses to elevate from a user-writable folder. Ties in with
-    the open "older copies" item in v0.3.
-  - **Narrower firewall rule.** It now allows every inbound connection to the exe on all networks
-    (`profile=any`). Limit it to the tunnel's own addresses (the phone's fd00::/8 range) and protocol.
-  - **The local tunnel is open to every program.** tunneld answers anyone on 127.0.0.1:49151 and any local
-    process can reach the phone's developer services through the tunnel (screen, touches). Use the in-process
-    tunnel in the helper, or at least not leave tunneld running when PhonyScreen closes; document what remains.
+  - **Run less as admin**, **install into Program Files**, **narrower firewall rule** and **the local tunnel
+    open to every program**: moved to v0.4 (installer and window without admin, 2026-12-10).
   - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
     restrict it to the user (and admins).
   - **Clipboard privacy**: skip copies that password managers mark as private
