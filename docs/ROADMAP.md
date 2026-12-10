@@ -238,15 +238,16 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   Also to pick: notifications while the window is open and in front (the mirror shows them already), message
   text on or off by default. The owner's call (2026-12-10): build all three, switchable under About › Developer
   ("Notifications look": Windows / Cards / Mixed, with Test notification / Test call), try each, then pick one.
-- [ ] **Cards, with a copy in Windows' list** (2026-12-10, branch `v0.4-cards`). The owner tried the three looks and
+- [x] **Cards, with a copy in Windows' list** (2026-12-10, PR #93). The owner tried the three looks and
   picked cards ("more unique"); the Windows and Mixed looks and the look switch are gone. A card goes away after a
   few seconds, so each notification (not calls) also goes into Windows' list (Win+N) as a silent copy: no banner of
   its own, no sound (`toasts.py`, `suppress_popup`), also while Windows' Do Not Disturb holds the card back. The copy
   leaves the list when the iPhone clears the notification or a card / the copy is clicked (opens PhonyScreen);
   closing the card leaves it. Settings › Notifications › Keep them in Windows' list (on). The cards moved to the
   top-right corner (macOS's place): Windows' own pop-ups come up bottom right, where they'd overlap; 64 px (x scaling)
-  from the top, so a maximized window's minimize / maximize / close buttons stay visible. To try: a
-  click on a copy in the list opening PhonyScreen from the window running as admin.
+  from the top, so a maximized window's minimize / maximize / close buttons stay visible. Confirmed by the owner
+  (2026-12-10, window running as admin, Test notification): the card top right below the title-bar buttons, the
+  copy in Win+N without a second pop-up, and a click on the copy brings PhonyScreen forward.
 - [ ] **Installer** (2026-12-10, PR #91, merged; CI builds and smoke-tests it; waiting for the owner's try on a real install).
   `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the
   PyInstaller folder; CI installs it silently, starts the installed exe, uninstalls and checks nothing is left.
@@ -290,8 +291,8 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     PhonyScreen is in front (Show / Hide), Dismissing here clears it on the iPhone, and a switch per app that has
     sent one (config `notify_apps`: names and muted, no text). About › Developer: Notifications look, Test
     notification, Test call (nothing reaches the phone).
-  - Still to do: app icons from SpringBoard (a letter on the category's colour now), whether Windows' notification
-    buttons work from the window running as admin (the owner's try), Hang Up checked on a real call.
+  - Still to do: app icons from SpringBoard (a letter on the category's colour now), Hang Up checked on a real
+    call. (A click on Windows' notifications from the admin window works: confirmed with the list copy, PR #93.)
 - [ ] **Setup and pairing**: a setup step "Notifications and calls": is the iPhone paired with Windows and is ANCS
   there; a button opens Windows' Bluetooth settings to pair; on the iPhone: Allow, and Share System Notifications
   (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section. If Phone Link runs: say every
