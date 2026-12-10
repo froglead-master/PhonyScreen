@@ -168,7 +168,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   (Settings › General › QR codes, on by default). Built (branch `v0.3-qr`): the newest frame's brightness plane at
   half size, zxing-cpp (Apache-2.0, 1.2 MB) on a worker twice a second while the picture changes (~5 ms with no
   code, ~40 ms with one); a chip under the code with its site (or the text / Wi-Fi name), Open link (http / https
-  only, in the PC's browser), Copy, ×. Phone test to come.
+  only, in the PC's browser), Copy, ×. Phone-tested 2026-12-10: a test QR picture pasted into Files was found in
+  its thumbnail (7 ms), Copy put the link on Windows' clipboard, × closed the chip; the test picture was deleted.
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
