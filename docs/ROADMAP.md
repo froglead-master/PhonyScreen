@@ -175,8 +175,12 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   file are deleted; if PhonyScreen closes sooner, its next start does it. The new version does it, so it works for the update to the
   release that has it, and removes a `.previous` left by earlier updates.
 - [ ] Still open from the same request: a new download unzipped somewhere else leaves the older copy, its shortcuts
-  and folder behind. To decide: remove older copies, ask first, or only re-point the shortcuts and the
-  start-at-login task. Settings and logs in `%APPDATA%\PhonyScreen` stay.
+  and folder behind. Owner's pick (2026-12-10): ask, then remove. Built (branch `v0.3-oldcopies`): each start of the
+  packaged app points the Start-menu and desktop shortcuts at itself (the start-at-login task already was) and, if
+  an earlier copy is still on disk (the folders it has run from, or where the old shortcuts pointed), shows "An
+  older PhonyScreen is in <folder>. Remove it? Your settings stay." with Remove / Keep (Keep is remembered). Only a
+  folder that looks like a PhonyScreen build is ever removed, never this copy. Settings and logs in
+  `%APPDATA%\PhonyScreen` stay.
 
 ## 5. v0.4: research first, build if feasible 💤
 

@@ -2817,6 +2817,7 @@ def main(
             if not pad_reader.start():
                 pad_reader = None
     autostart_state = {"busy": False, "error": ""}  # Settings > Window > Start PhonyScreen when you log in
+    old_hits: dict[str, pygame.Rect] = {}  # the older-copy card's buttons, as last drawn
 
     def autostart_check() -> None:
         from phonyscreen import autostart
@@ -2824,6 +2825,32 @@ def main(
         settings["autostart"] = autostart.sync()
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
+
+    def old_copies_check() -> None:
+        """The packaged app: shortcuts to this copy, and an earlier copy on disk offered for removal (v0.3)."""
+        from phonyscreen import oldcopies
+
+        here = oldcopies.current_dir()
+        if here is None:
+            return
+        try:
+            cfg_ = load_config()
+            dirs = oldcopies.remember(cfg_, here)
+            update_config(install_dirs=dirs)
+            targets = oldcopies.shortcut_targets()
+            exe = os.path.normcase(str(here / oldcopies.EXE))
+            if any(os.path.normcase(t) != exe for t in targets):
+                from phonyscreen import launcher
+
+                logger.info("old copies: the shortcuts started %s; pointing them here", ", ".join(targets))
+                launcher.create_shortcuts()
+            found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [])
+            if found:
+                logger.info("old copies: an earlier copy is in %s", found[0])
+                box["old_copy"] = found[0]
+                pygame.event.post(pygame.event.Event(NEWFRAME))
+        except Exception as e:  # noqa: BLE001 - only a convenience
+            logger.warning("old copies: check failed: %s", describe(e) or type(e).__name__)
 
     def autostart_toggle() -> None:
         from phonyscreen import autostart
@@ -2858,6 +2885,8 @@ def main(
 
     if sys.platform == "win32":
         threading.Thread(target=autostart_check, daemon=True, name="autostart-check").start()
+    if getattr(sys, "frozen", False):
+        threading.Thread(target=old_copies_check, daemon=True, name="old-copies").start()
     tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
     window_hidden = False  # hidden in the tray
     focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
@@ -3358,6 +3387,85 @@ def main(
 
                     webbrowser.open(upd.release.page)
 
+        def old_copy_press(pos: tuple[int, int]) -> bool:
+            hit = next((k for k, r in old_hits.items() if r.collidepoint(pos)), None)
+            folder = box.get("old_copy")
+            if hit is None or folder is None:
+                return False
+            box["old_copy"] = None
+            old_hits.clear()
+            if hit == "keep":
+                with contextlib.suppress(Exception):
+                    kept = list(load_config().get("kept_copies") or [])
+                    update_config(kept_copies=(kept + [str(folder)])[-20:])
+                logger.info("old copies: kept %s", folder)
+            elif hit == "remove":
+                def work() -> None:
+                    from phonyscreen import oldcopies
+
+                    size = oldcopies.folder_size(folder)
+                    why = oldcopies.remove(folder, oldcopies.current_dir())
+                    box["toast"] = (f"Removed the older copy ({size // (1 << 20)} MB)" if why is None
+                                    else f"Couldn't remove it: {why}")
+                    with contextlib.suppress(Exception):
+                        pygame.event.post(pygame.event.Event(NEWFRAME))
+
+                threading.Thread(target=work, daemon=True, name="old-copy-remove").start()
+            return True
+
+        def wrap_path(text: str, size: int, max_w: int) -> list[str]:
+            """A folder path in lines that break after a backslash (it has no spaces to break at)."""
+            f = style.font(size)
+            parts = [p_ + "\\" for p_ in text.split("\\")]
+            parts[-1] = parts[-1][:-1]
+            out, line = [], ""
+            for part in parts:
+                if line and f.size(line + part)[0] > max_w:
+                    out.append(line)
+                    line = part
+                else:
+                    line += part
+            return out + ([line] if line else [])
+
+        def draw_old_copy_card() -> None:
+            """Near the top of the phone: where the older copy is, Remove / Keep."""
+            old_hits.clear()
+            folder = box.get("old_copy")
+            if folder is None or keypad_on:
+                return
+            fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+            pad = px_ui(14)
+            w = lay.screen.w - px_ui(24)
+            lines = [("An older PhonyScreen is in", style.ON_DARK, "semibold")]
+            path_lines = wrap_path(str(folder), small, w - 2 * pad)
+            lines += [(ln, style.ON_DARK_SOFT, "regular") for ln in path_lines[:3]]
+            lines.append(("Remove it? Your settings stay.", style.ON_DARK, "regular"))
+            imgs = [style.text(t, fs if k == 0 or k == len(lines) - 1 else small, c, wt) for k, (t, c, wt) in enumerate(lines)]
+            bh = px_ui(32)
+            h = pad + sum(i.get_height() + px_ui(3) for i in imgs) + px_ui(8) + bh + pad
+            x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
+            screen.blit(style.round_rect(w, h, px_ui(16), (28, 28, 31, 245)), (x, y))
+            screen.blit(style.round_rect(w, h, px_ui(16), (70, 70, 76), 1), (x, y))
+            ty = y + pad
+            for img in imgs:
+                screen.blit(img, (x + pad, ty))
+                ty += img.get_height() + px_ui(3)
+            ty += px_ui(8)
+            mouse = pygame.mouse.get_pos()
+            bx = x + w - pad
+            for key, label, filled in (("remove", "Remove", True), ("keep", "Keep", False)):
+                img = style.text(label, small, style.ON_ACCENT if filled else style.ON_DARK, "semibold")
+                r = pygame.Rect(0, ty, img.get_width() + px_ui(28), bh)
+                r.right = bx
+                hover = r.collidepoint(mouse)
+                if filled:
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                else:
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
+                style.blit_center(screen, img, r.center)
+                old_hits[key] = r
+                bx = r.x - px_ui(8)
+
         def take_screenshot() -> None:
             nonlocal toast, flash_until
             m = mirror
@@ -3651,6 +3759,8 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
@@ -4125,6 +4235,7 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
+        draw_old_copy_card()
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)
