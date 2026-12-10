@@ -198,10 +198,15 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   notifications, Answer / Decline for calls. Research: WinRT GATT client access to ANCS, the
   pairing / bonding flow, and coexistence with Phone Link (which may already hold the
   connection). Write findings in `docs/FINDINGS.md`, then decide with the owner.
+  Desk research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"): open-source Windows apps already do it;
+  the owner's iPhone is paired with the PC and Phone Link runs there, so the first test is whether ANCS opens next
+  to Phone Link. Call sound would stay on the phone (HFP likely needs a packaged app).
 - [ ] **Dim the phone's screen**: test whether PhonyScreen can open a one-time iOS Shortcut that
   sets brightness to minimum. HID brightness keys don't work (see CLAUDE.md); the level can be
   read back through the diagnostics relay to check the result. Open question: how to trigger the
   Shortcut from the PC without touching the phone.
+  Desk research done 2026-12-10: CoreDevice's launch request takes a `payloadURL`, so PhonyScreen may open
+  `shortcuts://run-shortcut?...` itself; first test whether the phone accepts that scheme there.
 
 ## 6. Polish pass 💤
 
