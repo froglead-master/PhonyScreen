@@ -98,13 +98,13 @@ returned Success, the three characteristics read back (Control Point write, the 
 subscribing to both sources succeeded. In 30 s nothing arrived, not even the notifications already on the phone:
 iOS sends those (flag PreExisting) when the first client turns them on, and Phone Link already had. A 5-minute run caught no
 new notification either, and at its end Windows said the service object was closed: Windows drops an idle LE link
-unless an app sets `GattSession.MaintainConnection` (the script does now). Not yet proven: that a new notification
-reaches PhonyScreen while Phone Link is subscribed too; the call test below shows it.
+unless an app sets `GattSession.MaintainConnection` (the script does now). The call test
+below showed that new notifications do arrive next to Phone Link.
 So PhonyScreen and Phone Link can both read ANCS; both would toast every notification, so users who switch should
 turn Phone Link's notifications off or unpair it (the owner prefers PhonyScreen and is ready to unpair Phone Link,
 2026-12-10).
 
-**Calls.** Answer / Decline and the caller's name over ANCS: yes (not yet tried). The call's sound stays on the
+**Calls.** Answer / Decline and the caller's name over ANCS: yes (tested, below). The call's sound stays on the
 phone (or its AirPods): ANCS only signals, and the mirrored sound has no call audio (iOS leaves it out, see
 CLAUDE.md). Talking through the PC needs Hands-Free (HFP), which Windows gives apps only through
 `PhoneLineTransportDevice` (Windows.ApplicationModel.Calls): package identity (an MSIX or a sparse package; signed),
@@ -120,9 +120,26 @@ PhonyScreen is hidden in the tray (owner, 2026-12-10: notifications must show th
 on), minimized, or the tunnel is down. Bluetooth is separate from the tunnel, so the pause doesn't touch it.
 Answer / Decline work without unlocking the phone.
 
-**Still to test:** a call the owner places to their iPhone from another phone: caller name, Decline, then Answer
-(only for that caller: the test script acts on a call whose title matches a name given to it, and never prints
-other callers).
+**Call test, 2026-12-10** (the owner called their iPhone from another phone; the script acted only on calls whose
+caller title matched that caller's name, ignoring case and accents, and printed no other titles; Phone Link
+connected the whole time):
+
+- Each call arrived as Added / IncomingCall (flags Important, Positive, Negative) within the first ring. Asking the
+  Control Point for its attributes gave App Identifier `com.apple.mobilephone` and the caller's contact name in
+  ~0.1 s.
+- **Decline**: Perform Notification Action, ActionID 1 (negative), 4 s in: write Success, the call ended at once and
+  turned into a missed call (Removed IncomingCall, then the MissedCall notifications rebuilt).
+- **Answer**: ActionID 0 (positive), 4 s in: write Success, the call was picked up on the iPhone. iOS then posted a
+  notification of category **12** (not in Apple's spec, which stops at 11) with flags Important + Negative for the
+  ongoing call, removed when the call ended 10 s later: an "active call" item whose negative action is likely
+  Hang Up (not tried).
+- Other notifications arrived too (one Social item, counted only), so a new notification reaches a second ANCS
+  client while Phone Link is subscribed.
+- The Data Source is shared: Phone Link's attribute requests (for the missed calls) came back to our client as well,
+  and the first version of the script lost its place in them. Match replies to one's own requests by
+  `[0][UID][first attribute ID]` and drop the rest.
+- Missed calls come as a burst of Removed / Added MissedCall items (iOS rebuilds the list; the old UIDs go away):
+  show only the newest, keyed by UID.
 
 ### Dim the phone's screen with a Shortcut
 

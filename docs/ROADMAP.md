@@ -212,12 +212,16 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
   Desk research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"): open-source Windows apps already do it;
   the owner's iPhone is paired with the PC and Phone Link runs there, so the first test is whether ANCS opens next
   to Phone Link. Call sound would stay on the phone (HFP likely needs a packaged app).
+  Tested 2026-12-10 next to Phone Link: notifications arrive, a call shows its caller's name, Decline and Answer
+  from the PC work (the call is picked up on the iPhone). Owner: PhonyScreen over Phone Link; notifications also
+  while in the tray with Pause on.
 - [ ] **Dim the phone's screen**: test whether PhonyScreen can open a one-time iOS Shortcut that
   sets brightness to minimum. HID brightness keys don't work (see CLAUDE.md); the level can be
   read back through the diagnostics relay to check the result. Open question: how to trigger the
   Shortcut from the PC without touching the phone.
   Desk research done 2026-12-10: CoreDevice's launch request takes a `payloadURL`, so PhonyScreen may open
   `shortcuts://run-shortcut?...` itself; first test whether the phone accepts that scheme there.
+  Tested 2026-12-10: it does (Shortcuts opened and looked up the named shortcut, nothing touched on the phone).
 
 ## 6. Polish pass 💤
 
