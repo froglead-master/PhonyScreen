@@ -50,6 +50,111 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
 
 25. **"i" + "ş" gave "i iş" in search fields** (owner, 2026-12-10, v0.2.x). Reproduced in Spotlight (iPhone 17, iOS 27.2.1, `--userspace-wifi`, real Turkish Q key events): Spotlight completes as you type, and after "i" the field shows "i[nstagram] — Open" with the completion selected. `TypedWord`'s re-paste (#20) sent one Backspace before pasting "iş": it removed only the completion, so the "i" stayed and iOS's smart insert put its space before the paste: "i iş". The same with "ki" + "ş" -> "k kiş" and a plain Backspace after "i" (the completion went, the "i" stayed). Tried on the phone: a forward Delete (HID 0x4C) before the Backspaces didn't remove the completion ("k kiş", "i iş"); selecting our characters with Shift+Left and pasting over the selection gave "kiş" and "iş". **Fix:** `_type_text` selects the last n characters with Shift+Left (explicit reports) and pastes over them. With the fix, in Spotlight: "iş", "iç", "kişi", "görüşürüz" (0.15 s per key) and "i", 2 s pause, "ş" came out right (Spotlight then shows its own suggestion after the text, e.g. "iş[Cep] — Open", which isn't typed); in Settings' search (no completions): "iş", "kişi"; in WhatsApp's message field (the owner's own "My notes (You)" chat, nothing sent, all deleted again): "iş", "iç", "kişi", "görüşürüz" and "i", pause, "ş".
 
+## v0.4 research (2026-12-10)
+
+Desk research and a read-only look at the owner's PC. Nothing has been tried on the phone yet; the
+experiments at the end of each part need the owner's OK first.
+
+### Notifications and calls over Bluetooth (ANCS)
+
+**What ANCS is.** A GATT service on the iPhone (Apple's spec), UUID `7905F431-B5CE-4E99-A40F-4B1E122D00D0`,
+with Notification Source `9FBF120D-6301-42D9-8C58-25E699A21DBD` (notify: added / modified / removed, category,
+flags, a 32-bit UID), Control Point `69D1D8F3-45E1-49A8-9821-9BBDFDAAD9D9` (write: ask for a notification's
+app, title, message, date; Perform Notification Action) and Data Source `22EAC6E9-24D6-4BB5-BE44-B36ACE7C7BFB`
+(notify: the answers). Incoming call = category 1, missed call = 2. Perform Notification Action with ActionID 0
+(positive) answers an incoming call, 1 (negative) declines it. It needs an encrypted, bonded LE link; the iPhone
+asks "Allow notifications?" once, and each paired device has a "Share System Notifications" switch
+(Settings › Bluetooth › (i)). There is no reply action: ANCS is read-only apart from positive / negative.
+
+**It is done on Windows already.** Several MIT-licensed apps show iPhone notifications on Windows over ANCS with
+no app on the phone and no Phone Link: [chime](https://github.com/Sadique523/chime) (C#, toasts with
+Accept / Decline for calls), [island-bridge](https://github.com/1Filipek2/island-bridge) (C#),
+[tug](https://github.com/Davenee12/tug) (Rust) and [iphone-companion](https://github.com/312arjun/iphone-companion)
+(Python with bleak, the WinRT GATT client; also Apple Media Service for now playing). Two ways to get the link:
+
+- **Central** (iphone-companion): the iPhone is paired in Windows Settings › Bluetooth › Add device (code on both,
+  Allow on the phone), then the app opens the phone's GATT services through WinRT. Python can do this with bleak
+  or the `winrt-*` packages: a new dependency for PhonyScreen, no native code.
+- **Peripheral** (chime, tug; also how Apple describes it): the PC advertises a service solicitation for the ANCS
+  UUID and the iPhone connects to it. Windows' `BluetoothLEAdvertisementPublisher` lists the 128-bit solicitation
+  section (0x15) among those an app may set. A write-up on Linux found iOS also wanted a HID service and an
+  appearance in the advertisement before it listed the device.
+
+Gotchas these projects report: subscribe only after the phone's Allow (earlier subscriptions stay silent); nothing
+connects after an iPhone restart until it has been unlocked once; a Focus silences a call completely (no ANCS
+event); the app in the foreground on the phone posts nothing; message text needs Show Previews = Always; a new LE
+pairing once changed an existing headset's link key on Linux. iOS 26.3 added "Notification Forwarding" to one
+third-party accessory at a time, in the EU only; whether it changes ANCS there is unknown.
+
+**The owner's PC today** (read-only check of Windows' device list and processes, phone not contacted): the iPhone is
+already paired with this PC over Bluetooth Classic and LE ("Cem's iPhone", AVRCP, Phonebook Access), and Phone
+Link 1.26102 is installed and running (`PhoneExperienceHost`, `CrossDeviceService`). So Phone Link likely shows
+the iPhone's notifications and calls here already.
+
+**Living next to Phone Link is the open question.** iphone-companion says it can't run while Phone Link is
+connected (its reason is Classic profiles taking one client). For ANCS both apps would share Windows' one LE link
+to the phone: it works only if Phone Link doesn't open the ANCS service exclusively (`GattSharingMode`; an
+exclusive open makes ours fail with a sharing violation). If it is shared, both get every notification, and the
+Data Source answers go to both (matched by UID, harmless).
+
+**Calls.** Answer / Decline over ANCS: yes. But the call's sound stays on the phone: ANCS only signals, and the
+mirrored sound has no call audio (iOS leaves it out, see CLAUDE.md). Talking through the PC needs Hands-Free
+(HFP); Windows offers it to apps as `PhoneLineTransportDevice` (Windows.ApplicationModel.Calls, 1903+) with the
+`phoneLineTransportManagement` capability, which likely needs a packaged (MSIX) app, not checked; Phone Link
+already does this and may hold the HFP link.
+
+**What it would add.** With the window open the notifications are on the mirrored phone already; ANCS helps while
+PhonyScreen is hidden in the tray, minimized, or the tunnel is down (Bluetooth works without it), and gives
+Answer / Decline without unlocking.
+
+**Experiments, in order** (each one after the owner's OK):
+
+1. PC only, no notification content: open the paired iPhone's GATT services with bleak while Phone Link runs and
+   report whether ANCS is listed and whether it opens (shared or refused). Nothing is subscribed.
+2. If it opens: subscribe and log only categories and counts, no titles or text, while the owner makes a test
+   notification (a Clock timer).
+3. Answer / Decline: a call the owner places to their own iPhone.
+
+Decision for the owner: worth building next to Phone Link, or only if PhonyScreen can replace it (then
+pairing in PhonyScreen's setup, the peripheral way)?
+
+### Dim the phone's screen with a Shortcut
+
+Known (CLAUDE.md): HID brightness keys do nothing; the level reads back through the diagnostics relay
+(`AppleARMBacklight` › `IODisplayParameters`, ~170 ms), so a change can be checked.
+
+**The Shortcut.** Shortcuts has a Set Brightness action (0-100 %). A shortcut runs from a URL:
+`shortcuts://run-shortcut?name=<name>&input=text&text=<value>`, or the `shortcuts://x-callback-url/run-shortcut`
+form with `x-success` to return somewhere afterwards. One shortcut the owner makes once ("PhonyScreen Brightness":
+Get Numbers from Input → Set Brightness) can both dim and restore.
+
+**Opening the URL from the PC.** CoreDevice's `launchapplication` request takes a `payloadURL` inside `options`,
+shaped `{"relative": "<url>"}`: the field `xcrun devicectl device process launch --payload-url` fills. Another
+project (DIYgod/pinky PR #3, 2026-11) opened https links in Safari on iOS 27 this way; the same URL as
+`__PayloadURL` in `platformSpecificOptions` was ignored. pymobiledevice3 11.61.1's
+`AppServiceService.launch_application` doesn't send the field, but its `invoke` can send the request as is (no
+change to the pinned package). Unknown: whether the phone takes a custom scheme like `shortcuts://` there (pinky
+only allowed http / https on its own side).
+
+**How it would work.** On connect: read the level, run the shortcut with the minimum, read again to confirm. On
+disconnect or close: run it with the saved level. If PhonyScreen dies, the next start restores it (level saved in
+config). To check on the phone: the Shortcuts app comes to the front for a moment (visible in the mirror; return
+with `x-success` or Home), whether a locked phone asks to unlock first, and whether Auto-Brightness moves the level
+back (Shortcuts has no Auto-Brightness action as far as found; the owner said the video doesn't depend on
+brightness).
+
+**Fallbacks** if `payloadURL` doesn't take the scheme: Spotlight (F8, type the shortcut's name, Enter) with the keys
+PhonyScreen already sends; or a Personal Automation "When <app> is opened → Set Brightness", with PhonyScreen
+opening that app through CoreDevice. Both visible on the phone and more fragile. Not pursued: Reduce White Point
+through the Accessibility Shortcut (side-button presses; five presses start Emergency SOS).
+
+**Experiments, in order** (each one after the owner's OK; safe actions only):
+
+1. `payloadURL` with `https://example.com` for Safari: proves the field on the owner's phone.
+2. The owner makes the shortcut; PhonyScreen opens `shortcuts://run-shortcut?...&text=5`, reads the level before
+   and after, then restores it.
+3. Locked phone, Auto-Brightness on, and getting back to the app that was open.
+
 ## Ideas not yet tested
 
 - Multi-touch (pinch, two-finger gestures) from Windows touchscreens
