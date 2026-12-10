@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write  # to attach the zip to a GitHub Release on version tags
+  contents: write  # to attach the zip and the setup to a GitHub Release on version tags
 
 jobs:
   windows:
@@ -76,10 +76,45 @@ jobs:
           python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows.zip
 
+      # The setup (installer/PhonyScreen.iss, phonyscreen/install.py): Inno Setup comes with GitHub's Windows runners
+      - name: Setup (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = python -c "import phonyscreen; print(phonyscreen.__version__)"
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          & $iscc /Qp "/DAppVersion=$ver" "/DSourceDir=$PWD\dist\PhonyScreen" installer\PhonyScreen.iss
+          if ($LASTEXITCODE -ne 0) { throw "the setup didn't build" }
+          Move-Item dist\PhonyScreen-Setup.exe .
+
+      - name: Smoke test the setup (install, start, uninstall)
+        shell: pwsh
+        run: |
+          $p = Start-Process .\PhonyScreen-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=setup.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40; throw "silent install failed: $($p.ExitCode)" }
+          $app = Join-Path $env:ProgramFiles "PhonyScreen"
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{9A76524A-39D4-4303-AE23-5E06A1A3694E}_is1"
+          $loc = (Get-ItemProperty $key).InstallLocation
+          Write-Host "installed into $loc, version $((Get-ItemProperty $key).DisplayVersion)"
+          if ($loc.TrimEnd('\') -ne $app) { throw "InstallLocation is $loc, expected $app" }
+          & "$app\PhonyScreen.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "the installed exe didn't start" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) "PhonyScreen.lnk"))) { throw "no Start-menu shortcut" }
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          # the uninstaller runs on as a copy in TEMP: wait for it to finish
+          for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $key) { throw "the uninstall entry is still there" }
+          if (Test-Path $app) { Get-ChildItem -Recurse $app | Select-Object -First 20; throw "the install folder is still there" }
+          Write-Host "install and uninstall ok"
+
       - uses: actions/upload-artifact@v7
         with:
           name: PhonyScreen-windows
           path: PhonyScreen-windows.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PhonyScreen-Setup
+          path: PhonyScreen-Setup.exe
 
       # In-app updates install only what this signature covers (phonyscreen/updater.py). The secret key
       # is the repository secret PHONYSCREEN_SIGNING_KEY (docs/RELEASING.md); without it, no release.
@@ -94,6 +129,8 @@ jobs:
           if ("v$ver" -ne $tag) { throw "tag $tag doesn't match the app's version $ver (phonyscreen/__init__.py)" }
           python tools/sign_release.py PhonyScreen-windows.zip $tag
           if ($LASTEXITCODE -ne 0) { throw "signing failed: not publishing an unsigned release" }
+          python tools/sign_release.py PhonyScreen-Setup.exe $tag
+          if ($LASTEXITCODE -ne 0) { throw "signing the setup failed: not publishing an unsigned release" }
 
       - name: Attach to release (version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -103,4 +140,7 @@ jobs:
             PhonyScreen-windows.zip
             PhonyScreen-windows.zip.minisig
             PhonyScreen-windows.zip.sha256
+            PhonyScreen-Setup.exe
+            PhonyScreen-Setup.exe.minisig
+            PhonyScreen-Setup.exe.sha256
           generate_release_notes: true

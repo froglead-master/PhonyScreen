@@ -35,6 +35,7 @@ import time
 import unicodedata
 from collections import deque
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 import av
@@ -2855,6 +2856,16 @@ def main(
 
                 logger.info("old copies: the shortcuts started %s; pointing them here", ", ".join(targets))
                 launcher.create_shortcuts()
+            from phonyscreen import install
+
+            if install.is_installed(here):
+                install.remove_setup_dir()
+                moved = cfg_.get("remove_after_install")
+                if moved:
+                    remove_moved_copy(Path(moved), here)
+            elif upd.can_move and cfg_.get("udid") and not cfg_.get("install_offered"):
+                box["offer_install"] = True
+                pygame.event.post(pygame.event.Event(NEWFRAME))
             found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [], __version__, versions)
             if found:
                 logger.info("old copies: an earlier copy is in %s", found[0])
@@ -2862,6 +2873,38 @@ def main(
                 pygame.event.post(pygame.event.Event(NEWFRAME))
         except Exception as e:  # noqa: BLE001 - only a convenience
             logger.warning("old copies: check failed: %s", describe(e) or type(e).__name__)
+
+    def remove_moved_copy(folder: Path, here: Path) -> None:
+        """The zip copy this installed copy replaced (it asked for that): remove its folder. It may still be
+        closing (the takeover waits for it), so a few tries."""
+        from phonyscreen import oldcopies
+
+        why: Optional[str] = None
+        if os.path.normcase(str(folder)) != os.path.normcase(str(here)) and oldcopies.looks_like_app(folder):
+            for _ in range(6):
+                why = oldcopies.remove(folder, here)
+                if why is None:
+                    box["toast"] = "PhonyScreen is installed. The zip copy is removed."
+                    break
+                time.sleep(5.0)
+            if why is not None:
+                logger.warning("install: couldn't remove the zip copy in %s: %s", folder, why)
+        update_config(remove_after_install=None)
+        with contextlib.suppress(Exception):
+            pygame.event.post(pygame.event.Event(NEWFRAME))
+
+    def install_app() -> None:
+        """A zip copy: install PhonyScreen with the latest signed setup (Settings > About, or the offer card)."""
+        here = Path(sys.executable).resolve().parent
+        from phonyscreen import install
+
+        def before_start() -> None:
+            target = install.program_files()
+            if target is None or os.path.normcase(str(target / "PhonyScreen")) != os.path.normcase(str(here)):
+                update_config(remove_after_install=str(here))  # the installed copy removes this folder
+
+        update_config(install_offered=True)
+        upd.move_to_install(before_start)
 
     def autostart_toggle() -> None:
         from phonyscreen import autostart
@@ -3283,6 +3326,10 @@ def main(
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
+                    "can_install_app": upd.can_move,
+                    "install_app_status": {"downloading": f"Downloading… {int(upd.move_progress * 100)} %",
+                                           "starting": "Starting the setup…", "error": upd.move_message,
+                                           }.get(upd.move_phase, "Into Program Files and the Start menu."),
                     "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
                     "inputs_found": inputs_found()}
 
@@ -3510,6 +3557,8 @@ def main(
                     update_config(update_checked=time.time())
                 elif act[0] == "button" and act[1] == "install_update":
                     upd.install(restart_args())
+                elif act[0] == "button" and act[1] == "install_app":
+                    install_app()
                 elif act[0] == "button" and act[1] == "release_notes" and upd.release is not None:
                     import webbrowser
 
@@ -3518,6 +3567,15 @@ def main(
         def old_copy_press(pos: tuple[int, int]) -> bool:
             hit = next((k for k, r in old_hits.items() if r.collidepoint(pos)), None)
             folder = box.get("old_copy")
+            if hit in ("install", "notnow") and box.get("offer_install"):
+                box["offer_install"] = False
+                old_hits.clear()
+                if hit == "install":
+                    install_app()
+                else:
+                    update_config(install_offered=True)
+                    logger.info("install: offer declined (Settings > About still has it)")
+                return True
             if hit is None or folder is None:
                 return False
             box["old_copy"] = None
@@ -3559,15 +3617,24 @@ def main(
             """Near the top of the phone: where the older copy is, Remove / Keep."""
             old_hits.clear()
             folder = box.get("old_copy")
-            if folder is None or keypad_on:
+            offer = folder is None and box.get("offer_install")
+            if (folder is None and not offer) or keypad_on:
                 return
             fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
             pad = px_ui(14)
             w = lay.screen.w - px_ui(24)
-            lines = [("An older PhonyScreen is in", style.ON_DARK, "semibold")]
-            path_lines = wrap_path(str(folder), small, w - 2 * pad)
-            lines += [(ln, style.ON_DARK_SOFT, "regular") for ln in path_lines[:3]]
-            lines.append(("Remove it? Your settings stay.", style.ON_DARK, "regular"))
+            if offer:  # a zip copy, once (owner 2026-12-10: try it from the zip, then install)
+                lines = [("Install PhonyScreen?", style.ON_DARK, "semibold"),
+                         ("Into Program Files and the Start menu;", style.ON_DARK_SOFT, "regular"),
+                         ("this zip folder is removed.", style.ON_DARK_SOFT, "regular"),
+                         ("Your settings stay.", style.ON_DARK, "regular")]
+                buttons = (("install", "Install", True), ("notnow", "Not now", False))
+            else:
+                lines = [("An older PhonyScreen is in", style.ON_DARK, "semibold")]
+                path_lines = wrap_path(str(folder), small, w - 2 * pad)
+                lines += [(ln, style.ON_DARK_SOFT, "regular") for ln in path_lines[:3]]
+                lines.append(("Remove it? Your settings stay.", style.ON_DARK, "regular"))
+                buttons = (("remove", "Remove", True), ("keep", "Keep", False))
             imgs = [style.text(t, fs if k == 0 or k == len(lines) - 1 else small, c, wt) for k, (t, c, wt) in enumerate(lines)]
             bh = px_ui(32)
             h = pad + sum(i.get_height() + px_ui(3) for i in imgs) + px_ui(8) + bh + pad
@@ -3581,7 +3648,7 @@ def main(
             ty += px_ui(8)
             mouse = pygame.mouse.get_pos()
             bx = x + w - pad
-            for key, label, filled in (("remove", "Remove", True), ("keep", "Keep", False)):
+            for key, label, filled in buttons:
                 img = style.text(label, small, style.ON_ACCENT if filled else style.ON_DARK, "semibold")
                 r = pygame.Rect(0, ty, img.get_width() + px_ui(28), bh)
                 r.right = bx
@@ -4396,7 +4463,7 @@ def main(
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
-                    info["update_notes"], info["autostart_hint"])
+                    info["update_notes"], info["autostart_hint"], info["install_app_status"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)

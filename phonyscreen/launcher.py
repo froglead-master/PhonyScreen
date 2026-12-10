@@ -192,8 +192,15 @@ def remember_usb_phone(cfg: dict, device: dict) -> None:
 
 
 def create_shortcuts() -> None:
-    """Start menu and desktop shortcuts to the .exe (only for the packaged app)."""
+    """Start menu and desktop shortcuts to the .exe (only for the packaged app). The installed copy has
+    the setup's shortcuts (for all users): it only removes this user's Start-menu one (a duplicate a zip
+    copy made) and points this user's desktop one here if there is one."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    from phonyscreen import install
+
+    if install.this_copy_installed():
+        _tidy_shortcuts_for_install()
         return
     exe = sys.executable.replace("'", "''")
     workdir = os.path.dirname(sys.executable).replace("'", "''")
@@ -215,6 +222,33 @@ def create_shortcuts() -> None:
         say("Added PhonyScreen to the Start menu and the desktop.")
     else:
         say(f"Couldn't create shortcuts: {_error_line(res.stderr)}")
+
+
+def _tidy_shortcuts_for_install() -> None:
+    exe = sys.executable.replace("'", "''")
+    workdir = os.path.dirname(sys.executable).replace("'", "''")
+    script = (
+        "$s = New-Object -ComObject WScript.Shell; "
+        "Remove-Item -ErrorAction SilentlyContinue (Join-Path ([Environment]::GetFolderPath('Programs')) 'PhonyScreen.lnk'); "
+        "$p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PhonyScreen.lnk'; "
+        "if (Test-Path $p) { $l = $s.CreateShortcut($p); "
+        f"$l.TargetPath = '{exe}'; $l.WorkingDirectory = '{workdir}'; $l.IconLocation = '{exe},0'; $l.Save() }}"
+    )
+    res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                         capture_output=True, text=True, creationflags=NO_WINDOW)
+    if res.returncode != 0:
+        logger.warning("couldn't tidy this user's shortcuts: %s", _error_line(res.stderr))
+
+
+def cmd_close() -> int:
+    """``PhonyScreen.exe close``: close every running PhonyScreen the way a new launch does (it unmutes
+    the phone if it muted it) and wait until it's gone. The uninstaller runs it first."""
+    from phonyscreen.instances import InstanceMarker, take_over
+
+    n = take_over(say)
+    gone = InstanceMarker().wait_gone(15.0)
+    logger.info("close: %d process(es) closed; %s", n, "none left" if gone else "one is still running")
+    return 0 if gone else 1
 
 
 def tunneld_listening() -> bool:
@@ -675,6 +709,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         _ls.setup(verbose=False, role="update-helper")
         return updater.helper_main(argv)
+    if argv[:1] == ["close"]:  # the uninstaller: close a running PhonyScreen first
+        from phonyscreen import logsetup as _ls
+
+        _ls.setup(verbose=False, role="close")
+        return cmd_close() if sys.platform == "win32" else 0
     if argv[:1] == ["devdrive"]:  # dev: closed-loop test driver (see phonyscreen/devdrive.py)
         from phonyscreen.devdrive import main as devdrive_main
 

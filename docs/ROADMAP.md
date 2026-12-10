@@ -237,23 +237,28 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   - C: calls as B, other notifications as A.
   Also to pick: notifications while the window is open and in front (the mirror shows them already), message
   text on or off by default. The owner picks while the installer is built.
-- [ ] **Installer** (Inno Setup 6, already on GitHub's Windows runners; built in `build.yml` from the PyInstaller
-  folder): `PhonyScreen-Setup.exe`, minisign-signed like the zip, still not code-signed (SmartScreen's "More info
-  → Run anyway" once, as today). Per-machine into Program Files\PhonyScreen (an admin-only folder: nothing running
-  as the user can swap the exe or plant a DLL next to it), a Start-menu shortcut with PhonyScreen's
-  AppUserModelID, an entry in Settings › Apps with an uninstaller (removes the firewall rule, the start-at-login
-  task and the service below; config.json, screenshots and recordings stay unless the user ticks them). The
-  firewall rule is made once at install, narrowed to the tunnel's addresses. The first-run setup window opens
-  after the install as it does today.
-  - Updates: the updater downloads the signed setup, checks it as it checks the zip today, and runs it silently
-    (`/VERYSILENT /SUPPRESSMSGBOXES`); it closes PhonyScreen and starts the new version. To decide in the PR:
-    keep a rollback when the new version doesn't start (today's `.previous` folder) or rely on the installer.
-  - Moving today's users: v0.3's updater only knows the zip (`updater.ASSET`), so v0.4.0 still ships the signed
-    zip. The zip stays after that (owner 2026-12-10: try it from the zip first, then install): a zip copy works
-    as today (asks for admin, its own tunnel, no service, no start at login), offers to install once (runs the
-    setup, then removes its folder through `oldcopies`) and keeps an Install button in Settings › About; its
-    updates offer the installer too. README: download the zip to try, the setup to keep.
-  - Start at login keeps its rule (only an install under Program Files), now the normal case.
+- [ ] **Installer** (2026-12-10, branch `v0.4-installer`; waiting for the owner's try on a real install).
+  `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the
+  PyInstaller folder; CI installs it silently, starts the installed exe, uninstalls and checks nothing is left.
+  Minisign-signed like the zip, still not code-signed (SmartScreen's "More info → Run anyway" once). Per-machine
+  into Program Files\PhonyScreen (fixed: start at login and the older-copies check rely on it), a Start-menu
+  shortcut for all users (this user's zip-era shortcuts removed), an optional desktop shortcut, an entry in
+  Settings › Apps. The uninstaller closes a running PhonyScreen (`PhonyScreen.exe close`, which unmutes the phone
+  like a takeover), removes the firewall rule, the start-at-login task and the updater's leftovers, and asks
+  whether to remove the settings (no by default; screenshots and recordings stay). `phonyscreen/install.py`:
+  the installed copy = the folder the uninstall entry (HKLM) names.
+  - Updates (decided in the PR): installed copies keep today's folder swap with its rollback (proven on real
+    updates); the swap carries the setup's uninstaller files over and sets the version Settings › Apps shows.
+    Running the setup for updates comes back with the window without admin, when updates need elevation anyway.
+  - Moving today's users: v0.3's updater only knows the zip (`updater.ASSET`), so every release ships both. A zip
+    copy (owner 2026-12-10: try it from the zip first, then install) works as before, offers to install once
+    (a card like the older-copy one, after the first setup) and keeps "Install PhonyScreen" in Settings › About:
+    the latest release's signed setup goes into an admin-only folder (`Program Files\PhonyScreen.setup`, found
+    through HKLM, not environment variables) and runs with `/SILENT /LAUNCH=1`; PhonyScreen closes, the setup
+    waits for its mutex, installs and starts the installed copy, which removes the zip folder (config
+    `remove_after_install`, only if it `looks_like_app`) and the setup folder.
+  - Left for later items: the AppUserModelID on the shortcut (with Windows' notifications, which need it; the
+    exe has to set the same one), the firewall rule made at install and narrowed (with the window without admin).
 - [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
   Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
   tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing

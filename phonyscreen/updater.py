@@ -17,10 +17,17 @@ Nothing is installed without the user's click. The flow:
    PhonyScreen close. The helper (``apply_update``) waits for it to exit, swaps the folders
    (the old one is kept as ``<folder>.previous``), starts the new version and waits for it to show
    its window (``mark_started``). If it doesn't, it puts the previous version back and starts that.
+   An installed copy (``install.py``) is updated the same way: the swap carries the setup's uninstaller
+   files over and sets the version Settings > Apps shows.
 5. The next PhonyScreen start reads the result (``take_result``) and says what happened.
 6. Once the new version has run fine for ``KEEP_PREVIOUS`` seconds, the previous version's folder and
    the update's state file are deleted (``cleanup_after_update``; owner 2026-12-10: they stayed for
    good, ~300 MB). If PhonyScreen closes before that, the next start does it.
+
+A zip copy can install itself (``Updater.move_to_install``): the latest release's signed setup
+(``PhonyScreen-Setup.exe``, checked like the zip) is written to an admin-only folder and run with
+``/SILENT ... /LAUNCH=1``; PhonyScreen closes, the setup installs and starts the installed copy, which
+removes the zip copy's folder (config ``remove_after_install``).
 
 Settings: ``auto_update`` (check about once a day, on by default); config.json keeps
 ``update_checked`` (time of the last check).
@@ -46,6 +53,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from phonyscreen import __version__, signing
+from phonyscreen import install as install_mod
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +108,8 @@ class Release:
     zip_url: str
     sig_url: str
     size: int
+    setup_url: str = ""  # the setup and its signature (releases since 0.4.0)
+    setup_sig_url: str = ""
 
 
 def release_from_json(data: dict) -> Optional[Release]:
@@ -111,10 +121,13 @@ def release_from_json(data: dict) -> Optional[Release]:
     z, s = assets.get(ASSET), assets.get(SIG_ASSET)
     if not z or not s:
         return None
+    setup, setup_sig = assets.get(install_mod.SETUP_ASSET), assets.get(install_mod.SETUP_ASSET + ".minisig")
     return Release(tag=tag, version=tag.lstrip("v"), notes=str(data.get("body") or "").strip(),
                    page=str(data.get("html_url") or f"https://github.com/{REPO}/releases"),
                    zip_url=str(z.get("browser_download_url")), sig_url=str(s.get("browser_download_url")),
-                   size=int(z.get("size") or 0))
+                   size=int(z.get("size") or 0),
+                   setup_url=str(setup.get("browser_download_url") or "") if setup and setup_sig else "",
+                   setup_sig_url=str(setup_sig.get("browser_download_url") or "") if setup and setup_sig else "")
 
 
 def _get(url: str, limit: int, timeout: float = 30.0, progress: Optional[Callable[[int, int], None]] = None) -> bytes:
@@ -175,14 +188,16 @@ def trusted_comment(version: str, sha256: str, file: str = ASSET) -> str:
     return f"{file} v{version.lstrip('v')} sha256={sha256}"
 
 
-def verify_release(data: bytes, signature: str, version: str, public_key: Optional[str] = None) -> None:
-    """Raises UpdateRefused unless ``data`` is the signed zip of exactly ``version``."""
+def verify_release(data: bytes, signature: str, version: str, public_key: Optional[str] = None,
+                   file: str = ASSET) -> None:
+    """Raises UpdateRefused unless ``data`` is the signed ``file`` (the zip, or the setup) of exactly
+    ``version``."""
     try:
         comment = signing.verify(data, signature, public_key or PUBLIC_KEY)
     except signing.SignatureError as e:
         raise UpdateRefused(f"signature: {e}") from None
     fields = parse_trusted_comment(comment)
-    if fields["file"] != ASSET:
+    if fields["file"] != file:
         raise UpdateRefused(f"signed for another file ({fields['file']})")
     if fields["version"] != version.lstrip("v"):
         raise UpdateRefused(f"signed as version {fields['version']}, offered as {version}")
@@ -203,6 +218,45 @@ def download_verified(rel: Release, progress: Optional[Callable[[int, int], None
     logger.info("update %s downloaded and verified (%d bytes, sha256 %s)", rel.version, len(data),
                 hashlib.sha256(data).hexdigest())
     return data
+
+
+def download_setup_verified(rel: Release, progress: Optional[Callable[[int, int], None]] = None) -> bytes:
+    """The release's setup, verified like the zip (it runs with admin rights)."""
+    if not rel.setup_url or not rel.setup_sig_url:
+        raise UpdateError(f"release {rel.version} has no signed setup")
+    signature = _get(rel.setup_sig_url, 64 * 1024).decode("utf-8", "replace")
+    data = _get(rel.setup_url, MAX_ZIP, timeout=60.0, progress=progress)
+    try:
+        verify_release(data, signature, rel.version, file=install_mod.SETUP_ASSET)
+    except UpdateRefused as e:
+        logger.warning("setup %s REFUSED, nothing run: %s", rel.version, e)
+        raise
+    logger.info("setup %s downloaded and verified (%d bytes, sha256 %s)", rel.version, len(data),
+                hashlib.sha256(data).hexdigest())
+    return data
+
+
+def stage_setup(data: bytes, folder: Optional[Path] = None) -> Path:
+    """Write the verified setup into a fresh admin-only folder (``install.setup_dir``)."""
+    folder = folder if folder is not None else install_mod.setup_dir()
+    if folder is None:
+        raise UpdateError("couldn't find Program Files")
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    path = folder / install_mod.SETUP_ASSET
+    path.write_bytes(data)
+    return path
+
+
+SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LAUNCH=1"]
+
+
+def start_setup(path: Path) -> subprocess.Popen:
+    logger.info("starting the setup: %s %s", path, " ".join(SETUP_ARGS))
+    return subprocess.Popen([str(path), *SETUP_ARGS], cwd=str(path.parent), close_fds=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
 
 
 # -- install -----------------------------------------------------------------------------------------
@@ -366,6 +420,9 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
             if p.exists():
                 shutil.rmtree(p)
         shutil.copytree(app, new)
+        carried = install_mod.carry_uninstaller(install, new)  # an installed copy's uninstaller stays
+        if carried:
+            logger.info("update helper: kept the setup's uninstaller (%d files)", carried)
         if old.exists():
             shutil.rmtree(old)
         _rename(install, old)
@@ -389,6 +446,8 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
     while time.monotonic() < end:
         if marker.exists():
             write_state(state, phase="done", version=version, previous=previous)
+            with _suppress():
+                install_mod.set_display_version(version, install)
             logger.info("update helper: PhonyScreen %s started; done (previous version kept in %s)", version, old)
             return "done"
         code = proc.poll() if proc is not None else None
@@ -515,7 +574,52 @@ class Updater:
     checked_at: float = 0.0
     dismissed: str = ""  # the version the user said Later to (this session)
     on_quit: Optional[Callable[[], None]] = None  # closes the window once the helper is ready
+    move_phase: str = ""  # a zip copy installing itself: "", downloading, starting, error
+    move_message: str = ""
+    move_progress: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @property
+    def can_move(self) -> bool:
+        """A zip copy (the packaged app, not the setup's install) can install itself."""
+        return install_dir() is not None and not install_mod.this_copy_installed()
+
+    def move_to_install(self, before_start: Optional[Callable[[], None]] = None) -> None:
+        """Download the latest signed setup, run it and close; ``before_start`` runs just before
+        (the window remembers this folder for the installed copy to remove)."""
+        with self._lock:
+            if self.move_phase in ("downloading", "starting") or not self.can_move:
+                return
+            self.move_phase, self.move_message, self.move_progress = "downloading", "", 0.0
+        threading.Thread(target=self._move, args=(before_start,), daemon=True, name="install-app").start()
+
+    def _move(self, before_start: Optional[Callable[[], None]]) -> None:
+        def prog(done: int, total: int) -> None:
+            self.move_progress = done / total if total else 0.0
+
+        try:
+            rel = latest_release()
+            if rel is None or not rel.setup_url:
+                raise UpdateError("the latest release has no installer yet")
+            data = download_setup_verified(rel, prog)
+            self.move_phase = "starting"
+            path = stage_setup(data)
+            if before_start is not None:
+                before_start()
+            start_setup(path)
+        except UpdateRefused:
+            self.move_phase = "error"
+            self.move_message = "The download didn't pass the security check, so nothing was installed."
+            return
+        except Exception as e:  # noqa: BLE001
+            logger.exception("installing PhonyScreen failed")
+            self.move_phase, self.move_message = "error", f"Couldn't install: {e}"
+            return
+        logger.info("the setup runs; closing this copy so it can install")
+        global quitting_for_update
+        quitting_for_update = True
+        if self.on_quit is not None:
+            self.on_quit()
 
     @property
     def can_install(self) -> bool:
