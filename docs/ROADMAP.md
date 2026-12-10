@@ -247,8 +247,10 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     (`/VERYSILENT /SUPPRESSMSGBOXES`); it closes PhonyScreen and starts the new version. To decide in the PR:
     keep a rollback when the new version doesn't start (today's `.previous` folder) or rely on the installer.
   - Moving today's users: v0.3's updater only knows the zip (`updater.ASSET`), so v0.4.0 still ships the signed
-    zip. A copy started outside Program Files offers to install itself (runs the setup, then removes the old
-    folder through `oldcopies`). Owner to pick: keep a portable zip after that, or the installer only.
+    zip. The zip stays after that (owner 2026-12-10: try it from the zip first, then install): a zip copy works
+    as today (asks for admin, its own tunnel, no service, no start at login), offers to install once (runs the
+    setup, then removes its folder through `oldcopies`) and keeps an Install button in Settings › About; its
+    updates offer the installer too. README: download the zip to try, the setup to keep.
   - Start at login keeps its rule (only an install under Program Files), now the normal case.
 - [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
   Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
