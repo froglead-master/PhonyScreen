@@ -49,7 +49,7 @@ from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscove
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
 from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
-from phonyscreen import updatecard, updater
+from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import panel as setpanel
 from phonyscreen import gesturelab as lab
@@ -1840,7 +1840,8 @@ DEFAULT_SETTINGS = {
     # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
     # fit, or "" for the free size (sizing.py; a saved sharp<k> of v0.2.1 and older is mapped on load)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
-    "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
+    "clipboard": True, "on_top": False, "stats": False,
+    "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
@@ -2097,8 +2098,8 @@ def load_settings(saved: Optional[dict]) -> dict:
     saved.pop("scroll_speed", None)
     if "pinch_speed" in saved:  # the slider spans 0.1-0.9 since 2026-12-10 (normal 0.5 in its middle); it was 0.1-2.0
         saved["pinch_speed"] = min(0.9, max(0.1, float(saved["pinch_speed"])))
-    if saved.get("minimize_effect") not in (None, *minimize.EFFECTS):  # Windows' own and Off are gone (2026-12-10)
-        saved["minimize_effect"] = "scale"
+    if saved.get("tray_effect") not in (None, *minimize.EFFECTS):
+        saved["tray_effect"] = "off"
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
@@ -2665,10 +2666,8 @@ def main(
     set_always_on_top(on_top_now())
     with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
-    minimizer = minimize.Minimizer(str(settings.get("minimize_effect", "scale")))
-    minimizer.attach(hwnd)
-    if winwindow.window_rect(hwnd):
-        minimizer.prepare(winwindow.window_rect(hwnd))  # finds the taskbar icon in the background
+    minimizer = minimize.Minimizer(str(settings.get("tray_effect", "off")))
+    minimizer.attach(hwnd)  # Windows' own minimize animation
 
     box.update({"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
                 "userspace_wifi": args.userspace_wifi})
@@ -2942,7 +2941,6 @@ def main(
         stream_stopped = quiet > IDLE_SECONDS
         return stream_stopped or (black_since is not None and time.perf_counter() - black_since > BLACK_SECONDS)
 
-    restore_anim = False  # the window came back from the taskbar: play the animation after drawing
     running = True
     dpi_checked = 0.0
     size_fix = False
@@ -3157,7 +3155,7 @@ def main(
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
-                    "autostart_hint": autostart_hint()}
+                    "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"])}
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -3175,9 +3173,9 @@ def main(
                     update_config(settings=settings)
                     if style.set_theme(style.resolve(act[2])):
                         _OVERLAYS.clear()
-                elif act[0] == "set" and act[1] == "minimize_effect":
-                    settings["minimize_effect"] = act[2]
-                    minimizer.set_effect(act[2], hwnd)
+                elif act[0] == "set" and act[1] == "tray_effect":
+                    settings["tray_effect"] = act[2]
+                    minimizer.set_effect(act[2])
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
@@ -3279,12 +3277,22 @@ def main(
 
         apply_tray_pause()
 
+        def tray_target() -> Optional[taskbar.Target]:
+            """Where the tray animation flies: our tray icon (Windows says where), else the ^ arrow."""
+            if tray is None or not tray.ok or not settings["close_to_tray"]:
+                return None  # (the animation belongs to the close button's setting: greyed out without it)
+            with contextlib.suppress(Exception):
+                rect = tray.icon_rect() if hasattr(tray, "icon_rect") else None
+                return taskbar.locate_tray(rect)
+            return None
+
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
             nonlocal window_hidden, menu_on
             menu_on = False
             bar.hover = None
-            winwindow.hide_window(hwnd)
+            minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
+                           lambda: winwindow.hide_window(hwnd))  # Settings > Window > Tray animation
             window_hidden = True
             logger.info("hidden in the tray")
             apply_tray_pause()
@@ -3297,7 +3305,8 @@ def main(
 
         def show_from_tray() -> None:
             nonlocal window_hidden
-            winwindow.show_window(hwnd)
+            minimizer.show(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
+                           lambda: winwindow.show_window(hwnd))
             window_hidden = False
             apply_tray_pause()
 
@@ -3358,7 +3367,7 @@ def main(
                     running = False
             elif hit == "minimize":
                 bar.hover = None
-                minimizer.minimize(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
+                minimizer.minimize(hwnd)
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
             elif hit == "settings":
@@ -3435,10 +3444,6 @@ def main(
                 redraw = True
             elif ev.type == NEWFRAME:
                 redraw = True
-            elif ev.type == getattr(pygame, "WINDOWMINIMIZED", -1):
-                minimizer.minimized(hwnd, winwindow.window_rect(hwnd))  # also Win+D, Win+M: restore animates
-            elif ev.type == getattr(pygame, "WINDOWRESTORED", -1) and minimizer.pending is not None:
-                restore_anim, redraw = True, True
             elif ev.type in (getattr(pygame, "WINDOWDISPLAYCHANGED", -1), getattr(pygame, "WINDOWSIZECHANGED", -1)):
                 # On another monitor Windows reports a new DPI and SDL takes Windows' suggested size
                 # (2/3 of it going from 150 % to 100 %): look at the scaling now, and give the window
@@ -3912,12 +3917,6 @@ def main(
             chrome.draw_menu(screen, lay, bar, menu_hover)
         else:
             chrome.draw_tip(screen, lay, bar)
-        if restore_anim:  # the window is back but still invisible: draw it, then fly it out of the icon
-            restore_anim = False
-            pygame.display.flip()
-            minimizer.restored(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
-            if winwindow.window_rect(hwnd):
-                minimizer.prepare(winwindow.window_rect(hwnd))  # the icon may have moved meanwhile
         if now < flash_until:  # screenshot taken
             a = int(200 * (flash_until - now) / 0.25)
             fl = pygame.Surface(disp, pygame.SRCALPHA)

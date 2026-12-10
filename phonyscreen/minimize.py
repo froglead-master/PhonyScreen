@@ -1,18 +1,22 @@
-"""Minimize and restore animations for the frameless, phone-shaped window.
+"""Window animations: Windows' own on minimize, and macOS-like Scale / Genie into the tray icon.
 
-Windows only animates minimizing for windows with a caption; ours has none (it's a shaped popup),
-so it used to vanish at once. Effects (setting "minimize_effect"):
-- "scale" (default, macOS "Scale"): the window shrinks smoothly into PhonyScreen's taskbar icon
-  with a slight fade, ~250 ms; restoring plays it backwards.
-- "genie" (macOS "Genie"): the window narrows towards the icon and pours into it.
-Until v0.2.1 there were also "windows" (Windows' own animation, via caption styles and a
-WM_NCCALCSIZE subclass) and "off"; the owner found Windows' too much like Scale and Off odd
-(2026-12-10). A saved one means Scale now.
+Owner 2026-12-10: the minimize button uses Windows' own animation (no setting): Windows knows where
+its taskbar button is. Our shaped popup has no caption, so Windows wouldn't animate it; giving it the
+caption styles while a WM_NCCALCSIZE subclass keeps the frame invisible turns the animation on (it
+doesn't show a LAYERED window, so the window isn't layered).
 
-The custom effects play in a click-through layered window that can be anywhere on screen (across
-monitors, towards a taskbar on any side); the real window hides instantly underneath (alpha 0, then
-minimized), so the video stream is never touched. Frames are paced by DwmFlush (the compositor's
-refresh). Windows' "Animation effects" setting off -> no animation, as for other apps.
+Hiding in the tray (close button, Win + Shift + I) can animate into PhonyScreen's tray icon, whose
+rect Windows gives (Shell_NotifyIconGetRect, tray.py), setting "tray_effect":
+- "off" (default): hidden at once.
+- "scale" (macOS "Scale"): the window shrinks smoothly into the icon with a slight fade, ~250 ms.
+- "genie" (macOS "Genie"): the window narrows towards the icon and pours into it, ~420 ms.
+Showing it again plays the same backwards, out of the icon. The animation plays in a click-through
+layered window that can be anywhere on screen; the real window is hidden (SW_HIDE) under it, so the
+video stream is never touched. Frames are paced by DwmFlush. Windows' "Animation effects" setting
+off -> no animation.
+
+Until v0.2.2 the minimize button played Scale / Genie into the taskbar button, found in a screen
+capture of the taskbar; that guessing is gone.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ from phonyscreen import taskbar
 
 logger = logging.getLogger(__name__)
 
-EFFECTS = ("scale", "genie")
+EFFECTS = ("off", "scale", "genie")  # into the tray icon
 DURATION = 0.25  # seconds (scale)
 GENIE_DURATION = 0.42  # the genie needs a little longer to read
 Rect = tuple[int, int, int, int]
@@ -237,14 +241,12 @@ def animations_enabled() -> bool:
     return True
 
 
-def set_window_alpha(hwnd: int, alpha: int) -> None:
-    """Show (255) or hide (0) the real window without moving it (it stays layered)."""
+def set_layered(hwnd: int, on: bool) -> None:
     if _W is None or not hwnd:
         return
     ex = _W.u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
-    if not ex & WS_EX_LAYERED:
-        _W.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED)
-    _W.u.SetLayeredWindowAttributes(hwnd, 0, max(0, min(255, alpha)), 2)  # LWA_ALPHA
+    if bool(ex & WS_EX_LAYERED) != on:
+        _W.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) if on else (ex & ~WS_EX_LAYERED))
 
 
 class Overlay:
@@ -324,100 +326,111 @@ def surface_rgba(surf: pygame.Surface) -> Any:
     return np.frombuffer(pygame.image.tobytes(surf, "RGBA"), np.uint8).reshape(h, w, 4)
 
 
+# -- the native animation ------------------------------------------------------------------------
+_subclass_proc = None
+
+
+def enable_windows_animation(hwnd: int) -> bool:
+    """Let Windows animate minimize / restore: caption styles on, frame kept invisible."""
+    global _subclass_proc
+    if _W is None or not hwnd:
+        return False
+    try:
+        c32 = ctypes.WinDLL("comctl32")
+        proto = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                   ctypes.c_size_t, ctypes.c_size_t)
+        c32.SetWindowSubclass.argtypes = [wintypes.HWND, proto, ctypes.c_size_t, ctypes.c_size_t]
+        c32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        c32.DefSubclassProc.restype = ctypes.c_ssize_t
+        if _subclass_proc is None:
+            @proto
+            def proc(h, msg, wp, lp, uid, ref):  # noqa: ANN001
+                if msg == 0x0083 and wp:  # WM_NCCALCSIZE: all client area, no frame
+                    return 0
+                return c32.DefSubclassProc(h, msg, wp, lp)
+
+            _subclass_proc = proc
+        c32.SetWindowSubclass(hwnd, _subclass_proc, 0x5053, 0)
+        st = _W.u.GetWindowLongPtrW(hwnd, GWL_STYLE)
+        _W.u.SetWindowLongPtrW(hwnd, GWL_STYLE, st | 0x00C00000 | 0x00080000 | 0x00020000)  # CAPTION SYSMENU MINIMIZEBOX
+        _W.u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)  # FRAMECHANGED
+        return True
+    except Exception as e:
+        logger.info("Windows' minimize animation unavailable: %s", e)
+        return False
+
+
 # -- the effects -----------------------------------------------------------------------------------
 class Minimizer:
-    def __init__(self, effect: str = "scale") -> None:
-        self.effect = effect if effect in EFFECTS else "scale"
-        self.icons = taskbar.TargetCache()
-        self.pending: Optional[tuple[Rect, Optional[taskbar.Target]]] = None  # minimized by us: restore backwards
+    def __init__(self, effect: str = "off") -> None:
+        self.effect = effect if effect in EFFECTS else "off"  # the tray animation
+        self.native = False
         self.last_fps: Optional[float] = None
-        self._turned: tuple[Any, Any] = (None, None)  # the genie's source turned towards the taskbar
+        self._turned: tuple[Any, Any] = (None, None)  # the genie's source turned towards the icon
 
     def attach(self, hwnd: Optional[int]) -> None:
-        """After the window exists (and after every set_mode): styles for the chosen effect."""
+        """After the window exists (and after every set_mode): Windows' own minimize animation."""
         if not hwnd or _W is None:
             return
-        set_window_alpha(hwnd, 0 if self.pending else 255)
+        set_layered(hwnd, False)  # Windows' animation doesn't show a layered window
+        if not self.native:
+            self.native = enable_windows_animation(hwnd)
 
-    def set_effect(self, effect: str, hwnd: Optional[int]) -> None:
-        """Switch effects while running (Settings > Window)."""
-        effect = effect if effect in EFFECTS else "scale"
-        if effect == self.effect:
-            return
-        self.effect = effect
-        self.attach(hwnd)
-        if hwnd and _W is not None:
-            from phonyscreen import winwindow
+    def set_effect(self, effect: str) -> None:
+        """Settings > Window > Tray animation."""
+        self.effect = effect if effect in EFFECTS else "off"
 
-            r = winwindow.window_rect(hwnd)
-            if r:
-                self.prepare(r)
-
-    def minimized(self, hwnd: Optional[int], window: Optional[Rect]) -> None:
-        """The window was minimized some other way (Win+D, Win+M, the taskbar): hide it so its
-        restore can still be animated."""
-        if self.pending is not None or not hwnd or window is None:
-            return
-        if not animations_enabled():
-            return
-        set_window_alpha(hwnd, 0)
-        self.pending = (window, self.icons.get(window))
-
-    def prepare(self, window: Rect) -> None:
-        """Look for the taskbar icon in the background (call when the window settles)."""
-        self.icons.refresh(window)
-
-    def minimize(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> None:
+    def minimize(self, hwnd: Optional[int]) -> None:
+        """The minimize button: Windows animates it into the taskbar button."""
         if _W is None or not hwnd:
             pygame.display.iconify()
             return
-        if window is None or not animations_enabled():
-            _W.u.ShowWindow(hwnd, SW_MINIMIZE)
-            return
-        target = self.icons.get(window)
-        if target is None:
-            _W.u.ShowWindow(hwnd, SW_MINIMIZE)
+        _W.u.ShowWindow(hwnd, SW_MINIMIZE)
+
+    def _animate(self, window: Optional[Rect], target: Optional[taskbar.Target]) -> bool:
+        return (self.effect != "off" and _W is not None and window is not None and target is not None
+                and window[0] > -30000 and animations_enabled())  # (-32000: a minimized window)
+
+    def hide(self, window: Optional[Rect], target: Optional[taskbar.Target], snapshot: Callable[[], pygame.Surface],
+             hide_window: Callable[[], None]) -> None:
+        """Into the tray: the overlay takes the window's place, the window hides under it, the
+        overlay flies into the icon."""
+        if not self._animate(window, target):
+            hide_window()
             return
         src = self._source(snapshot())
         try:
             ov = Overlay()
         except OSError as e:
             logger.info("%s", e)
-            _W.u.ShowWindow(hwnd, SW_MINIMIZE)
+            hide_window()
             return
         try:
             self._frame(ov, src, window, target, 0.0)
             vsync()
-            set_window_alpha(hwnd, 0)  # the overlay now stands where the window was
-            _W.u.ShowWindow(hwnd, SW_MINIMIZE)
+            hide_window()
             self._play(ov, src, window, target, forward=True)
         finally:
             ov.close()
-        self.pending = (window, target)
 
-    def restored(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> None:
-        """The window came back (taskbar click, Alt+Tab ...): it is still invisible; fly it out of the icon."""
-        if _W is None or not hwnd:
-            return
-        pending, self.pending = self.pending, None
-        if pending is None or window is None or not animations_enabled():
-            set_window_alpha(hwnd, 255)
-            return
-        target = self.icons.get(window) or pending[1]
-        if target is None:
-            set_window_alpha(hwnd, 255)
+    def show(self, window: Optional[Rect], target: Optional[taskbar.Target], snapshot: Callable[[], pygame.Surface],
+             show_window: Callable[[], None]) -> None:
+        """Out of the tray: the overlay flies out of the icon to where the window is, then the
+        window shows under it."""
+        if not self._animate(window, target):
+            show_window()
             return
         src = self._source(snapshot())
         try:
             ov = Overlay()
         except OSError:
-            set_window_alpha(hwnd, 255)
+            show_window()
             return
         try:
             self._play(ov, src, window, target, forward=False)
             self._frame(ov, src, window, target, 0.0)
             vsync()
-            set_window_alpha(hwnd, 255)
+            show_window()
             vsync()
         finally:
             ov.close()

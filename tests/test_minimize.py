@@ -1,4 +1,4 @@
-"""Minimize animation: the scale and genie geometry, the taskbar side and icon search."""
+"""Window animations: Windows' own on minimize; Scale / Genie into the tray icon (geometry, target, setting)."""
 
 import os
 
@@ -85,64 +85,56 @@ def test_genie_narrows_towards_the_icon():
     assert bottom_w < top_w * 0.6  # the end near the taskbar is the narrow one
 
 
-def test_taskbar_side_and_guess():
+def test_taskbar_side():
     mon = (0, 0, 2304, 1536)
     assert taskbar.side_of((0, 1464, 2304, 1536), mon) == "bottom"
     assert taskbar.side_of((0, 0, 2304, 72), mon) == "top"
     assert taskbar.side_of((0, 0, 72, 1536), mon) == "left"
     assert taskbar.side_of((2232, 0, 2304, 1536), mon) == "right"
-    bar = (0, 1464, 2304, 1536)
-    g = taskbar.guess(bar, "bottom", WIN, centered=True, icon=36)
-    assert abs((g[0] + g[2]) / 2 - 1152) <= 1 and bar[1] <= g[1] and g[3] <= bar[3]  # Windows 11: the middle
-    g = taskbar.guess(bar, "bottom", WIN, centered=False, icon=36)
-    assert abs((g[0] + g[2]) / 2 - (WIN[0] + WIN[2]) / 2) <= 1  # else below the window
-    g = taskbar.guess((0, 0, 72, 1536), "left", WIN, centered=True, icon=36)
-    assert g[0] >= 0 and g[2] <= 72 and abs((g[1] + g[3]) / 2 - (WIN[1] + WIN[3]) / 2) <= 1
 
 
-def test_icon_found_on_a_taskbar_strip():
-    tpl = taskbar.icon_templates([36])
-    strip = np.full((72, 900, 3), 32, np.uint8)  # a dark taskbar
-    icon = tpl[0]
-    x, y = 610, 18
-    alpha = icon[..., 3:4].astype(np.float32) / 255
-    region = strip[y:y + 36, x:x + 36].astype(np.float32)
-    strip[y:y + 36, x:x + 36] = (icon[..., :3] * alpha + region * (1 - alpha)).astype(np.uint8)
-    strip[20:56, 200:236] = (255, 120, 40)  # another app's icon
-    best = taskbar.match(strip, tpl)
-    assert best is not None and abs(best[0] - x) <= 1 and abs(best[1] - y) <= 1 and best[3] < taskbar.MATCH_RMS
+BAR, NOTIFY, MON = (0, 1464, 2304, 1536), (1692, 1464, 2304, 1536), (0, 0, 2304, 1536)  # the owner's taskbar
+
+
+def test_tray_target_is_the_icon_windows_names():
+    button = (1788, 1464, 1836, 1536)  # what Windows gave on the owner's PC: the whole 48 x 72 button
+    t = taskbar.tray_target(button, [BAR], [NOTIFY], lambda r: MON)
+    assert t == taskbar.Target((1800, 1488, 1824, 1512), "bottom", True)  # the 24 px icon in its middle
+    assert taskbar.icon_square((0, 0, 24, 24)) == (0, 0, 24, 24)  # already icon-sized
+    side = taskbar.tray_target((2250, 1300, 2286, 1336), [(2232, 0, 2304, 1536)], [], lambda r: MON)
+    assert side is not None and side.side == "right"
+
+
+def test_hidden_icon_flies_to_the_arrow():
+    """No rect (the icon is behind the ^ arrow): the start of the notification area."""
+    t = taskbar.tray_target(None, [BAR], [NOTIFY], lambda r: MON, lambda r: 1.5)
+    assert t is not None and not t.found and t.side == "bottom"
+    assert t.rect[0] == NOTIFY[0] and t.rect[2] - t.rect[0] == 36 and BAR[1] <= t.rect[1] < t.rect[3] <= BAR[3]
+    assert taskbar.tray_target(None, [], [], lambda r: MON) is None
+    assert taskbar.arrow_rect((0, 900, 72, 1536), "left", 24) == (24, 900, 48, 924)
 
 
 def test_effects_and_defaults():
-    assert mz.Minimizer("bogus").effect == "scale"
-    assert set(mz.EFFECTS) == {"scale", "genie"}  # Windows' own and Off went (owner, 2026-12-10)
     from phonyscreen import viewer
-    for old in ("windows", "off"):
-        assert viewer.load_settings({"minimize_effect": old})["minimize_effect"] == "scale"
-    assert viewer.load_settings({"minimize_effect": "genie"})["minimize_effect"] == "genie"
-    assert [k for k, *_ in viewer.setpanel.page_rows("Window", {})[0].options] == ["scale", "genie"]
+
+    assert mz.Minimizer("bogus").effect == "off"
+    assert mz.EFFECTS == ("off", "scale", "genie")
+    assert viewer.DEFAULT_SETTINGS["tray_effect"] == "off" and "minimize_effect" not in viewer.DEFAULT_SETTINGS
+    assert "minimize_effect" not in viewer.load_settings({"minimize_effect": "genie"})  # the old setting: gone
+    assert viewer.load_settings({"tray_effect": "windows"})["tray_effect"] == "off"
+    row = next(r for r in viewer.setpanel.page_rows("Window", {}) if r.key == "tray_effect")
+    assert [k for k, *_ in row.options] == ["off", "scale", "genie"] and all(e for *_, e in row.options)
+    row = next(r for r in viewer.setpanel.page_rows("Window", {"close_to_tray": False}) if r.key == "tray_effect")
+    assert not any(e for *_, e in row.options)  # greyed out while the close button quits
     assert 0.2 <= mz.DURATION <= 0.3  # ~250 ms
 
 
-def _put_icon(strip, size, x, y):
-    icon = taskbar.icon_templates([size])[0]
-    alpha = icon[..., 3:4].astype(np.float32) / 255
-    region = strip[y:y + size, x:x + size].astype(np.float32)
-    strip[y:y + size, x:x + size] = (icon[..., :3] * alpha + region * (1 - alpha)).astype(np.uint8)
-
-
-def test_the_tray_icon_is_not_the_taskbar_button():
-    """Owner 2026-12-10: the animation flew into PhonyScreen's own tray icon next to the clock (same
-    picture, 24 px at 150 %, and it matched a little better than the 36 px taskbar button)."""
-    strip = np.full((72, 2304, 3), 32, np.uint8)
-    _put_icon(strip, 36, 1435, 18)  # the taskbar button
-    _put_icon(strip, 24, 1848, 24)  # the tray icon, in the notification area 1692..2304
-    sizes = [24, 36, 48]
-    best = taskbar.find_icon(strip, sizes, hide=[(1692, 0, 2304, 72)])
-    assert best is not None and abs(best[0] - 1435) <= 1 and best[2] == 36
-    best = taskbar.find_icon(strip, sizes)  # without knowing the notification area: the bigger one wins
-    assert best is not None and abs(best[0] - 1435) <= 1 and best[2] == 36
-    only_tray = np.full((72, 2304, 3), 32, np.uint8)
-    _put_icon(only_tray, 24, 1848, 24)
-    best = taskbar.find_icon(only_tray, sizes, hide=[(1692, 0, 2304, 72)])
-    assert best is None or best[3] > taskbar.MATCH_RMS  # not found: the caller guesses instead
+def test_hide_and_show_without_animation_just_hide_and_show():
+    calls = []
+    target = taskbar.Target((1836, 1482, 1860, 1518), "bottom", True)
+    for effect, window, tgt in (("off", WIN, target), ("scale", None, target), ("genie", WIN, None),
+                                ("scale", (-32000, -32000, -31800, -31700), target)):  # minimized: no rect to fly from
+        m = mz.Minimizer(effect)
+        m.hide(window, tgt, lambda: pytest.fail("no snapshot needed"), lambda: calls.append("hide"))
+        m.show(window, tgt, lambda: pytest.fail("no snapshot needed"), lambda: calls.append("show"))
+    assert calls == ["hide", "show"] * 4
