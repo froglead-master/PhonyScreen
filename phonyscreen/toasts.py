@@ -1,4 +1,9 @@
-"""Windows' own notifications for iPhone notifications and calls (v0.4, style "windows" / "mixed").
+"""A silent copy of each iPhone notification in Windows' notification list (v0.4).
+
+What pops up is PhonyScreen's own card (``notify.py``, owner 2026-12-10: "more unique"); a card goes away
+after a few seconds, so each one also goes into Windows' list (Win+N) without a banner of its own
+(``suppress_popup``) and without a sound, and stays there like Windows' own (owner 2026-12-10: "add the copy").
+Calls don't: a ringing call in the list is of no use, and a missed one comes as its own notification.
 
 An unpackaged app shows toasts under an AppUserModelID registered in the user's registry
 (HKCU\\Software\\Classes\\AppUserModelId\\<id>: name and icon), so they appear as "PhonyScreen" in the
@@ -6,9 +11,9 @@ notification list and follow Windows' Do Not Disturb. Checked 2026-12-10 from a 
 owner's PC (the notifier's setting answered "enabled"); from Claude Code's shell the registry is
 redirected into the desktop app's package and Windows doesn't know the id.
 
-Buttons (Answer / Decline / Hang Up) and clicks come back through the toast's Activated event while
-PhonyScreen runs: ``on_action(key, action)`` on a WinRT thread. Whether they also do from the window
-running as admin is for the owner's try (About > Developer > Notifications look).
+A click on one in the list comes back through the toast's Activated event while PhonyScreen runs:
+``on_action(key, "open")`` on a WinRT thread. Whether it also does from the window running as admin is
+for the owner's try (About > Developer > Test notification, then Win+N).
 """
 
 from __future__ import annotations
@@ -52,31 +57,15 @@ def _icon_file() -> Optional[Path]:
         return None
 
 
-def note_xml(key: str, title: str, text: str, attribution: str, sound: bool) -> str:
+def note_xml(key: str, title: str, text: str, attribution: str) -> str:
     lines = "".join(f"<text>{escape(t)}</text>" for t in (title, text) if t)
     attr = f'<text placement="attribution">{escape(attribution)}</text>' if attribution else ""
-    audio = "" if sound else '<audio silent="true"/>'
     return (f"<toast launch={quoteattr('open:' + key)}><visual><binding template=\"ToastGeneric\">{lines}{attr}"
-            f"</binding></visual>{audio}</toast>")
-
-
-def call_xml(key: str, caller: str, ringing: bool, sound: bool) -> str:
-    """Ringing: Answer / Decline (Windows' incoming-call layout, stays until answered); on a call: Hang Up."""
-    if ringing:
-        actions = (f'<action content="Answer" arguments={quoteattr("answer:" + key)} activationType="foreground"/>'
-                   f'<action content="Decline" arguments={quoteattr("decline:" + key)} activationType="foreground"/>')
-        scenario, line = ' scenario="incomingCall"', "Incoming call on your iPhone"
-    else:
-        actions = f'<action content="Hang Up" arguments={quoteattr("hangup:" + key)} activationType="foreground"/>'
-        scenario, line = "", "On a call on your iPhone"
-    audio = "" if sound and ringing else '<audio silent="true"/>'
-    return (f"<toast launch={quoteattr('open:' + key)}{scenario}><visual><binding template=\"ToastGeneric\">"
-            f"<text>{escape(caller or 'Unknown caller')}</text><text>{escape(line)}</text></binding></visual>"
-            f"<actions>{actions}</actions>{audio}</toast>")
+            f"</binding></visual><audio silent=\"true\"/></toast>")
 
 
 class Toaster:
-    """Shows and removes toasts; ``ok`` False if Windows refused (the caller falls back to cards)."""
+    """Adds silent copies to Windows' list and removes them; ``ok`` False if Windows refused (cards only then)."""
 
     def __init__(self, on_action: Callable[[str, str], None]) -> None:
         self.on_action = on_action
@@ -94,7 +83,8 @@ class Toaster:
         except Exception as e:  # noqa: BLE001
             logger.warning("toasts: Windows notifications unavailable: %s", e)
 
-    def show(self, tag: str, xml: str) -> bool:
+    def add(self, tag: str, xml: str) -> bool:
+        """Into Windows' list only: no banner (the card is the banner), no sound."""
         if not self.ok:
             return False
         try:
@@ -105,6 +95,7 @@ class Toaster:
             doc.load_xml(xml)
             toast = ToastNotification(doc)
             toast.tag, toast.group = tag, GROUP
+            toast.suppress_popup = True
 
             def activated(_s: Any, args: Any) -> None:
                 try:
@@ -115,25 +106,23 @@ class Toaster:
                 self.on_action(key or tag, action or "open")
 
             toast.add_activated(activated)
-            toast.add_failed(lambda _s, a: logger.warning("toasts: Windows didn't show one (%s)", a.error_code))
+            toast.add_failed(lambda _s, a: logger.warning("toasts: Windows didn't take one (%s)", a.error_code))
             self.remove(tag)
             self._notifier.show(toast)
             self._shown[tag] = toast
-            while len(self._shown) > KEEP:  # the oldest stay in Windows' list; their buttons stop working
+            while len(self._shown) > KEEP:  # the oldest stay in Windows' list; a click on them stops working
                 self._shown.pop(next(iter(self._shown)))
             return True
         except Exception as e:  # noqa: BLE001
-            logger.warning("toasts: couldn't show one: %s", e)
+            logger.warning("toasts: couldn't add one: %s", e)
             return False
 
     def remove(self, tag: str) -> None:
-        if self._shown.pop(tag, None) is None or not self.ok:
+        """Out of Windows' list (also one no longer kept referenced)."""
+        self._shown.pop(tag, None)
+        if not self.ok:
             return
         with contextlib.suppress(Exception):
             from winrt.windows.ui.notifications import ToastNotificationManager
 
             ToastNotificationManager.history.remove(tag, GROUP, AUMID)
-
-    def clear(self) -> None:
-        for tag in list(self._shown):
-            self.remove(tag)

@@ -18,8 +18,6 @@ from phonyscreen import style
 NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
 PAGES = ("General", "Touch", "Shortcuts", "Sound", "Notifications", "Window", "Connection", "About")
-# About > Developer: how iPhone notifications show (owner 2026-12-10: all three to try; notify.STYLES)
-NOTIFY_STYLES = (("windows", "Windows"), ("cards", "Cards"), ("mixed", "Mixed"))
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
@@ -245,6 +243,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
                 Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
                 Row("toggle", "notify_sound", "Sound"),
+                Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
                 Row("seg", "notify_front", "While PhonyScreen is in front",
                     options=(("show", "Show", True), ("hide", "Hide", True))),
                 Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
@@ -272,8 +271,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         rows += [Row("toggle", "auto_update", "Check for updates automatically",
                      "About once a day; never installs on its own."),
                  Row("header", label="Developer"),
-                 Row("seg", "notify_style", "Notifications look", options=tuple((k, label, True) for k, label in NOTIFY_STYLES)),
-                 Row("button", "notify_test", "Test notification", "Shows one in the look picked."),
+                 Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone."),
                  Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
                  Row("toggle", "stats", "Show stats", "Frame rate and delay (F3)."),
                  Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]

@@ -693,7 +693,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         av.codec.CodecContext.create("hevc", "r")
         AacEldDecoder()
-        if sys.platform == "win32":  # iPhone notifications over Bluetooth, Windows' own notifications (v0.4)
+        if sys.platform == "win32":  # iPhone notifications over Bluetooth, the copies in Windows' list (v0.4)
             from winrt.windows.devices.bluetooth.genericattributeprofile import GattSession
             from winrt.windows.ui.notifications import ToastNotificationManager
 

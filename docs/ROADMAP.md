@@ -238,6 +238,15 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   Also to pick: notifications while the window is open and in front (the mirror shows them already), message
   text on or off by default. The owner's call (2026-12-10): build all three, switchable under About › Developer
   ("Notifications look": Windows / Cards / Mixed, with Test notification / Test call), try each, then pick one.
+- [ ] **Cards, with a copy in Windows' list** (2026-12-10, branch `v0.4-cards`). The owner tried the three looks and
+  picked cards ("more unique"); the Windows and Mixed looks and the look switch are gone. A card goes away after a
+  few seconds, so each notification (not calls) also goes into Windows' list (Win+N) as a silent copy: no banner of
+  its own, no sound (`toasts.py`, `suppress_popup`), also while Windows' Do Not Disturb holds the card back. The copy
+  leaves the list when the iPhone clears the notification or a card / the copy is clicked (opens PhonyScreen);
+  closing the card leaves it. Settings › Notifications › Keep them in Windows' list (on). The cards moved to the
+  top-right corner (macOS's place): Windows' own pop-ups come up bottom right, where they'd overlap; 64 px (x scaling)
+  from the top, so a maximized window's minimize / maximize / close buttons stay visible. To try: a
+  click on a copy in the list opening PhonyScreen from the window running as admin.
 - [ ] **Installer** (2026-12-10, PR #91, merged; CI builds and smoke-tests it; waiting for the owner's try on a real install).
   `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the
   PyInstaller folder; CI installs it silently, starts the installed exe, uninstalls and checks nothing is left.

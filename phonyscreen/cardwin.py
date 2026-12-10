@@ -1,4 +1,4 @@
-"""The corner window for PhonyScreen's own notification cards (v0.4, style "cards" / "mixed").
+"""The corner window for PhonyScreen's own notification cards (v0.4).
 
 An always-on-top layered window that never takes the focus (WS_EX_NOACTIVATE, a tool window: no taskbar
 button), on a thread of its own with its message loop, like ``tray.py``. The window thread of the viewer
