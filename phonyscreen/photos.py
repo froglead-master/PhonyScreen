@@ -7,7 +7,11 @@ under ``/DCIM/1xxAPPLE``: the originals, as the Photos app keeps them on the pho
 - a Live Photo is a picture plus a short ``.MOV`` with the same name: shown once, as the picture;
 - an edited picture keeps its original and adds ``IMG_E1234.*`` (shown instead of the original), with
   ``.AAE`` side files (the edit's recipe; never shown);
-- photos kept only in iCloud ("Optimize iPhone Storage") aren't here at all.
+- photos kept only in iCloud ("Optimize iPhone Storage") aren't here at all;
+- photos in the Hidden album and in Recently Deleted are here like any other: only the Photos library's database
+  says so. ``photosdb`` reads those flags from it, and the panel leaves them out (owner 2026-12-10). Nothing is
+  shown until the flags are known; if they can't be read, ``flags_ok`` is False and the panel says hidden photos
+  may show.
 
 ``Library`` is used from the window thread: it runs its phone work on the mirror's event loop (the
 mirror can be replaced on a reconnect: ``provider`` returns the current (loop, rsd) or None) and
@@ -27,11 +31,13 @@ import os
 import re
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 log = logging.getLogger("phonyscreen.photos")
 
 DCIM = "/DCIM"
+DB_PATH = "/PhotoData/Photos.sqlite"  # the Photos library's database (hidden / recently deleted flags)
+WAL_MAX = 64 << 20  # its write-ahead log is read whole (7.5 MB on the owner's phone)
 PICTURE_EXT = {"heic", "heif", "jpg", "jpeg", "png", "gif", "tif", "tiff", "dng", "webp"}
 VIDEO_EXT = {"mov", "mp4", "m4v", "hevc"}
 SIDE_EXT = {"aae", "xmp", "plist"}
@@ -120,6 +126,19 @@ def build_items(files: list[tuple[str, int, float]]) -> list[Item]:
     return items
 
 
+def is_flagged(path: str, flagged: set[str]) -> bool:
+    """``path``'s stem is in ``flagged`` (stems of hidden / deleted items, or of all assets): its own stem (a Live
+    Photo's movie shares its picture's), or for an edited copy (IMG_E1234) its original's."""
+    if not flagged:
+        return False
+    folder, _, name = path.rpartition("/")
+    stem = name.rsplit(".", 1)[0].upper()
+    if f"{folder}/{stem}" in flagged:
+        return True
+    m = _EDIT.match(stem)
+    return bool(m) and f"{folder}/{m['pre'].upper()}{m['num']}" in flagged
+
+
 def size_text(n: int) -> str:
     for unit, div in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
         if n >= div:
@@ -158,6 +177,11 @@ class Library:
         self._afc_lock: Optional[asyncio.Lock] = None
         self._scan: Optional[concurrent.futures.Future] = None
         self._known: dict[str, tuple[str, int, float]] = {}  # path -> (path, size, taken), from earlier scans
+        self.flagged: set[str] = set()  # stems (photosdb.stem_key) of hidden and recently deleted items
+        self.assets: Optional[set[str]] = None  # stems of every library asset (None: not known, show every file)
+        self.flags_ok = True
+        self._db_cache: dict[int, bytes] = {}  # Photos.sqlite pages, while the main file is unchanged
+        self._db_key: Any = None
         # test hook: only items taken after this unix time (phone tests show only the photos the test took)
         self.since = float(os.environ.get("PHONYSCREEN_PHOTOS_SINCE") or 0)
 
@@ -200,10 +224,65 @@ class Library:
         born = st.get("st_birthtime") or st.get("st_mtime")
         return p, int(st["st_size"]), born.timestamp() if born else 0.0
 
+    async def _read_flags(self) -> set[str]:
+        """Stems of the camera-roll files the Photos app hides or has in Recently Deleted (~3 s over Wi-Fi the
+        first time, then the log and changed pages only)."""
+        from phonyscreen import photosdb
+
+        afc = await self.afc()
+        t0 = time.perf_counter()
+        st = await asyncio.wait_for(afc.stat(DB_PATH), OP_TIMEOUT)
+        key = (st.get("st_size"), str(st.get("st_mtime")))
+        if key != self._db_key:
+            self._db_cache, self._db_key = {}, key
+        wal = b""
+        with contextlib.suppress(Exception):
+            hw = await asyncio.wait_for(afc.fopen(DB_PATH + "-wal", "r"), OP_TIMEOUT)
+            try:
+                wal = await asyncio.wait_for(afc.pread(hw, WAL_MAX, 0), OP_TIMEOUT * 3)
+            finally:
+                with contextlib.suppress(Exception):
+                    await afc.fclose(hw)
+        h = await asyncio.wait_for(afc.fopen(DB_PATH, "r"), OP_TIMEOUT)
+        loop = asyncio.get_running_loop()
+        sem = asyncio.Semaphore(STAT_PARALLEL)
+
+        async def one(o: int, n: int) -> bytes:
+            async with sem:
+                return await asyncio.wait_for(afc.pread(h, n, o), OP_TIMEOUT)
+
+        async def many(ranges: list[tuple[int, int]]) -> list[bytes]:
+            return list(await asyncio.gather(*(one(o, n) for o, n in ranges)))
+
+        def read_many(ranges: list[tuple[int, int]]) -> list[bytes]:
+            return asyncio.run_coroutine_threadsafe(many(ranges), loop).result(OP_TIMEOUT * 6)
+
+        try:
+            hidden, trashed, assets, db = await asyncio.to_thread(photosdb.read_library, read_many, wal, self._db_cache)
+        finally:
+            with contextlib.suppress(Exception):
+                await afc.fclose(h)
+        log.info("photos: %s, %d assets in %.1f s", photosdb.summary(hidden, trashed, db), len(assets),
+                 time.perf_counter() - t0)
+        return photosdb.flagged_stems(hidden, trashed), {photosdb.stem_key(a) for a in assets}
+
+    async def _flags_or_none(self) -> Optional[tuple[set[str], set[str]]]:
+        try:
+            return await self._read_flags()
+        except Exception as e:  # noqa: BLE001 - the panel says hidden photos may show
+            log.warning("photos: couldn't read which photos are hidden: %s", e or type(e).__name__)
+            return None
+
+    def _visible(self, files: Iterable[tuple[str, int, float]]) -> list[tuple[str, int, float]]:
+        """Files the Photos app shows: not hidden or recently deleted, and part of the library at all."""
+        return [f for f in files if not is_flagged(f[0], self.flagged)
+                and (self.assets is None or is_flagged(f[0], self.assets))]
+
     async def _scan_now(self) -> None:
         """List the camera roll folder by folder, newest folder first, showing each as it comes; files
         seen in an earlier scan aren't asked about again (the owner's 3,422 items took 12 s the first time)."""
         t0 = time.perf_counter()
+        flags = asyncio.ensure_future(self._flags_or_none())  # while the folders are listed; nothing shows before it
         try:
             afc = await self.afc()
             folders = sorted((f for f in await afc.listdir(DCIM) if not f.startswith(".")), reverse=True)
@@ -231,21 +310,32 @@ class Library:
                     if g is not None:
                         self._known[g[0]] = g
                 known.update((p, self._known[p]) for p in paths if p in self._known and self._known[p][2] >= self.since)
-                if new and (k < 2 or k % 3 == 2 or k == len(folders) - 1):  # the newest show first
-                    self.items = build_items(list(known.values()))
+                if flags.done() and new and (k < 2 or k % 3 == 2 or k == len(folders) - 1):  # the newest show first
+                    self._take_flags(flags.result())
+                    self.items = build_items(self._visible(known.values()))
                     self.version += 1
-        except Exception:
+            self._take_flags(await flags)
+        except BaseException:
+            flags.cancel()
             await self._drop_afc()
             raise
         for p in [p for p in self._known if p not in seen]:  # deleted on the phone
             del self._known[p]
-        items = build_items(list(known.values()))
+        items = build_items(self._visible(known.values()))
         if [i.path for i in items] != [i.path for i in self.items]:
             self.items = items
             self.version += 1
         self.state, self.error, self.scanned_at = "ready", "", time.monotonic()
         log.info("photos: %d items from %d files in %.1f s (%d asked about)", len(items), len(known),
                  time.perf_counter() - t0, asked)
+
+    def _take_flags(self, got: Optional[tuple[set[str], set[str]]]) -> None:
+        if got is None:
+            if self.flags_ok:
+                self.version += 1
+            self.flags_ok = False  # keep what an earlier scan knew
+        else:
+            (self.flagged, self.assets), self.flags_ok = got, True
 
     # ---- from the window thread
     def run(self, coro: Any) -> concurrent.futures.Future:

@@ -203,6 +203,9 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
 - Delete in the Photos panel (owner 2026-12-10): skipped, by the owner's choice, because the only clean way (Windows'
   USB portable-device channel; permanent, not in Recently Deleted) doesn't work over Wi-Fi; removing the file over the
   app's own connection leaves Photos showing a photo with no original (tested on test screenshots; docs/FEATURES.md).
+- Fix after v0.3.0 (owner, 2026-12-10): the Photos panel showed the Hidden album and Recently Deleted (their files stay
+  in the camera roll folder). It now reads the Photos library's flags from its database on the phone (in memory, ~3 s
+  over Wi-Fi) and shows what the Photos app shows: 3,203 items on the owner's phone, the same as Photos.
 - Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
   link, and the older-copy card with a new download.
 
