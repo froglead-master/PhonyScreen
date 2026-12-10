@@ -99,3 +99,31 @@ entries of the type table (Excel, PowerPoint, audio, video...), big files throug
 - Optional shortcut after the drop: open Files on the phone (via Search, as in the test; CoreDevice's
   app launcher refused to start system apps), so the user only has to pick a folder and paste.
 - Later: "Save to iPhone" for apps with file sharing (route 2), if the owner has one.
+
+## The iPhone's photos on Windows (v0.3, 2026-12-10): `phonyscreen/photos.py`
+
+The camera roll is plain files in the phone's media folder: AFC (`com.apple.afc.shim.remote`) over the
+same RSD tunnel as the video, no extra connection or pairing. `/DCIM/1xxAPPLE/` holds the originals as
+the Photos app keeps them on the phone; `/PhotoData` holds the library database, thumbnails and edits
+(`Mutations`), which we don't read. Measured on the owner's iPhone 17 (iOS 27.2.1, in-process USB
+tunnel), counts only, no names:
+
+- 22 folders, 3,422 items from ~6,200 files: 2,813 JPG (the phone shoots "Most Compatible"), 210 HEIC,
+  69 PNG (screenshots), 302 MOV + 28 MP4; 2,736 Live Photos (picture + MOV of the same name: shown
+  once); no `IMG_E` edits (iOS keeps edits in `PhotoData/Mutations`, so the panel shows originals).
+  75.8 GB. Photos kept only in iCloud aren't in DCIM.
+- Listing: one `stat` per file. 64 requests in flight, folders newest first, each shown as it comes:
+  the first items after 1.9 s, all after 8.5 s (12 s with 24 in flight and no early display); a rescan
+  asks only about new files (0.6 s).
+- Each request is a round trip: thumbnails keep the file open (an open / read / close per read made a
+  MOV's thumbnail 3.4 s; 1.4 s with one handle) and a HEIC grid's tiles are read in one go. Per item:
+  JPG 0.3-0.5 s (the Exif thumbnail from the first 256 KB), PNG 0.1-0.5 s (whole file), HEIC 0.2-0.6 s
+  (its HEVC thumbnail; some have none: the full picture, one read), MP4 0.2-0.3 s, MOV ~1.4 s (moov at
+  the end of 70-130 MB files). HEIC -> JPG 0.5-0.8 s. Four workers.
+- Out to Windows: a drag offers virtual files (`dragout.py`: FileGroupDescriptorW + FileContents
+  IStreams, IDataObjectAsyncCapability), so Explorer copies straight from the phone on its own thread
+  with its own progress. Phone-tested: a PNG dropped into an Explorer folder, byte-identical, keeping the
+  time it was taken; Save to Pictures › iPhone with two items. Not yet tried: a drag from the
+  installed (admin) window into Explorer, which runs without admin.
+- Phone tests use `PHONYSCREEN_PHOTOS_SINCE=<unix time>`: only items taken after it are listed, so a
+  test sees only the iPhone screenshots it took itself (F10), never the owner's photos.

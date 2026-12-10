@@ -88,7 +88,7 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   the owner updated from v0.1.0 in the app (Settings › About) and it restarted as 0.1.1.
 - The froglead.com download page moved to milestone 7 (owner, 2026-12-09).
 
-## 3. v0.2: everyday tools 🔨
+## 3. v0.2: everyday tools ✅
 
 - Screenshot, screen recording and battery moved to v0.1.0 (the rail shows them).
 - [x] Mini mode (2026-12-09, owner's pick: small and fully usable): "⋯" > Mini mode or F7, a slim pill (Home,
@@ -152,10 +152,18 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   window follow it; the phone's frame and what is drawn over the phone's picture stay dark. Confirmed by
   the owner on the real window (2026-12-09); the first choice was renamed from "Like Windows" to "Auto".
 
-## 4. v0.3: phone content on Windows 💤
+## 4. v0.3: phone content on Windows 🔨
 
 - [ ] Browse the phone's photos and videos and drag them to Windows (AFC / DCIM; an OLE drag
-  source on Windows).
+  source on Windows). In progress (branch `v0.3-photos`). Owner's picks (2026-12-10): a Photos panel beside the
+  phone, like Settings (mockup "A": https://claude.ai/artifact/DEkU9BuvrVFq6MESz8qyVF); HEIC photos are copied as
+  JPG, with a setting to keep the originals. Built: a Photos button on the pill, the camera roll by month (All /
+  Videos / Screenshots), Live Photos and edits shown once, thumbnails decoded on the PC (memory only), click /
+  Ctrl / Shift / Ctrl+A to select, drag into any folder or app (Explorer copies straight from the phone with its
+  own progress, in the background), Save to Pictures › iPhone. HEIC is decoded with the FFmpeg already in the app
+  (no new library). Phone-tested 2026-12-10 with test screenshots only (list, thumbnails of every type, drag into
+  Explorer, Save to Pictures; docs/FEATURES.md). Still to try: a drag from the installed (admin) window into
+  Explorer, and the owner's own look.
 - [ ] QR code detection in the picture, with "Open link" / "Copy".
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
@@ -321,6 +329,10 @@ simple documented protocol.
 - 2026-12-10: v0.2.3 released: Windows' own minimize animation and Scale / Genie into the tray icon (PR #65), the
   pill dark in both themes and shorter settings texts (#66), smooth size changes (#67), the Turkish "i" + "ş" typing
   fix (#68, #69), and the previous version deleted after an update (#70).
+- 2026-12-10: v0.2.4 released: Settings › Shortcuts by action, with pictures and input filters (PR #75).
+- 2026-12-10: v0.2 done (owner: "start v0.3"). Still for the owner to try when convenient: start at login on a
+  real install, "Pause while hidden" with the phone, real media keys; the F8-F12 picks aren't confirmed yet.
+  v0.3 started with photo browsing.
 - 2026-12-10: the owner confirmed on v0.2.3: the previous version deleted after the update, smooth resizing,
   Windows' minimize animation, Scale and Genie into the tray icon. A polish pass added as milestone 6 (a more
   organic resize, nicer tray animations); agent mode is now milestone 7, the download page 8, the iOS

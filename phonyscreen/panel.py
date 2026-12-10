@@ -185,6 +185,10 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
+            Row("header", label="iPhone photos"),
+            Row("seg", "photos_format", "Copy photos as",
+                options=(("jpg", "JPG", True), ("original", "Original (HEIC)", True))),
+            Row("note", hint="JPG opens anywhere. Videos stay as they are."),
         ]
     if page == "Touch":
         return [

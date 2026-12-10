@@ -53,6 +53,7 @@ from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import inputdevices
 from phonyscreen import panel as setpanel
+from phonyscreen import dragout, photopanel, photos
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -1873,6 +1874,7 @@ DEFAULT_SETTINGS = {
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
+    "photos_format": "jpg",  # Photos panel: HEIC photos copied out as JPG (owner 2026-12-10), or "original"
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2705,6 +2707,7 @@ def main(
 
     show_stats = args.stats or bool(settings["stats"])
     settings_on = False
+    photos_on = False  # the Photos panel (v0.3) sits where Settings does; one of the two at a time
     last_clip_seq = 0
     last_image_seq = 0
     drop_paths: list[str] = []
@@ -2725,6 +2728,24 @@ def main(
     keypad_digits = 0
     bar = chrome.BarState()
     spanel = setpanel.SettingsPanel()
+    ppanel = photopanel.PhotoPanel()
+
+    def photo_provider() -> Optional[tuple[asyncio.AbstractEventLoop, Any]]:
+        m = box.get("mirror")
+        loop, rsd = getattr(m, "_loop", None), getattr(m, "_rsd", None)
+        if m is None or loop is None or rsd is None or loop.is_closed():
+            return None
+        return loop, rsd
+
+    photo_lib: Optional[photos.Library] = None  # made the first time the Photos panel opens
+    photo_thumbs: Optional[photos.Thumbs] = None
+    photo_saver: Optional[photos.Saver] = None
+    photo_drags: list[dragout.Drag] = []
+    photo_cache: dict[str, Any] = {}
+
+    def photo_versions() -> tuple:
+        return (photo_lib.version if photo_lib else 0, photo_thumbs.version if photo_thumbs else 0,
+                photo_saver.done if photo_saver else 0)
     menu_on = False
     menu_hover: Optional[str] = None
     panel_cache: dict[str, Any] = {}
@@ -2863,7 +2884,7 @@ def main(
     def relayout(force: bool = False) -> None:
         """Window size and shape for the current picture size, orientation and panel."""
         nonlocal lay, y0, win_size, screen, panel_shift, place_mini
-        new = chrome.compute(disp, bz, ui, settings_on, mini=mini)
+        new = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
         opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None
         if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
             lay = new
@@ -3010,6 +3031,8 @@ def main(
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
         busy = busy or upd.phase in ("checking", "downloading", "installing")
+        if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
+            busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
         now = time.perf_counter()
@@ -3231,6 +3254,58 @@ def main(
                 inputs_cache.append(inputdevices.detect())
             return inputs_cache[0]
 
+        def open_photos() -> None:
+            """The Photos panel opened: list the camera roll (again after a while: new photos)."""
+            nonlocal photo_lib, photo_thumbs
+            if photo_lib is None:
+                photo_lib = photos.Library(photo_provider)
+                photo_thumbs = photos.Thumbs(photo_lib)
+            if photo_lib.state != "ready" or time.monotonic() - photo_lib.scanned_at > 20:
+                photo_lib.refresh()
+                if photo_thumbs is not None:
+                    photo_thumbs.forget_failures()
+
+        def photo_actions(actions: list[tuple]) -> None:
+            nonlocal photo_saver, toast
+            for act in actions:
+                if act[0] == "retry":
+                    open_photos()
+                elif act[0] == "drag" and photo_lib is not None:
+                    items = act[1]
+                    convert = settings["photos_format"] != "original"
+                    drag_items = [dragout.DragItem(photos.out_name(it, convert), photos.opener(photo_lib, it, convert),
+                                                   None if convert and it.ext in ("heic", "heif") else it.size, it.taken)
+                                  for it in items]
+                    image = ppanel.drag_image(items, photo_thumbs, ui)
+                    off = (image[0] // 3, image[1] * 2 // 3) if image else (0, 0)
+                    d = dragout.start_drag(drag_items, image, off, hwnd, on_finish=lambda d: box.__setitem__("drag_done", d))
+                    if d is not None:
+                        photo_drags.append(d)
+                        logger.info("photos: dragging %d item(s) out", len(items))
+                elif act[0] == "save" and photo_lib is not None:
+                    if photo_saver is not None and not photo_saver.finished:
+                        toast = ("Still saving the last ones", now + 2.5)
+                        continue
+                    folder = str(capture.pictures_dir().parent / "iPhone")
+                    photo_saver = photos.Saver(photo_lib, act[1], folder, settings["photos_format"] != "original")
+                    photo_cache["save_told"] = False
+
+        def draw_photos() -> None:
+            info = {"connected": photo_provider() is not None, "tick": int(now * 10)}
+            sv = photo_saver
+            if sv is not None and not sv.finished:
+                info["saving"] = (f"Saving {sv.done + 1} of {len(sv.items)}…", sv.current)
+            key = (lay.panel.size, ui, ppanel.tab, int(ppanel.scroll), ppanel.hover, tuple(ppanel.selected),
+                   photo_versions(), info.get("saving"), info["connected"], style.theme,
+                   info["tick"] if photo_lib is None or photo_lib.state == "scanning" else 0)
+            if photo_cache.get("key") != key:
+                surf = pygame.Surface(win_size, pygame.SRCALPHA)
+                ppanel.draw(surf, lay.panel, ui, photo_lib, photo_thumbs, info)
+                photo_cache.update(key=key, surf=surf.subsurface(lay.panel).copy(), seen=photo_versions())
+                if photo_thumbs is not None:
+                    photo_thumbs.want(ppanel.visible())
+            screen.blit(photo_cache["surf"], lay.panel.topleft)
+
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
             for act in actions:
@@ -3255,7 +3330,7 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] == "shortcut_inputs":  # a click, not a slider drag: saved now
+                    if act[1] in ("shortcut_inputs", "photos_format"):  # a click, not a slider drag: saved now
                         update_config(settings=settings)
                 elif act[0] == "toggle" and act[1] == "autostart":
                     if not autostart_state["busy"]:
@@ -3442,7 +3517,7 @@ def main(
                 update_config(mini_corner=mini_corner, mini_pos=list(mini_pos))
 
         def bar_action(hit: str) -> None:
-            nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on
+            nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, photos_on
             if hit == "close":
                 if settings["close_to_tray"] and tray is not None and tray.ok:
                     hide_to_tray()
@@ -3453,8 +3528,15 @@ def main(
                 minimizer.minimize(hwnd)
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
+            elif hit == "photos":
+                photos_on = not photos_on
+                settings_on = False
+                if photos_on:
+                    open_photos()
+                relayout()
             elif hit == "settings":
                 settings_on = not settings_on
+                photos_on = False
                 if settings_on and bar.update:  # the dot brought them here: show the update
                     spanel.page, spanel.scroll = "About", 0.0
                 relayout()
@@ -3504,7 +3586,11 @@ def main(
                 bar_action(h)
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
-                panel_actions(spanel.press(pos))
+                if photos_on:
+                    mods = pygame.key.get_mods()
+                    photo_actions(ppanel.press(pos, bool(mods & pygame.KMOD_CTRL), bool(mods & pygame.KMOD_SHIFT)))
+                else:
+                    panel_actions(spanel.press(pos))
                 return True
             return False
 
@@ -3598,6 +3684,9 @@ def main(
                     fx, fy = to_fb(ev.pos, snap=True)
                     mirror.post_input("touch", "mouse", "down", fx, fy, now)
                     mouse_home.down(fy, disp[1], now)
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and photos_on and ppanel._press is not None:
+                ppanel.release()
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and spanel.dragging:
                 if spanel.release():
                     update_config(settings=settings)
@@ -3622,7 +3711,13 @@ def main(
                     lab.rec("decide", what="app_switcher", src="pointer")
                     mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.MOUSEMOTION:
-                if lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging):
+                if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None):
+                    before = ppanel.hover
+                    photo_actions(ppanel.motion(ev.pos, bool(ev.buttons[0]), ui))
+                    redraw = redraw or ppanel.hover != before
+                elif photos_on and ppanel.hover is not None:
+                    ppanel.hover, redraw = None, True
+                elif lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging):
                     before = spanel.hover
                     panel_actions(spanel.motion(ev.pos, bool(ev.buttons[0])))
                     redraw = redraw or spanel.dragging is not None or spanel.hover != before
@@ -3659,7 +3754,7 @@ def main(
             elif ev.type == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
                 if lay.panel is not None and lay.panel.collidepoint(mpos):
-                    spanel.wheel(float(getattr(ev, "precise_y", ev.y)), ui)
+                    (ppanel if photos_on else spanel).wheel(float(getattr(ev, "precise_y", ev.y)), ui)
                     redraw = True
                     continue
                 if mirror is None or touch_down or not in_phone(mpos) or idle:
@@ -3763,13 +3858,24 @@ def main(
                 ctrl = bool(ev.mod & pygame.KMOD_CTRL) and not altgr
                 if ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT | pygame.KMOD_MODE) and ev.key not in MODIFIER_KEYS:
                     logger.debug("key %s mod 0x%04X altgr=%s", pygame.key.name(ev.key), ev.mod, altgr)  # not plain typing
-                if ev.key == pygame.K_ESCAPE and (menu_on or settings_on or keypad_on):
+                if photos_on and lay.panel is not None and ev.key == pygame.K_a and ev.mod & pygame.KMOD_CTRL \
+                        and lay.panel.collidepoint(pygame.mouse.get_pos()):
+                    ppanel.select_all()  # Ctrl+A over the Photos panel picks every photo of the tab
+                    redraw = True
+                    continue
+                if ev.key == pygame.K_ESCAPE and (menu_on or settings_on or keypad_on or photos_on):
                     # Esc closes what PhonyScreen has open; otherwise it goes to the phone (dismisses
                     # things there). It never quits: only the close button (and Alt+F4) does.
                     if menu_on:
                         menu_on, redraw = False, True
                     elif settings_on:
                         settings_on, redraw = False, True
+                        relayout()
+                    elif photos_on and ppanel.selected:
+                        ppanel.clear()
+                        redraw = True
+                    elif photos_on:
+                        photos_on, redraw = False, True
                         relayout()
                     else:
                         keypad_on, redraw = False, True
@@ -3892,12 +3998,29 @@ def main(
                 box["dropping"], toast, redraw = None, (res[1], now + 5.0), True
         if "clip_seqno" in box:
             last_clip_seqno = box.pop("clip_seqno")
+        done_drag = box.pop("drag_done", None)
+        if done_drag is not None:
+            if done_drag in photo_drags:
+                photo_drags.remove(done_drag)
+            if done_drag.result == "failed":
+                toast, redraw = ("Couldn't copy from the iPhone", now + 3.0), True
+        if photo_saver is not None and photo_saver.finished and not photo_cache.get("save_told"):
+            photo_cache["save_told"] = True
+            n, bad = len(photo_saver.saved), len(photo_saver.failed)
+            msg = f"Saved {n} to Pictures › iPhone" if not bad else f"Saved {n}, {bad} couldn't be copied"
+            if not photo_saver.saved and not bad:
+                msg = "Already in Pictures › iPhone"
+            toast, redraw = (msg, now + 3.0), True
+            if photo_saver.saved:
+                with contextlib.suppress(Exception):
+                    os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
         if now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
+        bar.photos_on = photos_on
         bar.recording = mirror is not None and mirror.recorder is not None
         bar.mini = mini
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
@@ -3976,7 +4099,9 @@ def main(
         if lay.disp != disp or lay.bz != bz:
             relayout()
         chrome.draw_bar(screen, lay, bar)
-        if lay.panel is not None:
+        if lay.panel is not None and photos_on:
+            draw_photos()
+        elif lay.panel is not None:
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
@@ -4049,6 +4174,12 @@ def main(
     with contextlib.suppress(Exception):
         update_config(mini=mini, mini_corner=mini_corner, **({"window_pos": list(wp)} if wp else {}),
                       **({"mini_pos": list(mini_pos)} if mini_pos else {}))
+    for d in photo_drags:  # an unfinished copy into Explorer still reads from the phone: give it a moment
+        d.finished.wait(2.0)
+    if photo_thumbs is not None:
+        photo_thumbs.stop()
+    if photo_lib is not None:
+        photo_lib.close()
     mirror = box.get("mirror")
     if mirror is not None:
         mirror.request_stop()
