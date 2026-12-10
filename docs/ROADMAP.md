@@ -252,3 +252,6 @@ simple documented protocol.
 - 2026-12-10: v0.2.1 released: the theme choice is "Auto", shorter notes after a file drop, and an optional
   pause of the picture and sound while hidden in the tray (PRs #55, #56). The owner confirmed the themes
   and a drop from Explorer onto the admin window on v0.2.0.
+- 2026-12-10: v0.2.2 released: the iPhone's camera ready in 1-2 s while connected (PR #62), phone sizes in one
+  row (#58), minimize into the taskbar button with Scale or Genie (#59), the iPhone's own model name (#60), and
+  clearer speed sliders with a Shortcuts page (#61).
