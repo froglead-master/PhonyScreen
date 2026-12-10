@@ -18,6 +18,9 @@ Nothing is installed without the user's click. The flow:
    (the old one is kept as ``<folder>.previous``), starts the new version and waits for it to show
    its window (``mark_started``). If it doesn't, it puts the previous version back and starts that.
 5. The next PhonyScreen start reads the result (``take_result``) and says what happened.
+6. Once the new version has run fine for ``KEEP_PREVIOUS`` seconds, the previous version's folder and
+   the update's state file are deleted (``cleanup_after_update``; owner 2026-12-10: they stayed for
+   good, ~300 MB). If PhonyScreen closes before that, the next start does it.
 
 Settings: ``auto_update`` (check about once a day, on by default); config.json keeps
 ``update_checked`` (time of the last check).
@@ -58,6 +61,7 @@ PUBLIC_KEY = "RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy"
 CHECK_EVERY = 24 * 3600.0  # automatic checks: about once a day
 MAX_ZIP = 1024 * 1024 * 1024
 START_TIMEOUT = 90.0  # the new version must show its window within this time, or it's rolled back
+KEEP_PREVIOUS = 60.0  # after that, the new version runs this long before the previous one is deleted
 HELPER_READY_TIMEOUT = 45.0
 MARKER_ENV = "PHONYSCREEN_UPDATE_MARKER"
 quitting_for_update = False  # set when PhonyScreen closes so the helper can replace it (no "Press Enter")
@@ -437,9 +441,40 @@ def mark_started() -> None:
             logger.warning("update: couldn't write the start marker: %s", e)
 
 
-def take_result() -> Optional[dict]:
-    """After an update (or a rollback): what happened, once; also tidies the leftover folders."""
-    install = install_dir()
+def previous_dir(install: Path) -> Path:
+    return install.with_name(install.name + ".previous")
+
+
+def cleanup_after_update(install: Path) -> None:
+    """The new version proved itself: delete the previous version's folder and the update's state file
+    (the state file last, so a cleanup cut short is done again on the next start)."""
+    old = previous_dir(install)
+    if old.exists():
+        shutil.rmtree(old, ignore_errors=True)
+        if old.exists():
+            logger.warning("update: couldn't delete all of %s (files in use?); trying again on the next start", old)
+            return
+        logger.info("update: deleted the previous version (%s)", old)
+    with _suppress():
+        state_file(install).unlink()
+
+
+def _later(delay: float, fn: Callable[[], None]) -> None:
+    """Run ``fn`` after ``delay`` s on a background thread (it never holds up PhonyScreen closing)."""
+    def run() -> None:
+        time.sleep(delay)
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            logger.exception("update: cleanup failed")
+
+    threading.Thread(target=run, daemon=True, name="update-cleanup").start()
+
+
+def take_result(install: Optional[Path] = None) -> Optional[dict]:
+    """After an update (or a rollback): what happened, once; also tidies the leftover folders, and after
+    a good update the previous version and the state file (``cleanup_after_update``)."""
+    install = install or install_dir()
     if install is None:
         return None
     for leftover in install.parent.glob(f"{install.name}.update-*"):
@@ -453,9 +488,18 @@ def take_result() -> Optional[dict]:
         with _suppress():
             install.with_name(f"{install.name}.update-started").unlink()
     st = read_state(path)
-    if st.get("phase") in ("done", "rolled_back", "failed", "rollback_failed") and not st.get("shown"):
+    phase = st.get("phase")
+    if phase in ("done", "rolled_back", "failed", "rollback_failed") and not st.get("shown"):
         write_state(path, **dict(st, shown=True))
+        if phase == "done":  # running fine for a minute: the previous version can go
+            _later(KEEP_PREVIOUS, lambda: cleanup_after_update(install))
         return st
+    if st.get("shown"):  # a later start: the minute passed (or PhonyScreen closed before it)
+        if phase == "done":
+            _later(0.0, lambda: cleanup_after_update(install))
+        else:  # a rollback's message was shown: its state is of no more use
+            with _suppress():
+                path.unlink()
     return None
 
 
