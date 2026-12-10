@@ -2,3 +2,13 @@ pymobiledevice3==11.61.1
 pygame==2.6.1
 sounddevice==0.5.2
 zxing-cpp==3.2.2
+# iPhone notifications and calls over Bluetooth (v0.4: phonyscreen/ancs.py, toasts.py)
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.UI.Notifications==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Data.Xml.Dom==4!10.0.28000.2957; sys_platform == "win32"

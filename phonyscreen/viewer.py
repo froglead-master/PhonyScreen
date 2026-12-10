@@ -1877,6 +1877,12 @@ DEFAULT_SETTINGS = {
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
     "photos_format": "jpg",  # Photos panel: HEIC photos copied out as JPG (owner 2026-12-10), or "original"
     "qr_codes": True,  # a chip over a QR code in the picture: Open link / Copy (owner 2026-12-10)
+    # iPhone notifications and calls over Bluetooth (v0.4; notify.py, Settings > Notifications)
+    "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
+    "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
+    "notify_clear_phone": False,  # dismissing one here clears it on the phone
+    # About > Developer (owner 2026-12-10: all three to try, then pick): windows / cards / mixed
+    "notify_style": "cards",
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2955,6 +2961,95 @@ def main(
             tray = traymod.Tray(tray_event, lambda: (not window_hidden and winwindow.is_on_screen(hwnd), mini))
             if not tray.start():
                 logger.info("no tray icon: the close button quits")
+
+    # iPhone notifications and calls over Bluetooth (v0.4): from start to quit, also while hidden in the tray
+    # and with "Pause while hidden" on (the link is separate from the tunnel and the streams)
+    from phonyscreen import ancs as ancsmod
+    from phonyscreen import notify as notifymod
+
+    notify_q: queue.Queue = queue.Queue()
+
+    def notify_post(kind: str, value: Any) -> None:  # any thread
+        notify_q.put((kind, value))
+        with contextlib.suppress(Exception):
+            pygame.event.post(pygame.event.Event(NEWFRAME))
+
+    def make_toaster() -> Any:
+        from phonyscreen import toasts
+
+        return toasts.Toaster(lambda key, action: notify_post("toast", (key, action)))
+
+    link: Optional[ancsmod.AncsLink] = None
+    center = notifymod.NotificationCenter(
+        settings, dict(load_config().get("notify_apps") or {}),
+        perform=lambda uid, positive: link.perform(uid, positive) if link is not None else None,
+        open_window=lambda: pygame.event.post(pygame.event.Event(TRAY_EVENT, action="show")),
+        save_apps=lambda apps: update_config(notify_apps=apps),
+        ask_app_name=lambda app_id: link.ask_app_name(app_id) if link is not None else None,
+        toaster_factory=make_toaster)
+    if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_ANCS"):
+        try:
+            link = ancsmod.AncsLink(lambda kind, value: notify_post("link", (kind, value)))
+            link.start()
+        except Exception:  # noqa: BLE001 - the mirror works without it
+            logger.exception("notifications over Bluetooth didn't start")
+            link = None
+            center.status = "unavailable"
+    else:
+        center.status = "unavailable"
+
+    def window_front() -> bool:
+        return bool(not window_hidden and focus["on"] and winwindow.is_on_screen(hwnd))
+
+    def update_cards() -> None:
+        """PhonyScreen's own cards in the screen's corner (styles "cards" and "mixed")."""
+        items = center.cards()
+        win = box.get("cards_win")
+        if not items:
+            if win is not None:
+                win.hide()
+            return
+        if win is None:
+            from phonyscreen import cardwin
+
+            win = cardwin.CardWindow(lambda kind, target: notify_post("cards", (kind, target)))
+            if not win.start():
+                logger.warning("notifications: no card window")
+                return
+            box["cards_win"] = win
+        ui_c = winwindow.ui_scale(hwnd) if hwnd else 1.0
+        surf, hits = notifymod.render_cards(items, ui_c, center.hover)
+        if surf is None:
+            win.hide()
+            return
+        x, y = notifymod.card_position(surf.get_size(), winwindow.work_area(hwnd), ui_c)
+        win.show(notifymod.premultiplied_bgra(surf), surf.get_width(), surf.get_height(), x, y, hits)
+
+    def notify_pump() -> None:
+        while True:
+            try:
+                kind, value = notify_q.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if kind == "link":
+                    k, v = value
+                    center.on_link(k, v, front=window_front(),
+                                   quiet=k == "note" and not notifymod.windows_accepts_notifications())
+                elif kind == "toast":
+                    center.press(*value)
+                elif kind == "cards":
+                    ev_kind, target = value
+                    if ev_kind == "click" and target:
+                        action, _, key = target.partition(":")
+                        center.press(key, action)
+                    elif ev_kind in ("hover", "leave"):
+                        center.set_hover(target)
+            except Exception:  # noqa: BLE001 - never stop the window over a notification
+                logger.exception("notifications: handling an event failed")
+        if center.tick():
+            with contextlib.suppress(Exception):
+                update_cards()
     bezel = BezelDrag()  # presses on the frame around the screen
     system = SystemSwipe()  # drags from the frame below the screen: Home / App Switcher, no touches
 
@@ -3119,6 +3214,7 @@ def main(
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         events = [pygame.event.wait(30 if busy else 250)]
         events += pygame.event.get()
+        notify_pump()
         now = time.perf_counter()
         redraw = False
         mirror: Optional[LeanMirror] = box.get("mirror")
@@ -3326,6 +3422,9 @@ def main(
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
+                    "notify_status": notifymod.STATUS_TEXT.get(center.status, center.status),
+                    "notify_apps": tuple(sorted(((aid, notifymod.app_label(aid, center.apps), bool(e.get("muted")))
+                                                 for aid, e in center.apps.items()), key=lambda a: a[1].casefold())),
                     "can_install_app": upd.can_move,
                     "install_app_status": {"downloading": f"Downloading… {int(upd.move_progress * 100)} %",
                                            "starting": "Starting the setup…", "error": upd.move_message,
@@ -3532,10 +3631,19 @@ def main(
                     settings["tray_effect"] = act[2]
                     minimizer.set_effect(act[2])
                     update_config(settings=settings)
+                elif act[0] == "set" and act[1] == "notify_style":
+                    center.clear()  # what's up now was routed for the old look
+                    settings["notify_style"] = act[2]
+                    update_config(settings=settings)
+                    update_cards()
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] in ("shortcut_inputs", "photos_format"):  # a click, not a slider drag: saved now
+                    if act[1] in ("shortcut_inputs", "photos_format", "notify_front"):  # a click, not a drag: saved now
                         update_config(settings=settings)
+                elif act[0] == "toggle" and act[1].startswith("notify_app:"):
+                    entry = center.apps.setdefault(act[1].partition(":")[2], {})
+                    entry["muted"] = not entry.get("muted")
+                    update_config(notify_apps=center.apps)
                 elif act[0] == "toggle" and act[1] == "autostart":
                     if not autostart_state["busy"]:
                         autostart_toggle()
@@ -3559,6 +3667,12 @@ def main(
                     upd.install(restart_args())
                 elif act[0] == "button" and act[1] == "install_app":
                     install_app()
+                elif act[0] == "button" and act[1] == "notify_test":
+                    center.test_note()
+                    update_cards()
+                elif act[0] == "button" and act[1] == "notify_test_call":
+                    center.test_call()
+                    update_cards()
                 elif act[0] == "button" and act[1] == "release_notes" and upd.release is not None:
                     import webbrowser
 
@@ -4463,7 +4577,8 @@ def main(
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
-                    info["update_notes"], info["autostart_hint"], info["install_app_status"])
+                    info["update_notes"], info["autostart_hint"], info["install_app_status"], info["notify_status"],
+                    info["notify_apps"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
@@ -4554,6 +4669,12 @@ def main(
         pad_reader.stop()
     if tray is not None:
         tray.stop()
+    with contextlib.suppress(Exception):
+        center.clear()  # a ringing call's notification shouldn't outlive PhonyScreen
+    if box.get("cards_win") is not None:
+        box["cards_win"].stop()
+    if link is not None:
+        link.stop()
     lab.stop()
     pygame.quit()
     return 0

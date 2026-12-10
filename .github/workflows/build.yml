@@ -44,6 +44,7 @@ jobs:
           --collect-all sounddevice
           --collect-all _sounddevice_data
           --collect-all zxingcpp
+          --collect-all winrt
           --recursive-copy-metadata pymobiledevice3
           --hidden-import phonyscreen.viewer
           phonyscreen.py
