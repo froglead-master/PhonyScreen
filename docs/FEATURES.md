@@ -143,3 +143,16 @@ The owner asked for Delete in the Photos panel, but only if it works over Wi-Fi.
 
 So the panel has no Delete (owner, 2026-12-10: skip it if it doesn't work over Wi-Fi). If it ever comes back:
 USB only, through the portable device, with a confirmation that says it's permanent.
+
+### Hidden and recently deleted photos (2026-12-10)
+
+The owner asked whether the panel shows hidden photos: it did. iOS keeps the files of the Hidden album and of
+Recently Deleted in /DCIM like any other; only the library's database (`/PhotoData/Photos.sqlite`, 209 MB on the
+owner's phone, plus a 7.5 MB write-ahead log) says so. `photosdb.py` reads, straight from the phone and only in
+memory, the database header, the schema and the pages of the `ZASSET` table (916 pages), with newer pages taken
+from the log (a photo hidden a minute ago is only there): ~3-4 s over Wi-Fi the first time, ~2.7 s again (the
+log and changed pages only). Counts only on the owner's phone: 154 hidden, 55 recently deleted, and 3 video files
+that aren't in the library at all. Leaving those out, the panel shows 3,203 items: the same number as the Photos
+app's library. Nothing shows before the flags are known (first items ~5.5 s over Wi-Fi instead of ~2 s); if the
+database can't be read, the panel says hidden photos may show. Checked against sqlite3 on databases made in the
+tests (interior pages, overflow pages, changes still in the log).

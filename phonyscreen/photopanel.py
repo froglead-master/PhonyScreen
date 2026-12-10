@@ -193,6 +193,13 @@ class PhotoPanel:
             self._hits["tab:" + k] = r
             bx += r.w
         y += seg_h + p(10)
+        if lib is not None and not getattr(lib, "flags_ok", True) and items:
+            # the Hidden album and Recently Deleted are left out only when the Photos library could be read
+            for line in style.wrap("Couldn't check which photos are hidden or recently deleted: they may show here.",
+                                   small, inner_w):
+                surf.blit(style.text(line, small, style.WARN), (x0, y))
+                y += small + p(4)
+            y += p(6)
         footer_h = p(58)
         grid = pygame.Rect(x0, y, inner_w, rect.bottom - footer_h - y)
         self._grid = grid
