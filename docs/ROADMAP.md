@@ -145,7 +145,7 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
   removed the completion. Fixed the same day (pulled forward from v0.3 by the owner): the word's start is selected with
-  Shift+Left and pasted over; phone-tested in Spotlight and Settings' search (docs/FINDINGS.md #25).
+  Shift+Left and pasted over; phone-tested in Spotlight, Settings' search and WhatsApp (docs/FINDINGS.md #25).
 - [x] The previous version is removed after an update (owner, 2026-12-10, pulled forward from v0.3): once the new
   version has run fine for a minute, `PhonyScreen.previous` (~300 MB, kept for good before) and the update's state
   file are deleted; if PhonyScreen closes sooner, its next start does it. The new version does it, so it works for the update to the
