@@ -19,17 +19,35 @@ NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
 PAGES = ("General", "Touch", "Shortcuts", "Sound", "Window", "Connection", "About")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
+# Settings > Shortcuts, one section per way of input (owner 2026-12-10: one mixed list wasn't clear, and
+# pictures would help): (title, its icon, note, rows of (frame, motion, what you do, what it does)). The
+# pictures are style icons: the frame muted, the motion over it in the accent colour.
 GESTURES = (
-    ("Swipe up from below the screen", "Home"),
-    ("… and hold before letting go", "App Switcher"),
-    ("Two fingers up at the bottom", "Home"),
-    ("Swipe right", "Back"),
-    ("Right-click", "Home"),
-    ("Middle-click", "Lock / wake"),
-    ("Ctrl + wheel, or pinch", "Zoom"),
-    ("Ctrl + C, Ctrl + V", "Copy, paste"),
+    ("Mouse", "dev_mouse", "", (
+        ("g_mouse", "m_lbutton", "Click, drag", "Tap, swipe"),
+        ("g_mouse", "m_wheel", "Wheel", "Scroll"),
+        ("g_phone", "m_home", "Drag up from below the screen", "Home"),
+        ("g_phone", "m_hold", "… and hold, then let go", "App Switcher"),
+        ("g_phone", "m_back", "Drag right", "Back"),
+        ("g_mouse", "m_rbutton", "Right-click", "Home"),
+        ("g_mouse", "m_mbutton", "Middle-click", "Lock / wake"),
+        ("g_phone", "m_pinch", "Ctrl + wheel", "Zoom"),
+    )),
+    ("Touchpad", "dev_touchpad", "Clicking and dragging work like the mouse.", (
+        ("g_phone", "m_two_scroll", "Two fingers", "Scroll"),
+        ("g_phone", "m_two_up", "Two fingers up at the bottom", "Home"),
+        ("g_phone", "m_two_hold", "… rest them, then lift", "App Switcher"),
+        ("g_phone", "m_two_back", "Two fingers right", "Back"),
+        ("g_phone", "m_pinch", "Pinch", "Zoom"),
+    )),
+    ("Touchscreen", "dev_touch", "", (
+        ("g_phone", "m_tap", "Tap, swipe, pinch", "As on the iPhone"),
+        ("g_phone", "m_home", "Swipe up from the bottom edge", "Home"),
+        ("g_phone", "m_hold", "… and hold, then let go", "App Switcher"),
+    )),
 )
 KEYS = (
+    ("Ctrl + C, Ctrl + V", "Copy, paste"),
     ("F1", "Home"),
     ("F2", "Lock / wake"),
     ("F4", "App Switcher"),
@@ -45,7 +63,7 @@ KEYS = (
 
 @dataclass
 class Row:
-    kind: str  # slider, toggle, seg, info, header, gesture, button, note
+    kind: str  # slider, toggle, seg, info, header, gesture, key, button, note
     key: str = ""
     label: str = ""
     hint: str = ""
@@ -58,6 +76,20 @@ class Row:
     # the speed. Shown as "Slower" ... "Faster" with a tick at normal, and "Normal" / "1.5x" (not a %)
     normal: Optional[float] = None
     offset: float = 0.0
+    icons: tuple = ()  # header: its icon; gesture: (frame, motion) of its picture
+
+
+def key_caps(keys: str) -> list[tuple[str, str]]:
+    """ "Ctrl + C, Ctrl + V" -> keycaps and what goes between them: [("cap", "Ctrl"), ("sep", "+"), ...]."""
+    out: list[tuple[str, str]] = []
+    for i, group in enumerate(keys.split(", ")):
+        if i:
+            out.append(("gap", ""))
+        for j, key in enumerate(group.split(" + ")):
+            if j:
+                out.append(("sep", "+"))
+            out.append(("cap", key))
+    return out
 
 
 def speed_text(row: Row, v: float) -> str:
@@ -65,6 +97,30 @@ def speed_text(row: Row, v: float) -> str:
     assert row.normal is not None
     f = (v + row.offset) / max(1e-6, row.normal + row.offset)
     return "Normal" if abs(f - 1) < 0.05 else f"{f:.1f}×".replace(".0×", "×")
+
+
+def slider_frac(row: Row, v: float) -> float:
+    """Where value ``v`` sits on the track, 0..1. A speed slider has normal speed in the middle (slower to
+    the left, faster to the right), so two speed sliders line up at "Normal" whatever their ranges
+    (owner 2026-12-10: Scroll's normal sat at 45 %, Zoom's at 50 %)."""
+    if row.hi <= row.lo:
+        return 0.0
+    v = max(row.lo, min(row.hi, v))
+    n = row.normal
+    if n is None or not row.lo < n < row.hi:
+        return (v - row.lo) / (row.hi - row.lo)
+    return 0.5 * (v - row.lo) / (n - row.lo) if v <= n else 0.5 + 0.5 * (v - n) / (row.hi - n)
+
+
+def slider_value(row: Row, frac: float) -> float:
+    """The value at ``frac`` of the track (the inverse of ``slider_frac``), on the row's steps."""
+    frac = max(0.0, min(1.0, frac))
+    n = row.normal
+    if n is None or not row.lo < n < row.hi:
+        v = row.lo + frac * (row.hi - row.lo)
+    else:
+        v = row.lo + 2 * frac * (n - row.lo) if frac <= 0.5 else n + (2 * frac - 1) * (row.hi - n)
+    return round(max(row.lo, min(row.hi, round(v / row.step) * row.step)), 2)
 
 
 def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
@@ -84,12 +140,15 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("slider", "pinch_speed", "Zoom speed", "Touchpad pinch and Ctrl + wheel.", 0.1, 0.9, 0.05, normal=0.5),
         ]
     if page == "Shortcuts":
-        return [
-            Row("header", label="Gestures"),
-            *[Row("gesture", label=a, value=b) for a, b in GESTURES],
-            Row("header", label="Keys"),
-            *[Row("gesture", label=a, value=b) for a, b in KEYS],
-        ]
+        rows = []
+        for title, icon, note, items in GESTURES:
+            rows.append(Row("header", label=title, icons=(icon,)))
+            if note:
+                rows.append(Row("note", hint=note))
+            rows += [Row("gesture", label=a, value=b, icons=(frame, motion)) for frame, motion, a, b in items]
+        rows.append(Row("header", label="Keyboard", icons=("dev_keyboard",)))
+        rows += [Row("key", label=a, value=b) for a, b in KEYS]
+        return rows
     if page == "Sound":
         return [
             Row("toggle", "sound", "Sound on this PC", "The iPhone's sound plays here."),
@@ -106,9 +165,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "mini_snap", "Snap to a corner"),
             Row("header", label="Tray and startup"),
             Row("toggle", "close_to_tray", "Close button hides it in the tray", "Win + Shift + I shows it again."),
-            Row("seg", "tray_effect", "Animation into the tray",
-                options=tuple((k, label, bool(info.get("close_to_tray", True))) for k, label in
-                              (("off", "Off"), ("scale", "Scale"), ("genie", "Genie")))),
+            # only while the close button hides it: the animation belongs to that (owner 2026-12-10: hidden, not
+            # greyed out, while it's off)
+            *([Row("seg", "tray_effect", "Animation into the tray",
+                   options=tuple((k, label, True) for k, label in (("off", "Off"), ("scale", "Scale"), ("genie", "Genie"))))]
+              if info.get("close_to_tray", True) else []),
             # the camera works while connected anyway (it pauses by itself, docs/FINDINGS.md #22, #24); the owner
             # found the old text wrong (2026-12-10)
             Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
@@ -222,8 +283,9 @@ class SettingsPanel:
             "toggle": p(34) + extra + hint_h + p(8),
             "seg": p(64),
             "note": hint_h + p(12),
-            "header": p(34),
-            "gesture": p(28),
+            "header": p(38) if row.icons else p(34),
+            "gesture": p(36) if row.icons else p(28),
+            "key": p(32),
             "info": p(28),
             "button": p(44) + hint_h,
         }.get(row.kind, p(30))
@@ -253,13 +315,13 @@ class SettingsPanel:
             pct = style.text(shown, fs, style.MUTED)
             s.blit(pct, (x + w - pct.get_width(), y + p(4)))
             ty = y + p(4) + label.get_height() + p(10)
-            frac = (v - row.lo) / (row.hi - row.lo) if row.hi > row.lo else 0
+            frac = slider_frac(row, v)
             track = pygame.Rect(x, ty, w, p(4))
             s.blit(style.round_rect(track.w, track.h, track.h / 2, style.TRACK), track.topleft)
             fw = max(track.h, int(track.w * frac))
             s.blit(style.round_rect(fw, track.h, track.h / 2, style.ACCENT), track.topleft)
             if row.normal is not None:  # a tick at normal speed, "Slower" / "Faster" at the ends
-                nx = track.x + int(track.w * (row.normal - row.lo) / (row.hi - row.lo))
+                nx = track.x + int(track.w * slider_frac(row, row.normal))
                 s.blit(style.round_rect(p(2), p(12), p(1), style.MUTED), (nx - p(1), track.centery - p(6)))
                 lo_img, hi_img = style.text("Slower", small, style.MUTED), style.text("Faster", small, style.MUTED)
                 s.blit(lo_img, (x, ty + p(14)))
@@ -315,7 +377,49 @@ class SettingsPanel:
             hint_at(y + p(2), w)
         elif row.kind == "header":
             img = style.text(row.label.upper(), max(10, round(11 * ui)), style.MUTED, "semibold")
-            s.blit(img, (x, y + p(14)))
+            if row.icons:  # Shortcuts: the way of input it is about
+                ic = style.icon(row.icons[0], p(18), style.MUTED)
+                s.blit(ic, (x, y + p(26) - ic.get_height() // 2))
+                s.blit(img, (x + p(24), y + p(26) - img.get_height() // 2))
+            else:
+                s.blit(img, (x, y + p(14)))
+        elif row.kind == "gesture" and row.icons:  # Shortcuts: a picture of the gesture, what to do, what it does
+            rh = p(36)
+            frame, motion = row.icons
+            gs = p(26)
+            gy = y + (rh - gs) // 2
+            s.blit(style.icon(frame, gs, style.MUTED), (x, gy))
+            s.blit(style.icon(motion, gs, style.ACCENT), (x, gy))
+            fs2 = max(11, round(12.5 * ui))
+            b = style.text(row.value, fs2, style.MUTED)
+            a = style.text(row.label, fs2, style.TEXT)
+            s.blit(a, (x + p(34), y + (rh - a.get_height()) // 2))
+            s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
+            pygame.draw.line(s, style.ROW_LINE, (x + p(34), y + rh - 1), (x + w, y + rh - 1))
+        elif row.kind == "key":  # Shortcuts: the keys as keycaps
+            rh = p(32)
+            fs2 = max(11, round(12.5 * ui))
+            cap_fs = max(10, round(11.5 * ui))
+            cx = x
+            for kind, t in key_caps(row.label):
+                if kind == "gap":
+                    cx += p(8)
+                    continue
+                if kind == "sep":
+                    img = style.text(t, cap_fs, style.MUTED)
+                    s.blit(img, (cx + p(3), y + (rh - img.get_height()) // 2))
+                    cx += img.get_width() + p(6)
+                    continue
+                img = style.text(t, cap_fs, style.TEXT, "semibold")
+                cw_, ch_ = max(p(22), img.get_width() + p(12)), p(22)
+                cy = y + (rh - ch_) // 2
+                s.blit(style.round_rect(cw_, ch_, p(5), style.BUTTON), (cx, cy))
+                s.blit(style.round_rect(cw_, ch_, p(5), style.TRACK, p(1)), (cx, cy))
+                style.blit_center(s, img, (cx + cw_ // 2, cy + ch_ // 2))
+                cx += cw_
+            b = style.text(row.value, fs2, style.MUTED)
+            s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
+            pygame.draw.line(s, style.ROW_LINE, (x, y + rh - 1), (x + w, y + rh - 1))
         elif row.kind in ("gesture", "info"):
             a = style.text(row.label, max(11, round(12.5 * ui)), style.TEXT if row.kind == "gesture" else style.MUTED)
             b = style.text(row.value, max(11, round(12.5 * ui)), style.MUTED if row.kind == "gesture" else style.TEXT)
@@ -349,9 +453,7 @@ class SettingsPanel:
         if entry is None:
             return None
         track, row = entry
-        frac = max(0.0, min(1.0, (x - track.x) / max(1, track.w)))
-        v = row.lo + frac * (row.hi - row.lo)
-        return round(round(v / row.step) * row.step, 2)
+        return slider_value(row, (x - track.x) / max(1, track.w))
 
     def press(self, pos: tuple[int, int]) -> list[tuple]:
         key = self.hit(pos)

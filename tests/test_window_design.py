@@ -11,7 +11,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from phonyscreen import capture, chrome, models, sizing, viewer  # noqa: E402
+from phonyscreen import capture, chrome, models, sizing, style, viewer  # noqa: E402
 from phonyscreen import panel as setpanel  # noqa: E402
 from phonyscreen.setupwin import SetupError, SetupFlow  # noqa: E402
 
@@ -160,7 +160,7 @@ def test_panel_toggles_slides_and_pages():
     sp, settings = _drawn_panel("Touch")
     track, row = sp._sliders["scroll"]
     acts = sp.press((track.x + track.w // 2, track.centery))
-    assert acts == [("set", "scroll", 0.5)]
+    assert acts == [("set", "scroll", 0.45)]  # the middle is normal speed
     assert sp.motion((track.right + 50, track.centery), held=True) == [("set", "scroll", 1.0)]
     assert sp.release()
     sp.press(sp._hits["page:Sound"].center)
@@ -184,6 +184,18 @@ def test_panel_scrolls_when_short():
 def test_gesture_cheat_sheet_is_in_the_panel():
     rows = setpanel.page_rows("Shortcuts", {})  # its own page since 2026-12-10
     assert sum(1 for r in rows if r.kind == "gesture") >= 6
+    # one section per way of input, each gesture with its picture (owner 2026-12-10)
+    assert [r.label for r in rows if r.kind == "header"] == ["Mouse", "Touchpad", "Touchscreen", "Keyboard"]
+    for r in rows:
+        for name in r.icons:
+            assert name in style._ICONS
+        if r.kind == "gesture":
+            assert len(r.icons) == 2
+    assert any(r.kind == "key" and r.label == "F1" for r in rows)
+    assert setpanel.key_caps("Ctrl + C, Ctrl + V") == [("cap", "Ctrl"), ("sep", "+"), ("cap", "C"), ("gap", ""),
+                                                      ("cap", "Ctrl"), ("sep", "+"), ("cap", "V")]
+    sp, _ = _drawn_panel("Shortcuts", h=1400, ui=1.5)  # draws (every picture, keycaps) without errors
+    assert sp._content_h > 600
     assert not any(r.kind == "gesture" for r in setpanel.page_rows("Touch", {}))
     assert any(r.kind == "info" for r in setpanel.page_rows("Connection", {"connection": [("Status", "x")]}))
 
@@ -382,8 +394,16 @@ def test_speed_sliders_say_slower_faster_and_normal():
     assert setpanel.speed_text(scroll, 1.0) == "1.6×"
     assert setpanel.speed_text(zoom, 0.5) == "Normal" and setpanel.speed_text(zoom, 0.9) == "1.8×"
     assert setpanel.speed_text(zoom, 0.1) == "0.2×"
-    for r in (scroll, zoom):  # normal near the middle of the track
-        assert 0.4 <= (r.normal - r.lo) / (r.hi - r.lo) <= 0.6
+    for r in (scroll, zoom):  # normal exactly in the middle of the track: both line up there (owner 2026-12-10)
+        assert setpanel.slider_frac(r, r.normal) == 0.5
+        assert setpanel.slider_value(r, 0.5) == r.normal
+        assert setpanel.slider_frac(r, r.lo) == 0.0 and setpanel.slider_frac(r, r.hi) == 1.0
+        steps = round((r.hi - r.lo) / r.step)
+        for i in range(steps + 1):  # every step can still be reached, and shows where it is
+            v = round(r.lo + i * r.step, 2)
+            assert setpanel.slider_value(r, setpanel.slider_frac(r, v)) == v
+    plain = setpanel.page_rows("Window", {})[4]
+    assert plain.key == "mini_size" and setpanel.slider_frac(plain, 0.425) == 0.5  # not a speed: linear
     assert viewer.load_settings({"pinch_speed": 2.0})["pinch_speed"] == 0.9  # older range: clamped
     assert "Shortcuts" in setpanel.PAGES
 

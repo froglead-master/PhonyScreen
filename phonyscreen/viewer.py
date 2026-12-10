@@ -92,7 +92,10 @@ PROBE_SUSPECT = 2.0  # after a connection error (a failed touch, stream restart.
 LINK_CHECK_INTERVAL = 2.0  # how often the tunnel itself is asked whether it's still up
 RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # between reconnect attempts that fail
 NEWFRAME = pygame.USEREVENT + 1
-TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the show / hide hotkey: event.action = toggle / show / mini / quit
+TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit
+# A click on the tray icon gives the taskbar the foreground before we hear of it: the window counts as in front if
+# it had the focus this long before the click
+TRAY_CLICK_FOCUS = 1.5
 DEV: dict[str, Any] = {}  # live state for the developer test driver (phonyscreen/devdrive.py)
 
 # pygame key -> X11 keysym for keys without a printable character.
@@ -1182,7 +1185,7 @@ class LeanMirror(vs.VncStreamServer):
             return
 
         def fire() -> None:
-            asyncio.ensure_future(self._restart_stream(why))
+            self._spawn(self._restart_stream(why))
 
         loop.call_soon_threadsafe(lambda: loop.call_later(delay, fire))
 
@@ -1387,7 +1390,18 @@ class LeanMirror(vs.VncStreamServer):
         """Hidden in the tray / shown again (thread-safe): stop the streams, keep the connection."""
         loop = self._loop
         if loop is not None:
-            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._set_tray_paused(on)))
+            loop.call_soon_threadsafe(lambda: self._spawn(self._set_tray_paused(on)))
+
+    def _spawn(self, coro: Any) -> "asyncio.Task[Any]":
+        """A task started from another thread's callback: kept referenced until it ends. asyncio holds tasks only
+        weakly, and an unreferenced one can be collected mid-way: a resume from the tray died that way while it
+        started the video ("Task was destroyed but it is pending!"), and the watchdog's restart 6 s later
+        showed up as a restart in Settings > Connection (owner 2026-12-10)."""
+        tasks = self.__dict__.setdefault("_spawned", set())
+        task = asyncio.ensure_future(coro)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+        return task
 
     async def _set_tray_paused(self, on: bool) -> None:
         if on == self.tray_paused:
@@ -2820,6 +2834,7 @@ def main(
         threading.Thread(target=autostart_check, daemon=True, name="autostart-check").start()
     tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
     window_hidden = False  # hidden in the tray
+    focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_TRAY"):
         with contextlib.suppress(Exception):
             from phonyscreen import tray as traymod
@@ -2828,7 +2843,7 @@ def main(
                 with contextlib.suppress(Exception):
                     pygame.event.post(pygame.event.Event(TRAY_EVENT, action=action))
 
-            tray = traymod.Tray(tray_event, lambda: (not window_hidden and winwindow.is_shown(hwnd), mini))
+            tray = traymod.Tray(tray_event, lambda: (not window_hidden and winwindow.is_on_screen(hwnd), mini))
             if not tray.start():
                 logger.info("no tray icon: the close button quits")
     bezel = BezelDrag()  # presses on the frame around the screen
@@ -3178,7 +3193,8 @@ def main(
                     rows.append(("Battery", f"{m.battery[0]}%" + (", charging" if m.battery[1] else "")))
                 with m.stats.lock:
                     fps = sum(1 for t in m.stats.shown if now - t <= 2.0) / 2.0
-                rows.append(("Video", f"{fps:.0f} fps · {m.stats.restarts} restarts"))
+                n = m.stats.restarts
+                rows.append(("Video", f"{fps:.0f} fps · {n} restart{'' if n == 1 else 's'}"))
                 if m.frame_geometry:
                     rows.append(("Picture", f"{disp[0]} × {disp[1]} px"))
             connected = m is not None and not m.status
@@ -3350,6 +3366,9 @@ def main(
 
         def show_from_tray() -> None:
             nonlocal window_hidden
+            if not window_hidden:  # on screen already (behind other windows) or minimized: to the front, and the tray
+                winwindow.show_window(hwnd)  # animation only from the tray (owner 2026-12-10: it played on every
+                return  # tray click while the window was on screen)
             minimizer.show(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
                            lambda: winwindow.show_window(hwnd))
             window_hidden = False
@@ -3486,6 +3505,15 @@ def main(
                 elif action == "mini":
                     set_mini(not mini)
                     show_from_tray()
+                elif action == "click":  # the tray icon: hides it if it was in front, else brings it there
+                    was_front = focus["on"] or time.perf_counter() - focus["lost_t"] < TRAY_CLICK_FOCUS
+                    if not window_hidden and winwindow.is_on_screen(hwnd) and was_front:
+                        hide_to_tray()
+                    else:
+                        show_from_tray()
+                elif action == "hide":
+                    if not window_hidden:
+                        hide_to_tray()
                 elif action == "show" or (action == "toggle" and (window_hidden or not winwindow.is_shown(hwnd))):
                     show_from_tray()
                 elif action == "toggle":
@@ -3500,11 +3528,13 @@ def main(
                 dpi_checked = 0.0
                 size_fix = True  # checked against the window's real size below
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
+                focus.update(on=False, lost_t=time.perf_counter())
                 if mirror is not None:
                     mirror.post_input("focus_lost")  # the user may type on the phone itself now
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):
+                focus["on"] = True
                 push_windows_clipboard()
             elif ev.type == pygame.DROPBEGIN:
                 drop_paths = []

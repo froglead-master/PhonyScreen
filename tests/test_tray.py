@@ -42,6 +42,7 @@ def fake_tray(monkeypatch):
     monkeypatch.setattr(winwindow, "hide_window", lambda hwnd: calls.append("hide"))
     monkeypatch.setattr(winwindow, "show_window", lambda hwnd: calls.append("show"))
     monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: not calls or calls[-1] == "show")
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: not calls or calls[-1] == "show")
     return calls
 
 
@@ -94,6 +95,48 @@ def test_close_button_quits_with_the_setting_off(monkeypatch, tmp_path, fake_tra
     run_window(monkeypatch, tmp_path, script, cfg={"settings": {"close_to_tray": False}})
     assert fake_tray == []  # nothing hidden: the close button quit
     assert FakeTray.instances[0].stopped
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_tray_click_hides_only_a_window_in_front_and_never_replays_the_animation(monkeypatch, tmp_path, fake_tray):
+    """Owner 2026-12-10: every click on the tray icon played the "out of the tray" animation while the window
+    was on screen. The click gives the taskbar the foreground first, so "in front" comes from the focus the
+    window had just before; a window on screen is never animated out of the tray."""
+    from phonyscreen import minimize
+
+    animated = []
+    monkeypatch.setattr(minimize.Minimizer, "show", lambda self, *a: (animated.append("show"), a[-1]()))
+    got = {}
+
+    def script(mirror):
+        t = FakeTray.instances[0]
+        t.on_event("click")  # on screen, never had the focus (behind other windows): to the front, no animation
+        time.sleep(0.3)
+        got["behind"] = (list(fake_tray), list(animated))
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSLOST))  # the taskbar takes it on the click
+        time.sleep(0.2)
+        t.on_event("click")  # it was in front: hides
+        time.sleep(0.3)
+        got["front"] = list(fake_tray)
+        got["menu_hidden"] = t.state()[0]
+        t.on_event("click")  # hidden: back, with the tray animation
+        time.sleep(0.3)
+        got["back"] = (list(fake_tray), list(animated))
+        got["menu_shown"] = t.state()[0]
+        t.on_event("show")  # the menu's Show on a window already on screen: no animation again
+        time.sleep(0.3)
+        got["show_again"] = list(animated)
+        t.on_event("hide")
+        time.sleep(0.3)
+        got["hide"] = list(fake_tray)
+
+    run_window(monkeypatch, tmp_path, script)
+    assert got["behind"] == (["show"], [])
+    assert got["front"] == ["show", "hide"] and got["menu_hidden"] is False
+    assert got["back"] == (["show", "hide", "show"], ["show"]) and got["menu_shown"] is True
+    assert got["show_again"] == ["show"]
+    assert got["hide"][-1] == "hide"
 
 
 def test_settings_row_and_default():
@@ -289,3 +332,29 @@ def test_watchdog_and_restarts_wait_while_hidden():
     m.input_evt = object()
     m.pump = None
     m.post_input("key", True, 97)  # dropped, like while the camera is on
+
+
+def test_tray_pause_task_is_kept_until_it_ends():
+    """Owner 2026-12-10: "1 restart" after showing the window again. The resume task started from the window's
+    thread had no reference: Python collected it while it started the video ("Task was destroyed but it is
+    pending!"), and the watchdog restarted the stream 6 s later. Spawned tasks are kept until they end."""
+    import asyncio
+    import gc
+
+    m = object.__new__(viewer.LeanMirror)
+
+    async def waits_on_nothing_else():
+        await asyncio.get_running_loop().create_future()  # referenced only by this coroutine
+
+    async def main():
+        m._spawn(waits_on_nothing_else())
+        await asyncio.sleep(0)
+        gc.collect()
+        (task,) = m._spawned
+        assert not task.done()
+        task.cancel()
+        for _ in range(3):  # the done callback runs a loop turn after the task ends
+            await asyncio.sleep(0)
+        assert m._spawned == set()
+
+    asyncio.run(main())

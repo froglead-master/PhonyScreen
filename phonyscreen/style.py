@@ -328,12 +328,142 @@ def _icon_folder(s, u):
     _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
 
 
+# -- Settings > Shortcuts (owner 2026-12-10: pictures, and mouse / touchpad / touchscreen apart) ----------------
+# A frame (the phone, or the mouse) drawn muted, and the motion over it in the accent colour. The phone frame
+# ends at 19.5 so a swipe can start below it.
+def _arrow(s, pts, u, w=1.6, head=2.2):
+    """A polyline ending in an arrow head."""
+    _stroke(s, pts, w, u)
+    (x0, y0), (x1, y1) = pts[-2], pts[-1]
+    d = math.hypot(x1 - x0, y1 - y0) or 1
+    ux, uy = (x1 - x0) / d, (y1 - y0) / d
+    _stroke(s, [(x1 - head * (ux + uy), y1 - head * (uy - ux)), (x1, y1), (x1 - head * (ux - uy), y1 - head * (uy + ux))], w, u)
+
+
+def _g_phone(s, u):
+    _stroke(s, _rrect_pts(6.5, 1.5, 11, 18, 2.8), 1.4, u, closed=True)
+
+
+def _g_mouse(s, u):
+    _stroke(s, _rrect_pts(6.5, 2.5, 11, 19, 5.5), 1.4, u, closed=True)
+    _stroke(s, [(6.8, 10), (17.2, 10)], 1.2, u)
+    _stroke(s, [(12, 2.8), (12, 10)], 1.2, u)
+
+
+def _m_tap(s, u):
+    pygame.draw.circle(s, _WHITE, (12 * u, 10.5 * u), 2.2 * u)
+    _stroke(s, _arc_pts(12, 10.5, 4.4, 0, 2 * math.pi, 32), 1.1, u)
+
+
+def _m_scroll(s, u, x=12.0, head=2.0):
+    _arrow(s, [(x, 10.5), (x, 5.5)], u, head=head)
+    _arrow(s, [(x, 10.5), (x, 15.5)], u, head=head)
+
+
+def _fingers(s, u, pts):
+    """Two fingers on the touchpad: two dots side by side where the motion starts."""
+    for x, y in pts:
+        pygame.draw.circle(s, _WHITE, (x * u, y * u), 1.35 * u)
+
+
+def _m_two_scroll(s, u):
+    _fingers(s, u, ((10.2, 10.5), (13.8, 10.5)))
+    _arrow(s, [(12, 7.8), (12, 4.6)], u, w=1.4, head=1.6)
+    _arrow(s, [(12, 13.2), (12, 16.4)], u, w=1.4, head=1.6)
+
+
+def _m_home(s, u):
+    _arrow(s, [(12, 23), (12, 10)], u)
+
+
+def _m_hold(s, u):
+    _arrow(s, [(12, 23), (12, 13)], u)
+    _stroke(s, _arc_pts(12, 7.8, 2.1, 0, 2 * math.pi, 24), 1.3, u)  # resting there
+
+
+def _m_two_up(s, u):
+    _fingers(s, u, ((10.2, 21.5), (13.8, 21.5)))
+    _arrow(s, [(12, 18.8), (12, 8)], u)
+
+
+def _m_two_hold(s, u):
+    _fingers(s, u, ((10.2, 21.5), (13.8, 21.5)))
+    _arrow(s, [(12, 18.8), (12, 11)], u)
+    _stroke(s, _arc_pts(12, 6.2, 2.1, 0, 2 * math.pi, 24), 1.3, u)  # resting there
+
+
+def _m_back(s, u):
+    _arrow(s, [(8.5, 10.5), (15.5, 10.5)], u)
+
+
+def _m_two_back(s, u):
+    _fingers(s, u, ((8.6, 8.9), (8.6, 12.1)))
+    _arrow(s, [(10.8, 10.5), (15.6, 10.5)], u, head=1.9)
+
+
+def _m_pinch(s, u):
+    _arrow(s, [(11, 11.5), (8.5, 14)], u, head=1.9)
+    _arrow(s, [(13, 9.5), (15.5, 7)], u, head=1.9)
+
+
+def _m_lbutton(s, u):
+    pygame.draw.polygon(s, _WHITE, [(x * u, y * u) for x, y in
+                                    ((11.2, 3.4), (9.5, 3.6), (8.0, 4.6), (7.3, 6.5), (7.3, 9.2), (11.2, 9.2))])
+
+
+def _m_rbutton(s, u):
+    pygame.draw.polygon(s, _WHITE, [((24 - x) * u, y * u) for x, y in
+                                    ((11.2, 3.4), (9.5, 3.6), (8.0, 4.6), (7.3, 6.5), (7.3, 9.2), (11.2, 9.2))])
+
+
+def _m_mbutton(s, u):
+    pygame.draw.rect(s, _WHITE, pygame.Rect(10.5 * u, 4.0 * u, 3.0 * u, 5.0 * u), border_radius=int(1.5 * u))
+
+
+def _m_wheel(s, u):
+    _m_mbutton(s, u)
+    _arrow(s, [(12, 15.5), (12, 12.5)], u, w=1.3, head=1.5)
+    _arrow(s, [(12, 15.5), (12, 18.8)], u, w=1.3, head=1.5)
+
+
+def _dev_mouse(s, u):
+    _stroke(s, _rrect_pts(7, 3, 10, 18, 5), 1.7, u, closed=True)
+    _stroke(s, [(12, 6.5), (12, 9.5)], 1.7, u)
+
+
+def _dev_touchpad(s, u):
+    _stroke(s, _rrect_pts(3, 5, 18, 14, 2.5), 1.7, u, closed=True)
+    for x in (9.5, 14.5):
+        pygame.draw.circle(s, _WHITE, (x * u, 12 * u), 1.7 * u)
+
+
+def _dev_touch(s, u):
+    _stroke(s, _rrect_pts(2.5, 4, 19, 12.5, 1.8), 1.7, u, closed=True)
+    _stroke(s, [(12, 16.5), (12, 19.5)], 1.7, u)
+    _stroke(s, [(8, 19.8), (16, 19.8)], 1.7, u)
+    pygame.draw.circle(s, _WHITE, (12 * u, 10.2 * u), 1.9 * u)
+    _stroke(s, _arc_pts(12, 10.2, 4, 0, 2 * math.pi, 32), 1.1, u)
+
+
+def _dev_keyboard(s, u):
+    _stroke(s, _rrect_pts(2, 6, 20, 12.5, 2), 1.7, u, closed=True)
+    for gy in (9.6, 12.6):
+        for gx in (6, 9.4, 12.8, 16.2, 19.6)[:4 if gy > 10 else 5]:
+            pygame.draw.circle(s, _WHITE, ((gx - (0 if gy < 10 else -1.7)) * u, gy * u), 0.95 * u)
+    _stroke(s, [(8, 15.6), (16, 15.6)], 1.5, u)
+
+
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
+    "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll, "m_two_scroll": _m_two_scroll,
+    "m_home": _m_home, "m_hold": _m_hold, "m_two_up": _m_two_up, "m_two_hold": _m_two_hold, "m_back": _m_back,
+    "m_two_back": _m_two_back, "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,
+    "m_mbutton": _m_mbutton, "m_wheel": _m_wheel, "dev_mouse": _dev_mouse, "dev_touchpad": _dev_touchpad,
+    "dev_touch": _dev_touch, "dev_keyboard": _dev_keyboard,
 }
 
 

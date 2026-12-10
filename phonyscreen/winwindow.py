@@ -218,6 +218,15 @@ def is_shown(hwnd: Optional[int]) -> bool:
     return True
 
 
+def is_on_screen(hwnd: Optional[int]) -> bool:
+    """Visible and not minimized, in front or not (a click on the tray icon gives the taskbar the foreground)."""
+    if _user32 is None or not hwnd:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(_user32.IsWindowVisible(hwnd)) and not _user32.IsIconic(hwnd)
+    return True
+
+
 def hide_window(hwnd: Optional[int]) -> None:
     if _user32 is not None and hwnd:
         with contextlib.suppress(Exception):

@@ -124,8 +124,8 @@ def test_effects_and_defaults():
     assert viewer.load_settings({"tray_effect": "windows"})["tray_effect"] == "off"
     row = next(r for r in viewer.setpanel.page_rows("Window", {}) if r.key == "tray_effect")
     assert [k for k, *_ in row.options] == ["off", "scale", "genie"] and all(e for *_, e in row.options)
-    row = next(r for r in viewer.setpanel.page_rows("Window", {"close_to_tray": False}) if r.key == "tray_effect")
-    assert not any(e for *_, e in row.options)  # greyed out while the close button quits
+    keys = [r.key for r in viewer.setpanel.page_rows("Window", {"close_to_tray": False})]
+    assert "tray_effect" not in keys and "tray_pause" in keys  # hidden while the close button quits (owner 2026-12-10)
     assert 0.2 <= mz.DURATION <= 0.3  # ~250 ms
 
 
