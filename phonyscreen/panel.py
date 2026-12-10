@@ -57,6 +57,7 @@ ACTIONS = (
     ("Copy, paste", ("g_phone", "m_copy"), "Ctrl + C, Ctrl + V", ()),
 )
 KEYS = (  # the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action)
+    ("Ctrl + Space", "Open an iPhone app"),
     ("F5, F6", "Screenshot, record"),
     ("F7", "Mini mode"),
     ("F8", "Spotlight search"),
