@@ -357,3 +357,57 @@ def test_update_shows_in_settings_about_not_over_the_phone():
     import phonyscreen.updatecard as uc
 
     assert not hasattr(uc, "draw")  # no notice over the phone any more
+
+
+# -- the previous version and the update's state are deleted once the new one proved itself (2026-12-10) --
+def _installed(tmp_path, phase, shown=False):
+    install = tmp_path / "PhonyScreen"
+    install.mkdir()
+    (install / "PhonyScreen.exe").write_text("new")
+    old = tmp_path / "PhonyScreen.previous"
+    old.mkdir()
+    (old / "PhonyScreen.exe").write_text("old")
+    updater.write_state(updater.state_file(install), phase=phase, version="0.2.3", previous="0.2.2",
+                        **({"shown": True} if shown else {}))
+    return install, old
+
+
+def test_good_update_deletes_the_previous_version_after_a_minute(tmp_path, monkeypatch):
+    later = []
+    monkeypatch.setattr(updater, "_later", lambda delay, fn: later.append((delay, fn)))
+    install, old = _installed(tmp_path, "done")
+    res = updater.take_result(install)
+    assert res["phase"] == "done" and old.exists()  # shown first, nothing deleted yet
+    assert [d for d, _ in later] == [updater.KEEP_PREVIOUS] and updater.KEEP_PREVIOUS == 60.0
+    later[0][1]()  # the minute passed
+    assert not old.exists() and not updater.state_file(install).exists()
+    assert (install / "PhonyScreen.exe").read_text() == "new"  # the running version is untouched
+    assert updater.take_result(install) is None
+
+
+def test_closed_before_the_minute_next_start_cleans_up(tmp_path, monkeypatch):
+    later = []
+    monkeypatch.setattr(updater, "_later", lambda delay, fn: later.append((delay, fn)))
+    install, old = _installed(tmp_path, "done", shown=True)
+    assert updater.take_result(install) is None  # nothing to show again
+    assert [d for d, _ in later] == [0.0]
+    later[0][1]()
+    assert not old.exists() and not updater.state_file(install).exists()
+
+
+def test_rollback_state_goes_once_shown(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "_later", lambda delay, fn: pytest.fail("nothing to delete after a rollback"))
+    install = tmp_path / "PhonyScreen"
+    install.mkdir()
+    updater.write_state(updater.state_file(install), phase="rolled_back", version="0.2.3", previous="0.2.2")
+    assert updater.take_result(install)["phase"] == "rolled_back"  # told once
+    assert updater.state_file(install).exists()
+    assert updater.take_result(install) is None
+    assert not updater.state_file(install).exists()  # next start: gone
+
+
+def test_cleanup_cut_short_is_tried_again(tmp_path, monkeypatch):
+    install, old = _installed(tmp_path, "done", shown=True)
+    monkeypatch.setattr(updater.shutil, "rmtree", lambda p, ignore_errors=False: None)  # files in use: nothing deleted
+    updater.cleanup_after_update(install)
+    assert old.exists() and updater.state_file(install).exists()  # the state stays: the next start tries again
