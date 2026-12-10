@@ -122,6 +122,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] Size presets, mini mode and Rotate change size smoothly (owner 2026-12-10): a 260 ms ease-out morph with a
   cross-fade, 45-58 fps on the owner's PC. Confirmed by the owner on v0.2.3 (2026-12-10): it resizes smoothly;
   more organic is in the polish pass.
+- [x] Fixes before v0.3 (owner 2026-12-10): the two speed sliders line up at Normal (normal is the middle of every
+  speed slider now); Settings › Shortcuts has a section each for mouse, touchpad, touchscreen and keyboard, with a
+  small picture per gesture and the keys as keycaps; the tray animation choice shows only while the close button
+  hides PhonyScreen in the tray; a click on the tray icon hides a window that was in front and brings one behind
+  others forward, with no tray animation while it is on screen (it played on every click: the click gives the
+  taskbar the foreground, so the window looked hidden); showing it again after "Pause while hidden" no longer ends
+  in a stream restart (the resume task was garbage-collected mid-way, "Task was destroyed but it is pending!", and
+  the watchdog restarted 6 s later; it counted in Settings › Connection).
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot

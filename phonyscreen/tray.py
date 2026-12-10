@@ -193,7 +193,7 @@ class Tray:
         cmd = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, self.hwnd, None)
         user32.PostMessageW(self.hwnd, WM_NULL, 0, 0)
         user32.DestroyMenu(menu)
-        name = {CMD_SHOW: "toggle", CMD_MINI: "mini", CMD_QUIT: "quit"}.get(cmd)
+        name = {CMD_SHOW: "hide" if shown else "show", CMD_MINI: "mini", CMD_QUIT: "quit"}.get(cmd)
         if name:
             self.on_event(name)
 
@@ -209,8 +209,8 @@ class Tray:
         def proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
             try:
                 if msg == WM_APP_TRAY:
-                    if lparam == WM_LBUTTONUP:
-                        self.on_event("toggle")
+                    if lparam == WM_LBUTTONUP:  # the taskbar has the foreground now: the viewer decides
+                        self.on_event("click")
                     elif lparam in (WM_RBUTTONUP, WM_CONTEXTMENU):
                         self._menu(user32)
                     return 0
