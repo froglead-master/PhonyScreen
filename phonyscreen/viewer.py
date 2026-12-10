@@ -68,7 +68,7 @@ HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
-BACKSPACE_GAP = 0.012  # between the reports of the Backspaces before a word is pasted again
+BACKSPACE_GAP = 0.012  # between the reports that select the start of a word before it is pasted again
 # While PhonyScreen's virtual keyboard is attached, iOS hides its own on-screen keyboard (it counts as a
 # hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
 # without PC typing, or when the window loses focus (tested on the phone 2026-12-09).
@@ -279,7 +279,7 @@ class TypedWord:
             self.text = ""
 
     def paste(self, text: str, now: float) -> tuple[int, str]:
-        """How to type ``text``: (Backspaces first, what to paste). Remembers the result."""
+        """How to type ``text``: (characters before the cursor to paste over, what to paste). Remembers the result."""
         self._fresh(now)
         before = self.text
         if before and text and len(before) + len(text) <= self.MAX and one_grapheme_each(before + text):
@@ -1098,8 +1098,13 @@ class LeanMirror(vs.VncStreamServer):
     async def _type_text(self, text: str, erase: int = 0) -> None:
         """Type text the virtual keyboard can't (it sends US key positions, so no ç, ş, ğ, ı, emoji,
         and AltGr symbols depend on the phone's layout): put it on the phone's clipboard and press
-        Cmd+V, after ``erase`` Backspaces (the start of the word, pasted again: see TypedWord). The
-        clipboard's real text comes back once typing pauses (RESTORE_AFTER)."""
+        Cmd+V, over the last ``erase`` characters (the start of the word, pasted again: see TypedWord). The
+        clipboard's real text comes back once typing pauses (RESTORE_AFTER).
+
+        Those characters are selected with Shift+Left and pasted over, not deleted with Backspace: where iOS
+        completes as you type (Spotlight's "i" -> "i[nstagram] — Open"), the first Backspace only removed the
+        completion, so "i" + "ş" came out "i iş" (owner, 2026-12-10; phone-tested both ways, docs/FINDINGS.md
+        #25). A forward Delete first didn't remove it either."""
         if self._clip_restore_task is not None and not self._clip_restore_task.done():
             self._clip_restore_task.cancel()  # still typing: restore after the last paste
         try:
@@ -1110,8 +1115,9 @@ class LeanMirror(vs.VncStreamServer):
             await self._ensure_keyboard()
             assert self._uhs is not None and self._kb_service_id is not None
             held = set(self.client.pressed_keys)  # e.g. Shift for Ç: Cmd+Shift+V would be another command
-            for _ in range(erase):  # explicit reports too: Shift+Backspace isn't promised to be Backspace
-                for keys in ({hs.KEY_BACKSPACE}, set()):
+            if erase:  # explicit reports: whatever the user holds, this is Shift+Left n times
+                shift = {hs.KEY_LEFT_SHIFT}
+                for keys in [shift] + [shift | {hs.KEY_LEFT}, shift] * erase + [set()]:
                     await self._uhs.send_keyboard(self._kb_service_id, keys)
                     await asyncio.sleep(BACKSPACE_GAP)
             for keys in ({hs.KEY_LEFT_GUI}, {hs.KEY_LEFT_GUI, hs.KEY_V}, {hs.KEY_LEFT_GUI}):
@@ -1119,7 +1125,7 @@ class LeanMirror(vs.VncStreamServer):
                 await asyncio.sleep(0.03)
             await self._uhs.send_keyboard(self._kb_service_id, held)
             logger.info("typed %d character(s) through the phone clipboard%s", len(text),
-                        f" (the word again, after {erase} Backspace(s))" if erase else "")
+                        f" (the word again, over the last {erase} character(s))" if erase else "")
         finally:
             self._clip_restore_task = asyncio.create_task(self._restore_phone_clipboard())
 
