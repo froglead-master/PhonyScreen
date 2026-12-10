@@ -5,9 +5,9 @@ so it used to vanish at once. Effects (setting "minimize_effect"):
 - "scale" (default, macOS "Scale"): the window shrinks smoothly into PhonyScreen's taskbar icon
   with a slight fade, ~250 ms; restoring plays it backwards.
 - "genie" (macOS "Genie"): the window narrows towards the icon and pours into it.
-- "windows": Windows' own animation, switched on by giving the window caption styles while
-  WM_NCCALCSIZE keeps the frame invisible.
-- "off": no animation.
+Until v0.2.1 there were also "windows" (Windows' own animation, via caption styles and a
+WM_NCCALCSIZE subclass) and "off"; the owner found Windows' too much like Scale and Off odd
+(2026-12-10). A saved one means Scale now.
 
 The custom effects play in a click-through layered window that can be anywhere on screen (across
 monitors, towards a taskbar on any side); the real window hides instantly underneath (alpha 0, then
@@ -30,7 +30,7 @@ from phonyscreen import taskbar
 
 logger = logging.getLogger(__name__)
 
-EFFECTS = ("scale", "genie", "windows", "off")
+EFFECTS = ("scale", "genie")
 DURATION = 0.25  # seconds (scale)
 GENIE_DURATION = 0.42  # the genie needs a little longer to read
 Rect = tuple[int, int, int, int]
@@ -237,14 +237,6 @@ def animations_enabled() -> bool:
     return True
 
 
-def set_layered(hwnd: int, on: bool) -> None:
-    if _W is None or not hwnd:
-        return
-    ex = _W.u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
-    if bool(ex & WS_EX_LAYERED) != on:
-        _W.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) if on else (ex & ~WS_EX_LAYERED))
-
-
 def set_window_alpha(hwnd: int, alpha: int) -> None:
     """Show (255) or hide (0) the real window without moving it (it stays layered)."""
     if _W is None or not hwnd:
@@ -332,67 +324,18 @@ def surface_rgba(surf: pygame.Surface) -> Any:
     return np.frombuffer(pygame.image.tobytes(surf, "RGBA"), np.uint8).reshape(h, w, 4)
 
 
-# -- the native animation ------------------------------------------------------------------------
-_subclass_proc = None
-
-
-def enable_windows_animation(hwnd: int) -> bool:
-    """Let Windows animate minimize / restore: caption styles on, frame kept invisible."""
-    global _subclass_proc
-    if _W is None or not hwnd:
-        return False
-    try:
-        c32 = ctypes.WinDLL("comctl32")
-        proto = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-                                   ctypes.c_size_t, ctypes.c_size_t)
-        c32.SetWindowSubclass.argtypes = [wintypes.HWND, proto, ctypes.c_size_t, ctypes.c_size_t]
-        c32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        c32.DefSubclassProc.restype = ctypes.c_ssize_t
-        if _subclass_proc is None:
-            @proto
-            def proc(h, msg, wp, lp, uid, ref):  # noqa: ANN001
-                if msg == 0x0083 and wp:  # WM_NCCALCSIZE: all client area, no frame
-                    return 0
-                return c32.DefSubclassProc(h, msg, wp, lp)
-
-            _subclass_proc = proc
-        c32.SetWindowSubclass(hwnd, _subclass_proc, 0x5053, 0)
-        st = _W.u.GetWindowLongPtrW(hwnd, GWL_STYLE)
-        _W.u.SetWindowLongPtrW(hwnd, GWL_STYLE, st | 0x00C00000 | 0x00080000 | 0x00020000)  # CAPTION SYSMENU MINIMIZEBOX
-        _W.u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)  # FRAMECHANGED
-        return True
-    except Exception as e:
-        logger.info("Windows' minimize animation unavailable: %s", e)
-        return False
-
-
-def disable_windows_animation(hwnd: int) -> None:
-    """Back to a plain frameless popup (the subclass stays: without a caption it changes nothing)."""
-    if _W is None or not hwnd:
-        return
-    st = _W.u.GetWindowLongPtrW(hwnd, GWL_STYLE)
-    _W.u.SetWindowLongPtrW(hwnd, GWL_STYLE, st & ~(0x00C00000 | 0x00080000 | 0x00020000))
-    _W.u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)
-
-
 # -- the effects -----------------------------------------------------------------------------------
 class Minimizer:
     def __init__(self, effect: str = "scale") -> None:
         self.effect = effect if effect in EFFECTS else "scale"
         self.icons = taskbar.TargetCache()
         self.pending: Optional[tuple[Rect, Optional[taskbar.Target]]] = None  # minimized by us: restore backwards
-        self.native = False
         self.last_fps: Optional[float] = None
         self._turned: tuple[Any, Any] = (None, None)  # the genie's source turned towards the taskbar
 
     def attach(self, hwnd: Optional[int]) -> None:
         """After the window exists (and after every set_mode): styles for the chosen effect."""
         if not hwnd or _W is None:
-            return
-        if self.effect == "windows":
-            set_layered(hwnd, False)  # Windows' animation doesn't show a layered window
-            if not self.native:
-                self.native = enable_windows_animation(hwnd)
             return
         set_window_alpha(hwnd, 0 if self.pending else 255)
 
@@ -401,9 +344,6 @@ class Minimizer:
         effect = effect if effect in EFFECTS else "scale"
         if effect == self.effect:
             return
-        if self.effect == "windows" and self.native and hwnd and _W is not None:
-            disable_windows_animation(hwnd)
-            self.native = False
         self.effect = effect
         self.attach(hwnd)
         if hwnd and _W is not None:
@@ -416,7 +356,7 @@ class Minimizer:
     def minimized(self, hwnd: Optional[int], window: Optional[Rect]) -> None:
         """The window was minimized some other way (Win+D, Win+M, the taskbar): hide it so its
         restore can still be animated."""
-        if self.pending is not None or self.effect not in ("scale", "genie") or not hwnd or window is None:
+        if self.pending is not None or not hwnd or window is None:
             return
         if not animations_enabled():
             return
@@ -425,14 +365,13 @@ class Minimizer:
 
     def prepare(self, window: Rect) -> None:
         """Look for the taskbar icon in the background (call when the window settles)."""
-        if self.effect in ("scale", "genie"):
-            self.icons.refresh(window)
+        self.icons.refresh(window)
 
     def minimize(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> None:
         if _W is None or not hwnd:
             pygame.display.iconify()
             return
-        if self.effect in ("off", "windows") or window is None or not animations_enabled():
+        if window is None or not animations_enabled():
             _W.u.ShowWindow(hwnd, SW_MINIMIZE)
             return
         target = self.icons.get(window)

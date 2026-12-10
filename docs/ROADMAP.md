@@ -103,6 +103,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   highest privileges, only for an install under Program Files; off by default). 2026-12-09, PRs
   [#46](https://github.com/froglead-master/PhonyScreen/pull/46), [#47](https://github.com/froglead-master/PhonyScreen/pull/47).
   Start at login is not yet tried on a real install.
+- [x] Minimize animation (owner 2026-12-10): only Scale and Genie (Windows' own looked like Scale, Off looked
+  odd), and it flies into the taskbar button again: it had been finding PhonyScreen's own tray icon next to the
+  clock (same picture).
 - [x] Phone sizes in one row, smallest to largest (owner 2026-12-10: the Sharp row overlapped Small / Medium /
   Large and was out of order): Small / Medium / Large take a sharp size (½ ⅓ ¼ of the phone's pixels) when one
   is close, then Actual size.
