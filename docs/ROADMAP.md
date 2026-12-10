@@ -164,7 +164,11 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   (no new library). Phone-tested 2026-12-10 with test screenshots only (list, thumbnails of every type, drag into
   Explorer, Save to Pictures; docs/FEATURES.md). Still to try: a drag from the installed (admin) window into
   Explorer, and the owner's own look.
-- [ ] QR code detection in the picture, with "Open link" / "Copy".
+- [ ] QR code detection in the picture, with "Open link" / "Copy". Owner's pick (2026-12-10): an automatic chip
+  (Settings › General › QR codes, on by default). Built (branch `v0.3-qr`): the newest frame's brightness plane at
+  half size, zxing-cpp (Apache-2.0, 1.2 MB) on a worker twice a second while the picture changes (~5 ms with no
+  code, ~40 ms with one); a chip under the code with its site (or the text / Wi-Fi name), Open link (http / https
+  only, in the PC's browser), Copy, ×. Phone test to come.
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
