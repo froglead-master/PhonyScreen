@@ -224,6 +224,33 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   Ideas: exclude unused packages, a slim FFmpeg build with only what we use, numpy only where it is needed (or
   without it), better zip compression, `-OO` bytecode. UPX is out: packed exes get flagged by antivirus, and the
   app isn't code-signed. Every cut gets the smoke test and a phone test (video, sound, recording, screenshot).
+- [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
+  key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
+  never clipboard or typed text. To do, biggest first:
+  - **Run less as admin.** Today the whole app is elevated, so a flaw in anything it parses (HEVC video,
+    pictures and HTML from the phone, dropped files read with Pillow) would run with admin rights. Only the
+    tunnel needs admin: split it into a small elevated helper and run the window as the normal user. Also ends
+    the drag-and-drop UIPI workaround.
+  - **Install into Program Files.** An admin app unzipped into Downloads can be swapped, or a DLL planted next
+    to it, by anything running as the user, and the update's staging folder sits beside it. An installer
+    (per-machine, admin-only folder) or a check that refuses to elevate from a user-writable folder. Ties in with
+    the open "older copies" item in v0.3.
+  - **Narrower firewall rule.** It now allows every inbound connection to the exe on all networks
+    (`profile=any`). Limit it to the tunnel's own addresses (the phone's fd00::/8 range) and protocol.
+  - **The local tunnel is open to every program.** tunneld answers anyone on 127.0.0.1:49151 and any local
+    process can reach the phone's developer services through the tunnel (screen, touches). Use the in-process
+    tunnel in the helper, or at least not leave tunneld running when PhonyScreen closes; document what remains.
+  - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
+    restrict it to the user (and admins).
+  - **Clipboard privacy**: skip copies that password managers mark as private
+    (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0), so passwords copied
+    on Windows don't land on the phone's clipboard; mark our own writes of phone copies the same way when asked.
+  - **Updates**: downgrades are already refused (the signed version must match and be newer). Missing: a
+    written plan for a lost or leaked signing key (how users get a new key without trusting the old one).
+  - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
+    commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
+    Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).
+  - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
 
 ## 7. Agent mode: AI agents drive the phone, supervised 💤
 
