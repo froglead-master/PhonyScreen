@@ -273,3 +273,6 @@ simple documented protocol.
 - 2026-12-10: v0.2.2 released: the iPhone's camera ready in 1-2 s while connected (PR #62), phone sizes in one
   row (#58), minimize into the taskbar button with Scale or Genie (#59), the iPhone's own model name (#60), and
   clearer speed sliders with a Shortcuts page (#61).
+- 2026-12-10: v0.2.3 released: Windows' own minimize animation and Scale / Genie into the tray icon (PR #65), the
+  pill dark in both themes and shorter settings texts (#66), smooth size changes (#67), the Turkish "i" + "ş" typing
+  fix (#68, #69), and the previous version deleted after an update (#70).
