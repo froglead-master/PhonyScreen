@@ -1,12 +1,12 @@
 """iPhone notifications and calls on Windows (v0.4): what shows, where, and what a click does.
 
 ``NotificationCenter`` lives on the window thread. It takes the Bluetooth link's events (``ancs.AncsLink``),
-applies Settings > Notifications, and routes each notification by the look picked in About > Developer
-(owner 2026-12-10: all three to try, then pick one):
-
-- "windows": Windows' own notifications (``toasts.py``), calls too (Answer / Decline, then Hang Up);
-- "cards": PhonyScreen's own dark cards in the screen's corner (``cardwin.py``, drawn here);
-- "mixed": calls as cards, everything else as Windows' notifications.
+applies Settings > Notifications, and shows each one as PhonyScreen's own dark card in the screen's corner
+(``cardwin.py``, drawn here). Owner 2026-12-10, after trying all three looks: cards ("more unique"); the
+Windows-notification and mixed looks are gone. A card goes away after a few seconds, so each notification also
+goes into Windows' notification list as a silent copy (``toasts.py``: no banner, no sound; owner 2026-12-10).
+The copy leaves the list when the iPhone clears the notification or its card is clicked; closing the card
+leaves it there.
 
 Calls: an incoming call (ANCS category 1) shows the caller with Answer / Decline; once answered, iOS sends an
 ongoing call (category 12) whose negative action hangs up. The call itself stays on the iPhone (or its
@@ -30,9 +30,9 @@ from phonyscreen import ancs, style
 
 logger = logging.getLogger(__name__)
 
-STYLES = (("windows", "Windows"), ("cards", "Cards"), ("mixed", "Mixed"))
 NOTE_SECONDS = 7.0  # a card stays this long (longer while the pointer is on the cards)
 MAX_NOTE_CARDS = 3
+MAX_LISTED = 200  # copies in Windows' list we remember (to take them out when the phone clears them)
 MISSED_MEMORY = 600.0  # a missed call with the same caller and time within this is the same one
 CALL_KEY = "call"
 # app names Apple's own apps report by bundle id; others come from the phone (Get App Attributes)
@@ -92,7 +92,6 @@ class Item:
     started: float = 0.0  # a call: when it began (for the timer)
     expires: Optional[float] = None
     silent: bool = False
-    route: str = "card"  # card / toast
     test: bool = False
 
 
@@ -110,6 +109,7 @@ class NotificationCenter:
         self.ask_app_name = ask_app_name
         self._toaster_factory = toaster_factory
         self._toaster: Any = None
+        self._listed: dict[str, None] = {}  # keys with a copy in Windows' list, oldest first
         self.play_sound = play_sound or _system_sound
         self.items: dict[str, Item] = {}
         self.status = "starting"
@@ -119,25 +119,31 @@ class NotificationCenter:
         self._tests = 0
         self.counts: dict[str, int] = {}
 
-    # -- settings --------------------------------------------------------------------------------
-    @property
-    def style(self) -> str:
-        s = self.settings.get("notify_style", "cards")
-        return s if s in dict(STYLES) else "cards"
-
+    # -- the copy in Windows' notification list ---------------------------------------------------
     def toaster(self) -> Any:
         if self._toaster is None and self._toaster_factory is not None:
             self._toaster = self._toaster_factory()
         return self._toaster
 
-    def _route(self, kind: str) -> str:
-        style_ = self.style
-        want = "toast" if style_ == "windows" or (style_ == "mixed" and kind == "note") else "card"
-        if want == "toast":
-            t = self.toaster()
-            if t is None or not getattr(t, "ok", False):
-                return "card"  # Windows refused: PhonyScreen's cards instead
-        return want
+    def _list(self, it: Item) -> None:
+        if not self.settings.get("notify_list", True):
+            return
+        t = self.toaster()
+        if t is None or not getattr(t, "ok", False):
+            return
+        from phonyscreen import toasts
+
+        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text, it.app)):
+            self._listed.pop(it.key, None)
+            self._listed[it.key] = None
+            while len(self._listed) > MAX_LISTED:
+                self._listed.pop(next(iter(self._listed)))
+
+    def _unlist(self, key: str) -> None:
+        if key in self._listed:
+            del self._listed[key]
+            if self._toaster is not None:
+                self._toaster.remove(key)
 
     # -- from the Bluetooth link -----------------------------------------------------------------
     def on_link(self, kind: str, value: Any, *, front: bool = False, quiet: bool = False) -> None:
@@ -150,10 +156,11 @@ class NotificationCenter:
                 if entry.get("name") != name:
                     entry["name"] = name
                     self.save_apps(self.apps)
-        elif kind == "removed":
+        elif kind == "removed":  # cleared on the phone: the card and the copy in Windows' list go
             for key, it in list(self.items.items()):
                 if it.uid == value:
                     self._drop(key)
+            self._unlist(str(value))
         elif kind == "note":
             self._note(value, front, quiet)
 
@@ -170,9 +177,12 @@ class NotificationCenter:
             return
         if n.event == ancs.MODIFIED:  # a change to one on screen: new text, no new card
             it = self.items.get(str(n.uid))
-            if it is not None and it.route == "card":
+            if it is not None:
                 it.title, it.text = self._title_text(n)
                 self.changed = True
+            if str(n.uid) in self._listed:
+                title, text = self._title_text(n)
+                self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps)))
             return
         if not self.settings.get("notify", True) or n.preexisting:
             return
@@ -187,13 +197,13 @@ class NotificationCenter:
             if key in self._missed:
                 return
             self._missed[key] = now
-        route = self._route("note")
-        if route == "card" and quiet:
-            return  # Windows' Do Not Disturb (toasts: Windows decides)
         title, text = self._title_text(n)
         it = Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
-                  app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent, route=route,
+                  app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent,
                   expires=time.monotonic() + NOTE_SECONDS)
+        self._list(it)
+        if quiet:
+            return  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
         self._show(it)
 
     def _title_text(self, n: ancs.Note) -> tuple[str, str]:
@@ -212,63 +222,38 @@ class NotificationCenter:
             return
         if n.category == ancs.INCOMING_CALL:
             it = Item(key=CALL_KEY, kind="ringing", title=n.title or "Unknown caller", uid=n.uid,
-                      category=n.category, route=self._route("call"), started=time.time())
+                      category=n.category, started=time.time())
         else:  # an ongoing call: keep the start time if it was answered here
             old = self.items.get(CALL_KEY)
             it = Item(key=CALL_KEY, kind="call", title=n.title or (old.title if old else "Call"), uid=n.uid,
-                      category=n.category, route=self._route("call"),
+                      category=n.category,
                       started=old.started if old is not None and old.kind == "call" else time.time())
         self._show(it)
 
     # -- showing --------------------------------------------------------------------------------
     def _show(self, it: Item) -> None:
-        old = self.items.pop(it.key, None)
-        if old is not None and old.route == "toast" and it.route != "toast":
-            self._remove_toast(old.key)
+        self.items.pop(it.key, None)
         self.items[it.key] = it
-        if it.route == "toast":
-            self._toast(it)
-        else:
-            if it.kind == "note" and not it.silent and self.settings.get("notify_sound", False):
-                with contextlib.suppress(Exception):
-                    self.play_sound()
-            notes = [k for k, v in self.items.items() if v.route == "card" and v.kind == "note"]
-            for k in notes[:-MAX_NOTE_CARDS]:
-                self.items.pop(k, None)
+        if it.kind == "note" and not it.silent and self.settings.get("notify_sound", False):
+            with contextlib.suppress(Exception):
+                self.play_sound()
+        notes = [k for k, v in self.items.items() if v.kind == "note"]
+        for k in notes[:-MAX_NOTE_CARDS]:
+            self.items.pop(k, None)
         self.changed = True
-
-    def _toast(self, it: Item) -> None:
-        from phonyscreen import toasts
-
-        t = self.toaster()
-        sound = bool(self.settings.get("notify_sound", False)) and not it.silent
-        if it.kind == "note":
-            xml = toasts.note_xml(it.key, it.title, it.text, it.app, sound)
-        else:
-            xml = toasts.call_xml(it.key, it.title, it.kind == "ringing", sound)
-        if t is None or not t.show(it.key, xml):
-            it.route = "card"
-
-    def _remove_toast(self, key: str) -> None:
-        t = self._toaster
-        if t is not None:
-            t.remove(key)
 
     def _drop(self, key: str) -> None:
-        it = self.items.pop(key, None)
-        if it is None:
-            return
-        if it.route == "toast":
-            self._remove_toast(key)
-        self.changed = True
+        if self.items.pop(key, None) is not None:
+            self.changed = True
 
-    # -- clicks (cards, toasts) ----------------------------------------------------------------------
+    # -- clicks on the cards ----------------------------------------------------------------------
     def press(self, key: str, action: str) -> None:
         it = self.items.get(key)
-        if action == "open":
+        if action == "open":  # a card, or its copy in Windows' list (which Windows takes out itself)
             self.open_window()
             if it is not None and it.kind == "note":
                 self._drop(key)
+            self._unlist(key)
             return
         if it is None:
             return
@@ -281,7 +266,7 @@ class NotificationCenter:
             logger.info("notifications: %s pressed", action)
             if it.test:
                 if action == "answer":
-                    self._show(Item(key=key, kind="call", title=it.title, route=it.route, started=time.time(), test=True))
+                    self._show(Item(key=key, kind="call", title=it.title, started=time.time(), test=True))
                 else:
                     self._drop(key)
                 return
@@ -301,14 +286,11 @@ class NotificationCenter:
         now = time.monotonic() if now is None else now
         for key, it in list(self.items.items()):
             if it.kind == "note" and it.expires is not None and now > it.expires:
-                if self.hover is not None and it.route == "card":
+                if self.hover is not None:
                     it.expires = now + 2.0
                     continue
-                if it.route == "toast":
-                    self.items.pop(key, None)  # Windows keeps it in its list; we forget it
-                else:
-                    self._drop(key)
-        if any(it.kind == "call" and it.route == "card" for it in self.items.values()):
+                self._drop(key)
+        if any(it.kind == "call" for it in self.items.values()):
             sec = int(time.time())
             if sec != getattr(self, "_last_sec", None):
                 self._last_sec = sec
@@ -317,20 +299,21 @@ class NotificationCenter:
         return changed
 
     def cards(self) -> list[Item]:
-        return [it for it in self.items.values() if it.route == "card"]
+        return list(self.items.values())
 
-    # -- About > Developer: try the looks without a phone -------------------------------------------
+    # -- About > Developer: try the cards without a phone -------------------------------------------
     def test_note(self) -> None:
         self._tests += 1
         it = Item(key=f"test-{self._tests}", kind="note", title="Gamze Uc",
                   text="Running ten minutes late, see you at the entrance.", app="Messages",
-                  category=ancs.SOCIAL, route=self._route("note"), expires=time.monotonic() + NOTE_SECONDS, test=True)
+                  category=ancs.SOCIAL, expires=time.monotonic() + NOTE_SECONDS, test=True)
         if not self.settings.get("notify_text", True):
             it.text = ""
+        self._list(it)
         self._show(it)
 
     def test_call(self) -> None:
-        self._show(Item(key=CALL_KEY, kind="ringing", title="Gamze Uc", route=self._route("call"),
+        self._show(Item(key=CALL_KEY, kind="ringing", title="Gamze Uc",
                         started=time.time(), test=True))
 
     def clear(self) -> None:
@@ -374,8 +357,8 @@ def _duration(seconds: float) -> str:
 
 def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
                  now_wall: Optional[float] = None) -> tuple[Optional[pygame.Surface], list]:
-    """The cards stacked bottom up (the newest note nearest the corner, calls on top): the picture and its
-    hit rectangles ((x, y, w, h), "action:key")."""
+    """The cards stacked top down for the top-right corner (calls first, then the newest note): the picture
+    and its hit rectangles ((x, y, w, h), "action:key")."""
     if not items:
         return None, []
     now_wall = time.time() if now_wall is None else now_wall
@@ -389,7 +372,7 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
     surfaces: list[tuple[pygame.Surface, list]] = []
     calls = [it for it in items if it.kind in ("ringing", "call")]
     notes = [it for it in items if it.kind == "note"]
-    for it in calls + notes:
+    for it in calls + notes[::-1]:
         hits: list = []
         if it.kind == "note":
             fs, small = p(14), p(12)
@@ -483,6 +466,7 @@ def premultiplied_bgra(surf: pygame.Surface) -> bytes:
 
 
 def card_position(size: tuple[int, int], work: tuple[int, int, int, int], ui: float) -> tuple[int, int]:
-    """Bottom right of the work area (above the taskbar), like Windows' own notifications."""
+    """Top right of the work area, like macOS (owner 2026-12-10): Windows' own pop-ups come up bottom right,
+    where the cards would overlap them."""
     m = round(16 * ui)
-    return work[2] - size[0] - m, work[3] - size[1] - m
+    return work[2] - size[0] - m, work[1] + m

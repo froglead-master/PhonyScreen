@@ -1881,8 +1881,7 @@ DEFAULT_SETTINGS = {
     "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
     "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
-    # About > Developer (owner 2026-12-10: all three to try, then pick): windows / cards / mixed
-    "notify_style": "cards",
+    "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2974,7 +2973,7 @@ def main(
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
 
-    def make_toaster() -> Any:
+    def make_toaster() -> Any:  # the silent copies in Windows' list (toasts.py)
         from phonyscreen import toasts
 
         return toasts.Toaster(lambda key, action: notify_post("toast", (key, action)))
@@ -3002,7 +3001,7 @@ def main(
         return bool(not window_hidden and focus["on"] and winwindow.is_on_screen(hwnd))
 
     def update_cards() -> None:
-        """PhonyScreen's own cards in the screen's corner (styles "cards" and "mixed")."""
+        """PhonyScreen's own cards in the screen's corner."""
         items = center.cards()
         win = box.get("cards_win")
         if not items:
@@ -3036,7 +3035,7 @@ def main(
                     k, v = value
                     center.on_link(k, v, front=window_front(),
                                    quiet=k == "note" and not notifymod.windows_accepts_notifications())
-                elif kind == "toast":
+                elif kind == "toast":  # a click on a copy in Windows' list
                     center.press(*value)
                 elif kind == "cards":
                     ev_kind, target = value
@@ -3631,11 +3630,6 @@ def main(
                     settings["tray_effect"] = act[2]
                     minimizer.set_effect(act[2])
                     update_config(settings=settings)
-                elif act[0] == "set" and act[1] == "notify_style":
-                    center.clear()  # what's up now was routed for the old look
-                    settings["notify_style"] = act[2]
-                    update_config(settings=settings)
-                    update_cards()
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
                     if act[1] in ("shortcut_inputs", "photos_format", "notify_front"):  # a click, not a drag: saved now
