@@ -334,6 +334,14 @@ def _icon_play(s, u):  # a video's corner mark
     pygame.draw.polygon(s, _WHITE, [(8 * u, 6 * u), (8 * u, 18 * u), (18 * u, 12 * u)])
 
 
+def _icon_qr(s, u):  # three finder squares and a few modules
+    for x, y in ((3, 3), (14, 3), (3, 14)):
+        _stroke(s, _rrect_pts(x, y, 7, 7, 1.2), 1.6, u, closed=True)
+        pygame.draw.rect(s, _WHITE, pygame.Rect(round((x + 2.4) * u), round((y + 2.4) * u), round(2.2 * u), round(2.2 * u)))
+    for x, y in ((14, 14), (18, 14), (16, 17), (14, 19.5), (19, 19.5)):
+        pygame.draw.rect(s, _WHITE, pygame.Rect(round(x * u), round(y * u), round(2.4 * u), round(2.4 * u)))
+
+
 def _icon_folder(s, u):
     _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
 
@@ -569,7 +577,7 @@ _ICONS = {
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
-    "photos": _icon_photos, "play": _icon_play,
+    "photos": _icon_photos, "play": _icon_play, "qr": _icon_qr,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,
     "m_home": _m_home, "m_hold": _m_hold, "m_back": _m_back,
     "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,

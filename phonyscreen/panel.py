@@ -184,6 +184,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                               " Actual size needs a monitor that reports its size."))),
             Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
+            Row("toggle", "qr_codes", "QR codes", "Open a link shown on the iPhone."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
             Row("header", label="iPhone photos"),
             Row("seg", "photos_format", "Copy photos as",

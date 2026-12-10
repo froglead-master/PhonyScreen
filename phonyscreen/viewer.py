@@ -53,7 +53,7 @@ from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import inputdevices
 from phonyscreen import panel as setpanel
-from phonyscreen import dragout, photopanel, photos
+from phonyscreen import dragout, photopanel, photos, qrscan
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -1875,6 +1875,7 @@ DEFAULT_SETTINGS = {
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
     "photos_format": "jpg",  # Photos panel: HEIC photos copied out as JPG (owner 2026-12-10), or "original"
+    "qr_codes": True,  # a chip over a QR code in the picture: Open link / Copy (owner 2026-12-10)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2742,6 +2743,10 @@ def main(
     photo_saver: Optional[photos.Saver] = None
     photo_drags: list[dragout.Drag] = []
     photo_cache: dict[str, Any] = {}
+    qr = qrscan.QrScanner()
+    qr_hits: dict[str, pygame.Rect] = {}  # the chip's parts in window pixels, as last drawn
+    qr_dismissed: Optional[str] = None  # the code whose chip was closed: not shown again until it goes away
+    qr_seen_version = -1
 
     def photo_versions() -> tuple:
         return (photo_lib.version if photo_lib else 0, photo_thumbs.version if photo_thumbs else 0,
@@ -3254,6 +3259,76 @@ def main(
                 inputs_cache.append(inputdevices.detect())
             return inputs_cache[0]
 
+        def qr_press(pos: tuple[int, int]) -> bool:
+            """A click on the QR chip: open the link, copy the text, or close the chip. True if it was the chip's."""
+            nonlocal qr_dismissed, toast, last_clip_seqno
+            found = qr.found
+            if found is None or not qr_hits:
+                return False
+            hit = next((k for k, r in qr_hits.items() if r.collidepoint(pos)), None)
+            if hit is None:
+                return False
+            if hit == "open" and found.link:
+                import webbrowser
+
+                logger.info("QR code: opening its link in the browser")
+                webbrowser.open(found.link)
+            elif hit == "copy":
+                from phonyscreen import winclip
+
+                if winclip.set_text(found.text, hwnd):
+                    last_clip_seqno = winclip.sequence_number()  # from the phone: don't send it back
+                    toast = ("Copied", now + 1.5)
+            elif hit == "close":
+                qr_dismissed = found.text
+            return True
+
+        def draw_qr_chip() -> None:
+            """Under the code (over it near the bottom): its site or text, Open (links only), Copy, ×."""
+            qr_hits.clear()
+            found = qr.found
+            if found is None or found.text == qr_dismissed or not got_picture or keypad_on or idle:
+                return
+            box_ = qrscan.to_window(found.corners, found.size, rot_shown, lay.screen)
+            fs = max(12, round(13 * ui))
+            pad, h = px_ui(10), px_ui(34)
+            label = style.text(found.label, fs, style.ON_DARK, "semibold")
+            parts: list[tuple[str, pygame.Surface]] = []
+            if found.link:
+                parts.append(("open", style.text("Open link", fs, style.ON_ACCENT, "semibold")))
+            parts.append(("copy", style.text("Copy", fs, style.ON_DARK, "semibold")))
+            parts.append(("close", style.icon("close", px_ui(14), style.ON_DARK)))
+            bw = [img.get_width() + 2 * pad for _, img in parts]
+            w = pad + px_ui(22) + label.get_width() + pad + sum(bw) + px_ui(4) * len(parts)
+            w = min(w, lay.screen.w - px_ui(16))
+            x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
+            y = box_.bottom + px_ui(10)
+            if y + h > lay.screen.bottom - px_ui(40):
+                y = max(lay.screen.y + px_ui(8), box_.top - h - px_ui(10))
+            room = w - (pad + px_ui(22)) - pad - sum(bw) - px_ui(4) * len(parts)
+            if room < px_ui(48):  # a small window: the buttons only (the site shows again when there's room)
+                w = sum(bw) + px_ui(4) * (len(parts) + 1)
+                x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
+            chip = pygame.Rect(x, y, w, h)
+            screen.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 238)), chip.topleft)
+            if room >= px_ui(48):
+                style.blit_center(screen, style.icon("qr", px_ui(16), style.ON_DARK), (x + pad + px_ui(8), chip.centery))
+                if label.get_width() > room:
+                    label = label.subsurface(pygame.Rect(0, 0, room, label.get_height()))
+                screen.blit(label, (x + pad + px_ui(22), chip.centery - label.get_height() // 2))
+            bx = chip.right - px_ui(4) - sum(bw) - px_ui(4) * (len(parts) - 1)
+            mouse = pygame.mouse.get_pos()
+            for (key, img), wpart in zip(parts, bw):
+                r = pygame.Rect(bx, chip.y + px_ui(4), wpart if key != "close" else h - px_ui(8), h - px_ui(8))
+                hover = r.collidepoint(mouse)
+                if key == "open":
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                elif hover:
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 40)), r.topleft)
+                style.blit_center(screen, img, r.center)
+                qr_hits[key] = r
+                bx += r.w + px_ui(4)
+
         def open_photos() -> None:
             """The Photos panel opened: list the camera roll (again after a while: new photos)."""
             nonlocal photo_lib, photo_thumbs
@@ -3651,6 +3726,8 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and qr_press(ev.pos):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
@@ -3711,6 +3788,9 @@ def main(
                     lab.rec("decide", what="app_switcher", src="pointer")
                     mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.MOUSEMOTION:
+                if qr_hits:  # the chip's buttons light up under the pointer
+                    near = pygame.Rect(qr_hits[next(iter(qr_hits))]).unionall(list(qr_hits.values())).inflate(40, 40)
+                    redraw = redraw or near.collidepoint(ev.pos)
                 if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None):
                     before = ppanel.hover
                     photo_actions(ppanel.motion(ev.pos, bool(ev.buttons[0]), ui))
@@ -4021,6 +4101,13 @@ def main(
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.photos_on = photos_on
+        qr.tick(time.monotonic())
+        if idle or keypad_on or not settings["qr_codes"] or mirror is None:
+            qr.clear()
+        if qr.found is None or qr.found.text != qr_dismissed:
+            qr_dismissed = None if qr.found is None else qr_dismissed
+        if qr.version != qr_seen_version:
+            qr_seen_version, redraw = qr.version, True
         bar.recording = mirror is not None and mirror.recorder is not None
         bar.mini = mini
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
@@ -4053,6 +4140,10 @@ def main(
             last_slot = slot
         if slot is not None and slot[6] != last_seq:
             last_seq = slot[6]
+            if settings["qr_codes"] and not idle and not keypad_on and mirror is not None:
+                g = getattr(mirror, "frame_geometry", None)
+                if g:
+                    qr.offer(getattr(mirror, "last_av_frame", None), (g[2], g[3]), last_seq, now)
             if not frame_is_dark(slot[0]):
                 bright = slot
             if frame_is_black(slot[0]):
@@ -4125,6 +4216,7 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
+        draw_qr_chip()
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)
