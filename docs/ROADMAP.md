@@ -152,10 +152,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   window follow it; the phone's frame and what is drawn over the phone's picture stay dark. Confirmed by
   the owner on the real window (2026-12-09); the first choice was renamed from "Like Windows" to "Auto".
 
-## 4. v0.3: phone content on Windows 🔨
+## 4. v0.3: phone content on Windows ✅
 
-- [ ] Browse the phone's photos and videos and drag them to Windows (AFC / DCIM; an OLE drag
-  source on Windows). In progress (branch `v0.3-photos`). Owner's picks (2026-12-10): a Photos panel beside the
+Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
+
+
+- [x] Browse the phone's photos and videos and drag them to Windows (AFC / DCIM; an OLE drag
+  source on Windows), [PR #76](https://github.com/froglead-master/PhonyScreen/pull/76). Owner's picks (2026-12-10): a Photos panel beside the
   phone, like Settings (mockup "A": https://claude.ai/artifact/DEkU9BuvrVFq6MESz8qyVF); HEIC photos are copied as
   JPG, with a setting to keep the originals. Built: a Photos button on the pill, the camera roll by month (All /
   Videos / Screenshots), Live Photos and edits shown once, thumbnails decoded on the PC (memory only), click /
@@ -164,13 +167,14 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   (no new library). Phone-tested 2026-12-10 with test screenshots only (list, thumbnails of every type, drag into
   Explorer, Save to Pictures; docs/FEATURES.md). Still to try: a drag from the installed (admin) window into
   Explorer, and the owner's own look.
-- [ ] QR code detection in the picture, with "Open link" / "Copy". Owner's pick (2026-12-10): an automatic chip
-  (Settings › General › QR codes, on by default). Built (branch `v0.3-qr`): the newest frame's brightness plane at
+- [x] QR code detection in the picture, with "Open link" / "Copy", [PR #77](https://github.com/froglead-master/PhonyScreen/pull/77).
+  Owner's pick (2026-12-10): an automatic chip (Settings › General › QR codes, on by default). The newest frame's brightness plane at
   half size, zxing-cpp (Apache-2.0, 1.2 MB) on a worker twice a second while the picture changes (~5 ms with no
   code, ~40 ms with one); a chip under the code with its site (or the text / Wi-Fi name), Open link (http / https
   only, in the PC's browser), Copy, ×. Phone-tested 2026-12-10: a test QR picture pasted into Files was found in
   its thumbnail (7 ms), Copy put the link on Windows' clipboard, × closed the chip; the test picture was deleted.
-- [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch). Owner's pick (2026-12-10):
+- [x] Search and launch phone apps from Windows (installed app list + icons, DVT launch),
+  [PR #79](https://github.com/froglead-master/PhonyScreen/pull/79). Owner's pick (2026-12-10):
   a search box over the phone. Built: Ctrl+Space (the owner's OK) or "⋯" > Open an app; the list from CoreDevice's
   app service (151 apps in 0.1-0.2 s on the owner's phone), icons from SpringBoard (memory only), matching that
   ignores case, accents and the Turkish dotted / dotless i, the last 5 opened first; Enter or a click opens the app
@@ -184,13 +188,17 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   version has run fine for a minute, `PhonyScreen.previous` (~300 MB, kept for good before) and the update's state
   file are deleted; if PhonyScreen closes sooner, its next start does it. The new version does it, so it works for the update to the
   release that has it, and removes a `.previous` left by earlier updates.
-- [ ] Still open from the same request: a new download unzipped somewhere else leaves the older copy, its shortcuts
-  and folder behind. Owner's pick (2026-12-10): ask, then remove. Built (branch `v0.3-oldcopies`): each start of the
+- [x] Still open from the same request: a new download unzipped somewhere else leaves the older copy, its shortcuts
+  and folder behind, [PR #78](https://github.com/froglead-master/PhonyScreen/pull/78). Owner's pick (2026-12-10): ask,
+  then remove. Each start of the
   packaged app points the Start-menu and desktop shortcuts at itself (the start-at-login task already was) and, if
   an earlier copy is still on disk (the folders it has run from, or where the old shortcuts pointed), shows "An
   older PhonyScreen is in <folder>. Remove it? Your settings stay." with Remove / Keep (Keep is remembered). Only a
   folder that looks like a PhonyScreen build is ever removed, never this copy. Settings and logs in
-  `%APPDATA%\PhonyScreen` stay.
+  `%APPDATA%\PhonyScreen` stay. Checked: the real CI build folder is recognised (238 MB); not run as a second copy
+  here (it would have re-pointed the owner's real desktop shortcut).
+- Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
+  link, and the older-copy card with a new download.
 
 ## 5. v0.4: research first, build if feasible 💤
 
@@ -374,6 +382,8 @@ simple documented protocol.
 - 2026-12-10: v0.2 done (owner: "start v0.3"). Still for the owner to try when convenient: start at login on a
   real install, "Pause while hidden" with the phone, real media keys; the F8-F12 picks aren't confirmed yet.
   v0.3 started with photo browsing.
+- 2026-12-10: v0.3.0 released: browse the iPhone's photos and drag them into Windows (PR #76), QR codes with Open link
+  / Copy (#77), an older copy offered for removal (#78), search and open the iPhone's apps with Ctrl+Space (#79).
 - 2026-12-10: the owner confirmed on v0.2.3: the previous version deleted after the update, smooth resizing,
   Windows' minimize animation, Scale and Genie into the tray icon. A polish pass added as milestone 6 (a more
   organic resize, nicer tray animations); agent mode is now milestone 7, the download page 8, the iOS
