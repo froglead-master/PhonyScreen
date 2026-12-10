@@ -181,6 +181,24 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
 - [ ] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
   bend and timing, a fade that follows the shrink, the icon reacting as the window arrives, the
   reverse on show feeling like the same motion.
+- [ ] **Higher fps transitions** (owner 2026-12-10): today the resize morph runs 45 fps with the settings panel
+  open and 58 without, Genie 50-59 (Windows on Arm, x64 Python emulated). Aim for the monitor's own refresh
+  rate (60, or 120 Hz and up where the screen has it) without dropped frames. Ideas to measure first: draw the
+  animation on the GPU (SDL's renderer or DirectComposition) instead of software surfaces, fewer and smaller
+  pixel copies per frame (half resolution while moving, the final frame sharp), Genie's mesh with numpy, frames
+  paced by the screen's vblank instead of a fixed 60.
+- [ ] **Optimizations** (owner 2026-12-10): profile and cut CPU, memory and start-up time, so the PC stays cool
+  and the battery lasts. Candidates: HEVC decoding and scaling cost per frame, idle work while the phone sleeps
+  or the window is hidden, polling loops that could wait for events, time from launch to the first picture. A
+  native Arm64 build for Windows on Arm (no x64 emulation) if the dependencies that didn't build before
+  (cryptography, lzfse) now do. Measure before and after on the owner's PC.
+- [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
+  unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
+  decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
+  app never runs that `--collect-all` may pull in (IPython's jedi and pygments, about 36 MB; pip, setuptools).
+  Ideas: exclude unused packages, a slim FFmpeg build with only what we use, numpy only where it is needed (or
+  without it), better zip compression, `-OO` bytecode. UPX is out: packed exes get flagged by antivirus, and the
+  app isn't code-signed. Every cut gets the smoke test and a phone test (video, sound, recording, screenshot).
 
 ## 7. Agent mode: AI agents drive the phone, supervised 💤
 
