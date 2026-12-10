@@ -130,6 +130,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   source on Windows).
 - [ ] QR code detection in the picture, with "Open link" / "Copy".
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
+- [ ] Previous versions are removed automatically (owner, 2026-12-10). Today an in-app update keeps the old
+  version as `PhonyScreen.previous` next to the install folder for good (it is what a failed update rolls back
+  to), and a new download unzipped somewhere else leaves the older copy, its shortcuts and its folder behind.
+  To decide when we get there: delete `PhonyScreen.previous` once the new version has started fine (e.g. on
+  its next start), and whether a fresh copy started from a new place should remove older copies (their
+  folders, Start menu / desktop shortcuts and the start-at-login task pointing at them), ask first, or only
+  re-point the shortcuts. Settings and logs in `%APPDATA%\PhonyScreen` stay.
 
 ## 5. v0.4: research first, build if feasible 💤
 
