@@ -68,6 +68,7 @@ class Heif:
         self.refs: dict[str, list[tuple[int, list[int]]]] = {}
         self.props: list[tuple[str, bytes]] = []
         self.idat = b""
+        self._span: Optional[tuple[int, bytes]] = None  # (file offset, bytes) read ahead for many items
         self._parse_meta()
 
     @classmethod
@@ -205,7 +206,19 @@ class Heif:
     def data(self, item: ItemInfo) -> bytes:
         if item.construction == 1:
             return b"".join(self.idat[o:o + n] for o, n in item.extents)
+        sp = self._span
+        if sp is not None and all(sp[0] <= o and o + n <= sp[0] + len(sp[1]) for o, n in item.extents):
+            return b"".join(sp[1][o - sp[0]:o - sp[0] + n] for o, n in item.extents)
         return b"".join(self.read(o, n) for o, n in item.extents)
+
+    def read_ahead(self, items: list[ItemInfo], limit: int = 32 << 20) -> None:
+        """Fetch the bytes of many items (a grid's tiles) in one read: over the phone each read is a round trip."""
+        ext = [(o, n) for it in items if it.construction == 0 for o, n in it.extents]
+        if len(ext) < 2:
+            return
+        lo, hi = min(o for o, _ in ext), max(o + n for o, n in ext)
+        if hi - lo <= limit:
+            self._span = (lo, self.read(lo, hi - lo))
 
     def referenced(self, kind: str, to: int) -> list[int]:
         """Items that point at ``to`` with a reference of ``kind`` (thmb, cdsc: thumbnail, Exif)."""
@@ -319,7 +332,11 @@ class Heif:
             tile_items = [self.items[t] for t in self.tiles(item.id)]
             if len(tile_items) != rows * cols:
                 raise HeifError("grid tiles missing")
-            tiles = self._decode(tile_items)
+            self.read_ahead(tile_items)
+            try:
+                tiles = self._decode(tile_items)
+            finally:
+                self._span = None
             th, tw = tiles[0].shape[:2]
             canvas = np.zeros((rows * th, cols * tw, 3), np.uint8)
             for k, t in enumerate(tiles):

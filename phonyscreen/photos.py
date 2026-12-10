@@ -23,6 +23,7 @@ import dataclasses
 import io
 import datetime as _dt
 import logging
+import os
 import re
 import threading
 import time
@@ -34,7 +35,7 @@ DCIM = "/DCIM"
 PICTURE_EXT = {"heic", "heif", "jpg", "jpeg", "png", "gif", "tif", "tiff", "dng", "webp"}
 VIDEO_EXT = {"mov", "mp4", "m4v", "hevc"}
 SIDE_EXT = {"aae", "xmp", "plist"}
-STAT_PARALLEL = 24  # AFC answers requests out of order; a scan of 1,500 files takes ~1 s instead of ~15
+STAT_PARALLEL = 64  # AFC answers requests out of order: many in flight at once
 READ_CHUNK = 1 << 20  # what Explorer gets per phone read
 OP_TIMEOUT = 20.0
 
@@ -156,6 +157,9 @@ class Library:
         self._afc_rsd: Any = None
         self._afc_lock: Optional[asyncio.Lock] = None
         self._scan: Optional[concurrent.futures.Future] = None
+        self._known: dict[str, tuple[str, int, float]] = {}  # path -> (path, size, taken), from earlier scans
+        # test hook: only items taken after this unix time (phone tests show only the photos the test took)
+        self.since = float(os.environ.get("PHONYSCREEN_PHOTOS_SINCE") or 0)
 
     # ---- on the loop
     async def afc(self) -> Any:
@@ -185,44 +189,63 @@ class Library:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(old.aclose(), 2.0)
 
-    async def _list(self) -> list[tuple[str, int, float]]:
-        afc = await self.afc()
-        folders = sorted(f for f in await afc.listdir(DCIM) if not f.startswith("."))
-        paths: list[str] = []
-        for f in folders:
-            with contextlib.suppress(Exception):
-                for name in await afc.listdir(f"{DCIM}/{f}"):
-                    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                    if ext in PICTURE_EXT or ext in VIDEO_EXT:
-                        paths.append(f"{DCIM}/{f}/{name}")
-        sem = asyncio.Semaphore(STAT_PARALLEL)
-
-        async def one(p: str) -> Optional[tuple[str, int, float]]:
-            async with sem:
-                try:
-                    st = await asyncio.wait_for(afc.stat(p), OP_TIMEOUT)
-                except Exception as e:  # noqa: BLE001 - one odd file doesn't stop the list
-                    log.debug("photos: stat %s failed: %s", p, e)
-                    return None
-            if st.get("st_ifmt") != "S_IFREG":
-                return None
-            born = st.get("st_birthtime") or st.get("st_mtime")
-            return p, int(st["st_size"]), born.timestamp() if born else 0.0
-
-        got = await asyncio.gather(*(one(p) for p in paths))
-        return [g for g in got if g is not None]
+    async def _stat(self, afc: Any, p: str) -> Optional[tuple[str, int, float]]:
+        try:
+            st = await asyncio.wait_for(afc.stat(p), OP_TIMEOUT)
+        except Exception as e:  # noqa: BLE001 - one odd file doesn't stop the list
+            log.debug("photos: stat %s failed: %s", p, e)
+            return None
+        if st.get("st_ifmt") != "S_IFREG":
+            return None
+        born = st.get("st_birthtime") or st.get("st_mtime")
+        return p, int(st["st_size"]), born.timestamp() if born else 0.0
 
     async def _scan_now(self) -> None:
+        """List the camera roll folder by folder, newest folder first, showing each as it comes; files
+        seen in an earlier scan aren't asked about again (the owner's 3,422 items took 12 s the first time)."""
         t0 = time.perf_counter()
         try:
-            files = await self._list()
+            afc = await self.afc()
+            folders = sorted((f for f in await afc.listdir(DCIM) if not f.startswith(".")), reverse=True)
+            sem = asyncio.Semaphore(STAT_PARALLEL)
+            known: dict[str, tuple[str, int, float]] = {}
+            seen: set[str] = set()
+            asked = 0
+
+            async def one(p: str) -> Optional[tuple[str, int, float]]:
+                async with sem:
+                    return await self._stat(afc, p)
+
+            for k, f in enumerate(folders):
+                try:
+                    names = await asyncio.wait_for(afc.listdir(f"{DCIM}/{f}"), OP_TIMEOUT)
+                except Exception as e:  # noqa: BLE001
+                    log.debug("photos: listing %s failed: %s", f, e)
+                    continue
+                paths = [f"{DCIM}/{f}/{n}" for n in names
+                         if (n.rsplit(".", 1)[-1].lower() if "." in n else "") in PICTURE_EXT | VIDEO_EXT]
+                seen.update(paths)
+                new = [p for p in paths if p not in self._known]
+                asked += len(new)
+                for g in await asyncio.gather(*(one(p) for p in new)):
+                    if g is not None:
+                        self._known[g[0]] = g
+                known.update((p, self._known[p]) for p in paths if p in self._known and self._known[p][2] >= self.since)
+                if new and (k < 2 or k % 3 == 2 or k == len(folders) - 1):  # the newest show first
+                    self.items = build_items(list(known.values()))
+                    self.version += 1
         except Exception:
             await self._drop_afc()
             raise
-        items = build_items(files)
-        self.items, self.state, self.error, self.scanned_at = items, "ready", "", time.monotonic()
-        self.version += 1
-        log.info("photos: %d items from %d files in %.1f s", len(items), len(files), time.perf_counter() - t0)
+        for p in [p for p in self._known if p not in seen]:  # deleted on the phone
+            del self._known[p]
+        items = build_items(list(known.values()))
+        if [i.path for i in items] != [i.path for i in self.items]:
+            self.items = items
+            self.version += 1
+        self.state, self.error, self.scanned_at = "ready", "", time.monotonic()
+        log.info("photos: %d items from %d files in %.1f s (%d asked about)", len(items), len(known),
+                 time.perf_counter() - t0, asked)
 
     # ---- from the window thread
     def run(self, coro: Any) -> concurrent.futures.Future:
@@ -344,39 +367,66 @@ class PhoneFile:
 
 # ------------------------------------------------------------------------------------------ thumbnails
 THUMB_PX = 256  # longest side kept per thumbnail (tiles are ~100 px at 100 %, ~150 at 150 %)
-THUMB_WORKERS = 2
+THUMB_WORKERS = 4  # each waits on the phone most of the time
 HEAD_READ = 256 * 1024
 
 
 class RandomFile:
-    """A phone file as a seekable, read-only file object (for PyAV and Pillow), from a worker thread."""
+    """A phone file as a seekable, read-only file object (for PyAV and Pillow), from a worker thread.
+
+    The file stays open on the phone until ``close``: each read is one request (an open / read / close
+    per read made a video's thumbnail take 3.4 s)."""
 
     def __init__(self, lib: Library, path: str, size: int):
         self.lib, self.path, self.size_, self.pos = lib, path, size, 0
         self.cache: dict[int, bytes] = {}  # block index -> bytes
         self.block = 64 * 1024
+        self.handle: Optional[int] = None
+        self.requests = 0
 
-    def _block(self, i: int) -> bytes:
-        b = self.cache.get(i)
-        if b is None:
-            fut = self.lib.run(self.lib.read_range(self.path, i * self.block, self.block))
-            b = fut.result(OP_TIMEOUT * 2)
-            if len(self.cache) > 256:
-                self.cache.clear()
-            self.cache[i] = b
-        return b
+    def _h(self) -> int:
+        if self.handle is None:
+            async def op() -> int:
+                afc = await self.lib.afc()
+                return await asyncio.wait_for(afc.fopen(self.path, "r"), OP_TIMEOUT)
+            self.handle = self.lib.run(op()).result(OP_TIMEOUT * 2)
+        return self.handle
+
+    def _pread(self, offset: int, n: int) -> bytes:
+        h = self._h()
+
+        async def op() -> bytes:
+            afc = await self.lib.afc()
+            return await asyncio.wait_for(afc.pread(h, n, offset), OP_TIMEOUT + n / 2e6)
+        self.requests += 1
+        return self.lib.run(op()).result(OP_TIMEOUT * 2 + n / 1e6)
+
+    def close(self) -> None:
+        h, self.handle = self.handle, None
+        self.cache.clear()
+        if h is not None:
+            async def op() -> None:
+                afc = await self.lib.afc()
+                await afc.fclose(h)
+            with contextlib.suppress(Exception):
+                self.lib.run(op())
 
     def read_at(self, offset: int, n: int) -> bytes:
         n = max(0, min(n, self.size_ - offset))
         if n == 0:
             return b""
-        if n > 4 * self.block:  # big reads in one go
-            return self.lib.run(self.lib.read_range(self.path, offset, n)).result(OP_TIMEOUT * 2 + n / 1e6)
-        out = []
+        if n > 2 * self.block:  # big reads in one go, not through the cache
+            return self._pread(offset, n)
         first, last = offset // self.block, (offset + n - 1) // self.block
-        for i in range(first, last + 1):
-            out.append(self._block(i))
-        data = b"".join(out)
+        missing = [i for i in range(first, last + 1) if i not in self.cache]
+        if missing:
+            a, b = missing[0], missing[-1]
+            data = self._pread(a * self.block, (b - a + 1) * self.block)
+            if len(self.cache) > 256:
+                self.cache.clear()
+            for i in range(a, b + 1):
+                self.cache[i] = data[(i - a) * self.block:(i - a + 1) * self.block]
+        data = b"".join(self.cache.get(i, b"") for i in range(first, last + 1))
         s = offset - first * self.block
         return data[s:s + n]
 
@@ -419,11 +469,18 @@ def _shrink(img: Any) -> Any:
 
 def make_thumb(lib: Library, item: Item) -> Thumb:
     """Decode a small picture of ``item`` from the phone (worker thread)."""
+    f = RandomFile(lib, item.path, item.size)
+    try:
+        return _make_thumb(f, item)
+    finally:
+        f.close()
+
+
+def _make_thumb(f: RandomFile, item: Item) -> Thumb:
     from PIL import Image, ImageOps
 
     from phonyscreen import heif
 
-    f = RandomFile(lib, item.path, item.size)
     duration = None
     if item.kind == "video":
         import av

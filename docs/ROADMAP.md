@@ -161,7 +161,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   Videos / Screenshots), Live Photos and edits shown once, thumbnails decoded on the PC (memory only), click /
   Ctrl / Shift / Ctrl+A to select, drag into any folder or app (Explorer copies straight from the phone with its
   own progress, in the background), Save to Pictures › iPhone. HEIC is decoded with the FFmpeg already in the app
-  (no new library). Still to do: the phone test, and a drag from the admin window into Explorer.
+  (no new library). Phone-tested 2026-12-10 with test screenshots only (list, thumbnails of every type, drag into
+  Explorer, Save to Pictures; docs/FEATURES.md). Still to try: a drag from the installed (admin) window into
+  Explorer, and the owner's own look.
 - [ ] QR code detection in the picture, with "Open link" / "Copy".
 - [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
