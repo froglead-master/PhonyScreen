@@ -10,6 +10,13 @@ Earlier copies are found from the folders this app has run from (config ``instal
 packaged start) and from where the existing shortcuts point (copies older than this version). PhonyScreen
 runs as admin and config.json is the user's, so a folder is removed only if it looks like a PhonyScreen
 build (``looks_like_app``), isn't this copy or one of its parents, and the user said so.
+
+Only a copy that is really older is offered (owner 2026-12-10: a fresh unzip in Downloads offered to remove the
+Program Files install of the same version): its version comes from config ``install_versions`` (written by
+each start since 0.3.1) or the build's ``_internal/phonyscreen-version.txt`` (in builds since 0.3.1); a copy of
+the same or a newer version is never offered. And a copy started outside Program Files never offers the
+Program Files install (that one is the safe place to run from: only admins can change it). Another
+copy's exe is never run to ask its version: it may sit where anyone can change it, and this one runs as admin.
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ from typing import Iterable, Optional
 log = logging.getLogger("phonyscreen.oldcopies")
 
 EXE = "PhonyScreen.exe"
+VERSION_FILE = ("_internal", "phonyscreen-version.txt")  # written by the build (.github/workflows/build.yml)
 REMEMBER = 10  # install folders kept in config
 NO_WINDOW = 0x08000000
 
@@ -55,9 +63,41 @@ def _is_inside(child: Path, parent: Path) -> bool:
     return c == p or c.startswith(p.rstrip("\\/") + os.sep)
 
 
+def version_tuple(v: Optional[str]) -> Optional[tuple[int, ...]]:
+    if not v:
+        return None
+    try:
+        return tuple(int(x) for x in str(v).strip().split(".")[:3])
+    except ValueError:
+        return None
+
+
+def copy_version(folder: Path, recorded: Optional[dict] = None) -> Optional[str]:
+    """Another copy's version, from config or its build's version file; None if neither says."""
+    for k, v in (recorded or {}).items():
+        try:
+            if os.path.normcase(k) == os.path.normcase(str(folder)) or _norm(Path(k)) == _norm(folder):
+                return str(v)
+        except OSError:
+            continue
+    try:
+        return (folder.joinpath(*VERSION_FILE)).read_text(encoding="utf-8").strip()[:20] or None
+    except OSError:
+        return None
+
+
+def in_program_files(folder: Path) -> bool:
+    from phonyscreen import autostart
+
+    return autostart.installed_safely(folder / EXE)
+
+
 def candidates(here: Path, remembered: Iterable[str], shortcut_targets: Iterable[str],
-               kept: Iterable[str]) -> list[Path]:
+               kept: Iterable[str], here_version: Optional[str] = None,
+               versions: Optional[dict] = None) -> list[Path]:
     """Earlier copies to offer for removal, the most recently used first. Pure apart from looking at disk."""
+    mine = version_tuple(here_version)
+    here_safe = in_program_files(here)
     kept_n = {os.path.normcase(k) for k in kept}
     seen: set[str] = set()
     out: list[Path] = []
@@ -74,9 +114,23 @@ def candidates(here: Path, remembered: Iterable[str], shortcut_targets: Iterable
             continue  # the updater's own folders: it cleans them up itself
         if _is_inside(here, f) or _is_inside(f, here):
             continue  # this copy, or a folder holding it
-        if looks_like_app(f):
-            out.append(f)
+        if not looks_like_app(f):
+            continue
+        if not here_safe and in_program_files(f):
+            continue  # the Program Files install is the one to keep, whatever this copy is
+        theirs = version_tuple(copy_version(f, versions))
+        if mine is not None and theirs is not None and theirs >= mine:
+            continue  # not older: the same version or a newer one
+        out.append(f)
     return out
+
+
+def record_version(cfg: dict, here: Path, version: str) -> dict:
+    """``install_versions`` with this copy's version (paths still on the list only)."""
+    keep = {os.path.normcase(d) for d in remember(cfg, here)}
+    vers = {k: v for k, v in (cfg.get("install_versions") or {}).items() if os.path.normcase(k) in keep}
+    vers[str(here)] = version
+    return vers
 
 
 def remember(cfg: dict, here: Path) -> list[str]:

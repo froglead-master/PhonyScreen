@@ -2846,7 +2846,8 @@ def main(
         try:
             cfg_ = load_config()
             dirs = oldcopies.remember(cfg_, here)
-            update_config(install_dirs=dirs)
+            versions = oldcopies.record_version(cfg_, here, __version__)
+            update_config(install_dirs=dirs, install_versions=versions)
             targets = oldcopies.shortcut_targets()
             exe = os.path.normcase(str(here / oldcopies.EXE))
             if any(os.path.normcase(t) != exe for t in targets):
@@ -2854,7 +2855,7 @@ def main(
 
                 logger.info("old copies: the shortcuts started %s; pointing them here", ", ".join(targets))
                 launcher.create_shortcuts()
-            found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [])
+            found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [], __version__, versions)
             if found:
                 logger.info("old copies: an earlier copy is in %s", found[0])
                 box["old_copy"] = found[0]
