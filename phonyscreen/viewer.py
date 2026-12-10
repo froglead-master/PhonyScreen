@@ -1829,7 +1829,7 @@ BLACK_SECONDS = 2.0  # backlight unknown: only pure-black frames this long -> sc
 DARK_LEVEL = 14  # average byte value below which a frame counts as "screen off"
 DEFAULT_SETTINGS = {
     # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
-    # sharp<k> / fit, or "" for the free size (sizing.py)
+    # fit, or "" for the free size (sizing.py; a saved sharp<k> of v0.2.1 and older is mapped on load)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False, "minimize_effect": "scale",
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
@@ -2086,6 +2086,8 @@ def load_settings(saved: Optional[dict]) -> dict:
         old = float(saved.pop("scroll_speed"))
         saved["scroll"] = round(min(1.0, max(0.0, (old - SCROLL_MIN) / (SCROLL_MAX - SCROLL_MIN))) / 0.05) * 0.05
     saved.pop("scroll_speed", None)
+    if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
+        saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
 
 
@@ -3128,7 +3130,6 @@ def main(
             connected = m is not None and not m.status
             short = ("Connected" if connected else (st or "Connecting")) + (f" · {mode_name}" if connected and mode_name else "")
             avail, content_h, actual = room()
-            sharp_ok = tuple(f"sharp{k}" for k, h in sizing.sharp_heights(content_h, avail) if h >= sizing.min_height(ui))
             ustatus = {"checking": "Checking…", "uptodate": "PhonyScreen is up to date.",
                        "available": f"PhonyScreen {upd.release.version} is available." if upd.release else "",
                        "downloading": f"Downloading… {int(upd.progress * 100)} %", "installing": "Installing…",
@@ -3138,7 +3139,7 @@ def main(
             if upd.checked_at and upd.phase in ("uptodate", "available"):
                 ustatus += time.strftime(" Checked at %H:%M.", time.localtime(upd.checked_at))
             return {"connection": rows, "status_short": short, "connected": connected, "actual_ok": actual is not None,
-                    "sharp_ok": sharp_ok, "captures": str(capture.pictures_dir()), "version": __version__,
+                    "captures": str(capture.pictures_dir()), "version": __version__,
                     "update_status": ustatus,
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
