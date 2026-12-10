@@ -693,6 +693,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         av.codec.CodecContext.create("hevc", "r")
         AacEldDecoder()
+        if sys.platform == "win32":  # iPhone notifications over Bluetooth, Windows' own notifications (v0.4)
+            from winrt.windows.devices.bluetooth.genericattributeprofile import GattSession
+            from winrt.windows.ui.notifications import ToastNotificationManager
+
+            print(f"winrt ok ({GattSession.__name__}, {ToastNotificationManager.__name__})")
         print(f"sounddevice {sounddevice.__version__} (PortAudio {sounddevice.get_portaudio_version()[1]})")
         print(
             f"selftest ok: PhonyScreen {__version__} ({viewer.__name__}), "

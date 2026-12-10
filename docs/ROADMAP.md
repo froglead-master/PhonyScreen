@@ -227,7 +227,7 @@ call shows its caller's name; Decline ends it, Answer picks it up on the iPhone;
 action (likely Hang Up). The call's sound stays on the iPhone or its AirPods: talking through the PC (Bluetooth
 Hands-Free) needs package identity, a restricted capability and the role Phone Link holds, and isn't in v0.4.
 
-- [ ] **Mockups first, the owner picks.** Where notifications and calls show:
+- [x] **Mockups first** (2026-12-10: https://claude.ai/artifact/PY1ZSAUMaxscdo2VzjSNvP). Where notifications and calls show:
   - A: Windows' own notifications (Action Center, Windows' Do Not Disturb, an incoming-call toast with Answer /
     Decline buttons). Needs the installer's Start-menu shortcut (it carries the AppUserModelID) and is simplest
     from a window running as the user (both below). Windows' look.
@@ -236,8 +236,9 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     Do Not Disturb read from Windows (`SHQueryUserNotificationState`); not kept in the Action Center.
   - C: calls as B, other notifications as A.
   Also to pick: notifications while the window is open and in front (the mirror shows them already), message
-  text on or off by default. The owner picks while the installer is built.
-- [ ] **Installer** (2026-12-10, branch `v0.4-installer`; waiting for the owner's try on a real install).
+  text on or off by default. The owner's call (2026-12-10): build all three, switchable under About › Developer
+  ("Notifications look": Windows / Cards / Mixed, with Test notification / Test call), try each, then pick one.
+- [ ] **Installer** (2026-12-10, PR #91, merged; CI builds and smoke-tests it; waiting for the owner's try on a real install).
   `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the
   PyInstaller folder; CI installs it silently, starts the installed exe, uninstalls and checks nothing is left.
   Minisign-signed like the zip, still not code-signed (SmartScreen's "More info → Run anyway" once). Per-machine
@@ -259,28 +260,29 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     `remove_after_install`, only if it `looks_like_app`) and the setup folder.
   - Left for later items: the AppUserModelID on the shortcut (with Windows' notifications, which need it; the
     exe has to set the same one), the firewall rule made at install and narrowed (with the window without admin).
-- [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
-  Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
-  tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing
-  parsed from the phone (video, pictures, HTML) or dropped files with admin rights, drag and drop without the UIPI
-  workaround, Windows' notifications and their buttons as for any app, start at login as a plain Run entry. To
-  decide in the PR: how the window reaches the phone (the tunnel's network adapter, which every local program can
-  reach, or a pipe that only the signed-in user can open). Dev runs keep `--userspace`.
-- [ ] **Bluetooth link** (`phonyscreen/ancs.py`, own thread and asyncio loop like `tray.py`): the WinRT
-  `winrt-Windows.Devices.Bluetooth*` packages (bleak not needed; size to measure in the build); finds the paired
-  iPhone that matches the config's phone (name or lockdown's `BluetoothAddress`, to check); `GattSession.MaintainConnection`,
-  connection and session events, subscribe again after a drop; a Data Source parser that matches replies to its
-  own requests (Phone Link's come back too); app names through Get App Attributes. Runs from start to quit,
-  separate from the tunnel and the tray pause. Notification text stays in memory, never in the log (like typed
-  text); the log gets categories and counts only.
-- [ ] **Notifications** as picked, and Settings › Notifications: on / off, show message text, mute an app (learned
-  list with app names), sound, and the window-in-front choice. Dismissing on the PC leaves the phone alone unless
-  asked (ANCS's negative action clears or marks read). App icons from SpringBoard while the tunnel is up (memory
-  only, like the app search), a generic icon otherwise.
-- [ ] **Calls**: the ringing card / toast with the caller's name, Answer / Decline; Hang Up while a call lasts
-  (category 12's negative action, test it first); a missed call shown once (iOS rebuilds the missed-call list in
-  bursts of new UIDs). A note that the call is on the iPhone. Check the phone-mute logic during a call answered
-  from the PC.
+- [ ] **Bluetooth link, notifications and calls, all three looks** (2026-12-10, branch `v0.4-notifications`; one PR,
+  since the owner tries them together; waiting for the owner's try with the phone). Moved before the window without
+  admin so the looks can be tried sooner.
+  - `phonyscreen/ancs.py`: `AncsLink` on its own thread and loop, from start to quit, separate from the tunnel and
+    the tray pause; the paired device that offers ANCS (an iPhone first), `MaintainConnection`, the service opened
+    shared (Phone Link), retries 5 → 60 s after a drop; one request at a time; `DataParser` finds our replies on the
+    Data Source between Phone Link's (same uid, other attributes: skipped); pre-existing notifications skipped
+    except a call that is ringing or under way; app names through Get App Attributes; text never logged.
+  - `phonyscreen/notify.py`: `NotificationCenter` (window thread) routes by `notify_style`: "windows" = Windows'
+    own notifications (`toasts.py`, AppUserModelID `Froglead.PhonyScreen` registered in HKCU with name and icon;
+    checked from a normal process on the owner's PC), "cards" = PhonyScreen's cards (`cardwin.py`: a layered,
+    always-on-top window that never takes the focus, on its own thread; drawn as mockup B), "mixed" = calls as
+    cards, the rest as Windows' notifications. Windows refusing toasts falls back to cards. Cards: up to 3 notes,
+    7 s each (kept while the pointer is on them), × on hover, a click opens PhonyScreen; Windows' Do Not Disturb
+    holds note cards back (`SHQueryUserNotificationState`), never calls.
+  - Calls: ringing (category 1) with Answer / Decline; once answered the ongoing call (12) with a timer and Hang Up
+    (its negative action); a missed call once per caller and time (iOS's bursts of new uids).
+  - Settings › Notifications: the link's status, iPhone notifications, Calls, Show message text, Sound, While
+    PhonyScreen is in front (Show / Hide), Dismissing here clears it on the iPhone, and a switch per app that has
+    sent one (config `notify_apps`: names and muted, no text). About › Developer: Notifications look, Test
+    notification, Test call (nothing reaches the phone).
+  - Still to do: app icons from SpringBoard (a letter on the category's colour now), whether Windows' notification
+    buttons work from the window running as admin (the owner's try), Hang Up checked on a real call.
 - [ ] **Setup and pairing**: a setup step "Notifications and calls": is the iPhone paired with Windows and is ANCS
   there; a button opens Windows' Bluetooth settings to pair; on the iPhone: Allow, and Share System Notifications
   (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section. If Phone Link runs: say every
@@ -288,6 +290,13 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
 - [ ] **Phone tests** (safe actions, owner present): test calls from the owner's second phone (decline, answer, hang
   up), a test notification, the window hidden in the tray with Pause on, the phone restarted (iOS sends nothing
   until it is unlocked once), Bluetooth off and on, the PC asleep and awake, then Phone Link unpaired.
+- [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
+  Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
+  tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing
+  parsed from the phone (video, pictures, HTML) or dropped files with admin rights, drag and drop without the UIPI
+  workaround, Windows' notifications and their buttons as for any app, start at login as a plain Run entry. To
+  decide in the PR: how the window reaches the phone (the tunnel's network adapter, which every local program can
+  reach, or a pipe that only the signed-in user can open). Dev runs keep `--userspace`.
 - [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
   `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close

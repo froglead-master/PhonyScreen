@@ -17,7 +17,9 @@ from phonyscreen import style
 
 NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
-PAGES = ("General", "Touch", "Shortcuts", "Sound", "Window", "Connection", "About")
+PAGES = ("General", "Touch", "Shortcuts", "Sound", "Notifications", "Window", "Connection", "About")
+# About > Developer: how iPhone notifications show (owner 2026-12-10: all three to try; notify.STYLES)
+NOTIFY_STYLES = (("windows", "Windows"), ("cards", "Cards"), ("mixed", "Mixed"))
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
@@ -236,6 +238,24 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
+    if page == "Notifications":  # v0.4: iPhone notifications and calls over Bluetooth (notify.py)
+        status = info.get("notify_status", "")
+        rows = [Row("info", label="iPhone", value=status),
+                Row("toggle", "notify", "iPhone notifications"),
+                Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
+                Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
+                Row("toggle", "notify_sound", "Sound"),
+                Row("seg", "notify_front", "While PhonyScreen is in front",
+                    options=(("show", "Show", True), ("hide", "Hide", True))),
+                Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
+        apps = info.get("notify_apps") or ()
+        if apps:
+            rows.append(Row("header", label="Apps"))
+            rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
+        if status and status not in ("Connected", "Starting…"):
+            rows.append(Row("note", hint="Pair the iPhone in Windows' Bluetooth settings, then on the iPhone: "
+                                         "Settings › Bluetooth › (i) › Share System Notifications."))
+        return rows
     if page == "About":
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
         if info.get("can_install_app"):  # a zip copy (v0.4)
@@ -252,6 +272,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         rows += [Row("toggle", "auto_update", "Check for updates automatically",
                      "About once a day; never installs on its own."),
                  Row("header", label="Developer"),
+                 Row("seg", "notify_style", "Notifications look", options=tuple((k, label, True) for k, label in NOTIFY_STYLES)),
+                 Row("button", "notify_test", "Test notification", "Shows one in the look picked."),
+                 Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
                  Row("toggle", "stats", "Show stats", "Frame rate and delay (F3)."),
                  Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
         return rows
@@ -423,7 +446,7 @@ class SettingsPanel:
             if row.hint:
                 hint_at(ty + p(14), w)
         elif row.kind == "toggle":
-            on = bool(settings.get(row.key))
+            on = row.value == "on" if row.value else bool(settings.get(row.key))  # an app's switch carries its own
             ly = y + p(6)
             for line in style.wrap(row.label, fs, w - p(56)):  # never under the switch
                 label = style.text(line, fs, style.TEXT)

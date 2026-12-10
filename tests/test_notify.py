@@ -1,0 +1,292 @@
+"""iPhone notifications and calls over Bluetooth (v0.4): the ANCS wire format, matching our replies on a
+Data Source shared with Phone Link, what shows where in each look (owner 2026-12-10: Windows / Cards /
+Mixed under About > Developer), calls (Answer / Decline / Hang Up), the cards, Settings > Notifications."""
+
+import struct
+import time
+
+import pygame
+import pytest
+
+from phonyscreen import ancs, cardwin, notify, panel, toasts
+
+
+# -- the wire format -------------------------------------------------------------------------------
+def test_notification_source_and_requests():
+    assert ancs.parse_source(struct.pack("<BBBBI", 0, 2, 1, 3, 77)) == (0, 2, 1, 3, 77)
+    assert ancs.parse_source(b"\x00\x01") is None
+    req = ancs.note_request(77)
+    assert req[:5] == struct.pack("<BI", 0, 77)
+    # app id, then title / subtitle / message with their max lengths, date, action labels
+    assert req[5:] == bytes([0, 1]) + struct.pack("<H", 64) + bytes([2]) + struct.pack("<H", 64) + bytes([3]) \
+        + struct.pack("<H", 300) + bytes([5, 6, 7])
+    assert ancs.app_request("com.x") == b"\x01com.x\x00\x00"
+    assert ancs.action_request(77, True) == struct.pack("<BIB", 2, 77, 0)
+    assert ancs.action_request(77, False) == struct.pack("<BIB", 2, 77, 1)
+
+
+def reply(uid: int, values: dict[int, str], ids=None) -> bytes:
+    out = bytearray(struct.pack("<BI", 0, uid))
+    for aid in ids if ids is not None else [a for a, _ in ancs.NOTE_ATTRS]:
+        v = values.get(aid, "").encode()
+        out += struct.pack("<BH", aid, len(v)) + v
+    return bytes(out)
+
+
+def test_parser_finds_our_reply_between_phone_links():
+    p = ancs.DataParser()
+    assert p.feed(b"\x00\x01\x02 someone else's reply") == []  # nothing asked: not ours
+    p.expect_note(5)
+    theirs = reply(5, {0: "com.apple.MobileSMS", 1: "X"}, ids=[0, 1])  # Phone Link asked the same uid, fewer attributes
+    ours = reply(5, {0: "com.apple.MobileSMS", 1: "Gamze Uc", 3: "Running late"})
+    data = theirs + ours
+    got = p.feed(data[:7]) + p.feed(data[7:30]) + p.feed(data[30:])  # in pieces, as the Data Source sends them
+    assert len(got) == 1
+    kind, uid, attrs = got[0]
+    assert (kind, uid) == ("note", 5) and attrs[1] == "Gamze Uc" and attrs[3] == "Running late"
+    assert not p.waiting and p.buf == bytearray()
+
+
+def test_parser_app_names_and_timeouts():
+    p = ancs.DataParser()
+    p.expect_app("com.x")
+    assert p.feed(b"\x01com.x\x00\x00" + struct.pack("<H", 5) + b"X App") == [("app", "com.x", {0: "X App"})]
+    p.expect_note(9, now=100.0)
+    assert p.expire(now=100.0 + ancs.REPLY_TIMEOUT + 1) == [("note", 9)]
+    assert not p.waiting
+
+
+def test_only_new_notifications_and_live_calls_are_asked_about():
+    assert ancs.wanted(ancs.ADDED, 0, ancs.SOCIAL)
+    assert not ancs.wanted(ancs.ADDED, ancs.F_PREEXISTING, ancs.SOCIAL)  # was there before we connected
+    assert ancs.wanted(ancs.ADDED, ancs.F_PREEXISTING, ancs.INCOMING_CALL)  # ringing as we connect: show it
+    assert not ancs.wanted(ancs.REMOVED, 0, ancs.SOCIAL)
+
+
+# -- what shows where --------------------------------------------------------------------------------
+class FakeToaster:
+    def __init__(self, ok=True):
+        self.ok = ok
+        self.shown: dict[str, str] = {}
+        self.removed: list[str] = []
+
+    def show(self, tag, xml):
+        self.shown[tag] = xml
+        return self.ok
+
+    def remove(self, tag):
+        self.removed.append(tag)
+        self.shown.pop(tag, None)
+
+
+def make(style="cards", toaster_ok=True, **settings):
+    s = {"notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False, "notify_front": "show",
+         "notify_clear_phone": False, "notify_style": style, **settings}
+    performed, opened, saved, asked = [], [], [], []
+    toaster = FakeToaster(toaster_ok)
+    c = notify.NotificationCenter(s, {}, perform=lambda u, pos: performed.append((u, pos)),
+                                  open_window=lambda: opened.append(True), save_apps=lambda a: saved.append(dict(a)),
+                                  ask_app_name=asked.append, toaster_factory=lambda: toaster, play_sound=lambda: None)
+    return c, toaster, performed, opened, saved, asked
+
+
+def note(uid=1, cat=ancs.SOCIAL, flags=0, event=ancs.ADDED, app="net.whatsapp.WhatsApp", title="Gamze Uc",
+         message="Running late", **kw):
+    return ancs.Note(uid=uid, category=cat, flags=flags, event=event, app_id=app, title=title, message=message, **kw)
+
+
+@pytest.mark.parametrize("style,note_route,call_route", [
+    ("windows", "toast", "toast"), ("cards", "card", "card"), ("mixed", "toast", "card")])
+def test_each_look_routes_notes_and_calls(style, note_route, call_route):
+    c, toaster, *_ = make(style)
+    c.on_link("note", note(1))
+    c.on_link("note", note(2, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone"))
+    assert c.items["1"].route == note_route
+    assert c.items[notify.CALL_KEY].route == call_route and c.items[notify.CALL_KEY].kind == "ringing"
+    assert ("1" in toaster.shown) == (note_route == "toast")
+
+
+def test_windows_refusing_falls_back_to_cards():
+    c, *_ = make("windows", toaster_ok=False)
+    c.on_link("note", note(1))
+    assert c.items["1"].route == "card"
+
+
+def test_filters_settings_mute_front_quiet():
+    c, _t, _p, _o, saved, asked = make("cards")
+    c.on_link("note", note(1, app="com.example.Bank"))
+    assert "com.example.Bank" in c.apps and saved and asked == ["com.example.Bank"]  # learned, name asked once
+    c.apps["com.example.Bank"]["muted"] = True
+    c.on_link("note", note(2, app="com.example.Bank"))
+    assert "2" not in c.items  # muted app
+    c.on_link("note", note(3, flags=ancs.F_PREEXISTING))
+    assert "3" not in c.items  # was on the phone before
+    c.settings["notify_front"] = "hide"
+    c.on_link("note", note(4), front=True)
+    assert "4" not in c.items
+    c.settings["notify_front"] = "show"
+    c.on_link("note", note(5), quiet=True)
+    assert "5" not in c.items  # Windows' Do Not Disturb: no card
+    c.settings["notify"] = False
+    c.on_link("note", note(6))
+    assert "6" not in c.items
+
+
+def test_message_text_off_keeps_app_and_sender():
+    c, *_ = make("cards", notify_text=False)
+    c.on_link("note", note(1))
+    assert c.items["1"].title == "Gamze Uc" and c.items["1"].text == ""
+
+
+def test_removed_on_the_phone_goes_here_too_and_modified_updates():
+    c, toaster, *_ = make("windows")
+    c.on_link("note", note(1))
+    c.on_link("removed", 1)
+    assert "1" not in c.items and "1" in toaster.removed
+    c2, *_ = make("cards")
+    c2.on_link("note", note(7))
+    c2.on_link("note", note(7, event=ancs.MODIFIED, message="Now 20 minutes"))
+    assert c2.items["7"].text == "Now 20 minutes"
+
+
+def test_missed_calls_show_once():
+    c, *_ = make("cards")
+    c.on_link("note", note(1, cat=ancs.MISSED_CALL, date="20261210T180400", app="com.apple.mobilephone"))
+    c.on_link("note", note(2, cat=ancs.MISSED_CALL, date="20261210T180400", app="com.apple.mobilephone"))  # the burst
+    assert "1" in c.items and "2" not in c.items
+    assert c.items["1"].title == "Missed call" and c.items["1"].text == "Gamze Uc"
+
+
+def test_call_answer_then_hang_up():
+    c, _t, performed, *_ = make("cards")
+    c.on_link("note", note(10, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone", title="Gamze Uc"))
+    c.press(notify.CALL_KEY, "answer")
+    assert performed == [(10, True)] and c.items[notify.CALL_KEY].kind == "ringing"  # until the phone says so
+    c.on_link("note", note(11, cat=ancs.ACTIVE_CALL, app="com.apple.mobilephone", title="Gamze Uc"))
+    c.on_link("removed", 10)  # the ringing one goes after the ongoing one came
+    call = c.items[notify.CALL_KEY]
+    assert call.kind == "call" and call.uid == 11
+    c.press(notify.CALL_KEY, "hangup")
+    assert performed[-1] == (11, False) and notify.CALL_KEY not in c.items
+
+
+def test_call_decline_and_calls_off():
+    c, _t, performed, *_ = make("cards")
+    c.on_link("note", note(10, cat=ancs.INCOMING_CALL))
+    c.press(notify.CALL_KEY, "decline")
+    assert performed == [(10, False)] and notify.CALL_KEY not in c.items
+    c.settings["notify_calls"] = False
+    c.on_link("note", note(12, cat=ancs.INCOMING_CALL))
+    assert notify.CALL_KEY not in c.items
+
+
+def test_close_clears_on_the_phone_only_when_asked():
+    c, _t, performed, opened, *_ = make("cards")
+    c.on_link("note", note(1))
+    c.press("1", "close")
+    assert performed == [] and "1" not in c.items
+    c.settings["notify_clear_phone"] = True
+    c.on_link("note", note(2))
+    c.press("2", "close")
+    assert performed == [(2, False)]
+    c.on_link("note", note(3))
+    c.press("3", "open")
+    assert opened == [True] and "3" not in c.items
+
+
+def test_cards_expire_but_not_under_the_pointer():
+    c, *_ = make("cards")
+    c.on_link("note", note(1))
+    t = time.monotonic() + notify.NOTE_SECONDS + 1
+    c.set_hover("open:1")
+    c.tick(t)
+    assert "1" in c.items  # the pointer is on the cards
+    c.set_hover(None)
+    c.tick(t + 3)
+    assert "1" not in c.items
+
+
+def test_at_most_three_note_cards():
+    c, *_ = make("cards")
+    for uid in range(1, 6):
+        c.on_link("note", note(uid))
+    assert [it.key for it in c.cards()] == ["3", "4", "5"]
+
+
+def test_test_buttons_never_reach_the_phone():
+    c, _t, performed, *_ = make("cards")
+    c.test_note()
+    c.test_call()
+    c.press(notify.CALL_KEY, "answer")
+    assert c.items[notify.CALL_KEY].kind == "call"
+    c.press(notify.CALL_KEY, "hangup")
+    assert notify.CALL_KEY not in c.items and performed == []
+
+
+def test_app_names_from_the_phone_are_kept():
+    c, _t, _p, _o, saved, _a = make("cards")
+    c.on_link("app", ("com.example.Bank", "My Bank"))
+    assert c.apps["com.example.Bank"]["name"] == "My Bank" and saved
+    assert notify.app_label("com.example.Bank", c.apps) == "My Bank"
+    assert notify.app_label("com.apple.MobileSMS", {}) == "Messages"
+    assert notify.app_label("com.unknown.SomeApp", {}) == "SomeApp"
+
+
+# -- the pictures ----------------------------------------------------------------------------------
+@pytest.fixture
+def pg():
+    pygame.init()
+    yield
+    pygame.quit()
+
+
+def test_cards_draw_with_their_buttons(pg):
+    items = [notify.Item(key="call", kind="ringing", title="Gamze Uc"),
+             notify.Item(key="1", kind="note", title="Gamze Uc", text="Running late " * 20, app="Messages")]
+    surf, hits = notify.render_cards(items, 1.5)
+    names = [n for _r, n in hits]
+    assert {"decline:call", "answer:call", "open:1", "close:1"} <= set(names)
+    assert surf.get_width() == round(356 * 1.5)
+    for (x, y, w, h), _n in hits:
+        assert 0 <= x and 0 <= y and x + w <= surf.get_width() and y + h <= surf.get_height()
+    _s, hits = notify.render_cards([notify.Item(key="call", kind="call", title="Gamze Uc", started=time.time() - 75)], 1.0)
+    assert "hangup:call" in [n for _r, n in hits]
+    assert notify.render_cards([], 1.0) == (None, [])
+    data = notify.premultiplied_bgra(surf)
+    assert len(data) == surf.get_width() * surf.get_height() * 4
+
+
+def test_card_window_hit_test():
+    hits = [((0, 0, 100, 50), "open:1"), ((80, 0, 20, 20), "close:1")]
+    assert cardwin.hit_at(hits, 90, 10) == "close:1"  # the later one is on top
+    assert cardwin.hit_at(hits, 10, 10) == "open:1"
+    assert cardwin.hit_at(hits, 10, 60) is None
+
+
+def test_toast_xml():
+    xml = toasts.note_xml("7", "A & B <x>", "msg", "Messages", sound=False)
+    assert "A &amp; B &lt;x&gt;" in xml and '<audio silent="true"/>' in xml and 'launch="open:7"' in xml
+    ring = toasts.call_xml("call", "Gamze Uc", ringing=True, sound=True)
+    assert 'scenario="incomingCall"' in ring and 'arguments="answer:call"' in ring and 'arguments="decline:call"' in ring
+    assert 'arguments="hangup:call"' in toasts.call_xml("call", "Gamze Uc", ringing=False, sound=True)
+
+
+# -- settings ----------------------------------------------------------------------------------------
+def test_settings_page_and_developer_looks():
+    from phonyscreen import viewer
+
+    assert panel.NOTIFY_STYLES == notify.STYLES
+    for key in ("notify", "notify_calls", "notify_text", "notify_sound", "notify_front", "notify_clear_phone",
+                "notify_style"):
+        assert key in viewer.DEFAULT_SETTINGS
+    assert "Notifications" in panel.PAGES
+    rows = panel.page_rows("Notifications", {"notify_status": "Connected",
+                                             "notify_apps": (("a.b", "Bank", True), ("c.d", "Chat", False))})
+    apps = {r.key: r.value for r in rows if r.key.startswith("notify_app:")}
+    assert apps == {"notify_app:a.b": "off", "notify_app:c.d": "on"}
+    assert not any(r.kind == "note" for r in rows)  # connected: no pairing hint
+    rows = panel.page_rows("Notifications", {"notify_status": "iPhone not paired with Windows"})
+    assert any("Share System Notifications" in r.hint for r in rows)
+    about = panel.page_rows("About", {"version": "0.4.0"})
+    keys = [r.key for r in about]
+    assert "notify_style" in keys and "notify_test" in keys and "notify_test_call" in keys

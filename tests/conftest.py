@@ -4,6 +4,8 @@ import os
 
 # No real tray icon or global hotkey from window tests (tests that need one use a fake: test_tray.py)
 os.environ.setdefault("PHONYSCREEN_NO_TRAY", "1")
+# Nor the Bluetooth link to a real iPhone's notifications (test_notify.py uses fakes)
+os.environ.setdefault("PHONYSCREEN_NO_ANCS", "1")
 
 import pytest  # noqa: E402
 
