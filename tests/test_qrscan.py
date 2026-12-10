@@ -55,8 +55,15 @@ def test_scanner_reports_and_forgets(monkeypatch) -> None:
     assert sc.found is not None and sc.found.text == "hello there" and sc.found.link is None
     sc.offer(frame, (1206, 2622), 1, 20.0)  # the same frame again: not scanned
     assert not sc._busy
-    sc._seen_at -= qrscan.KEEP + 1
-    sc.tick(qrscan.time.monotonic())
+    sc.tick(qrscan.time.monotonic() + 60)  # no new pictures (a still screen): the chip stays
+    assert sc.found is not None
+    blank = av.VideoFrame.from_ndarray(np.full((2622, 1206, 3), 250, np.uint8), format="rgb24").reformat(format="yuv420p")
+    sc.offer(blank, (1206, 2622), 2, 30.0)
+    for _ in range(200):
+        if not sc._busy:
+            break
+        pygame.time.wait(10)
+    sc.tick(qrscan.time.monotonic() + qrscan.KEEP + 0.1)  # a newer picture without it: gone after KEEP
     assert sc.found is None
 
 

@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 log = logging.getLogger("phonyscreen.qrscan")
 
 INTERVAL = 0.5  # seconds between scans while the picture changes
-KEEP = 1.5  # a code that left the picture keeps its chip this long (a scroll, a refocus)
+KEEP = 0.8  # once newer pictures no longer show the code, its chip stays this long (a scroll, a refocus)
 SHRINK = 2  # scan at half size: a phone-sized picture still has codes of 100+ px
 
 
@@ -98,7 +98,7 @@ class QrScanner:
     def __init__(self) -> None:
         self.found: Optional[Found] = None
         self.version = 0  # bumps when ``found`` changes
-        self._seen_at = 0.0
+        self._missing_since: Optional[float] = None  # first scan without the code; None while it's there
         self._last = 0.0
         self._last_seq: Any = None
         self._busy = False
@@ -118,9 +118,11 @@ class QrScanner:
                 self.version += 1
 
     def tick(self, now: float) -> None:
-        """Drop a chip whose code has been gone for a while."""
+        """Drop a chip whose code newer pictures haven't shown for a while. A still screen sends no new
+        frames: the chip stays as long as nothing changes (it used to time out, and a click meant for it
+        reached the phone)."""
         with self._lock:
-            if self.found is not None and now - self._seen_at > KEEP:
+            if self.found is not None and self._missing_since is not None and now - self._missing_since > KEEP:
                 self.found = None
                 self.version += 1
 
@@ -146,7 +148,9 @@ class QrScanner:
                             log.info("QR code in the picture (%s, %.0f ms)", "link" if new.link else "text", took * 1000)
                         self.found = new
                         self.version += 1
-                    self._seen_at = time.monotonic()
+                    self._missing_since = None
+                elif self._missing_since is None:
+                    self._missing_since = time.monotonic()
         except Exception as e:  # noqa: BLE001 - a missed scan, the next one comes
             log.debug("QR scan failed: %s", e)
         finally:
