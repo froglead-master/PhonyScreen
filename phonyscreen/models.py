@@ -62,6 +62,22 @@ def family(size: Optional[tuple[int, int]] = None) -> str:
     return _entry(size or _current)[2]
 
 
+def model_name(product_type: Optional[str]) -> str:
+    """The phone's own model ("iPhone18,3" -> "iPhone 17"), from pymobiledevice3's device table. Settings >
+    Connection used to show ``family()``, every model sharing the screen size (owner 2026-12-10: "iPhone
+    16 Pro, 17, 17 Pro" for an iPhone 17, and no 18 Pro). Unknown to the table: the raw identifier."""
+    if not product_type:
+        return family()
+    try:
+        from pymobiledevice3.irecv_devices import IRECV_DEVICES
+    except ImportError:
+        return product_type
+    for dev in IRECV_DEVICES:
+        if dev.product_type == product_type:
+            return dev.display_name.split(" (")[0]  # "iPhone 18 Pro Max (US)" -> "iPhone 18 Pro Max"
+    return product_type
+
+
 def screen_height_inches(size: Optional[tuple[int, int]] = None) -> float:
     """Physical height of the phone's screen (portrait)."""
     s = size or _current

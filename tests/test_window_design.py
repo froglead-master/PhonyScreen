@@ -385,3 +385,12 @@ def test_speed_sliders_say_slower_faster_and_normal():
         assert 0.4 <= (r.normal - r.lo) / (r.hi - r.lo) <= 0.6
     assert viewer.load_settings({"pinch_speed": 2.0})["pinch_speed"] == 0.9  # older range: clamped
     assert "Shortcuts" in setpanel.PAGES
+
+
+def test_iphone_model_is_the_phones_own():
+    """Settings > Connection names the phone the way it reports itself, not every model of its screen size."""
+    assert models.model_name("iPhone18,3") == "iPhone 17"
+    assert models.model_name("iPhone19,2") == "iPhone 18 Pro"
+    assert models.model_name("iPhone19,3") == "iPhone 18 Pro Max"  # "(US)" dropped
+    assert models.model_name("iPhone99,9") == "iPhone99,9"  # newer than the table: the identifier
+    assert models.model_name(None) == models.family()  # not known yet: the screen-size guess
