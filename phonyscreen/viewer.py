@@ -53,7 +53,7 @@ from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import inputdevices
 from phonyscreen import panel as setpanel
-from phonyscreen import dragout, photopanel, photos
+from phonyscreen import appsearch, dragout, photopanel, photos, qrscan
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -1875,6 +1875,7 @@ DEFAULT_SETTINGS = {
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
     "photos_format": "jpg",  # Photos panel: HEIC photos copied out as JPG (owner 2026-12-10), or "original"
+    "qr_codes": True,  # a chip over a QR code in the picture: Open link / Copy (owner 2026-12-10)
 }
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
@@ -2742,6 +2743,15 @@ def main(
     photo_saver: Optional[photos.Saver] = None
     photo_drags: list[dragout.Drag] = []
     photo_cache: dict[str, Any] = {}
+    qr = qrscan.QrScanner()
+    qr_hits: dict[str, pygame.Rect] = {}  # the chip's parts in window pixels, as last drawn
+    qr_dismissed: Optional[str] = None  # the code whose chip was closed: not shown again until it goes away
+    qr_seen_version = -1
+    apps_on = False  # the app search box over the phone (v0.3)
+    app_list: Optional[appsearch.AppList] = None
+    asearch = appsearch.AppSearch()
+    recent_apps: list[str] = [str(b) for b in (cfg.get("recent_apps") or [])][:appsearch.RECENT]
+    apps_swallow_space = 0.0  # Ctrl+Space can also type a space: not into the box
 
     def photo_versions() -> tuple:
         return (photo_lib.version if photo_lib else 0, photo_thumbs.version if photo_thumbs else 0,
@@ -3060,6 +3070,7 @@ def main(
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
         busy = busy or upd.phase in ("checking", "downloading", "installing")
+        busy = busy or apps_on  # the caret blinks
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         events = [pygame.event.wait(30 if busy else 250)]
@@ -3282,6 +3293,122 @@ def main(
             if not inputs_cache:
                 inputs_cache.append(inputdevices.detect())
             return inputs_cache[0]
+
+        def open_apps() -> None:
+            nonlocal apps_on, app_list
+            apps_on = True
+            asearch.query, asearch.selected, asearch.top = "", 0, 0
+            if app_list is None:
+                app_list = appsearch.AppList(photo_provider)
+            if app_list.state != "ready" or time.monotonic() - app_list.loaded_at > 60:
+                app_list.refresh()
+
+        def close_apps() -> None:
+            nonlocal apps_on
+            apps_on = False
+
+        def launch_app(app: appsearch.App) -> None:
+            nonlocal toast, recent_apps
+            close_apps()
+            if app_list is None:
+                return
+            if idle:
+                toast = ("Unlock the iPhone first", now + 2.5)
+                return
+            recent_apps = [app.bundle] + [b for b in recent_apps if b != app.bundle][:appsearch.RECENT - 1]
+            with contextlib.suppress(Exception):
+                update_config(recent_apps=recent_apps)
+            fut = app_list.launch(app)
+
+            def done(f: Any) -> None:
+                e = f.exception()
+                if e is not None:
+                    logger.warning("apps: couldn't open %s: %s", app.bundle, describe(e) or type(e).__name__)
+                    box["toast"] = f"Couldn't open {app.name}"
+                    with contextlib.suppress(Exception):
+                        pygame.event.post(pygame.event.Event(NEWFRAME))
+
+            fut.add_done_callback(done)
+
+        def app_press(pos: tuple[int, int]) -> bool:
+            """A click while the search box is open: a match opens, elsewhere on the phone closes the box.
+            True if the click was the box's (a click on the pill closes it and still counts as a pill click)."""
+            hit = asearch.click(pos)
+            if hit is not None:
+                launch_app(hit[1])
+                return True
+            close_apps()
+            return lay.screen.collidepoint(pos)
+
+        def qr_press(pos: tuple[int, int]) -> bool:
+            """A click on the QR chip: open the link, copy the text, or close the chip. True if it was the chip's."""
+            nonlocal qr_dismissed, toast, last_clip_seqno
+            found = qr.found
+            if found is None or not qr_hits:
+                return False
+            hit = next((k for k, r in qr_hits.items() if r.collidepoint(pos)), None)
+            if hit is None:
+                return False
+            if hit == "open" and found.link:
+                import webbrowser
+
+                logger.info("QR code: opening its link in the browser")
+                webbrowser.open(found.link)
+            elif hit == "copy":
+                from phonyscreen import winclip
+
+                if winclip.set_text(found.text, hwnd):
+                    last_clip_seqno = winclip.sequence_number()  # from the phone: don't send it back
+                    toast = ("Copied", now + 1.5)
+            elif hit == "close":
+                qr_dismissed = found.text
+            return True
+
+        def draw_qr_chip() -> None:
+            """Under the code (over it near the bottom): its site or text, Open (links only), Copy, ×."""
+            qr_hits.clear()
+            found = qr.found
+            if found is None or found.text == qr_dismissed or not got_picture or keypad_on or idle:
+                return
+            box_ = qrscan.to_window(found.corners, found.size, rot_shown, lay.screen)
+            fs = max(12, round(13 * ui))
+            pad, h = px_ui(10), px_ui(34)
+            label = style.text(found.label, fs, style.ON_DARK, "semibold")
+            parts: list[tuple[str, pygame.Surface]] = []
+            if found.link:
+                parts.append(("open", style.text("Open link", fs, style.ON_ACCENT, "semibold")))
+            parts.append(("copy", style.text("Copy", fs, style.ON_DARK, "semibold")))
+            parts.append(("close", style.icon("close", px_ui(14), style.ON_DARK)))
+            bw = [img.get_width() + 2 * pad for _, img in parts]
+            w = pad + px_ui(22) + label.get_width() + pad + sum(bw) + px_ui(4) * len(parts)
+            w = min(w, lay.screen.w - px_ui(16))
+            x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
+            y = box_.bottom + px_ui(10)
+            if y + h > lay.screen.bottom - px_ui(40):
+                y = max(lay.screen.y + px_ui(8), box_.top - h - px_ui(10))
+            room = w - (pad + px_ui(22)) - pad - sum(bw) - px_ui(4) * len(parts)
+            if room < px_ui(48):  # a small window: the buttons only (the site shows again when there's room)
+                w = sum(bw) + px_ui(4) * (len(parts) + 1)
+                x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
+            chip = pygame.Rect(x, y, w, h)
+            screen.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 238)), chip.topleft)
+            if room >= px_ui(48):
+                style.blit_center(screen, style.icon("qr", px_ui(16), style.ON_DARK), (x + pad + px_ui(8), chip.centery))
+                if label.get_width() > room:
+                    label = label.subsurface(pygame.Rect(0, 0, room, label.get_height()))
+                screen.blit(label, (x + pad + px_ui(22), chip.centery - label.get_height() // 2))
+            bx = chip.right - px_ui(4) - sum(bw) - px_ui(4) * (len(parts) - 1)
+            mouse = pygame.mouse.get_pos()
+            for (key, img), wpart in zip(parts, bw):
+                r = pygame.Rect(bx, chip.y + px_ui(4), wpart if key != "close" else h - px_ui(8), h - px_ui(8))
+                hover = r.collidepoint(mouse)
+                if key == "open":
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                elif hover:
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 40)), r.topleft)
+                style.blit_center(screen, img, r.center)
+                qr_hits[key] = r
+                bx += r.w + px_ui(4)
 
         def open_photos() -> None:
             """The Photos panel opened: list the camera roll (again after a while: new photos)."""
@@ -3677,6 +3804,8 @@ def main(
                 take_screenshot()
             elif hit == "record":
                 toggle_recording()
+            elif hit == "apps":
+                open_apps()
 
         def restart_args() -> list[str]:
             return [a for a in sys.argv[1:] if a != "setup"]
@@ -3759,7 +3888,11 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
+            elif ev.type == pygame.MOUSEBUTTONDOWN and apps_on and (ev.button != 1 or app_press(ev.pos)):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
+                redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and qr_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
@@ -3820,7 +3953,15 @@ def main(
                     logger.info("bottom-edge swipe up and hold -> App Switcher")
                     lab.rec("decide", what="app_switcher", src="pointer")
                     mirror.post_input("app_switcher", 0.12)
+            elif ev.type == pygame.MOUSEMOTION and apps_on:
+                redraw = asearch.motion(ev.pos) or redraw
+                if lay.bar.collidepoint(ev.pos) or menu_on:  # the pill still lights up
+                    new_hover = chrome.bar_hit(lay, bar, ev.pos)
+                    bar.hover = None if new_hover == "drag" else new_hover
             elif ev.type == pygame.MOUSEMOTION:
+                if qr_hits:  # the chip's buttons light up under the pointer
+                    near = pygame.Rect(qr_hits[next(iter(qr_hits))]).unionall(list(qr_hits.values())).inflate(40, 40)
+                    redraw = redraw or near.collidepoint(ev.pos)
                 if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None):
                     before = ppanel.hover
                     photo_actions(ppanel.motion(ev.pos, bool(ev.buttons[0]), ui))
@@ -3861,6 +4002,9 @@ def main(
                     mh = chrome.menu_hit(lay, bar, ev.pos)
                     if mh != menu_hover:
                         menu_hover, redraw = mh, True
+            elif ev.type == pygame.MOUSEWHEEL and apps_on:
+                asearch.wheel(float(getattr(ev, "precise_y", ev.y)))
+                redraw = True
             elif ev.type == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
                 if lay.panel is not None and lay.panel.collidepoint(mpos):
@@ -3966,6 +4110,21 @@ def main(
                     or (ev.mod & pygame.KMOD_CTRL and ev.mod & pygame.KMOD_ALT)
                 )
                 ctrl = bool(ev.mod & pygame.KMOD_CTRL) and not altgr
+                if ev.key == pygame.K_SPACE and ctrl and not ev.mod & (pygame.KMOD_ALT | pygame.KMOD_SHIFT):
+                    if apps_on:  # Ctrl+Space: the app search box (was Cmd+Space, iPhone search: F8 still does that)
+                        close_apps()
+                    else:
+                        open_apps()
+                    apps_swallow_space, redraw = now + 0.3, True
+                    continue
+                if apps_on:
+                    act = asearch.key(ev.key, ctrl)
+                    if act is not None and act[0] == "close":
+                        close_apps()
+                    elif act is not None and act[0] == "launch":
+                        launch_app(act[1])
+                    redraw = True
+                    continue
                 if ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT | pygame.KMOD_MODE) and ev.key not in MODIFIER_KEYS:
                     logger.debug("key %s mod 0x%04X altgr=%s", pygame.key.name(ev.key), ev.mod, altgr)  # not plain typing
                 if photos_on and lay.panel is not None and ev.key == pygame.K_a and ev.mod & pygame.KMOD_CTRL \
@@ -4043,6 +4202,13 @@ def main(
                     if keysym:
                         pressed_keysyms[ev.key] = keysym
                         mirror.post_input("key", True, keysym)
+            elif ev.type == pygame.TEXTINPUT and apps_on:
+                text_ = ev.text
+                if text_ == " " and now < apps_swallow_space:
+                    continue
+                if text_.isprintable():
+                    asearch.type(text_)
+                    redraw = True
             elif ev.type == pygame.TEXTINPUT:
                 # Unicode input (automation tools, likely the emoji panel, touch keyboard, IMEs and
                 # voice typing) comes only as TEXTINPUT; normal typing also as KEYDOWN, sent above
@@ -4131,6 +4297,16 @@ def main(
         bar.locked = bool(idle or keypad_on)
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.photos_on = photos_on
+        qr.tick(time.monotonic())
+        if idle or keypad_on or not settings["qr_codes"] or mirror is None:
+            qr.clear()
+        if qr.found is None or qr.found.text != qr_dismissed:
+            qr_dismissed = None if qr.found is None else qr_dismissed
+        if qr.version != qr_seen_version:
+            qr_seen_version, redraw = qr.version, True
+        if apps_on:
+            redraw = True  # the caret, icons arriving
+
         bar.recording = mirror is not None and mirror.recorder is not None
         bar.mini = mini
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
@@ -4163,6 +4339,10 @@ def main(
             last_slot = slot
         if slot is not None and slot[6] != last_seq:
             last_seq = slot[6]
+            if settings["qr_codes"] and not idle and not keypad_on and mirror is not None:
+                g = getattr(mirror, "frame_geometry", None)
+                if g:
+                    qr.offer(getattr(mirror, "last_av_frame", None), (g[2], g[3]), last_seq, now)
             if not frame_is_dark(slot[0]):
                 bright = slot
             if frame_is_black(slot[0]):
@@ -4236,6 +4416,13 @@ def main(
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
         draw_old_copy_card()
+        if apps_on:
+            st_ = "Unlock the iPhone first" if idle else ("Not connected to the iPhone" if photo_provider() is None else "")
+            want = asearch.draw(screen, lay.screen, ui, app_list, recent_apps, st_)
+            if app_list is not None and want:
+                app_list.want_icons(want)
+        else:
+            draw_qr_chip()
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)

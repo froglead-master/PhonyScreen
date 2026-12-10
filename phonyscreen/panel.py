@@ -57,6 +57,7 @@ ACTIONS = (
     ("Copy, paste", ("g_phone", "m_copy"), "Ctrl + C, Ctrl + V", ()),
 )
 KEYS = (  # the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action)
+    ("Ctrl + Space", "Open an iPhone app"),
     ("F5, F6", "Screenshot, record"),
     ("F7", "Mini mode"),
     ("F8", "Spotlight search"),
@@ -184,6 +185,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                               " Actual size needs a monitor that reports its size."))),
             Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
+            Row("toggle", "qr_codes", "QR codes", "Open a link shown on the iPhone."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
             Row("header", label="iPhone photos"),
             Row("seg", "photos_format", "Copy photos as",

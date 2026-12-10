@@ -164,8 +164,18 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   (no new library). Phone-tested 2026-12-10 with test screenshots only (list, thumbnails of every type, drag into
   Explorer, Save to Pictures; docs/FEATURES.md). Still to try: a drag from the installed (admin) window into
   Explorer, and the owner's own look.
-- [ ] QR code detection in the picture, with "Open link" / "Copy".
-- [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
+- [ ] QR code detection in the picture, with "Open link" / "Copy". Owner's pick (2026-12-10): an automatic chip
+  (Settings › General › QR codes, on by default). Built (branch `v0.3-qr`): the newest frame's brightness plane at
+  half size, zxing-cpp (Apache-2.0, 1.2 MB) on a worker twice a second while the picture changes (~5 ms with no
+  code, ~40 ms with one); a chip under the code with its site (or the text / Wi-Fi name), Open link (http / https
+  only, in the PC's browser), Copy, ×. Phone-tested 2026-12-10: a test QR picture pasted into Files was found in
+  its thumbnail (7 ms), Copy put the link on Windows' clipboard, × closed the chip; the test picture was deleted.
+- [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch). Owner's pick (2026-12-10):
+  a search box over the phone. Built: Ctrl+Space (the owner's OK) or "⋯" > Open an app; the list from CoreDevice's
+  app service (151 apps in 0.1-0.2 s on the owner's phone), icons from SpringBoard (memory only), matching that
+  ignores case, accents and the Turkish dotted / dotless i, the last 5 opened first; Enter or a click opens the app
+  with CoreDevice's launcher, which opens system apps too on iOS 27.2.1 (no DVT needed). Phone-tested 2026-12-10:
+  "fıl" (Turkish keyboard) found Files with its icon, Enter opened it.
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
   removed the completion. Fixed the same day (pulled forward from v0.3 by the owner): the word's start is selected with
@@ -223,6 +233,33 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   Ideas: exclude unused packages, a slim FFmpeg build with only what we use, numpy only where it is needed (or
   without it), better zip compression, `-OO` bytecode. UPX is out: packed exes get flagged by antivirus, and the
   app isn't code-signed. Every cut gets the smoke test and a phone test (video, sound, recording, screenshot).
+- [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
+  key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
+  never clipboard or typed text. To do, biggest first:
+  - **Run less as admin.** Today the whole app is elevated, so a flaw in anything it parses (HEVC video,
+    pictures and HTML from the phone, dropped files read with Pillow) would run with admin rights. Only the
+    tunnel needs admin: split it into a small elevated helper and run the window as the normal user. Also ends
+    the drag-and-drop UIPI workaround.
+  - **Install into Program Files.** An admin app unzipped into Downloads can be swapped, or a DLL planted next
+    to it, by anything running as the user, and the update's staging folder sits beside it. An installer
+    (per-machine, admin-only folder) or a check that refuses to elevate from a user-writable folder. Ties in with
+    the open "older copies" item in v0.3.
+  - **Narrower firewall rule.** It now allows every inbound connection to the exe on all networks
+    (`profile=any`). Limit it to the tunnel's own addresses (the phone's fd00::/8 range) and protocol.
+  - **The local tunnel is open to every program.** tunneld answers anyone on 127.0.0.1:49151 and any local
+    process can reach the phone's developer services through the tunnel (screen, touches). Use the in-process
+    tunnel in the helper, or at least not leave tunneld running when PhonyScreen closes; document what remains.
+  - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
+    restrict it to the user (and admins).
+  - **Clipboard privacy**: skip copies that password managers mark as private
+    (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0), so passwords copied
+    on Windows don't land on the phone's clipboard; mark our own writes of phone copies the same way when asked.
+  - **Updates**: downgrades are already refused (the signed version must match and be newer). Missing: a
+    written plan for a lost or leaked signing key (how users get a new key without trusting the old one).
+  - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
+    commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
+    Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).
+  - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
 
 ## 7. Agent mode: AI agents drive the phone, supervised 💤
 
