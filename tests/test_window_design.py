@@ -61,8 +61,9 @@ def test_sharp_sizes_and_targets():
     avail, actual = 996, sizing.actual_height(166.0, (1206, 2622))
     assert [k for k, _h in sizing.sharp_heights(2622, avail)] == [3, 4]  # 1:1 and 1/2 (1311 px) don't fit 1080p
     assert [k for k, _h in sizing.sharp_heights(2622, 1392)] == [2, 3, 4]  # 1440p
-    assert sizing.target_height("sharp3", 0.7, 2622, avail, actual) == 874
-    assert sizing.target_height("medium", 0.3, 2622, avail, actual) == round(avail * 0.7)
+    assert sizing.target_height("sharp3", 0.7, 2622, avail, actual) == 656  # a v0.2.1 save is "medium" now
+    assert sizing.target_height("medium", 0.3, 2622, avail, actual) == 656  # 1080p: medium is the sharp 1/4
+    assert sizing.target_height("small", 0.3, 2622, avail, actual) == round(avail * 0.5)  # no sharp size near
     assert sizing.target_height("actual", 0.7, 2622, avail, None) == round(avail * 0.7)  # no size known: free
     assert sizing.target_height("", 5.0, 2622, avail, actual) == avail  # never bigger than the monitor
 
@@ -168,8 +169,7 @@ def test_panel_toggles_slides_and_pages():
     assert sp2.press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
     sp3, _ = _drawn_panel("General")
     assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
-    assert sp3.press(sp3._hits["seg:size_mode:sharp3"].center) == [("set", "size_mode", "sharp3")]
-    assert "seg:size_mode:sharp2" not in sp3._hits  # doesn't fit this screen: shown greyed out, not clickable
+    assert not any("sharp" in k for k in sp3._hits)  # one row of sizes (2026-12-10)
     sp4, _ = _drawn_panel("Window")
     assert sp4.press(sp4._hits["seg:minimize_effect:genie"].center) == [("set", "minimize_effect", "genie")]
 
@@ -336,3 +336,46 @@ def test_settings_window_page_grouped_and_long_switch_labels_wrap():
         assert long > short  # wrapped onto more lines instead of running under the switch
     finally:
         pygame.quit()
+
+
+# -- one row of sizes, sharp when close (owner 2026-12-10) ---------------------------------------------
+@pytest.mark.parametrize("avail, want", [
+    (1361, {"small": (656, 4), "medium": (874, 3), "large": (1311, 2)}),  # owner's 2304 x 1536 at 150 %
+    (958, {"small": (479, 0), "medium": (656, 4), "large": (874, 3)}),  # 1080p at 100 %
+    (1310, {"small": (656, 4), "medium": (874, 3), "large": (1153, 0)}),  # 1440p: 1/2 misses by a pixel
+    (1979, {"small": (874, 3), "medium": (1311, 2), "large": (1742, 0)}),  # 4K at 150 %
+    (646, {"small": (360, 0), "medium": (452, 0), "large": (568, 0)}),  # 768p: nothing sharp fits
+])
+def test_presets_take_a_sharp_size_when_close(avail, want):
+    got = sizing.preset_heights(2622, avail)
+    assert got == want
+    hs = [got[m][0] for m in ("small", "medium", "large")]
+    assert hs == sorted(hs) and len(set(hs)) == 3  # in order, never two the same
+    for h, k in got.values():
+        if k:
+            assert sizing.plan(*FRAME, h)[4]  # the decoder treats it as sharp (area filter)
+
+
+def test_two_presets_never_share_a_sharp_size(monkeypatch):
+    monkeypatch.setattr(sizing, "PRESETS", {"small": 0.62, "medium": 0.66, "large": 0.9})
+    got = sizing.preset_heights(2622, 1361)  # small 844 and medium 898 are both near 1/3 (874)
+    assert [k for _h, k in got.values()].count(3) == 1
+    hs = [got[m][0] for m in ("small", "medium", "large")]
+    assert hs == sorted(hs)
+
+
+def test_old_sharp_setting_is_mapped():
+    assert viewer.load_settings({"size_mode": "sharp2"})["size_mode"] == "large"
+    assert viewer.load_settings({"size_mode": "sharp3"})["size_mode"] == "medium"
+    assert viewer.load_settings({"size_mode": "sharp4"})["size_mode"] == "small"
+    assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
+    assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == ["Phone size"]
+
+
+def test_iphone_model_is_the_phones_own():
+    """Settings > Connection names the phone the way it reports itself, not every model of its screen size."""
+    assert models.model_name("iPhone18,3") == "iPhone 17"
+    assert models.model_name("iPhone19,2") == "iPhone 18 Pro"
+    assert models.model_name("iPhone19,3") == "iPhone 18 Pro Max"  # "(US)" dropped
+    assert models.model_name("iPhone99,9") == "iPhone99,9"  # newer than the table: the identifier
+    assert models.model_name(None) == models.family()  # not known yet: the screen-size guess

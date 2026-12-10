@@ -18,7 +18,6 @@ from phonyscreen import style
 NAV_W = 132
 PAGES = ("General", "Touch", "Sound", "Window", "Connection", "About")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
-SHARP_OPTIONS = (("sharp2", "Sharp \u00bd"), ("sharp3", "Sharp \u2153"), ("sharp4", "Sharp \u00bc"))
 GESTURES = (
     ("Swipe up from below the screen", "Home"),
     ("… and hold before letting go", "App Switcher"),
@@ -61,10 +60,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("seg", "size_mode", "Phone size",
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
-            Row("seg", "size_mode", "Sharp: every phone pixel, no blur",
-                options=tuple((k, label, k in info.get("sharp_ok", ())) for k, label in SHARP_OPTIONS)),
-            Row("note", hint=(("" if info.get("actual_ok") else "Actual size needs a monitor that reports its size. ")
-                + ("" if len(info.get("sharp_ok", ())) == len(SHARP_OPTIONS) else "Greyed-out sharp sizes don't fit this screen.")).strip()),
+            Row("note", hint=("Sizes use an exact fraction of the iPhone's pixels when one is close, so text "
+                              "stays crisp." + ("" if info.get("actual_ok") else
+                                                " Actual size needs a monitor that reports its size."))),
             Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),

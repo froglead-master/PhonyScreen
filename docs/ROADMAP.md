@@ -106,6 +106,9 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] Minimize animation (owner 2026-12-10): only Scale and Genie (Windows' own looked like Scale, Off looked
   odd), and it flies into the taskbar button again: it had been finding PhonyScreen's own tray icon next to the
   clock (same picture).
+- [x] Phone sizes in one row, smallest to largest (owner 2026-12-10: the Sharp row overlapped Small / Medium /
+  Large and was out of order): Small / Medium / Large take a sharp size (½ ⅓ ¼ of the phone's pixels) when one
+  is close, then Actual size.
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot
