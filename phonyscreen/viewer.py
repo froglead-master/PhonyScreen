@@ -2095,6 +2095,8 @@ def load_settings(saved: Optional[dict]) -> dict:
         old = float(saved.pop("scroll_speed"))
         saved["scroll"] = round(min(1.0, max(0.0, (old - SCROLL_MIN) / (SCROLL_MAX - SCROLL_MIN))) / 0.05) * 0.05
     saved.pop("scroll_speed", None)
+    if "pinch_speed" in saved:  # the slider spans 0.1-0.9 since 2026-12-10 (normal 0.5 in its middle); it was 0.1-2.0
+        saved["pinch_speed"] = min(0.9, max(0.1, float(saved["pinch_speed"])))
     if saved.get("minimize_effect") not in (None, *minimize.EFFECTS):  # Windows' own and Off are gone (2026-12-10)
         saved["minimize_effect"] = "scale"
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
