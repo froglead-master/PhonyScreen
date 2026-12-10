@@ -223,6 +223,7 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
         ("record", "Stop recording  ·  F6" if st.recording else "Record screen  ·  F6", "stop" if st.recording else "record"),
         ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
         ("mini", "Mini mode  ·  F7", "mini"),
+        ("apps", "Open an app  ·  Ctrl+Space", "apps"),
     ]
 
 

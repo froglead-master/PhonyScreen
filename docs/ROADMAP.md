@@ -170,7 +170,12 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   code, ~40 ms with one); a chip under the code with its site (or the text / Wi-Fi name), Open link (http / https
   only, in the PC's browser), Copy, ×. Phone-tested 2026-12-10: a test QR picture pasted into Files was found in
   its thumbnail (7 ms), Copy put the link on Windows' clipboard, × closed the chip; the test picture was deleted.
-- [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch).
+- [ ] Search and launch phone apps from Windows (installed app list + icons, DVT launch). Owner's pick (2026-12-10):
+  a search box over the phone. Built: Ctrl+Space (the owner's OK) or "⋯" > Open an app; the list from CoreDevice's
+  app service (151 apps in 0.1-0.2 s on the owner's phone), icons from SpringBoard (memory only), matching that
+  ignores case, accents and the Turkish dotted / dotless i, the last 5 opened first; Enter or a click opens the app
+  with CoreDevice's launcher, which opens system apps too on iOS 27.2.1 (no DVT needed). Phone-tested 2026-12-10:
+  "fıl" (Turkish keyboard) found Files with its icon, Enter opened it.
 - [x] Bug (owner, 2026-12-10, v0.2.x): on the Turkish keyboard, "i" then "ş" or "ç" came out as "i iş" / "iiş" in search
   fields. Spotlight completes as you type ("i" -> "i[nstagram]") and the first Backspace of the word's re-paste only
   removed the completion. Fixed the same day (pulled forward from v0.3 by the owner): the word's start is selected with
