@@ -260,6 +260,38 @@ def test_setup_flow_ticks_steps_off_as_they_get_done():
     assert "turn Developer Mode off again later" in dm.note
 
 
+def test_the_notifications_step_can_be_skipped_and_warns_about_phone_link():
+    checks = {k: (lambda: (True, "ok")) for k in ("admin", "apple", "phone", "trust", "devmode", "image", "wifi",
+                                                   "firewall")}
+    asked = []
+    checks["notify"] = lambda: asked.append(1) or (False, "Not paired with Windows yet.")
+    flow = SetupFlow(checks, poll=0.01, warnings={"notify": lambda: "Phone Link is running too"})
+    flow.start()
+    for _ in range(300):
+        if flow.current is not None and flow.current.key == "notify" and asked:
+            break
+        time.sleep(0.01)
+    step = flow.current
+    assert step.key == "notify" and step.warning == "Phone Link is running too" and not flow.finished
+    assert flow.status == "Not paired with Windows yet."
+    flow.skip()
+    for _ in range(300):
+        if flow.finished:
+            break
+        time.sleep(0.01)
+    assert flow.finished and step.state == "skipped" and step.detail == "Skipped"
+
+
+def test_only_optional_steps_can_be_skipped():
+    flow = SetupFlow({"admin": lambda: (False, "")}, poll=0.01)
+    flow.start()
+    time.sleep(0.1)
+    flow.skip()
+    time.sleep(0.1)
+    assert flow.current.key == "admin" and flow.current.state == "now"
+    flow.stop()
+
+
 def test_setup_stops_on_a_phone_too_old():
     def phone():
         raise SetupError("needs iOS 27")
@@ -377,10 +409,10 @@ def test_settings_window_page_grouped_and_long_switch_labels_wrap():
     keys = [r.key for r in rows if r.kind != "header"]
     assert keys.index("mini_size") > keys.index("on_top") and keys.index("autostart") > keys.index("close_to_tray")
     assert "stats" not in keys  # on About since 2026-12-10 (a developer thing, owner)
-    assert style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10) == ["Win\u00a0+\u00a0Shift\u00a0+\u00a0I", "shows", "it"]
-    pygame.init()
+    pygame.init()  # before any text is measured (it worked only after an earlier test left pygame running)
     try:
         style.reset()
+        assert style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10) == ["Win\u00a0+\u00a0Shift\u00a0+\u00a0I", "shows", "it"]
         sp = panel.SettingsPanel()
         short = sp._row_h(panel.Row("toggle", "x", "Short"), 1.5, 300)
         long = sp._row_h(panel.Row("toggle", "x", "A very long label that cannot fit beside the switch at all"), 1.5, 300)

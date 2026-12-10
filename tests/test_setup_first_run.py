@@ -90,7 +90,9 @@ def test_trust_and_developer_mode_show_what_to_tap():
     style.reset()
     steps = {s.key: s for s in setupwin.default_steps()}
     assert steps["trust"].art == ("trust",) and steps["devmode"].art == ("devmode",)
-    for kind, ui in (("trust", 1.0), ("devmode", 1.5)):
+    assert steps["notify"].art == ("share",) and steps["notify"].optional
+    assert [k for k, s in steps.items() if s.optional] == ["notify"]  # the only step setup finishes without
+    for kind, ui in (("trust", 1.0), ("devmode", 1.5), ("share", 1.25)):
         img = setupwin.phone_art(kind, ui)
         assert img.get_size() == (round(setupwin.ART_W * ui), round(setupwin.ART_H * ui))
         blue = sum(1 for x in range(0, img.get_width(), 2) for y in range(0, img.get_height(), 2)

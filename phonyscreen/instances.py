@@ -55,8 +55,17 @@ def list_processes() -> list[dict]:
 
 def all_pids() -> set[int]:
     """Every live process id (Toolhelp snapshot; cheap)."""
+    return {pid for pid, _name in _snapshot()}
+
+
+def running_names() -> set[str]:
+    """The exe names of every live process, lower case (Toolhelp snapshot; cheap)."""
+    return {name.lower() for _pid, name in _snapshot()}
+
+
+def _snapshot() -> list[tuple[int, str]]:
     if sys.platform != "win32":
-        return set()
+        return []
     import ctypes
     from ctypes import wintypes
 
@@ -74,19 +83,19 @@ def all_pids() -> set[int]:
     k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
-    pids: set[int] = set()
+    procs: list[tuple[int, str]] = []
     if not snap or snap == wintypes.HANDLE(-1).value:
-        return pids
+        return procs
     try:
         e = PROCESSENTRY32W()
         e.dwSize = ctypes.sizeof(e)
         ok = k32.Process32FirstW(snap, ctypes.byref(e))
         while ok:
-            pids.add(int(e.th32ProcessID))
+            procs.append((int(e.th32ProcessID), e.szExeFile))
             ok = k32.Process32NextW(snap, ctypes.byref(e))
     finally:
         k32.CloseHandle(snap)
-    return pids
+    return procs
 
 
 def _is_ours(cmd: str, markers: tuple[str, ...]) -> bool:

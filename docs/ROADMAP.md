@@ -293,10 +293,16 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     notification, Test call (nothing reaches the phone).
   - Still to do: app icons from SpringBoard (a letter on the category's colour now), Hang Up checked on a real
     call. (A click on Windows' notifications from the admin window works: confirmed with the list copy, PR #93.)
-- [ ] **Setup and pairing**: a setup step "Notifications and calls": is the iPhone paired with Windows and is ANCS
-  there; a button opens Windows' Bluetooth settings to pair; on the iPhone: Allow, and Share System Notifications
-  (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section. If Phone Link runs: say every
-  notification would show twice, and how to turn its notifications off or unpair it.
+- [ ] **Setup and pairing** (2026-12-11, branch `v0.4-pairing`): a setup step "Notifications and calls": is the
+  iPhone paired with Windows and is ANCS there; a button opens Windows' Bluetooth settings to pair; on the iPhone:
+  Allow, and Share System Notifications (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section.
+  If Phone Link runs: say every notification would show twice, and how to turn its notifications off or unpair it.
+  - Built: the last setup step, optional (Skip; "All set" then points to Settings › Notifications). Its check is
+    `ancs.probe` (the paired LE device offering ANCS, `find_phone` shared with the link; ~0.4 s on the owner's PC,
+    which found "Cem's iPhone" ready); the status line says what's missing (not paired / waiting for Allow / no
+    Bluetooth). Phone Link's process (`PhoneExperienceHost.exe`, Toolhelp snapshot) puts a warning on the step and
+    on "All set". Settings › Notifications: Open Bluetooth settings while not connected, the same Phone Link note.
+    Existing users don't see the step (setup opens on a first run); they have Settings › Notifications.
 - [ ] **Phone tests** (safe actions, owner present): test calls from the owner's second phone (decline, answer, hang
   up), a test notification, the window hidden in the tray with Pause on, the phone restarted (iOS sends nothing
   until it is unlocked once), Bluetooth off and on, the PC asleep and awake, then Phone Link unpaired.

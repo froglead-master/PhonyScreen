@@ -2997,6 +2997,15 @@ def main(
     else:
         center.status = "unavailable"
 
+    phone_link_seen = {"t": -1e9, "on": False}
+
+    def phone_link_running() -> bool:
+        """Phone Link shows the same notifications (Settings > Notifications says so); looked up every 10 s."""
+        now = time.monotonic()
+        if now - phone_link_seen["t"] > 10.0:
+            phone_link_seen.update(t=now, on=ancsmod.phone_link_running())
+        return bool(phone_link_seen["on"])
+
     def window_front() -> bool:
         return bool(not window_hidden and focus["on"] and winwindow.is_on_screen(hwnd))
 
@@ -3422,6 +3431,7 @@ def main(
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
                     "notify_status": notifymod.STATUS_TEXT.get(center.status, center.status),
+                    "notify_phone_link": phone_link_running(),
                     "notify_apps": tuple(sorted(((aid, notifymod.app_label(aid, center.apps), bool(e.get("muted")))
                                                  for aid, e in center.apps.items()), key=lambda a: a[1].casefold())),
                     "can_install_app": upd.can_move,
@@ -3661,6 +3671,9 @@ def main(
                     upd.install(restart_args())
                 elif act[0] == "button" and act[1] == "install_app":
                     install_app()
+                elif act[0] == "button" and act[1] == "notify_bluetooth":
+                    with contextlib.suppress(Exception):
+                        os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]
                 elif act[0] == "button" and act[1] == "notify_test":
                     center.test_note()
                     update_cards()
@@ -4572,7 +4585,7 @@ def main(
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
                     info["update_notes"], info["autostart_hint"], info["install_app_status"], info["notify_status"],
-                    info["notify_apps"])
+                    info["notify_apps"], info["notify_phone_link"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)

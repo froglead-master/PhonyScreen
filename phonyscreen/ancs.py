@@ -27,6 +27,7 @@ Protocol notes (Apple's ANCS spec, and what the tests showed):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import struct
 import threading
@@ -228,6 +229,78 @@ def wanted(event: int, flags: int, category: int) -> bool:
 
 
 # -- the link ------------------------------------------------------------------------------------------
+PHONE_LINK_EXE = "phoneexperiencehost.exe"  # Phone Link's process: it shows the same notifications
+
+
+def phone_link_running() -> bool:
+    try:
+        from phonyscreen import instances
+
+        return PHONE_LINK_EXE in instances.running_names()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+SETUP_STATUS = {"not paired": "Not paired with Windows yet.",
+                "no notifications shared": "Paired. Waiting for Allow on the iPhone.",
+                "no bluetooth": "No Bluetooth on this PC: Skip."}
+
+
+class NotReady(LookupError):
+    """No paired iPhone offers ANCS; ``status``: "no bluetooth", "not paired" or "no notifications shared"."""
+
+    def __init__(self, status: str, why: str) -> None:
+        super().__init__(why)
+        self.status = status
+
+
+async def find_phone(phone_name: str = "", check_adapter: bool = False) -> tuple[Any, Any]:
+    """The paired device that offers ANCS, an iPhone first (the one named ``phone_name`` before that):
+    (BluetoothLEDevice, GattDeviceService); raises ``NotReady``."""
+    from winrt.windows.devices.bluetooth import BluetoothAdapter, BluetoothCacheMode, BluetoothLEDevice
+    from winrt.windows.devices.enumeration import DeviceInformation
+
+    if check_adapter and await BluetoothAdapter.get_default_async() is None:
+        raise NotReady("no bluetooth", "this PC has no Bluetooth (or it's turned off in Device Manager)")
+    sel = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+    infos = list(await DeviceInformation.find_all_async_aqs_filter(sel))
+    if not infos:
+        raise NotReady("not paired", "no paired Bluetooth LE device")
+    name = (phone_name or "").casefold()
+    infos.sort(key=lambda i: (not (name and i.name.casefold() == name), "iphone" not in i.name.casefold()))
+    for info in infos:
+        dev = await BluetoothLEDevice.from_id_async(info.id)
+        if dev is None:
+            continue
+        res = await dev.get_gatt_services_for_uuid_async(ANCS_SERVICE, BluetoothCacheMode.UNCACHED)
+        services = list(res.services) if res is not None and res.services is not None else []
+        if services:
+            return dev, services[0]
+        dev.close()
+    # paired, but Share System Notifications is off, the phone is away or its Bluetooth is off
+    raise NotReady("no notifications shared", "no paired device offers ANCS")
+
+
+def probe(phone_name: str = "", timeout: float = 10.0) -> tuple[str, str]:
+    """For setup (any thread, blocks): ("ready", the device's name) or (a ``NotReady`` status, "")."""
+    async def run() -> tuple[str, str]:
+        dev, svc = await find_phone(phone_name, check_adapter=True)
+        try:
+            return "ready", str(dev.name or "iPhone")
+        finally:
+            with contextlib.suppress(Exception):
+                svc.close()
+            with contextlib.suppress(Exception):
+                dev.close()
+
+    try:
+        return asyncio.run(asyncio.wait_for(run(), timeout))
+    except NotReady as e:
+        return e.status, ""
+    except asyncio.TimeoutError:
+        return "no notifications shared", ""  # Windows didn't get the phone's services in time: out of range
+
+
 class AncsLink:
     """The Bluetooth connection to the paired iPhone's ANCS, on its own thread."""
 
@@ -299,28 +372,12 @@ class AncsLink:
         self._set_status("off")
 
     async def _find_phone(self) -> tuple[Any, Any]:
-        """The paired iPhone that offers ANCS: (device, service), or raises LookupError."""
-        from winrt.windows.devices.bluetooth import BluetoothCacheMode, BluetoothLEDevice
-        from winrt.windows.devices.enumeration import DeviceInformation
-
-        sel = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
-        infos = list(await DeviceInformation.find_all_async_aqs_filter(sel))
-        if not infos:
-            self._set_status("not paired")
-            raise LookupError("no paired Bluetooth LE device")
-        name = (self.phone_name or "").casefold()
-        infos.sort(key=lambda i: (not (name and i.name.casefold() == name), "iphone" not in i.name.casefold()))
-        for info in infos:
-            dev = await BluetoothLEDevice.from_id_async(info.id)
-            if dev is None:
-                continue
-            res = await dev.get_gatt_services_for_uuid_async(ANCS_SERVICE, BluetoothCacheMode.UNCACHED)
-            services = list(res.services) if res is not None and res.services is not None else []
-            if services:
-                return dev, services[0]
-            dev.close()
-        self._set_status("no notifications shared")  # paired, but Share System Notifications is off (or away)
-        raise LookupError("no paired device offers ANCS (Share System Notifications off, or out of range)")
+        """The paired iPhone that offers ANCS: (device, service), or raises LookupError (``NotReady``)."""
+        try:
+            return await find_phone(self.phone_name)
+        except NotReady as e:
+            self._set_status(e.status)
+            raise
 
     async def _session(self) -> None:
         from winrt.windows.devices.bluetooth import BluetoothCacheMode, BluetoothConnectionStatus

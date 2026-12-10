@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 POLL = 3.0  # seconds between checks while a step waits for the user
 GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 STORE_URL = "ms-windows-store://search/?query=Apple%20Devices"
+BLUETOOTH_URL = "ms-settings:bluetooth"
+PHONE_LINK_NOTE = ("Phone Link is running too: every notification would show twice. Turn notifications off in "
+                   "Phone Link's settings, or remove the iPhone there.")
 
 
 class SetupError(Exception):
@@ -40,8 +43,10 @@ class Step:
     action: Optional[tuple[str, str]] = None  # (id, label) of an extra button
     art: tuple[str, ...] = ()  # small pictures of what to tap on the iPhone (see phone_art)
     guide: str = ""  # its section in docs/SETUP.md ("Stuck? Open the guide" opens it there)
-    state: str = "todo"  # todo, now, done, fail
+    optional: bool = False  # a Skip button; setup finishes without it
+    state: str = "todo"  # todo, now, done, skipped, fail
     detail: str = ""  # under the title in the list
+    warning: str = ""  # from the flow's ``warnings`` when the step comes up (e.g. Phone Link runs)
 
 
 def default_steps() -> list[Step]:
@@ -76,6 +81,16 @@ def default_steps() -> list[Step]:
              guide="wi-fi-access"),
         Step("firewall", "Windows Firewall", "Windows Firewall",
              ["Lets the iPhone's picture through Windows Firewall."], guide="windows-firewall"),
+        # v0.4: over Bluetooth, separate from the cable / Wi-Fi link; optional (Skip)
+        Step("notify", "Notifications and calls", "Notifications and calls",
+             ["Optional: the iPhone's notifications and calls on this PC, also while PhonyScreen is hidden.",
+              "1.  On the iPhone, open Settings › Bluetooth and leave it open.",
+              "2.  Click Open Bluetooth settings › Add device › Bluetooth and pick the iPhone.",
+              "3.  On the iPhone, tap Pair, then Allow."],
+             note="Paired already? On the iPhone, tap (i) next to this PC in Settings › Bluetooth and turn on "
+                  "Share System Notifications.",
+             action=("bluetooth", "Open Bluetooth settings"), art=("share",), guide="notifications-and-calls",
+             optional=True),
     ]
 
 
@@ -83,10 +98,12 @@ def default_steps() -> list[Step]:
 class SetupFlow:
     checks: dict[str, Callable[[], tuple[bool, str]]]
     steps: list[Step] = field(default_factory=default_steps)
+    warnings: dict[str, Callable[[], str]] = field(default_factory=dict)  # step key -> a warning, or ""
     status: str = ""
     error: Optional[str] = None
     finished: bool = False
     _poke: threading.Event = field(default_factory=threading.Event)
+    _skip: threading.Event = field(default_factory=threading.Event)
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: Optional[threading.Thread] = None
     poll: float = POLL
@@ -102,6 +119,13 @@ class SetupFlow:
     def check_again(self) -> None:
         self._poke.set()
 
+    def skip(self) -> None:
+        """Leave the current step out, if it's optional."""
+        cur = self.current
+        if cur is not None and cur.optional and not self.error:
+            self._skip.set()
+            self._poke.set()
+
     def stop(self) -> None:
         self._stop.set()
         self._poke.set()
@@ -109,8 +133,19 @@ class SetupFlow:
     def _run(self) -> None:
         for step in self.steps:
             step.state = "now"
+            self._skip.clear()
+            warn = self.warnings.get(step.key)
+            if warn is not None:
+                try:
+                    step.warning = warn() or ""
+                except Exception as e:  # noqa: BLE001 - a warning that broke is no reason to stop
+                    logger.info("setup warning %s failed: %s", step.key, e)
             check = self.checks.get(step.key)
             while not self._stop.is_set():
+                if self._skip.is_set():
+                    step.state, step.detail = "skipped", "Skipped"
+                    logger.info("setup: %s skipped", step.key)
+                    break
                 self.status = "Checking…"
                 try:
                     ok, detail = check() if check else (True, "")
@@ -131,6 +166,8 @@ class SetupFlow:
                     self.status = detail or "Waiting for you. This step ticks off by itself."
                 self._poke.wait(self.poll)
                 self._poke.clear()
+                if self._skip.is_set():
+                    continue
             if self._stop.is_set():
                 return
         self.status = ""
@@ -147,8 +184,9 @@ IOS_BG, IOS_CELL, IOS_TEXT, IOS_DIM, IOS_BLUE = (22, 22, 24), (40, 40, 44), (245
 
 
 def phone_art(kind: str, ui: float = 1.0) -> pygame.Surface:
-    """A small drawn iPhone showing what to tap: "trust" (the Trust This Computer? question) or
-    "devmode" (Settings > Privacy & Security > Developer Mode, switched on). The thing to tap is
+    """A small drawn iPhone showing what to tap: "trust" (the Trust This Computer? question),
+    "devmode" (Settings > Privacy & Security > Developer Mode, switched on) or "share" (Settings >
+    Bluetooth > (i) next to the PC: Share System Notifications, switched on). The thing to tap is
     ringed in the accent colour."""
     def p(v: float) -> int:
         return max(1, round(v * ui))
@@ -195,7 +233,40 @@ def phone_art(kind: str, ui: float = 1.0) -> pygame.Surface:
             if i == tap:
                 ring(img.get_rect(center=cell.center).inflate(p(8), p(2)))
 
-    if kind == "trust":
+    def switch_cell(y: int, lines: tuple[str, ...], ringed: bool) -> int:
+        cell = pygame.Rect(inner.x + p(8), y, inner.w - p(16), p(14) + len(lines) * (small + p(2)))
+        surf.blit(style.round_rect(cell.w, cell.h, p(8), IOS_CELL), cell.topleft)
+        ty = cell.y + p(7)
+        for line in lines:
+            surf.blit(style.text(line, small, IOS_TEXT), (cell.x + p(7), ty - p(2)))
+            ty += small + p(2)
+        sw = pygame.Rect(0, 0, p(26), p(15))
+        sw.midright = (cell.right - p(6), cell.centery)
+        surf.blit(style.round_rect(sw.w, sw.h, sw.h / 2, style.GREEN), sw.topleft)
+        knob = p(13)
+        surf.blit(style.circle(knob, (255, 255, 255)), (sw.right - knob - p(1), sw.y + p(1)))
+        if ringed:
+            ring(sw)
+        return cell.bottom
+
+    if kind == "share":
+        x, y = inner.x + p(8), inner.y + p(26)
+        back = style.text("‹ Bluetooth", small, IOS_BLUE)
+        surf.blit(back, (x, y))
+        y += back.get_height() + p(8)
+        surf.blit(style.text("This PC", max(9, round(11.5 * ui)), IOS_TEXT, "semibold"), (x, y))
+        y += p(22)
+        y = switch_cell(y, ("Share System", "Notifications"), True) + p(5)
+        for line in ("Allow this device to", "show the iPhone's", "notifications."):
+            surf.blit(style.text(line, small, IOS_DIM), (x + p(2), y))
+            y += small + p(3)
+        y += p(10)
+        for label in ("Disconnect", "Forget This Device"):
+            cell = pygame.Rect(x, y, inner.w - p(16), p(20))
+            surf.blit(style.round_rect(cell.w, cell.h, p(6), IOS_CELL), cell.topleft)
+            surf.blit(style.text(label, small, IOS_BLUE), (cell.x + p(7), cell.centery - small // 2 - p(2)))
+            y += p(24)
+    elif kind == "trust":
         alert("Trust This Computer?", ["Your settings and data", "will be accessible from", "this computer."],
               ("Trust", "Don't Trust"), 0)
     elif kind == "devmode":
@@ -283,6 +354,10 @@ class SetupWindow:
                             _open(guide_url(self.flow.current))
                         elif hit == "store":
                             _open(STORE_URL)
+                        elif hit == "bluetooth":
+                            _open(BLUETOOTH_URL)
+                        elif hit == "skip":
+                            self.flow.skip()
                         elif hit is None and ev.pos[1] < self.p(60):
                             winwindow.start_drag(self.hwnd)
                 self.draw(screen, step)
@@ -359,6 +434,9 @@ class SetupWindow:
                 style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), c)
             elif st.state == "fail":
                 style.blit_center(s, style.icon("warning", d, style.RED), c)
+            elif st.state == "skipped":
+                style.blit_center(s, style.round_rect(d, d, d / 2, style.RING, 1.5), c)
+                style.blit_center(s, style.round_rect(p(8), max(2, p(2)), 1, style.MUTED), c)
             else:
                 style.blit_center(s, style.round_rect(d, d, d / 2, style.RING, 1.5), c)
             title_color = style.TEXT if st.state in ("now", "fail") else (style.DONE_TEXT if st.state == "done" else style.MUTED)
@@ -379,9 +457,12 @@ class SetupWindow:
         cur = self.flow.current
         ty = p(70)
         if self.flow.finished:
-            self._text_block(s, "All set", [
-                "PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
-                "Keep the iPhone unlocked the first time so the picture can start."], "", x0, ty, cw)
+            body = ["PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
+                    "Keep the iPhone unlocked the first time so the picture can start."]
+            if any(st.state == "skipped" and st.key == "notify" for st in self.flow.steps):
+                body.append("Notifications and calls: Settings › Notifications whenever you want them.")
+            warnings = [st.warning for st in self.flow.steps if st.warning and st.state == "done"]
+            self._text_block(s, "All set", body, "", x0, ty, cw, warnings)
             self._button(s, "start", "Start PhonyScreen", x0, h - p(74), primary=True)
             return
         if cur is None:
@@ -396,9 +477,9 @@ class SetupWindow:
                 if key not in self._art:
                     self._art[key] = phone_art(kind, ui)
                 s.blit(self._art[key], (ax + i * (p(ART_W) + p(12)), ty + p(52)))
-            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw - art_w - p(24))
+            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw - art_w - p(24), [cur.warning])
         else:
-            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw)
+            self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw, [cur.warning])
         # footer: status, guide, buttons
         fy = h - p(74)
         pygame.draw.line(s, style.NAV_LINE, (x0, fy - p(14)), (w - p(32), fy - p(14)))
@@ -406,6 +487,8 @@ class SetupWindow:
         bx = self._button(s, "again", "Check again", bx, fy, primary=True, right=True)
         if cur.action and not self.flow.error:
             bx = self._button(s, cur.action[0], cur.action[1], bx - p(10), fy, right=True)
+        if cur.optional and not self.flow.error:
+            bx = self._button(s, "skip", "Skip", bx - p(10), fy, right=True)
         guide = style.text("Stuck? Open the guide", fs, style.LINK)
         gr = pygame.Rect(x0, fy + p(36) + p(8), guide.get_width(), guide.get_height())
         s.blit(guide, gr.topleft)
@@ -415,7 +498,8 @@ class SetupWindow:
             for i, line in enumerate(style.wrap(status, fs, bx - x0 - p(16))[:2]):
                 s.blit(style.text(line, fs, style.DONE_TEXT), (x0, fy + p(4) + i * (fs + p(4))))
 
-    def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int) -> None:
+    def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int,
+                    warnings: Optional[list[str]] = None) -> None:
         p, ui = self.p, self.ui
         s.blit(style.text(heading, max(18, round(24 * ui)), style.TEXT, "semibold"), (x, y))
         y += p(48)
@@ -430,6 +514,15 @@ class SetupWindow:
             y += p(4)
             for line in style.wrap(note, small, w):
                 s.blit(style.text(line, small, style.MUTED), (x, y))
+                y += small + p(6)
+        for warning in warnings or ():
+            if not warning:
+                continue
+            small = max(11, round(12.5 * ui))
+            y += p(10)
+            style.blit_center(s, style.icon("warning", p(16), style.WARN), (x + p(8), y + small // 2 + p(1)))
+            for line in style.wrap(warning, small, w - p(26)):
+                s.blit(style.text(line, small, style.BODY), (x + p(26), y))
                 y += small + p(6)
 
     def _button(self, s: pygame.Surface, key: str, label: str, x: int, y: int, primary: bool = False,
