@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 NOTE_SECONDS = 7.0  # a card stays this long (longer while the pointer is on the cards)
 MAX_NOTE_CARDS = 3
+# below a maximized window's title bar: its minimize / maximize / close buttons (32 px tall at 100 %; browser
+# tab rows and Explorer's ~40) stay visible and clickable under the cards (owner 2026-12-10)
+CARD_TOP = 64
 MAX_LISTED = 200  # copies in Windows' list we remember (to take them out when the phone clears them)
 MISSED_MEMORY = 600.0  # a missed call with the same caller and time within this is the same one
 CALL_KEY = "call"
@@ -467,6 +470,6 @@ def premultiplied_bgra(surf: pygame.Surface) -> bytes:
 
 def card_position(size: tuple[int, int], work: tuple[int, int, int, int], ui: float) -> tuple[int, int]:
     """Top right of the work area, like macOS (owner 2026-12-10): Windows' own pop-ups come up bottom right,
-    where the cards would overlap them."""
+    where the cards would overlap them. Below the title-bar buttons of a maximized window (``CARD_TOP``)."""
     m = round(16 * ui)
-    return work[2] - size[0] - m, work[1] + m
+    return work[2] - size[0] - m, work[1] + round(CARD_TOP * ui)

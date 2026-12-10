@@ -244,7 +244,8 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   its own, no sound (`toasts.py`, `suppress_popup`), also while Windows' Do Not Disturb holds the card back. The copy
   leaves the list when the iPhone clears the notification or a card / the copy is clicked (opens PhonyScreen);
   closing the card leaves it. Settings › Notifications › Keep them in Windows' list (on). The cards moved to the
-  top-right corner (macOS's place): Windows' own pop-ups come up bottom right, where they'd overlap. To try: a
+  top-right corner (macOS's place): Windows' own pop-ups come up bottom right, where they'd overlap; 64 px (x scaling)
+  from the top, so a maximized window's minimize / maximize / close buttons stay visible. To try: a
   click on a copy in the list opening PhonyScreen from the window running as admin.
 - [ ] **Installer** (2026-12-10, PR #91, merged; CI builds and smoke-tests it; waiting for the owner's try on a real install).
   `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the

@@ -318,8 +318,9 @@ def test_settings_page_and_developer_tests():
 
 
 def test_cards_sit_top_right_newest_note_first(pg):
-    assert notify.card_position((300, 200), (0, 0, 2304, 1440), 1.5) == (2304 - 300 - 24, 24)
-    assert notify.card_position((300, 200), (0, 48, 1920, 1080), 1.0) == (1920 - 300 - 16, 64)  # taskbar on top
+    assert notify.card_position((300, 200), (0, 0, 2304, 1440), 1.5) == (2304 - 300 - 24, 96)
+    assert notify.card_position((300, 200), (0, 48, 1920, 1080), 1.0) == (1920 - 300 - 16, 48 + 64)  # taskbar on top
+    assert notify.CARD_TOP >= 48  # a maximized window's close button (and tab rows) stay clear
     old = notify.Item(key="1", kind="note", title="Old", app="Messages")
     new = notify.Item(key="2", kind="note", title="New", app="Messages")
     _s, hits = notify.render_cards([old, new, notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
