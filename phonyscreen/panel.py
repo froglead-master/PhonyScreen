@@ -252,8 +252,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows.append(Row("header", label="Apps"))
             rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
         if status and status not in ("Connected", "Starting…"):
+            rows.append(Row("button", "notify_bluetooth", "Open Bluetooth settings", "Add device › Bluetooth › the iPhone."))
             rows.append(Row("note", hint="Pair the iPhone in Windows' Bluetooth settings, then on the iPhone: "
                                          "Settings › Bluetooth › (i) › Share System Notifications."))
+        if info.get("notify_phone_link"):
+            rows.append(Row("note", hint="Phone Link runs too: notifications show twice. Turn them off in Phone Link."))
         return rows
     if page == "About":
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]

@@ -47,7 +47,7 @@ CATEGORY_COLORS = {ancs.SOCIAL: (48, 209, 88), ancs.EMAIL: (10, 132, 255), ancs.
 STATUS_TEXT = {"starting": "Starting…", "connecting": "Looking for your iPhone…", "connected": "Connected",
                "not paired": "iPhone not paired with Windows", "no notifications shared":
                "Turn on Share System Notifications on the iPhone", "off": "Off", "error": "Something went wrong",
-               "unavailable": "Not available"}
+               "unavailable": "Not available", "no bluetooth": "No Bluetooth on this PC"}
 
 # Windows' own "quiet" (Do Not Disturb, full screen, presentation): only calls show as cards then
 QUNS_ACCEPTS_NOTIFICATIONS = 5

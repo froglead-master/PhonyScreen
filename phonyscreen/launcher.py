@@ -646,8 +646,26 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
     def firewall() -> tuple[bool, str]:
         return True, "Allowed"  # main() adds the rule before any command runs
 
+    def notify() -> tuple[bool, str]:  # v0.4: paired over Bluetooth and sharing notifications (optional step)
+        if sys.platform != "win32":
+            return True, ""
+        from phonyscreen import ancs
+
+        status, name = ancs.probe(str((state.get("device") or {}).get("DeviceName") or ""))
+        if status == "ready":
+            return True, name
+        return False, ancs.SETUP_STATUS.get(status, "Waiting for the iPhone.")
+
     return {"admin": admin, "apple": apple, "phone": phone, "trust": trust, "devmode": devmode, "image": image,
-            "wifi": wifi, "firewall": firewall}
+            "wifi": wifi, "firewall": firewall, "notify": notify}
+
+
+def setup_warnings() -> dict[str, Callable[[], str]]:
+    """Said on a setup step when it comes up (setupwin.SetupFlow.warnings)."""
+    from phonyscreen import ancs
+    from phonyscreen.setupwin import PHONE_LINK_NOTE
+
+    return {"notify": lambda: PHONE_LINK_NOTE if ancs.phone_link_running() else ""}
 
 
 def cmd_setup() -> int:
@@ -655,7 +673,7 @@ def cmd_setup() -> int:
     from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
-    if not SetupWindow(SetupFlow(setup_checks(cfg))).run():
+    if not SetupWindow(SetupFlow(setup_checks(cfg), warnings=setup_warnings())).run():
         logger.info("setup closed before it was finished")
         return 1
     create_shortcuts()

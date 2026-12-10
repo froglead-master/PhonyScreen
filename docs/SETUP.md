@@ -98,6 +98,27 @@ Lets the iPhone's picture through Windows Firewall. PhonyScreen adds the rule it
 - **You dismissed a Windows Firewall prompt:** that creates rules that block PhonyScreen; PhonyScreen
   removes them each time it starts. If the picture still doesn't come, restart PhonyScreen.
 
+## Notifications and calls
+
+Optional: the iPhone's notifications and calls on this PC, also while PhonyScreen is hidden in the tray.
+They come over Bluetooth, separate from the cable or Wi-Fi link, so a notification shows even when the
+picture isn't running. **Skip** leaves it out; Settings › Notifications has the same help later.
+
+1. On the iPhone, open **Settings › Bluetooth** and leave that page open (the iPhone can be found only
+   while it's open).
+2. In the checklist, click **Open Bluetooth settings**, then **Add device › Bluetooth**, and pick the iPhone.
+3. On the iPhone, tap **Pair** (the code matches the one on the PC), then **Allow** when it asks about
+   notifications.
+
+<img src="img/setup-share.png" alt="Settings › Bluetooth › (i) next to the PC, with Share System Notifications ringed" width="150">
+
+- **Paired already, but it doesn't tick off:** on the iPhone, open **Settings › Bluetooth**, tap **(i)**
+  next to this PC and turn on **Share System Notifications**. The iPhone must be nearby with Bluetooth on.
+- **"No Bluetooth on this PC":** the PC has no Bluetooth, or it's turned off. Skip this step.
+- **Phone Link runs too:** Phone Link would show every notification as well, so each one shows twice.
+  Turn notifications off in Phone Link's settings, or remove the iPhone there.
+- Answer / Decline answer or end the call on the iPhone; the call's sound stays on the iPhone (or its AirPods).
+
 ## Still stuck?
 
 The log is at `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen`

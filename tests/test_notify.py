@@ -8,7 +8,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import ancs, cardwin, notify, panel, toasts
+from phonyscreen import ancs, cardwin, launcher, notify, panel, toasts
 
 
 # -- the wire format -------------------------------------------------------------------------------
@@ -266,6 +266,7 @@ def pg():
     pygame.init()
     yield
     pygame.quit()
+    style.reset()  # and don't leave dead fonts to the next test file
 
 
 def test_cards_draw_with_their_buttons(pg):
@@ -311,6 +312,13 @@ def test_settings_page_and_developer_tests():
     assert not any(r.kind == "note" for r in rows)  # connected: no pairing hint
     rows = panel.page_rows("Notifications", {"notify_status": "iPhone not paired with Windows"})
     assert any("Share System Notifications" in r.hint for r in rows)
+    assert "notify_bluetooth" in [r.key for r in rows]  # not connected: a way to pair
+    assert not any("Phone Link" in r.hint for r in rows)
+    rows = panel.page_rows("Notifications", {"notify_status": "Connected", "notify_phone_link": True})
+    assert any("Phone Link" in r.hint for r in rows) and "notify_bluetooth" not in [r.key for r in rows]
+    for status in ("not paired", "no notifications shared", "no bluetooth"):  # every NotReady status is said
+        assert status in ancs.SETUP_STATUS and status in notify.STATUS_TEXT
+    assert "notify" in launcher.setup_checks({}) and "notify" in launcher.setup_warnings()
     assert "notify_list" in [r.key for r in rows]
     about = panel.page_rows("About", {"version": "0.4.0"})
     keys = [r.key for r in about]
