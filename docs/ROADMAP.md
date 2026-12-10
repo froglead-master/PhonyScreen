@@ -106,6 +106,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] Phone sizes in one row, smallest to largest (owner 2026-12-10: the Sharp row overlapped Small / Medium /
   Large and was out of order): Small / Medium / Large take a sharp size (½ ⅓ ¼ of the phone's pixels) when one
   is close, then Actual size.
+- [x] The iPhone's camera is usable within 1-2 s of opening while connected (it stayed black ~10 s): the pause tells
+  the phone the streams are over (owner 2026-12-10, phone-tested with the owner watching; docs/FINDINGS.md #24).
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot
