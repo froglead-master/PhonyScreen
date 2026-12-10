@@ -1,10 +1,12 @@
-"""Sign a release zip for PhonyScreen's in-app updates (used by .github/workflows/build.yml on tags).
+"""Sign a release file (the zip, or the setup) for PhonyScreen's in-app updates (used by
+.github/workflows/build.yml on tags).
 
     python tools/sign_release.py PhonyScreen-windows.zip v0.1.0
+    python tools/sign_release.py PhonyScreen-Setup.exe v0.4.0
 
 Reads the secret key from the environment variable PHONYSCREEN_SIGNING_KEY (a GitHub secret; see
-docs/RELEASING.md) and writes PhonyScreen-windows.zip.minisig and PhonyScreen-windows.zip.sha256
-next to the zip. Checks the result against the public key embedded in the app before it exits, so
+docs/RELEASING.md) and writes FILE.minisig and FILE.sha256
+next to it. Checks the result against the public key embedded in the app before it exits, so
 a release signed with the wrong key fails here instead of on users' PCs.
 """
 
@@ -32,7 +34,7 @@ def main(argv: list[str]) -> int:
     data = path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     sig = signing.sign(data, secret, updater.trusted_comment(version, digest, path.name))
-    updater.verify_release(data, sig, version)  # the key the app trusts must accept it
+    updater.verify_release(data, sig, version, file=path.name)  # the key the app trusts must accept it
     Path(str(path) + ".minisig").write_text(sig, encoding="utf-8", newline="\n")
     Path(str(path) + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8", newline="\n")
     print(f"signed {path.name} v{version}: sha256 {digest}")

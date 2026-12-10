@@ -237,8 +237,10 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
     if page == "About":
-        rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}"),
-                Row("button", "check_updates", "Check for updates", info.get("update_status", ""))]
+        rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
+        if info.get("can_install_app"):  # a zip copy (v0.4)
+            rows.append(Row("button", "install_app", "Install PhonyScreen", info.get("install_app_status", "")))
+        rows.append(Row("button", "check_updates", "Check for updates", info.get("update_status", "")))
         if info.get("update_available"):
             notes = info.get("update_notes") or ()
             if notes:

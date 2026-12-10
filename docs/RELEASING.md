@@ -4,11 +4,14 @@
 
 1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`.
-3. The **Build Windows app** workflow builds the zip, checks that the tag matches `__version__`,
-   signs the zip (`tools/sign_release.py`) and attaches three files to the GitHub Release:
-   `PhonyScreen-windows.zip`, `PhonyScreen-windows.zip.minisig` (the signature) and
-   `PhonyScreen-windows.zip.sha256`. If the signing key is missing or wrong, the workflow fails and
-   nothing is published.
+3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
+   Setup on the runner; a silent install, start and uninstall are smoke-tested), checks that the tag
+   matches `__version__`, signs both (`tools/sign_release.py`) and attaches six files to the GitHub
+   Release: `PhonyScreen-windows.zip` and `PhonyScreen-Setup.exe`, each with its `.minisig` (the
+   signature) and `.sha256`. If the signing key is missing or wrong, the workflow fails and nothing is
+   published. Updates download the zip (installed copies too: the folder swap keeps the setup's
+   uninstaller); a zip copy's "Install PhonyScreen" downloads the setup. Keep publishing both: v0.3
+   and older only know the zip.
 4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
    notice.
 

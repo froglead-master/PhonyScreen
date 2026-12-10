@@ -1,0 +1,136 @@
+; PhonyScreen's setup (Inno Setup 6; built by .github/workflows/build.yml, see phonyscreen/install.py).
+;
+;   iscc /DAppVersion=0.4.0 /DSourceDir=..\dist\PhonyScreen installer\PhonyScreen.iss
+;
+; Per machine into Program Files (only admins can change the files there: PhonyScreen runs as admin),
+; a Start-menu shortcut, an entry in Settings > Apps with an uninstaller. Not code-signed on purpose
+; (README: SmartScreen's "More info > Run anyway"); the release signs it with minisign like the zip.
+;
+; Silent use (the app's own "Install PhonyScreen"): /SILENT /SUPPRESSMSGBOXES /NORESTART /LAUNCH=1
+; waits for a running PhonyScreen to close, installs, and starts the installed copy.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\dist\PhonyScreen"
+#endif
+
+[Setup]
+; Never change the AppId (phonyscreen/install.py APP_ID): Windows would see a second app.
+AppId={{9A76524A-39D4-4303-AE23-5E06A1A3694E}
+AppName=PhonyScreen
+AppVersion={#AppVersion}
+AppVerName=PhonyScreen {#AppVersion}
+AppPublisher=Froglead
+AppPublisherURL=https://github.com/froglead-master/PhonyScreen
+AppSupportURL=https://github.com/froglead-master/PhonyScreen/issues
+AppUpdatesURL=https://github.com/froglead-master/PhonyScreen/releases
+VersionInfoVersion={#AppVersion}
+DefaultDirName={autopf}\PhonyScreen
+; Program Files only: start at login and the older-copies check rely on it
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+; the app is x64 Python: native on x64, emulated on Windows on Arm
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+OutputDir={#SourceDir}\..
+OutputBaseFilename=PhonyScreen-Setup
+SetupIconFile=..\assets\phonyscreen.ico
+UninstallDisplayIcon={app}\PhonyScreen.exe
+UninstallDisplayName=PhonyScreen
+WizardStyle=modern
+Compression=lzma2/ultra64
+SolidCompression=yes
+LZMANumBlockThreads=4
+; files in use by a PhonyScreen running from the install folder: Windows' Restart Manager closes it
+CloseApplications=yes
+RestartApplications=no
+; the uninstaller asks whether to remove the user's settings (%APPDATA%\PhonyScreen)
+UsedUserAreasWarning=no
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; a zip copy unpacked here before, or an older install: no leftover libraries
+Type: filesandordirs; Name: "{app}\_internal"
+; shortcuts a zip copy's first-run setup made for this user (the setup's own are for all users)
+Type: files; Name: "{userprograms}\PhonyScreen.lnk"
+Type: files; Name: "{userdesktop}\PhonyScreen.lnk"
+Type: files; Name: "{userprograms}\PhonePane.lnk"
+Type: files; Name: "{userdesktop}\PhonePane.lnk"
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDir: "{app}"; Comment: "Mirror and control your iPhone"
+Name: "{autodesktop}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDir: "{app}"; Comment: "Mirror and control your iPhone"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\PhonyScreen.exe"; Description: "Start PhonyScreen"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\PhonyScreen.exe"; Flags: nowait; Check: LaunchAfterSilentInstall
+
+[UninstallRun]
+; closes a running PhonyScreen the way a new launch does (it unmutes the phone if it muted it)
+Filename: "{app}\PhonyScreen.exe"; Parameters: "close"; Flags: runhidden waituntilterminated; RunOnceId: "CloseApp"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=PhonyScreen"; Flags: runhidden; RunOnceId: "FirewallRule"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN PhonyScreen /F"; Flags: runhidden; RunOnceId: "StartAtLogin"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+; the updater's own leftovers next to the install folder (phonyscreen/updater.py)
+Type: filesandordirs; Name: "{app}.previous"
+Type: filesandordirs; Name: "{app}.new"
+Type: filesandordirs; Name: "{app}.failed"
+Type: files; Name: "{app}.update.json"
+Type: files; Name: "{app}.update-started"
+
+[Code]
+const
+  ViewerMutex = 'Local\PhonyScreen.Viewer';
+
+function LaunchAfterSilentInstall: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:LAUNCH|0}') = '1');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
+begin
+  Result := '';
+  { The app started this setup and is closing: give it time. Run by hand, Windows' Restart Manager
+    offers to close a PhonyScreen that holds the install folder's files. }
+  if WizardSilent then
+  begin
+    I := 0;
+    while CheckForMutexes(ViewerMutex) and (I < 120) do
+    begin
+      Sleep(500);
+      I := I + 1;
+    end;
+    if CheckForMutexes(ViewerMutex) then
+      Result := 'PhonyScreen is still open. Close it, then run the setup again.';
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Settings: String;
+begin
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  begin
+    Settings := ExpandConstant('{userappdata}\PhonyScreen');
+    if DirExists(Settings) then
+      if MsgBox('Also remove your PhonyScreen settings and log?' + #13#10 +
+                'Screenshots and recordings stay.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(Settings, True, True, True);
+  end;
+end;
