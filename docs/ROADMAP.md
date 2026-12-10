@@ -116,6 +116,8 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
 - [x] Animations reworked (owner 2026-12-10): the minimize button uses Windows' own animation (no setting); Scale /
   Genie play when the close button hides PhonyScreen in the tray, into the tray icon (Windows gives its position),
   off by default. Checked as code and tests; the owner's look on the desktop is still to come.
+- [x] Settings tidied (owner 2026-12-10): the pill bar stays dark in the light theme, Show stats moved to About,
+  shorter hints (the Pause one was wrong: the camera works while connected anyway).
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot

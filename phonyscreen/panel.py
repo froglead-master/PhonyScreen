@@ -72,9 +72,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("seg", "size_mode", "Phone size",
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
-            Row("note", hint=("Sizes use an exact fraction of the iPhone's pixels when one is close, so text "
-                              "stays crisp." + ("" if info.get("actual_ok") else
-                                                " Actual size needs a monitor that reports its size."))),
+            Row("note", hint=("Sizes keep text crisp where they can." + ("" if info.get("actual_ok") else
+                              " Actual size needs a monitor that reports its size."))),
             Row("header", label="Clipboard and screenshots"),
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
@@ -102,21 +101,17 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                                                   ("light", "Light", True))),
             Row("note", hint="Auto follows Windows' light or dark mode."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
-            Row("toggle", "stats", "Show stats", "Frame rate and delay over the picture (F3)."),
             Row("header", label="Mini mode"),
-            Row("slider", "mini_size", "Size", "Share of the screen's height. Turn mini mode on with F7, or in the ··· menu.",
-                0.25, 0.60, 0.05),
-            Row("toggle", "mini_snap", "Snap to a corner", "Drop it anywhere: it moves to the nearest corner."),
+            Row("slider", "mini_size", "Size", "F7 or the ··· menu turns it on.", 0.25, 0.60, 0.05),
+            Row("toggle", "mini_snap", "Snap to a corner"),
             Row("header", label="Tray and startup"),
-            Row("toggle", "close_to_tray", "Close button hides it in the tray",
-                "It stays connected next to the clock; Win + Shift + I shows it. Quit from the tray icon's menu "
-                "or with Alt+F4."),
+            Row("toggle", "close_to_tray", "Close button hides it in the tray", "Win + Shift + I shows it again."),
             Row("seg", "tray_effect", "Animation into the tray",
                 options=tuple((k, label, bool(info.get("close_to_tray", True))) for k, label in
                               (("off", "Off"), ("scale", "Scale"), ("genie", "Genie")))),
-            Row("toggle", "tray_pause", "Pause while hidden in the tray",
-                "No picture or sound comes from the iPhone while PhonyScreen is hidden, so its camera and "
-                "speaker work as usual. It stays connected and is back in a moment."),
+            # the camera works while connected anyway (it pauses by itself, docs/FINDINGS.md #22, #24); the owner
+            # found the old text wrong (2026-12-10)
+            Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
     if page == "About":
@@ -128,11 +123,12 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 rows.append(Row("header", label=f"What's new in {info['update_available']}"))
                 rows += [Row("note", hint="· " + n) for n in notes]
             rows.append(Row("button", "install_update", f"Install {info['update_available']}",
-                            "PhonyScreen closes and opens the new version. The current one is kept, "
-                            "and comes back by itself if the new one doesn't start."))
+                            "Restarts as the new version; goes back if it doesn't start."))
             rows.append(Row("button", "release_notes", "Release notes on GitHub"))
         rows += [Row("toggle", "auto_update", "Check for updates automatically",
-                     "About once a day. Nothing is installed without your click."),
+                     "About once a day; never installs on its own."),
+                 Row("header", label="Developer"),
+                 Row("toggle", "stats", "Show stats", "Frame rate and delay (F3)."),
                  Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
         return rows
     return [Row("info", label=k, value=v) for k, v in info.get("connection", [])]

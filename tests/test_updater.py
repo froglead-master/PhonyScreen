@@ -342,7 +342,7 @@ def test_update_shows_in_settings_about_not_over_the_phone():
     assert ("note", "· Keyboard fix") in kinds and ("note", "· Camera fix") in kinds
     assert ("button", "install_update") in kinds and ("button", "release_notes") in kinds
     plain = panel.page_rows("About", dict(info, update_available="", update_notes=()))
-    assert not any(r.key in ("install_update", "release_notes") or r.kind == "header" for r in plain)
+    assert not any(r.key in ("install_update", "release_notes") or r.label.startswith("What's new") for r in plain)
     st = chrome.BarState(update=True, hover="settings")
     assert chrome.TIPS["settings"] == "Settings"
     import pygame

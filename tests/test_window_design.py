@@ -326,7 +326,8 @@ def test_settings_window_page_grouped_and_long_switch_labels_wrap():
     heads = [r.label for r in rows if r.kind == "header"]
     assert heads == ["Mini mode", "Tray and startup"]
     keys = [r.key for r in rows if r.kind != "header"]
-    assert keys.index("mini_size") > keys.index("stats") and keys.index("autostart") > keys.index("close_to_tray")
+    assert keys.index("mini_size") > keys.index("on_top") and keys.index("autostart") > keys.index("close_to_tray")
+    assert "stats" not in keys  # on About since 2026-12-10 (a developer thing, owner)
     assert style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10) == ["Win\u00a0+\u00a0Shift\u00a0+\u00a0I", "shows", "it"]
     pygame.init()
     try:
