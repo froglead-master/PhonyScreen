@@ -115,11 +115,13 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   the phone the streams are over (owner 2026-12-10, phone-tested with the owner watching; docs/FINDINGS.md #24).
 - [x] Animations reworked (owner 2026-12-10): the minimize button uses Windows' own animation (no setting); Scale /
   Genie play when the close button hides PhonyScreen in the tray, into the tray icon (Windows gives its position),
-  off by default. Checked as code and tests; the owner's look on the desktop is still to come.
+  off by default. Confirmed by the owner on v0.2.3 (2026-12-10): Windows' minimize works great, Scale and Genie
+  work; making them nicer is in the polish pass.
 - [x] Settings tidied (owner 2026-12-10): the pill bar stays dark in the light theme, Show stats moved to About,
   shorter hints (the Pause one was wrong: the camera works while connected anyway).
 - [x] Size presets, mini mode and Rotate change size smoothly (owner 2026-12-10): a 260 ms ease-out morph with a
-  cross-fade, 45-58 fps on the owner's PC. Not yet looked at by the owner.
+  cross-fade, 45-58 fps on the owner's PC. Confirmed by the owner on v0.2.3 (2026-12-10): it resizes smoothly;
+  more organic is in the polish pass.
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot
@@ -167,7 +169,20 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   read back through the diagnostics relay to check the result. Open question: how to trigger the
   Shortcut from the PC without touching the phone.
 
-## 6. Agent mode: AI agents drive the phone, supervised 💤
+## 6. Polish pass 💤
+
+Added 2026-12-10 (owner). Things that work but could feel better; more get added here as they come up.
+
+- [ ] **Resize morph, more organic**: size presets, mini mode and Rotate change size smoothly (260 ms ease-out
+  with a cross-fade, `minimize.Minimizer.begin_morph` / `finish_morph`), but it could feel more natural.
+  Ideas to try: a spring curve with a slight overshoot instead of ease-out, the window's edges and the
+  phone's picture moving as one (no cross-fade blur in the middle), a duration that follows the size of
+  the change, a steady 60 fps.
+- [ ] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
+  bend and timing, a fade that follows the shrink, the icon reacting as the window arrives, the
+  reverse on show feeling like the same motion.
+
+## 7. Agent mode: AI agents drive the phone, supervised 💤
 
 Decided with the owner on 2026-12-09, after an evaluation of the code (no code yet). Starts only
 once everything above is done. A local MCP server lets AI agents (Claude Code, Claude Desktop, any
@@ -214,14 +229,14 @@ sees and controls is on Windows.
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 7. froglead.com download page 💤
+## 8. froglead.com download page 💤
 
 Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
 
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
 
-## 8. Later, separate project: iOS companion app 💤
+## 9. Later, separate project: iOS companion app 💤
 
 A paid iOS app, **separate program, no GPL code inside it**, talking to PhonyScreen over a
 simple documented protocol.
@@ -276,3 +291,7 @@ simple documented protocol.
 - 2026-12-10: v0.2.3 released: Windows' own minimize animation and Scale / Genie into the tray icon (PR #65), the
   pill dark in both themes and shorter settings texts (#66), smooth size changes (#67), the Turkish "i" + "ş" typing
   fix (#68, #69), and the previous version deleted after an update (#70).
+- 2026-12-10: the owner confirmed on v0.2.3: the previous version deleted after the update, smooth resizing,
+  Windows' minimize animation, Scale and Genie into the tray icon. A polish pass added as milestone 6 (a more
+  organic resize, nicer tray animations); agent mode is now milestone 7, the download page 8, the iOS
+  companion app 9.
