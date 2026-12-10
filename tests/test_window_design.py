@@ -420,7 +420,9 @@ def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "sharp3"})["size_mode"] == "medium"
     assert viewer.load_settings({"size_mode": "sharp4"})["size_mode"] == "small"
     assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
-    assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == ["Phone size"]
+    # one row of phone sizes (the sharp row is gone); the other choice on General is how photos are copied
+    assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == [
+        "Phone size", "Copy photos as"]
 
 
 def test_speed_sliders_say_slower_faster_and_normal():

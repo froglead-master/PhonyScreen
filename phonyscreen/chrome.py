@@ -46,6 +46,7 @@ MINI_DRAG = 28
 
 TIPS = {
     "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "keypad": "Passcode keypad", "settings": "Settings",
+    "photos": "iPhone photos",
     "more": "Screenshot, record, rotate, mini mode", "minimize": "Minimize", "close": "Close",
     "expand": "Back to full size  ·  F7",
 }
@@ -113,6 +114,7 @@ class BarState:
     locked: bool = False  # phone asleep / locked: show the keypad button
     keypad_on: bool = False
     settings_on: bool = False
+    photos_on: bool = False
     menu_on: bool = False
     recording: bool = False
     update: bool = False  # an update is available (or on its way): a dot on the settings button
@@ -125,7 +127,7 @@ def bar_items(st: BarState) -> list[str]:
     """Left to right; "~" is the empty part that moves the window, "|" a divider."""
     if st.mini:
         return ["home"] + (["keypad"] if st.locked else []) + ["~", "expand", "close"]
-    return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "settings", "more", "|", "minimize", "close"]
+    return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "photos", "settings", "more", "|", "minimize", "close"]
 
 
 def bar_rects(lay: Layout, st: BarState) -> dict[str, pygame.Rect]:
@@ -176,6 +178,7 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
         if name == "~":
             continue
         active = ((name == "keypad" and st.keypad_on) or (name == "settings" and st.settings_on)
+                  or (name == "photos" and st.photos_on)
                   or (name == "more" and st.menu_on))
         bg = None
         if st.hover == name:
