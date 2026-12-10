@@ -51,6 +51,7 @@ from pymobiledevice3.tunneld.api import get_tunneld_devices
 from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
+from phonyscreen import inputdevices
 from phonyscreen import panel as setpanel
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
@@ -1861,6 +1862,8 @@ DEFAULT_SETTINGS = {
     # fit, or "" for the free size (sizing.py; a saved sharp<k> of v0.2.1 and older is mapped on load)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "clipboard": True, "on_top": False, "stats": False,
+    # Settings > Shortcuts shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
+    "shortcut_inputs": None,
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
@@ -2120,6 +2123,8 @@ def load_settings(saved: Optional[dict]) -> dict:
         saved["pinch_speed"] = min(0.9, max(0.1, float(saved["pinch_speed"])))
     if saved.get("tray_effect") not in (None, *minimize.EFFECTS):
         saved["tray_effect"] = "off"
+    if saved.get("shortcut_inputs") is not None:
+        saved["shortcut_inputs"] = list(setpanel.shortcut_inputs(saved["shortcut_inputs"]))
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
@@ -3214,7 +3219,17 @@ def main(
                     "update_available": upd.release.version if upd.phase == "available" and upd.release else "",
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
-                    "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"])}
+                    "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
+                    "inputs_found": inputs_found()}
+
+        inputs_cache: list = []
+
+        def inputs_found() -> tuple[str, ...]:
+            """The kinds of input this PC has: looked at once, the first time Settings needs it (owner 2026-12-10:
+            no rechecking; the filters change what's shown)."""
+            if not inputs_cache:
+                inputs_cache.append(inputdevices.detect())
+            return inputs_cache[0]
 
         def panel_actions(actions: list[tuple]) -> None:
             nonlocal show_stats
@@ -3240,6 +3255,8 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
+                    if act[1] == "shortcut_inputs":  # a click, not a slider drag: saved now
+                        update_config(settings=settings)
                 elif act[0] == "toggle" and act[1] == "autostart":
                     if not autostart_state["busy"]:
                         autostart_toggle()

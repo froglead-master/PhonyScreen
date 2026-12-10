@@ -19,38 +19,44 @@ NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
 PAGES = ("General", "Touch", "Shortcuts", "Sound", "Window", "Connection", "About")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
-# Settings > Shortcuts, one section per way of input (owner 2026-12-10: one mixed list wasn't clear, and
-# pictures would help): (title, its icon, note, rows of (frame, motion, what you do, what it does)). The
-# pictures are style icons: the frame muted, the motion over it in the accent colour.
-GESTURES = (
-    ("Mouse", "dev_mouse", "", (
-        ("g_mouse", "m_lbutton", "Click, drag", "Tap, swipe"),
-        ("g_mouse", "m_wheel", "Wheel", "Scroll"),
-        ("g_phone", "m_home", "Drag up from below the screen", "Home"),
-        ("g_phone", "m_hold", "… and hold, then let go", "App Switcher"),
-        ("g_phone", "m_back", "Drag right", "Back"),
-        ("g_mouse", "m_rbutton", "Right-click", "Home"),
-        ("g_mouse", "m_mbutton", "Middle-click", "Lock / wake"),
-        ("g_phone", "m_pinch", "Ctrl + wheel", "Zoom"),
-    )),
-    ("Touchpad", "dev_touchpad", "Clicking and dragging work like the mouse.", (
-        ("g_phone", "m_two_scroll", "Two fingers", "Scroll"),
-        ("g_phone", "m_two_up", "Two fingers up at the bottom", "Home"),
-        ("g_phone", "m_two_hold", "… rest them, then lift", "App Switcher"),
-        ("g_phone", "m_two_back", "Two fingers right", "Back"),
-        ("g_phone", "m_pinch", "Pinch", "Zoom"),
-    )),
-    ("Touchscreen", "dev_touch", "", (
-        ("g_phone", "m_tap", "Tap, swipe, pinch", "As on the iPhone"),
-        ("g_phone", "m_home", "Swipe up from the bottom edge", "Home"),
-        ("g_phone", "m_hold", "… and hold, then let go", "App Switcher"),
-    )),
+# Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
+# with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
+# A picture is (frame, motion), two style icons: the frame muted, the motion over it in the accent colour.
+# Lines go mouse, touchpad, touchscreen.
+INPUTS = (("dev_mouse", "Mouse"), ("dev_touchpad", "Touchpad"), ("dev_touch", "Touchscreen"))
+M, P, T = "dev_mouse", "dev_touchpad", "dev_touch"
+ACTIONS = (
+    ("Tap, drag", ("g_phone", "m_tap"), "", (
+        (M, "Click, drag", ("g_mouse", "m_lbutton")),
+        (P, "Click, drag", ("g_pad", "p_click")),
+        (T, "Tap, swipe", ("g_phone", "m_tap")))),
+    ("Scroll", ("g_phone", "m_scroll"), "", (
+        (M, "Wheel", ("g_mouse", "m_wheel")),
+        (P, "Two fingers", ("g_pad", "p_scroll")),
+        (T, "Swipe", ("g_phone", "t_scroll")))),
+    ("Home", ("g_phone", "m_home"), "F1", (
+        (M, "Drag up from below the screen", ("g_phone", "c_home")),
+        (M, "Right-click", ("g_mouse", "m_rbutton")),
+        (P, "Two fingers up at the bottom", ("g_pad", "p_up")),
+        (P, "Click with two fingers", ("g_pad", "p_click2")),  # Windows makes it a right-click
+        (T, "Swipe up from the bottom edge", ("g_phone", "t_home")))),
+    ("App Switcher", ("g_phone", "m_hold"), "F4", (
+        (M, "Drag up from below, hold, let go", ("g_phone", "c_hold")),
+        (P, "Two fingers up at the bottom, rest, lift", ("g_pad", "p_rest")),
+        (T, "Swipe up from the bottom, hold, let go", ("g_phone", "t_hold")))),
+    ("Back", ("g_phone", "m_back"), "", (
+        (M, "Drag right", ("g_phone", "c_back")),
+        (P, "Two fingers right", ("g_pad", "p_right")),
+        (T, "Swipe right", ("g_phone", "t_back")))),
+    ("Zoom", ("g_phone", "m_pinch"), "", (
+        (M, "Ctrl + wheel", ("g_mouse", "m_wheel")),
+        (P, "Pinch", ("g_pad", "p_pinch")),
+        (T, "Pinch", ("g_phone", "t_pinch")))),
+    ("Lock / wake", ("g_phone", "m_lock"), "F2", (
+        (M, "Middle-click", ("g_mouse", "m_mbutton")),)),
+    ("Copy, paste", ("g_phone", "m_copy"), "Ctrl + C, Ctrl + V", ()),
 )
-KEYS = (
-    ("Ctrl + C, Ctrl + V", "Copy, paste"),
-    ("F1", "Home"),
-    ("F2", "Lock / wake"),
-    ("F4", "App Switcher"),
+KEYS = (  # the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action)
     ("F5, F6", "Screenshot, record"),
     ("F7", "Mini mode"),
     ("F8", "Spotlight search"),
@@ -63,7 +69,7 @@ KEYS = (
 
 @dataclass
 class Row:
-    kind: str  # slider, toggle, seg, info, header, gesture, key, button, note
+    kind: str  # slider, toggle, seg, info, header, filters, action, tiles, key, button, note
     key: str = ""
     label: str = ""
     hint: str = ""
@@ -123,6 +129,52 @@ def slider_value(row: Row, frac: float) -> float:
     return round(max(row.lo, min(row.hi, round(v / row.step) * row.step)), 2)
 
 
+def shortcut_inputs(saved: Any, found: Any = ()) -> tuple[str, ...]:
+    """The inputs Settings > Shortcuts shows (owner 2026-12-10: leave out what this PC doesn't have). Setting
+    ``shortcut_inputs``: the ones picked with the filters, or None = the ones found on this PC
+    (``inputdevices.detect``); all of them if neither says."""
+    known = tuple(i for i, _ in INPUTS)
+    picked = tuple(i for i in known if isinstance(saved, (list, tuple)) and i in saved)
+    return picked or tuple(i for i in known if i in (found or ())) or known
+
+
+def tile_layout(ui: float, width: int) -> tuple[int, int, int, int]:
+    """Tiles of the actions, side by side, as wide as the page allows (the same size for every action):
+    (width, height, gap, tiles per line)."""
+    gap = max(1, round(8 * ui))
+    per = max(1, min(3, (width + gap) // (round(62 * ui) + gap)))
+    tw = (width - (per - 1) * gap) // per
+    return tw, round(tw * 0.78), gap, per
+
+
+def key_caps_surface(keys: str, ui: float) -> pygame.Surface:
+    """ "Ctrl + C, Ctrl + V" drawn as keycaps."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    cap_fs = max(10, round(11.5 * ui))
+    parts: list[tuple[pygame.Surface, int]] = []  # (picture, room after it)
+    for kind, t in key_caps(keys):
+        if kind == "gap":
+            parts.append((pygame.Surface((p(8), 1), pygame.SRCALPHA), 0))
+        elif kind == "sep":
+            parts.append((style.text(t, cap_fs, style.MUTED), p(3)))
+        else:
+            img = style.text(t, cap_fs, style.TEXT, "semibold")
+            cw, ch = max(p(22), img.get_width() + p(12)), p(22)
+            cap = style.round_rect(cw, ch, p(5), style.BUTTON).copy()
+            cap.blit(style.round_rect(cw, ch, p(5), style.TRACK, p(1)), (0, 0))
+            style.blit_center(cap, img, (cw // 2, ch // 2))
+            parts.append((cap, 0))
+    w = sum(img.get_width() + 2 * room for img, room in parts)
+    out = pygame.Surface((max(1, w), p(22)), pygame.SRCALPHA)
+    cx = 0
+    for img, room in parts:
+        out.blit(img, (cx + room, (p(22) - img.get_height()) // 2))
+        cx += img.get_width() + 2 * room
+    return out
+
+
 def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
     if page == "General":
         return [
@@ -140,13 +192,16 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("slider", "pinch_speed", "Zoom speed", "Touchpad pinch and Ctrl + wheel.", 0.1, 0.9, 0.05, normal=0.5),
         ]
     if page == "Shortcuts":
-        rows = []
-        for title, icon, note, items in GESTURES:
-            rows.append(Row("header", label=title, icons=(icon,)))
-            if note:
-                rows.append(Row("note", hint=note))
-            rows += [Row("gesture", label=a, value=b, icons=(frame, motion)) for frame, motion, a, b in items]
-        rows.append(Row("header", label="Keyboard", icons=("dev_keyboard",)))
+        shown = shortcut_inputs(info.get("shortcut_inputs"), info.get("inputs_found"))
+        rows = [Row("filters", key="shortcut_inputs", options=tuple((i, n, i in shown) for i, n in INPUTS))]
+        for title, picture, key, hows in ACTIONS:
+            tiles = tuple((icon, how, *pic) for icon, how, pic in hows if icon in shown)
+            if not tiles and not key:
+                continue  # nothing to show for the inputs picked
+            rows.append(Row("action", label=title, value=key, icons=picture))
+            if tiles:
+                rows.append(Row("tiles", key=title, options=tiles))
+        rows.append(Row("header", label="More keys", icons=("dev_keyboard",)))
         rows += [Row("key", label=a, value=b) for a, b in KEYS]
         return rows
     if page == "Sound":
@@ -205,13 +260,17 @@ class SettingsPanel:
     _sliders: dict[str, tuple[pygame.Rect, Row]] = field(default_factory=dict)
     _content: pygame.Rect = field(default_factory=lambda: pygame.Rect(0, 0, 0, 0))
     _content_h: int = 0
+    _tips: dict[str, tuple[pygame.Rect, str]] = field(default_factory=dict)  # Shortcuts: a picture's words
+    _settings: dict = field(default_factory=dict)
+    _shown: tuple = ()  # Shortcuts: the inputs shown now
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
         def p(v: float) -> int:
             return max(1, round(v * ui))
 
-        self._hits, self._sliders = {}, {}
+        self._hits, self._sliders, self._tips = {}, {}, {}
+        self._settings = settings
         radius = p(22)
         surf.blit(style.round_rect(rect.w, rect.h, radius, style.PANEL), rect.topleft)
         nav = pygame.Rect(rect.x, rect.y, p(NAV_W), rect.h)
@@ -249,7 +308,8 @@ class SettingsPanel:
         canvas = pygame.Surface(content.size, pygame.SRCALPHA)
         cx, cw = p(20), content.w - p(40)
         head = style.text(self.page, max(16, round(19 * ui)), style.TEXT, "semibold")
-        rows = page_rows(self.page, info)
+        rows = page_rows(self.page, {**info, "shortcut_inputs": settings.get("shortcut_inputs")})
+        self._shown = shortcut_inputs(settings.get("shortcut_inputs"), info.get("inputs_found"))
         # lay out once to know the height, then clamp the scroll
         total = p(20) + head.get_height() + p(14) + sum(self._row_h(r, ui, cw) for r in rows) + p(16)
         self._content_h = total
@@ -262,10 +322,24 @@ class SettingsPanel:
             self._draw_row(canvas, content, row, cx, y, cw, h, ui, settings, info)
             y += h
         surf.blit(canvas, content.topleft)
+        tip = self._tips.get(self.hover or "")
+        if tip is not None:  # a picture's words, under it (over it near the bottom)
+            r, text = tip
+            img = style.toast(text, small, style.ON_DARK, (24, 24, 27, 245))
+            tx = max(content.x + p(4), min(r.centerx - img.get_width() // 2, content.right - p(4) - img.get_width()))
+            ty = r.bottom + p(6)
+            if ty + img.get_height() > content.bottom - p(4):
+                ty = r.y - img.get_height() - p(6)
+            surf.blit(img, (tx, ty))
         if total > content.h:  # scroll indicator
             bar_h = max(p(24), content.h * content.h // total)
             by = content.y + int((content.h - bar_h) * self.scroll / max(1, total - content.h))
             surf.blit(style.round_rect(p(4), bar_h, p(2), style.SCROLLBAR), (content.right - p(7), by))
+
+    def _tiles_h(self, row: Row, ui: float, cw: int) -> int:
+        tw, th, gap, per = tile_layout(ui, cw)
+        lines = -(-len(row.options) // per)
+        return lines * th + (lines - 1) * gap + max(1, round(10 * ui))
 
     def _row_h(self, row: Row, ui: float, cw: int) -> int:
         def p(v: float) -> int:
@@ -284,7 +358,10 @@ class SettingsPanel:
             "seg": p(64),
             "note": hint_h + p(12),
             "header": p(38) if row.icons else p(34),
-            "gesture": p(36) if row.icons else p(28),
+            "filters": p(40),
+            "tiles": self._tiles_h(row, ui, cw),
+            "action": p(46),
+            "how": max(p(32), len(style.wrap(row.label, small, cw - p(58))) * (small + p(5)) + p(8)),
             "key": p(32),
             "info": p(28),
             "button": p(44) + hint_h,
@@ -383,46 +460,61 @@ class SettingsPanel:
                 s.blit(img, (x + p(24), y + p(26) - img.get_height() // 2))
             else:
                 s.blit(img, (x, y + p(14)))
-        elif row.kind == "gesture" and row.icons:  # Shortcuts: a picture of the gesture, what to do, what it does
-            rh = p(36)
+        elif row.kind == "filters":  # Shortcuts: which inputs to show; a click turns one on / off
+            n, gap = len(row.options), p(6)
+            for k, (icon, name, on) in enumerate(row.options):  # equal shares of the width
+                t = style.text(name, max(10, round(10.5 * ui)), style.TEXT if on else style.MUTED)
+                cw_, ch_ = (w - (n - 1) * gap) // n, p(28)
+                r = pygame.Rect(x + k * (cw_ + gap), y + p(4), cw_, ch_)
+                hk = f"filter:{icon}"
+                if on:
+                    s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.BUTTON), r.topleft)
+                elif self.hover == hk:
+                    s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.PILL_HOVER), r.topleft)
+                s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.ACCENT if on else style.TRACK, p(1)), r.topleft)
+                ic = style.icon(icon, p(14), style.ACCENT if on else style.MUTED)
+                left = r.centerx - (ic.get_width() + p(3) + t.get_width()) // 2
+                s.blit(ic, (left, r.centery - ic.get_height() // 2))
+                s.blit(t, (left + ic.get_width() + p(3), r.centery - t.get_height() // 2))
+                hit(hk, r)
+        elif row.kind == "action":  # Shortcuts: what it does, with its picture and its key
+            top = y + p(10)
+            pygame.draw.line(s, style.ROW_LINE, (x, y + p(2)), (x + w, y + p(2)))
+            gs = p(28)
             frame, motion = row.icons
-            gs = p(26)
-            gy = y + (rh - gs) // 2
-            s.blit(style.icon(frame, gs, style.MUTED), (x, gy))
-            s.blit(style.icon(motion, gs, style.ACCENT), (x, gy))
-            fs2 = max(11, round(12.5 * ui))
-            b = style.text(row.value, fs2, style.MUTED)
-            a = style.text(row.label, fs2, style.TEXT)
-            s.blit(a, (x + p(34), y + (rh - a.get_height()) // 2))
-            s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
-            pygame.draw.line(s, style.ROW_LINE, (x + p(34), y + rh - 1), (x + w, y + rh - 1))
+            s.blit(style.icon(frame, gs, style.MUTED), (x - p(1), top))
+            s.blit(style.icon(motion, gs, style.ACCENT), (x - p(1), top))
+            a = style.text(row.label, fs, style.TEXT, "semibold")
+            s.blit(a, (x + p(34), top + (gs - a.get_height()) // 2))
+            if row.value:
+                caps = key_caps_surface(row.value, ui)
+                s.blit(caps, (x + w - caps.get_width(), top + (gs - caps.get_height()) // 2))
+        elif row.kind == "tiles":  # Shortcuts: a picture per input, side by side; its words show on hover
+            tw, th, gap, per = tile_layout(ui, w)
+            names = dict(INPUTS)
+            for i, (icon, how, frame, motion) in enumerate(row.options):
+                r = pygame.Rect(x + (i % per) * (tw + gap), y + (i // per) * (th + gap), tw, th)
+                hk = f"tile:{row.key}:{i}"
+                s.blit(style.round_rect(r.w, r.h, p(12), style.PILL_HOVER if self.hover == hk else style.BUTTON), r.topleft)
+                gs = round(th * 0.86)
+                gx, gy = r.centerx - gs // 2, r.centery - gs // 2
+                s.blit(style.icon(frame, gs, style.MUTED), (gx, gy))
+                s.blit(style.icon(motion, gs, style.ACCENT), (gx, gy))
+                badge = style.icon(icon, p(16), style.MUTED)  # which input, in the corner
+                s.blit(badge, (r.right - badge.get_width() - p(6), r.bottom - badge.get_height() - p(6)))
+                hit(hk, r)
+                if hk in self._hits:
+                    self._tips[hk] = (self._hits[hk], f"{names.get(icon, '')}: {how}")
         elif row.kind == "key":  # Shortcuts: the keys as keycaps
             rh = p(32)
-            fs2 = max(11, round(12.5 * ui))
-            cap_fs = max(10, round(11.5 * ui))
-            cx = x
-            for kind, t in key_caps(row.label):
-                if kind == "gap":
-                    cx += p(8)
-                    continue
-                if kind == "sep":
-                    img = style.text(t, cap_fs, style.MUTED)
-                    s.blit(img, (cx + p(3), y + (rh - img.get_height()) // 2))
-                    cx += img.get_width() + p(6)
-                    continue
-                img = style.text(t, cap_fs, style.TEXT, "semibold")
-                cw_, ch_ = max(p(22), img.get_width() + p(12)), p(22)
-                cy = y + (rh - ch_) // 2
-                s.blit(style.round_rect(cw_, ch_, p(5), style.BUTTON), (cx, cy))
-                s.blit(style.round_rect(cw_, ch_, p(5), style.TRACK, p(1)), (cx, cy))
-                style.blit_center(s, img, (cx + cw_ // 2, cy + ch_ // 2))
-                cx += cw_
-            b = style.text(row.value, fs2, style.MUTED)
+            caps = key_caps_surface(row.label, ui)
+            s.blit(caps, (x, y + (rh - caps.get_height()) // 2))
+            b = style.text(row.value, max(11, round(12.5 * ui)), style.MUTED)
             s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
             pygame.draw.line(s, style.ROW_LINE, (x, y + rh - 1), (x + w, y + rh - 1))
-        elif row.kind in ("gesture", "info"):
-            a = style.text(row.label, max(11, round(12.5 * ui)), style.TEXT if row.kind == "gesture" else style.MUTED)
-            b = style.text(row.value, max(11, round(12.5 * ui)), style.MUTED if row.kind == "gesture" else style.TEXT)
+        elif row.kind == "info":
+            a = style.text(row.label, max(11, round(12.5 * ui)), style.MUTED)
+            b = style.text(row.value, max(11, round(12.5 * ui)), style.TEXT)
             s.blit(a, (x, y + (p(28) - a.get_height()) // 2))
             s.blit(b, (x + w - b.get_width(), y + (p(28) - b.get_height()) // 2))
             pygame.draw.line(s, style.ROW_LINE, (x, y + p(28) - 1), (x + w, y + p(28) - 1))
@@ -470,6 +562,15 @@ class SettingsPanel:
             return [("set", row_key, option)]
         if kind == "button":
             return [("button", name)]
+        if kind == "filter":  # one input on / off (from then on the pick, not what was found); one stays on
+            shown = list(self._shown)
+            if name in shown:
+                if len(shown) == 1:
+                    return []
+                shown.remove(name)
+            else:
+                shown.append(name)
+            return [("set", "shortcut_inputs", [i for i, _ in INPUTS if i in shown])]
         if kind == "slider":
             self.dragging = name
             v = self._slider_value(name, pos[0])

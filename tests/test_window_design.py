@@ -181,23 +181,60 @@ def test_panel_scrolls_when_short():
     assert sp.scroll > 0
 
 
-def test_gesture_cheat_sheet_is_in_the_panel():
+def test_shortcuts_page_by_action():
+    """Owner 2026-12-10: by action, then a picture per input side by side (its words on hover), keys on the
+    action's line, and filters for the inputs this PC has."""
     rows = setpanel.page_rows("Shortcuts", {})  # its own page since 2026-12-10
-    assert sum(1 for r in rows if r.kind == "gesture") >= 6
-    # one section per way of input, each gesture with its picture (owner 2026-12-10)
-    assert [r.label for r in rows if r.kind == "header"] == ["Mouse", "Touchpad", "Touchscreen", "Keyboard"]
+    actions = [r.label for r in rows if r.kind == "action"]
+    assert actions[:6] == ["Tap, drag", "Scroll", "Home", "App Switcher", "Back", "Zoom"]
+    assert rows[0].kind == "filters" and all(on for *_, on in rows[0].options)  # nothing known: all inputs
+    home = next(r for r in rows if r.kind == "tiles" and r.key == "Home")
+    assert [icon for icon, *_ in home.options] == ["dev_mouse", "dev_mouse", "dev_touchpad", "dev_touchpad", "dev_touch"]
+    assert "Click with two fingers" in [how for _, how, *_ in home.options]  # Windows: a right-click = Home
     for r in rows:
         for name in r.icons:
             assert name in style._ICONS
-        if r.kind == "gesture":
-            assert len(r.icons) == 2
-    assert any(r.kind == "key" and r.label == "F1" for r in rows)
+        if r.kind == "tiles":
+            for icon, how, frame, motion in r.options:
+                assert {icon, frame, motion} <= set(style._ICONS) and how
+    keys = {r.label: r.value for r in rows if r.kind == "action"}
+    assert keys["Home"] == "F1" and keys["App Switcher"] == "F4" and keys["Lock / wake"] == "F2"
+    assert not any(r.kind == "key" and r.label in ("F1", "F2", "F4") for r in rows)  # with their action
     assert setpanel.key_caps("Ctrl + C, Ctrl + V") == [("cap", "Ctrl"), ("sep", "+"), ("cap", "C"), ("gap", ""),
                                                       ("cap", "Ctrl"), ("sep", "+"), ("cap", "V")]
     sp, _ = _drawn_panel("Shortcuts", h=1400, ui=1.5)  # draws (every picture, keycaps) without errors
     assert sp._content_h > 600
-    assert not any(r.kind == "gesture" for r in setpanel.page_rows("Touch", {}))
+    tile = next(k for k in sp._tips if k.startswith("tile:Home:"))
+    sp.motion(sp._hits[tile].center, held=False)
+    assert sp.hover == tile and sp._tips[tile][1] == "Mouse: Drag up from below the screen"
+    assert not any(r.kind == "tiles" for r in setpanel.page_rows("Touch", {}))
     assert any(r.kind == "info" for r in setpanel.page_rows("Connection", {"connection": [("Status", "x")]}))
+
+
+def test_shortcuts_show_the_inputs_this_pc_has():
+    found = ("dev_touchpad", "dev_touch")  # the owner's Surface
+    assert setpanel.shortcut_inputs(None, found) == found  # automatic
+    assert setpanel.shortcut_inputs(None, ()) == ("dev_mouse", "dev_touchpad", "dev_touch")  # can't tell: all
+    assert setpanel.shortcut_inputs(["dev_mouse"], found) == ("dev_mouse",)  # picked with the filters
+    assert setpanel.shortcut_inputs(["bogus"], found) == found
+    rows = setpanel.page_rows("Shortcuts", {"inputs_found": found})
+    assert not any(icon == "dev_mouse" for r in rows if r.kind == "tiles" for icon, *_ in r.options)
+    lock = rows.index(next(r for r in rows if r.kind == "action" and r.label == "Lock / wake"))
+    assert rows[lock + 1].kind != "tiles"  # only the mouse's middle-click: just its key is left
+    # the filters: a click turns one on / off and from then on it's the pick, never none
+    pygame.init()
+    sp = setpanel.SettingsPanel(page="Shortcuts")
+    surf = pygame.Surface((round(chrome.PANEL_W * 1.0), 800), pygame.SRCALPHA)
+    settings = dict(viewer.DEFAULT_SETTINGS)
+    assert settings["shortcut_inputs"] is None
+    sp.draw(surf, surf.get_rect(), 1.0, settings, {"inputs_found": found})
+    assert sp.press(sp._hits["filter:dev_mouse"].center) == [("set", "shortcut_inputs", ["dev_mouse", "dev_touchpad", "dev_touch"])]
+    assert sp.press(sp._hits["filter:dev_touch"].center) == [("set", "shortcut_inputs", ["dev_touchpad"])]
+    settings["shortcut_inputs"] = ["dev_touch"]
+    sp.draw(surf, surf.get_rect(), 1.0, settings, {"inputs_found": found})
+    assert sp.press(sp._hits["filter:dev_touch"].center) == []  # the last one stays
+    assert viewer.load_settings({"shortcut_inputs": ["dev_touch", "x"]})["shortcut_inputs"] == ["dev_touch"]
+    assert viewer.load_settings({})["shortcut_inputs"] is None
 
 
 # -- setup flow -------------------------------------------------------------------------------------
