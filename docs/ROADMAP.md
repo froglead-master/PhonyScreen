@@ -199,13 +199,15 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
   here (it would have re-pointed the owner's real desktop shortcut).
 - Fix after v0.3.0 (owner, 2026-12-10, from reading the log): a fresh unzip of the same version in Downloads would have
   offered to remove the Program Files install. Now only a really older copy is offered (versions recorded by each start
-  and written into the build), and a copy outside Program Files never offers the Program Files one. Not released yet.
+  and written into the build), and a copy outside Program Files never offers the Program Files one. Released in v0.3.1
+  ([PR #84](https://github.com/froglead-master/PhonyScreen/pull/84)).
 - Delete in the Photos panel (owner 2026-12-10): skipped, by the owner's choice, because the only clean way (Windows'
   USB portable-device channel; permanent, not in Recently Deleted) doesn't work over Wi-Fi; removing the file over the
   app's own connection leaves Photos showing a photo with no original (tested on test screenshots; docs/FEATURES.md).
 - Fix after v0.3.0 (owner, 2026-12-10): the Photos panel showed the Hidden album and Recently Deleted (their files stay
   in the camera roll folder). It now reads the Photos library's flags from its database on the phone (in memory, ~3 s
-  over Wi-Fi) and shows what the Photos app shows: 3,203 items on the owner's phone, the same as Photos.
+  over Wi-Fi) and shows what the Photos app shows: 3,203 items on the owner's phone, the same as Photos. Released in
+  v0.3.1 ([PR #88](https://github.com/froglead-master/PhonyScreen/pull/88)).
 - Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
   link, and the older-copy card with a new download.
 
@@ -435,6 +437,8 @@ simple documented protocol.
 - 2026-12-10: v0.2 done (owner: "start v0.3"). Still for the owner to try when convenient: start at login on a
   real install, "Pause while hidden" with the phone, real media keys; the F8-F12 picks aren't confirmed yet.
   v0.3 started with photo browsing.
+- 2026-12-10: v0.3.1 released: the Photos panel leaves out hidden and recently deleted photos (PR #88); an older copy is
+  offered for removal only if it really is older, never the Program Files install (#84).
 - 2026-12-10: v0.3.0 released: browse the iPhone's photos and drag them into Windows (PR #76), QR codes with Open link
   / Copy (#77), an older copy offered for removal (#78), search and open the iPhone's apps with Ctrl+Space (#79).
 - 2026-12-10: the owner confirmed on v0.2.3: the previous version deleted after the update, smooth resizing,
