@@ -15,6 +15,13 @@ layered window that can be anywhere on screen; the real window is hidden (SW_HID
 video stream is never touched. Frames are paced by DwmFlush. Windows' "Animation effects" setting
 off -> no animation.
 
+Size presets, mini mode and Rotate morph instead of jumping (owner 2026-12-10): the window's picture
+goes into the overlay, the real window turns invisible (layered, alpha 0) and takes its new size at
+once, and after it has been drawn there the overlay grows / shrinks into the new picture (ease-out,
+260 ms, the old picture fading into the new one through the middle), then the window shows again
+(``begin_morph`` / ``finish_morph``). Measured on the owner's PC: 45 fps with the settings panel open
+(1650 x 1450 px), 58 fps without.
+
 Until v0.2.2 the minimize button played Scale / Genie into the taskbar button, found in a screen
 capture of the taskbar; that guessing is gone.
 """
@@ -36,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 EFFECTS = ("off", "scale", "genie")  # into the tray icon
 DURATION = 0.25  # seconds (scale)
+MORPH_DURATION = 0.26  # the resize morph (size presets, mini mode, Rotate)
 GENIE_DURATION = 0.42  # the genie needs a little longer to read
 Rect = tuple[int, int, int, int]
 
@@ -43,6 +51,57 @@ Rect = tuple[int, int, int, int]
 def ease_in_out(t: float) -> float:
     t = max(0.0, min(1.0, t))
     return 4 * t * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 3 / 2
+
+
+def ease_out(t: float) -> float:
+    """Quick at the start, settling gently (the resize morph)."""
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+def lerp_rect(a: Rect, b: Rect, t: float) -> Rect:
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
+
+
+def morph_mix(e: float) -> float:
+    """How far the old picture has faded into the new one at eased progress ``e``: only through the
+    middle of the motion, so the first and last frames scale one picture (each frame costs less)."""
+    return smoothstep(0.12, 0.72, e)
+
+
+def _scaled(src: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
+    return pygame.transform.smoothscale(src, size) if src.get_size() != size else src.copy()
+
+
+def blend(a: pygame.Surface, b: pygame.Surface, mix: float) -> pygame.Surface:
+    """``a`` fading into ``b`` (same size, premultiplied): a x (1 - mix) + b x mix, exact.
+    Multiplying by blitting a solid surface: Surface.fill with BLEND_RGBA_MULT took 21 ms at the
+    owner's window size, the blit 2 ms (2026-12-10)."""
+    k = max(1, min(254, round(255 * (1 - mix))))
+    out, other = a.copy(), b.copy()
+    w = pygame.Surface(a.get_size(), pygame.SRCALPHA)
+    w.fill((k, k, k, k))
+    out.blit(w, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    w.fill((255 - k,) * 4)
+    other.blit(w, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    out.blit(other, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+    return out
+
+
+def morph_frame(old: pygame.Surface, new: pygame.Surface, rect: Rect, mix: float,
+                old_at_new: Optional[pygame.Surface] = None) -> pygame.Surface:
+    """One frame of the resize morph: the old picture fading into the new one (``mix`` 0..1), scaled
+    to ``rect`` (pictures premultiplied, BGRA). ``old_at_new`` is the old picture already scaled to the
+    new one's size: then a frame blends and scales one picture, not two (~8 ms instead of 10-18 at the
+    owner's window size; frames over a screen refresh halved the frame rate)."""
+    size = (max(1, rect[2] - rect[0]), max(1, rect[3] - rect[1]))
+    if mix <= 0.0:
+        return _scaled(old, size)
+    if mix >= 1.0:
+        return _scaled(new, size)
+    if old_at_new is None:
+        old_at_new = _scaled(old, new.get_size())
+    return _scaled(blend(old_at_new, new, mix), size)
 
 
 def smoothstep(a: float, b: float, t: float) -> float:
@@ -249,6 +308,16 @@ def set_layered(hwnd: int, on: bool) -> None:
         _W.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) if on else (ex & ~WS_EX_LAYERED))
 
 
+def set_window_alpha(hwnd: int, alpha: int) -> None:
+    """Show (255) or hide (0) the real window without moving it (it stays layered)."""
+    if _W is None or not hwnd:
+        return
+    ex = _W.u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+    if not ex & WS_EX_LAYERED:
+        _W.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED)
+    _W.u.SetLayeredWindowAttributes(hwnd, 0, max(0, min(255, alpha)), 2)  # LWA_ALPHA
+
+
 class Overlay:
     """A click-through, always-on-top layered window that shows one picture anywhere on screen."""
 
@@ -366,11 +435,12 @@ class Minimizer:
         self.effect = effect if effect in EFFECTS else "off"  # the tray animation
         self.native = False
         self.last_fps: Optional[float] = None
+        self._morph: Optional[tuple[Any, Any, Rect]] = None  # (overlay, old picture, old rect) while resizing
         self._turned: tuple[Any, Any] = (None, None)  # the genie's source turned towards the icon
 
     def attach(self, hwnd: Optional[int]) -> None:
         """After the window exists (and after every set_mode): Windows' own minimize animation."""
-        if not hwnd or _W is None:
+        if not hwnd or _W is None or self._morph is not None:  # (resizing: the window stays hidden for now)
             return
         set_layered(hwnd, False)  # Windows' animation doesn't show a layered window
         if not self.native:
@@ -386,6 +456,65 @@ class Minimizer:
             pygame.display.iconify()
             return
         _W.u.ShowWindow(hwnd, SW_MINIMIZE)
+
+    # -- the resize morph (size presets, mini mode, Rotate; owner 2026-12-10) ------------------------
+    def begin_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> bool:
+        """Before a resize: the window's picture goes into an overlay at its place and the real window
+        turns invisible (layered, alpha 0), so it can change size unseen. Call ``finish_morph`` once it
+        has been drawn at its new size. False: no morph (animations off, minimized, no overlay)."""
+        if (self._morph is not None or _W is None or not hwnd or window is None or window[0] < -30000
+                or not animations_enabled()):
+            return False
+        src = self._source(snapshot())
+        try:
+            ov = Overlay()
+        except OSError as e:
+            logger.info("%s", e)
+            return False
+        ov.show_surface(src, window[0], window[1])
+        vsync()
+        set_window_alpha(hwnd, 0)
+        self._morph = (ov, src, window)
+        return True
+
+    def finish_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> None:
+        """The window is drawn at its new size (still invisible): grow / shrink the old picture into the
+        new one in the overlay (ease-out, a cross-fade through the middle), then show the window."""
+        morph, self._morph = self._morph, None
+        if morph is None:
+            return
+        ov, old, start = morph
+        try:
+            if window is not None and window[0] > -30000:
+                new = self._source(snapshot())
+                old_at_new = _scaled(old, new.get_size())
+                t0 = time.perf_counter()
+                frames = 0
+                while True:
+                    a = time.perf_counter()
+                    t = (a - t0) / MORPH_DURATION
+                    if t >= 1:
+                        break
+                    e = ease_out(t)
+                    r = lerp_rect(start, window, e)
+                    ov.show_surface(morph_frame(old, new, r, morph_mix(e), old_at_new), r[0], r[1])
+                    if time.perf_counter() - a < 0.013:  # a late frame doesn't wait a whole refresh more
+                        vsync()
+                    frames += 1
+                ov.show_surface(new, window[0], window[1])
+                vsync()
+                self.last_fps = frames / max(1e-3, time.perf_counter() - t0)
+                logger.debug("resize morph: %d frames, %.0f fps", frames, self.last_fps)
+            if hwnd:
+                set_window_alpha(hwnd, 255)
+                vsync()
+        finally:
+            ov.close()
+        self.attach(hwnd)  # not layered again: Windows' own minimize animation needs that
+
+    @property
+    def morphing(self) -> bool:
+        return self._morph is not None
 
     def _animate(self, window: Optional[Rect], target: Optional[taskbar.Target]) -> bool:
         return (self.effect != "off" and _W is not None and window is not None and target is not None
@@ -440,8 +569,8 @@ class Minimizer:
 
     def _source(self, snap: pygame.Surface) -> Any:
         """Prepared once per animation: premultiplied pixels (smoothscale shrinks them correctly)."""
-        prem = premultiply(surface_rgba(snap))
-        return pygame.image.frombuffer(prem.tobytes(), snap.get_size(), "RGBA").copy()
+        prem = premultiply(surface_rgba(snap), bgra=True)  # BGRA: the overlay copies it straight from memory
+        return pygame.image.frombuffer(prem.tobytes(), snap.get_size(), "BGRA").copy()
 
     def _play(self, ov: Overlay, src: Any, window: Rect, target: taskbar.Target, forward: bool) -> None:
         dur = self._duration()

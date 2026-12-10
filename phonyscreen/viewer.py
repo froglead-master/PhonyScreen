@@ -2901,6 +2901,39 @@ def main(
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         return surf
 
+    def adopt_disp(new_disp: tuple[int, int], rot: int) -> None:
+        """The window takes a new picture size / orientation (touch mapping, frame, layout)."""
+        nonlocal disp, rot_shown, remap, bz
+        m = box.get("mirror")
+        disp, rot_shown, remap = new_disp, rot, False
+        signed = -90 if rot == 270 else rot
+        if m is not None:
+            m.display_map = (disp[0], disp[1], signed)
+            m._fb_width, m._fb_height, m._fb_rotation = disp[0], disp[1], signed
+        bz = bezel_width(*disp)
+        relayout(force=True)
+        if lab.REC is not None:
+            lab.rec("display", disp=disp, rot=rot, win=win_size, bezel=bz, dpi=lab.window_dpi(),
+                    phone=getattr(m, "_display_size", None))
+
+    def begin_resize_morph() -> None:
+        """Before a size preset, mini mode or Rotate changes the window (owner 2026-12-10: smooth, not
+        instant): its picture goes into an overlay; ``end_resize`` takes the new size at once, and the
+        morph plays after the next drawn frame (minimize.Minimizer.finish_morph)."""
+        if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
+            if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot):
+                box["morph_t"] = time.perf_counter()
+
+    def end_resize() -> None:
+        """The window takes the size it is going to have now (not when the decoder's next frame comes)."""
+        m = box.get("mirror")
+        if m is None:
+            return
+        rot = shown_rotation(getattr(m, "_rotation", 0), rot_flip)
+        new = predicted_disp(m, rot)
+        if new is not None and (new != disp or rot != rot_shown):
+            adopt_disp(new, rot)
+
     def px_ui(v: float) -> int:
         return max(1, round(v * ui))
 
@@ -2963,6 +2996,10 @@ def main(
         redraw = False
         mirror: Optional[LeanMirror] = box.get("mirror")
         DEV["mirror"] = mirror
+        if minimizer.morphing and now - box.get("morph_t", now) > 1.0:  # never left invisible
+            minimizer.finish_morph(hwnd, None, shaped_snapshot)
+        if minimizer.morphing:
+            redraw = True
         idle = is_idle(mirror)
         if upd_result_at and now >= upd_result_at:
             upd_result_at = 0.0
@@ -3172,7 +3209,9 @@ def main(
                     if mode == "actual" and actual is None:
                         continue
                     settings["size_mode"] = mode
+                    begin_resize_morph()
                     set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
+                    end_resize()
                     update_config(settings=settings)
                 elif act[0] == "set" and act[1] == "theme":
                     settings["theme"] = act[2]
@@ -3321,6 +3360,7 @@ def main(
             nonlocal mini, settings_on, menu_on, normal_pos, mini_pos, place_mini
             if on == mini:
                 return
+            begin_resize_morph()
             wp = window_position()
             if on:
                 normal_pos = wp or normal_pos
@@ -3340,6 +3380,7 @@ def main(
                 if normal_pos is not None:
                     winwindow.move_window(hwnd, *normal_pos)
             bar.mini = mini
+            end_resize()  # (its relayout keeps mini mode in its corner; the full size grows from its top-left)
             logger.info("mini mode %s", "on" if mini else "off")
             with contextlib.suppress(Exception):
                 update_config(mini=mini, **({"mini_pos": list(mini_pos)} if mini_pos else {}),
@@ -3401,7 +3442,9 @@ def main(
             nonlocal menu_on, rot_flip
             menu_on = False
             if hit == "rotate":
+                begin_resize_morph()
                 rot_flip = not rot_flip
+                end_resize()
             elif hit == "mini":
                 set_mini(True)
             elif hit == "screenshot":
@@ -3860,15 +3903,7 @@ def main(
             if picture.get_size() != new_disp:  # a frame from before a resize: scaled until new ones come
                 picture = pygame.transform.smoothscale(picture, new_disp)
             if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
-                disp, rot_shown, remap = new_disp, rot, False
-                signed = -90 if rot == 270 else rot
-                mirror.display_map = (disp[0], disp[1], signed)  # type: ignore[union-attr]
-                mirror._fb_width, mirror._fb_height, mirror._fb_rotation = disp[0], disp[1], signed  # type: ignore[union-attr]
-                bz = bezel_width(*disp)
-                relayout(force=True)
-                if lab.REC is not None:
-                    lab.rec("display", disp=disp, rot=rot, win=win_size, bezel=bz, dpi=lab.window_dpi(),
-                            phone=getattr(mirror, "_display_size", None))
+                adopt_disp(new_disp, rot)
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         if picture is not None and (idle or reconnecting or camera_on):
@@ -3947,6 +3982,9 @@ def main(
             view.blit(img, ((disp[0] - img.get_width()) // 2, y))
             y += img.get_height() + 6
         pygame.display.flip()
+        if minimizer.morphing:  # drawn at the new size: morph into it, then show the window
+            minimizer.finish_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
+            pygame.display.flip()  # (it isn't layered any more: Windows repaints it)
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True
             if os.environ.get(updater.MARKER_ENV):  # started by the update helper: it writes "done" in a moment

@@ -138,3 +138,62 @@ def test_hide_and_show_without_animation_just_hide_and_show():
         m.hide(window, tgt, lambda: pytest.fail("no snapshot needed"), lambda: calls.append("hide"))
         m.show(window, tgt, lambda: pytest.fail("no snapshot needed"), lambda: calls.append("show"))
     assert calls == ["hide", "show"] * 4
+
+
+# -- the resize morph (owner 2026-12-10: size changes, mini mode and Rotate were instant) --------------
+def test_morph_eases_out_and_fades_through_the_middle():
+    assert mz.ease_out(0) == 0 and mz.ease_out(1) == 1 and mz.ease_out(0.5) > 0.8  # quick, then settling
+    assert mz.lerp_rect((0, 0, 100, 200), (0, 0, 200, 400), 0.5) == (0, 0, 150, 300)
+    assert mz.morph_mix(0.05) == 0 and mz.morph_mix(0.9) == 1 and 0 < mz.morph_mix(0.4) < 1
+
+
+def test_morph_frame_blends_premultiplied_pictures():
+    pygame.init()
+    old = pygame.Surface((10, 20), pygame.SRCALPHA)
+    old.fill((200, 0, 0, 255))
+    new = pygame.Surface((30, 60), pygame.SRCALPHA)
+    new.fill((0, 0, 100, 255))
+    rect = (5, 5, 25, 45)
+    near = lambda got, want: all(abs(x - y) <= 3 for x, y in zip(got, want))  # noqa: E731 (smoothscale rounds)
+    assert near(mz.morph_frame(old, new, rect, 0.0).get_at((10, 10)), (200, 0, 0, 255))
+    assert near(mz.morph_frame(old, new, rect, 1.0).get_at((10, 10)), (0, 0, 100, 255))
+    half = mz.morph_frame(old, new, rect, 0.5)
+    assert half.get_size() == (20, 40)
+    r, g, b, a = half.get_at((10, 10))
+    assert abs(r - 100) <= 3 and abs(b - 50) <= 3 and a >= 250  # halfway, still opaque
+
+
+def test_begin_and_finish_morph_order(monkeypatch):
+    """The window turns invisible under the overlay, the morph plays, the window shows, then it is
+    made non-layered again (Windows' own minimize animation needs that)."""
+    pygame.init()
+    log = []
+
+    class FakeOverlay:
+        def __init__(self):
+            log.append("overlay")
+
+        def show_surface(self, surf, x, y, alpha=1.0):
+            log.append(("show", surf.get_size(), x, y))
+
+        def close(self):
+            log.append("close")
+
+    monkeypatch.setattr(mz, "_W", object())
+    monkeypatch.setattr(mz, "Overlay", FakeOverlay)
+    monkeypatch.setattr(mz, "animations_enabled", lambda: True)
+    monkeypatch.setattr(mz, "vsync", lambda: None)
+    monkeypatch.setattr(mz, "set_window_alpha", lambda h, a: log.append(("alpha", a)))
+    monkeypatch.setattr(mz, "MORPH_DURATION", 0.03)
+    m = mz.Minimizer()
+    monkeypatch.setattr(m, "attach", lambda h: log.append("attach"))
+    snap = lambda size: (lambda: pygame.Surface(size, pygame.SRCALPHA))  # noqa: E731
+    assert m.begin_morph(1, (100, 100, 400, 700), snap((300, 600))) and m.morphing
+    assert log == ["overlay", ("show", (300, 600), 100, 100), ("alpha", 0)]
+    m.finish_morph(1, (100, 100, 600, 1100), snap((500, 1000)))
+    assert not m.morphing
+    shows = [e for e in log if isinstance(e, tuple) and e[0] == "show"]
+    assert shows[-1] == ("show", (500, 1000), 100, 100)  # ends exactly on the new window
+    assert all(300 <= s[1][0] <= 500 for s in shows)  # in between, growing
+    assert log[-3:] == [("alpha", 255), "close", "attach"]
+    assert not m.begin_morph(1, (-32000, -32000, -31800, -31700), snap((10, 10)))  # minimized: no morph
