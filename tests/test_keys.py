@@ -463,3 +463,37 @@ def test_volume_keys_are_not_sent_while_we_hold_the_phone_muted():
     asyncio.run(main())
     play = [(0xCD, True), (0xCD, False)]
     assert sent == play + [(0xE9, True), (0xE9, False), (0xEA, True), (0xEA, False)] + play
+
+
+def test_word_is_selected_and_pasted_over_not_backspaced():
+    """Owner 2026-12-10: "i" + "ş" came out "i iş" in Spotlight, which completes as you type ("i" ->
+    "i[nstagram]"): the first Backspace only removed the completion. Shift+Left selects our letters
+    whatever is shown after them; the paste replaces the selection (phone-tested, docs/FINDINGS.md #25)."""
+    from pymobiledevice3.remote.core_device import hid_service as hs
+
+    m = viewer.LeanMirror.__new__(viewer.LeanMirror)
+    sent = []
+
+    class Uhs:
+        async def send_keyboard(self, sid, keys):
+            sent.append(frozenset(keys))
+
+    class Client:
+        pressed_keys = set()
+
+    async def nothing(*a, **k):
+        return None
+
+    m._uhs, m._kb_service_id, m.client = Uhs(), 7, Client()
+    m._typed_texts, m._clip_restore_task = set(), None
+    m._set_phone_clipboard = nothing
+    m._ensure_keyboard = nothing
+    m._restore_phone_clipboard = nothing
+
+    async def main():
+        await m._type_text("kiş", erase=2)
+
+    asyncio.run(main())
+    S, L, G, V = hs.KEY_LEFT_SHIFT, hs.KEY_LEFT, hs.KEY_LEFT_GUI, hs.KEY_V
+    assert sent == [frozenset(x) for x in ({S}, {S, L}, {S}, {S, L}, {S}, set(), {G}, {G, V}, {G}, set())]
+    assert hs.KEY_BACKSPACE not in set().union(*sent)
