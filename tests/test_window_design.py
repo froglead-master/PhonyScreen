@@ -182,8 +182,9 @@ def test_panel_scrolls_when_short():
 
 
 def test_gesture_cheat_sheet_is_in_the_panel():
-    rows = setpanel.page_rows("Touch", {})
+    rows = setpanel.page_rows("Shortcuts", {})  # its own page since 2026-12-10
     assert sum(1 for r in rows if r.kind == "gesture") >= 6
+    assert not any(r.kind == "gesture" for r in setpanel.page_rows("Touch", {}))
     assert any(r.kind == "info" for r in setpanel.page_rows("Connection", {"connection": [("Status", "x")]}))
 
 
@@ -370,3 +371,17 @@ def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "sharp4"})["size_mode"] == "small"
     assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
     assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == ["Phone size"]
+
+
+def test_speed_sliders_say_slower_faster_and_normal():
+    """Owner 2026-12-10: "30%" meant nothing. A speed slider shows Normal or how much faster / slower."""
+    scroll, zoom = setpanel.page_rows("Touch", {})
+    assert setpanel.speed_text(scroll, 0.45) == "Normal"
+    assert setpanel.speed_text(scroll, 0.30) == "0.8×"  # the owner's setting: (0.5 + 0.3) / (0.5 + 0.45)
+    assert setpanel.speed_text(scroll, 1.0) == "1.6×"
+    assert setpanel.speed_text(zoom, 0.5) == "Normal" and setpanel.speed_text(zoom, 0.9) == "1.8×"
+    assert setpanel.speed_text(zoom, 0.1) == "0.2×"
+    for r in (scroll, zoom):  # normal near the middle of the track
+        assert 0.4 <= (r.normal - r.lo) / (r.hi - r.lo) <= 0.6
+    assert viewer.load_settings({"pinch_speed": 2.0})["pinch_speed"] == 0.9  # older range: clamped
+    assert "Shortcuts" in setpanel.PAGES

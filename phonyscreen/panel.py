@@ -16,7 +16,8 @@ import pygame
 from phonyscreen import style
 
 NAV_W = 132
-PAGES = ("General", "Touch", "Sound", "Window", "Connection", "About")
+# the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
+PAGES = ("General", "Touch", "Shortcuts", "Sound", "Window", "Connection", "About")
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 GESTURES = (
     ("Swipe up from below the screen", "Home"),
@@ -53,6 +54,17 @@ class Row:
     step: float = 0.05
     value: str = ""
     options: tuple = ()  # seg: ((key, label, enabled), ...)
+    # a speed slider: the setting's normal value, and the offset that makes (value + offset) proportional to
+    # the speed. Shown as "Slower" ... "Faster" with a tick at normal, and "Normal" / "1.5x" (not a %)
+    normal: Optional[float] = None
+    offset: float = 0.0
+
+
+def speed_text(row: Row, v: float) -> str:
+    """A speed slider's value next to its label: "Normal", or how much faster / slower ("1.5×", "0.8×")."""
+    assert row.normal is not None
+    f = (v + row.offset) / max(1e-6, row.normal + row.offset)
+    return "Normal" if abs(f - 1) < 0.05 else f"{f:.1f}×".replace(".0×", "×")
 
 
 def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
@@ -69,8 +81,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         ]
     if page == "Touch":
         return [
-            Row("slider", "scroll", "Scroll speed", "Two-finger swipes and the mouse wheel.", 0.0, 1.0, 0.05),
-            Row("slider", "pinch_speed", "Pinch speed", "Ctrl + wheel, or pinch on the touchpad.", 0.1, 2.0, 0.1),
+            Row("slider", "scroll", "Scroll speed", "Touchpad and mouse wheel.", 0.0, 1.0, 0.05, normal=0.45, offset=0.5),
+            Row("slider", "pinch_speed", "Zoom speed", "Touchpad pinch and Ctrl + wheel.", 0.1, 0.9, 0.05, normal=0.5),
+        ]
+    if page == "Shortcuts":
+        return [
             Row("header", label="Gestures"),
             *[Row("gesture", label=a, value=b) for a, b in GESTURES],
             Row("header", label="Keys"),
@@ -207,7 +222,7 @@ class SettingsPanel:
         if row.kind == "toggle":  # a label too long for the room beside the switch wraps
             extra = (len(style.wrap(row.label, fs, cw - p(56))) - 1) * (fs + p(6))
         return {
-            "slider": p(48) + hint_h + (p(8) if hint_h else 0),
+            "slider": p(48) + hint_h + (p(8) if hint_h else 0) + (small + p(6) if row.normal is not None else 0),
             "toggle": p(34) + extra + hint_h + p(8),
             "seg": p(64),
             "note": hint_h + p(12),
@@ -238,7 +253,8 @@ class SettingsPanel:
             v = float(settings.get(row.key, row.lo))
             label = style.text(row.label, fs, style.TEXT)
             s.blit(label, (x, y + p(4)))
-            pct = style.text(f"{round(v * 100)}%", fs, style.MUTED)
+            shown = speed_text(row, v) if row.normal is not None else f"{round(v * 100)}%"
+            pct = style.text(shown, fs, style.MUTED)
             s.blit(pct, (x + w - pct.get_width(), y + p(4)))
             ty = y + p(4) + label.get_height() + p(10)
             frac = (v - row.lo) / (row.hi - row.lo) if row.hi > row.lo else 0
@@ -246,6 +262,13 @@ class SettingsPanel:
             s.blit(style.round_rect(track.w, track.h, track.h / 2, style.TRACK), track.topleft)
             fw = max(track.h, int(track.w * frac))
             s.blit(style.round_rect(fw, track.h, track.h / 2, style.ACCENT), track.topleft)
+            if row.normal is not None:  # a tick at normal speed, "Slower" / "Faster" at the ends
+                nx = track.x + int(track.w * (row.normal - row.lo) / (row.hi - row.lo))
+                s.blit(style.round_rect(p(2), p(12), p(1), style.MUTED), (nx - p(1), track.centery - p(6)))
+                lo_img, hi_img = style.text("Slower", small, style.MUTED), style.text("Faster", small, style.MUTED)
+                s.blit(lo_img, (x, ty + p(14)))
+                s.blit(hi_img, (x + w - hi_img.get_width(), ty + p(14)))
+                ty += small + p(6)  # the hint goes under them
             kd = p(18)
             kx = track.x + int(track.w * frac)
             style.blit_center(s, style.circle(kd + p(2), (0, 0, 0, 80)), (kx, track.centery + p(1)))
