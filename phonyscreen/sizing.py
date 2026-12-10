@@ -4,9 +4,13 @@ Heights here are the phone picture's height in PHYSICAL pixels: the viewer is pe
 aware, so Windows' scaling (125 %, 150 % ...) never stretches the picture; a "sharp" size is an
 exact fraction of the phone's own pixels (½ of 2622 = 1311 px), which looks crisp at any scaling.
 
-- Presets: Small / Medium / Large (a share of the room on the monitor), Actual size (the screen
-  as big as the real phone, from the monitor's physical size; None when the monitor doesn't
-  report a believable one) and the sharp sizes ½, ⅓, ¼ that fit the monitor.
+- Presets (one row in Settings, smallest to largest; owner 2026-12-10): Small / Medium / Large are a
+  share of the room on the monitor, moved to the nearest sharp size (an exact ½ ⅓ ¼ of the phone's
+  pixels) when one is within SNAP and fits, so text is crisp on most screens without a separate
+  "Sharp" choice (``preset_heights``). Actual size: the screen as big as the real phone, from the
+  monitor's physical size; None when the monitor doesn't report a believable one.
+- Until v0.2.1 the sharp sizes were their own row ("sharp2" .. "sharp4"); ``OLD_SHARP`` maps a saved
+  one to the preset that is that size on the owner's laptop.
 - Mode "" is a free size (``size`` = share of the room), saved by the Ctrl + / Ctrl - shortcuts
   of earlier versions (dropped 2026-12-02: they didn't work on the owner's Turkish keyboard, and
   the owner doesn't need them).
@@ -21,6 +25,8 @@ from typing import Optional
 from phonyscreen import models
 
 PRESETS = {"small": 0.5, "medium": 0.7, "large": 0.88}
+SNAP = 0.15  # a preset takes a sharp size this close to its share (relative to the share)
+OLD_SHARP = {"sharp1": "large", "sharp2": "large", "sharp3": "medium", "sharp4": "small"}
 MIN_H = 360
 EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
@@ -57,14 +63,34 @@ def sharp_heights(content_h: int, avail: int) -> list[tuple[int, int]]:
     return [(k, round(content_h / k)) for k in (1, 2, 3, 4) if MIN_H <= round(content_h / k) <= avail]
 
 
+def preset_heights(content_h: int, avail: int) -> dict[str, tuple[int, int]]:
+    """Small / Medium / Large: (height, k) with k > 0 when the height is the sharp 1/k of the phone's
+    pixels. Each takes the sharp size nearest its share when that is within SNAP and fits; two
+    presets never take the same one (the nearer keeps it, the other keeps its share), so they
+    stay distinct and in order."""
+    sharp = sharp_heights(content_h, avail)
+    out: dict[str, tuple[int, int]] = {}
+    for mode, share in PRESETS.items():
+        t = max(MIN_H, min(avail, round(avail * share)))
+        best = min(sharp, key=lambda kh: abs(kh[1] - t), default=None)
+        out[mode] = (best[1], best[0]) if best and abs(best[1] - t) <= SNAP * t else (t, 0)
+    modes = list(PRESETS)
+    for a, b in zip(modes, modes[1:]):
+        (ha, ka), (hb, kb) = out[a], out[b]
+        if ka and ka == kb:  # both took the same sharp size: the one farther from its share lets go
+            ta, tb = (max(MIN_H, min(avail, round(avail * PRESETS[m]))) for m in (a, b))
+            loser = a if abs(ha - ta) / ta > abs(hb - tb) / tb else b
+            out[loser] = (ta if loser == a else tb, 0)
+    return out
+
+
 def target_height(mode: str, fraction: float, content_h: int, avail: int, actual: Optional[int]) -> int:
     """The picture height for a saved size setting."""
+    mode = OLD_SHARP.get(mode, mode)
     if mode in PRESETS:
-        h = round(avail * PRESETS[mode])
+        h = preset_heights(content_h, avail)[mode][0]
     elif mode == "actual" and actual:
         h = actual
-    elif mode.startswith("sharp") and mode[5:].isdigit():
-        h = round(content_h / int(mode[5:]))
     elif mode == "fit":
         h = avail
     else:
