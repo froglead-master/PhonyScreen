@@ -5,7 +5,10 @@ Windows doesn't tell other programs where a window's taskbar button is, so:
    one on every monitor when "Show my taskbar on all displays" is on), else the main one.
 2. Find our icon on it: a screen capture of the taskbar, matched against the app icon at the sizes
    a taskbar uses (masked sum of squared differences via FFT, a few ms per size). Runs on a
-   thread and is cached; the animation never waits for it.
+   thread and is cached; the animation never waits for it. The notification area is left out:
+   PhonyScreen's own tray icon is the same picture, and until 2026-12-10 the minimize animation
+   flew into it next to the clock (owner). Larger sizes are tried first (a taskbar button is
+   bigger than a tray icon), the first good match wins.
 3. If the icon isn't found (hidden, grouped, unusual theme): the point of the taskbar nearest the
    window, or its middle for a centered Windows 11 taskbar.
 The taskbar can be on any side; ``side`` says which ("bottom", "top", "left", "right").
@@ -86,6 +89,26 @@ def match(strip, templates: list) -> Optional[tuple[int, int, int, float]]:
 MATCH_RMS = 30.0  # accept the icon if its brightness differs by at most this much on average
 
 
+def find_icon(strip, sizes: list[int], hide: list[Rect] = ()) -> Optional[tuple[int, int, int, float]]:
+    """Our icon in a taskbar capture: ``hide`` (rects in the strip, the notification area) is blanked
+    first; sizes are tried largest first and the first match within MATCH_RMS wins."""
+    import numpy as np
+
+    strip = np.array(strip[..., :3], copy=True)
+    if hide:
+        bg = np.median(strip.reshape(-1, 3), axis=0).astype(strip.dtype)
+        for x0, y0, x1, y1 in hide:
+            strip[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = bg
+    best = None
+    for s in sorted(set(sizes), reverse=True):
+        m = match(strip, icon_templates([s]))
+        if m is not None and m[3] <= MATCH_RMS:
+            return m
+        if m is not None and (best is None or m[3] < best[3]):
+            best = m
+    return best
+
+
 def icon_templates(sizes: list[int]) -> list:
     import numpy as np
 
@@ -99,7 +122,9 @@ def icon_templates(sizes: list[int]) -> list:
 
 
 # -- Windows ---------------------------------------------------------------------------------------
-def _taskbars() -> list[Rect]:
+def _windows(parent_class: Optional[str], cls: str) -> list[Rect]:
+    """Rects of the top-level windows of class ``cls`` (``parent_class`` None), or of such children
+    of every top-level ``parent_class`` window."""
     if sys.platform != "win32":
         return []
     import ctypes
@@ -109,17 +134,34 @@ def _taskbars() -> list[Rect]:
     u32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
     u32.FindWindowExW.restype = wintypes.HWND
     u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    parents = [None]
+    if parent_class:
+        parents, h = [], None
+        while True:
+            h = u32.FindWindowExW(None, h, parent_class, None)
+            if not h:
+                break
+            parents.append(h)
     out: list[Rect] = []
-    for cls in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+    for parent in parents:
         h = None
         while True:
-            h = u32.FindWindowExW(None, h, cls, None)
+            h = u32.FindWindowExW(parent, h, cls, None)
             if not h:
                 break
             r = wintypes.RECT()
-            if u32.GetWindowRect(h, ctypes.byref(r)):
+            if u32.GetWindowRect(h, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top:
                 out.append((r.left, r.top, r.right, r.bottom))
     return out
+
+
+def _taskbars() -> list[Rect]:
+    return _windows(None, "Shell_TrayWnd") + _windows(None, "Shell_SecondaryTrayWnd")
+
+
+def _notify_areas() -> list[Rect]:
+    """The notification areas (tray icons and clock) of every taskbar."""
+    return [r for parent in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd") for r in _windows(parent, "TrayNotifyWnd")]
 
 
 def _monitor_of(rect: Rect) -> tuple[Rect, float]:
@@ -186,7 +228,9 @@ def locate(window: Rect, look: bool = True) -> Optional[Target]:
 
             strip = np.asarray(ImageGrab.grab(bbox=bar, all_screens=True).convert("RGB"))
             sizes = sorted({round(s * scale) for s in (16, 24, 32)})  # small / Windows 11 / Windows 10 large
-            best = match(strip, icon_templates(sizes))
+            hide = [(n[0] - bar[0], n[1] - bar[1], n[2] - bar[0], n[3] - bar[1])
+                    for n in _notify_areas() if _overlap(n, bar) > 0]
+            best = find_icon(strip, sizes, hide)
             if best is not None and best[3] <= MATCH_RMS:
                 x, y, s, rms = best
                 logger.debug("taskbar icon found at %d,%d (%d px, rms %.1f)", bar[0] + x, bar[1] + y, s, rms)

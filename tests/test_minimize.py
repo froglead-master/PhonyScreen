@@ -115,5 +115,34 @@ def test_icon_found_on_a_taskbar_strip():
 
 def test_effects_and_defaults():
     assert mz.Minimizer("bogus").effect == "scale"
-    assert set(mz.EFFECTS) == {"scale", "genie", "windows", "off"}
+    assert set(mz.EFFECTS) == {"scale", "genie"}  # Windows' own and Off went (owner, 2026-12-10)
+    from phonyscreen import viewer
+    for old in ("windows", "off"):
+        assert viewer.load_settings({"minimize_effect": old})["minimize_effect"] == "scale"
+    assert viewer.load_settings({"minimize_effect": "genie"})["minimize_effect"] == "genie"
+    assert [k for k, *_ in viewer.setpanel.page_rows("Window", {})[0].options] == ["scale", "genie"]
     assert 0.2 <= mz.DURATION <= 0.3  # ~250 ms
+
+
+def _put_icon(strip, size, x, y):
+    icon = taskbar.icon_templates([size])[0]
+    alpha = icon[..., 3:4].astype(np.float32) / 255
+    region = strip[y:y + size, x:x + size].astype(np.float32)
+    strip[y:y + size, x:x + size] = (icon[..., :3] * alpha + region * (1 - alpha)).astype(np.uint8)
+
+
+def test_the_tray_icon_is_not_the_taskbar_button():
+    """Owner 2026-12-10: the animation flew into PhonyScreen's own tray icon next to the clock (same
+    picture, 24 px at 150 %, and it matched a little better than the 36 px taskbar button)."""
+    strip = np.full((72, 2304, 3), 32, np.uint8)
+    _put_icon(strip, 36, 1435, 18)  # the taskbar button
+    _put_icon(strip, 24, 1848, 24)  # the tray icon, in the notification area 1692..2304
+    sizes = [24, 36, 48]
+    best = taskbar.find_icon(strip, sizes, hide=[(1692, 0, 2304, 72)])
+    assert best is not None and abs(best[0] - 1435) <= 1 and best[2] == 36
+    best = taskbar.find_icon(strip, sizes)  # without knowing the notification area: the bigger one wins
+    assert best is not None and abs(best[0] - 1435) <= 1 and best[2] == 36
+    only_tray = np.full((72, 2304, 3), 32, np.uint8)
+    _put_icon(only_tray, 24, 1848, 24)
+    best = taskbar.find_icon(only_tray, sizes, hide=[(1692, 0, 2304, 72)])
+    assert best is None or best[3] > taskbar.MATCH_RMS  # not found: the caller guesses instead
