@@ -91,32 +91,38 @@ already paired with this PC over Bluetooth Classic and LE ("Cem's iPhone", AVRCP
 Link 1.26102 is installed and running (`PhoneExperienceHost`, `CrossDeviceService`). So Phone Link likely shows
 the iPhone's notifications and calls here already.
 
-**Living next to Phone Link is the open question.** iphone-companion says it can't run while Phone Link is
-connected (its reason is Classic profiles taking one client). For ANCS both apps would share Windows' one LE link
-to the phone: it works only if Phone Link doesn't open the ANCS service exclusively (`GattSharingMode`; an
-exclusive open makes ours fail with a sharing violation). If it is shared, both get every notification, and the
-Data Source answers go to both (matched by UID, harmless).
+**Next to Phone Link: it works** (tested 2026-12-10 on the owner's PC with bleak's WinRT packages in a scratch
+venv, Phone Link running and connected; the iPhone was already paired, no prompt on the phone). The paired iPhone
+lists ANCS (also AMS `89D3502B-...`, Battery, Current Time, Device Information); `open_async(SharedReadAndWrite)`
+returned Success, the three characteristics read back (Control Point write, the two sources notify), and
+subscribing to both sources succeeded. In 30 s nothing arrived, not even the notifications already on the phone:
+iOS sends those (flag PreExisting) when the first client turns them on, and Phone Link already had. A 5-minute run caught no
+new notification either, and at its end Windows said the service object was closed: Windows drops an idle LE link
+unless an app sets `GattSession.MaintainConnection` (the script does now). Not yet proven: that a new notification
+reaches PhonyScreen while Phone Link is subscribed too; the call test below shows it.
+So PhonyScreen and Phone Link can both read ANCS; both would toast every notification, so users who switch should
+turn Phone Link's notifications off or unpair it (the owner prefers PhonyScreen and is ready to unpair Phone Link,
+2026-12-10).
 
-**Calls.** Answer / Decline over ANCS: yes. But the call's sound stays on the phone: ANCS only signals, and the
-mirrored sound has no call audio (iOS leaves it out, see CLAUDE.md). Talking through the PC needs Hands-Free
-(HFP); Windows offers it to apps as `PhoneLineTransportDevice` (Windows.ApplicationModel.Calls, 1903+) with the
-`phoneLineTransportManagement` capability, which likely needs a packaged (MSIX) app, not checked; Phone Link
-already does this and may hold the HFP link.
+**Calls.** Answer / Decline and the caller's name over ANCS: yes (not yet tried). The call's sound stays on the
+phone (or its AirPods): ANCS only signals, and the mirrored sound has no call audio (iOS leaves it out, see
+CLAUDE.md). Talking through the PC needs Hands-Free (HFP), which Windows gives apps only through
+`PhoneLineTransportDevice` (Windows.ApplicationModel.Calls): package identity (an MSIX or a sparse package; signed),
+the restricted capability `phoneLineTransportManagement`, reportedly a Limited Access Feature unlock, and only one
+app holds the role (Phone Link today: `DeniedBySystem` for others). Reports are poor: a packaged app on build 26300
+(the owner's build) saw `RegisterApp` do nothing (Microsoft Q&A, 2026-10, no answer); open-source MyPhone reports it
+"somewhat" working and buggy (2026-04); none for iPhones. Microsoft also confirmed that the December 2026 update
+KB5135566 can break hands-free calling, Phone Link included. Verdict: call sound on the PC is out of reach for now;
+Answer / Decline + caller name are in reach.
 
-**What it would add.** With the window open the notifications are on the mirrored phone already; ANCS helps while
-PhonyScreen is hidden in the tray, minimized, or the tunnel is down (Bluetooth works without it), and gives
-Answer / Decline without unlocking.
+**What it adds.** With the window open the notifications are on the mirrored phone already; ANCS matters while
+PhonyScreen is hidden in the tray (owner, 2026-12-10: notifications must show there, also with "Pause while hidden"
+on), minimized, or the tunnel is down. Bluetooth is separate from the tunnel, so the pause doesn't touch it.
+Answer / Decline work without unlocking the phone.
 
-**Experiments, in order** (each one after the owner's OK):
-
-1. PC only, no notification content: open the paired iPhone's GATT services with bleak while Phone Link runs and
-   report whether ANCS is listed and whether it opens (shared or refused). Nothing is subscribed.
-2. If it opens: subscribe and log only categories and counts, no titles or text, while the owner makes a test
-   notification (a Clock timer).
-3. Answer / Decline: a call the owner places to their own iPhone.
-
-Decision for the owner: worth building next to Phone Link, or only if PhonyScreen can replace it (then
-pairing in PhonyScreen's setup, the peripheral way)?
+**Still to test:** a call the owner places to their iPhone from another phone: caller name, Decline, then Answer
+(only for that caller: the test script acts on a call whose title matches a name given to it, and never prints
+other callers).
 
 ### Dim the phone's screen with a Shortcut
 
@@ -133,8 +139,14 @@ shaped `{"relative": "<url>"}`: the field `xcrun devicectl device process launch
 project (DIYgod/pinky PR #3, 2026-11) opened https links in Safari on iOS 27 this way; the same URL as
 `__PayloadURL` in `platformSpecificOptions` was ignored. pymobiledevice3 11.61.1's
 `AppServiceService.launch_application` doesn't send the field, but its `invoke` can send the request as is (no
-change to the pinned package). Unknown: whether the phone takes a custom scheme like `shortcuts://` there (pinky
-only allowed http / https on its own side).
+change to the pinned package).
+
+**Tested on the phone 2026-12-10** (iPhone 17, iOS 27.2.1, in-process Wi-Fi tunnel, phone unlocked, screenshots
+through DVT): Shortcuts launched with `payloadURL` = `shortcuts://run-shortcut?name=PhonyScreen%20Probe%20Missing`
+came to the front with its own message "Could not find the shortcut "PhonyScreen Probe Missing"", so the URL
+reaches the app and `run-shortcut` is parsed, with nothing touched on the phone (launch 0.23 s). Settings ignores
+`App-prefs:` URLs this way: `App-prefs:General&path=About`, `App-prefs:DISPLAY` and a fresh launch all reopened its
+last page. Brightness before: `brightness` 20420 / 65536, `rawBrightness` 311.
 
 **How it would work.** On connect: read the level, run the shortcut with the minimum, read again to confirm. On
 disconnect or close: run it with the saved level. If PhonyScreen dies, the next start restores it (level saved in
@@ -143,17 +155,15 @@ with `x-success` or Home), whether a locked phone asks to unlock first, and whet
 back (Shortcuts has no Auto-Brightness action as far as found; the owner said the video doesn't depend on
 brightness).
 
-**Fallbacks** if `payloadURL` doesn't take the scheme: Spotlight (F8, type the shortcut's name, Enter) with the keys
-PhonyScreen already sends; or a Personal Automation "When <app> is opened → Set Brightness", with PhonyScreen
-opening that app through CoreDevice. Both visible on the phone and more fragile. Not pursued: Reduce White Point
-through the Accessibility Shortcut (side-button presses; five presses start Emergency SOS).
+**Fallbacks** (not needed now that `payloadURL` works): Spotlight (F8, type the shortcut's name, Enter) with the
+keys PhonyScreen already sends; or a Personal Automation "When <app> is opened → Set Brightness", with PhonyScreen
+opening that app through CoreDevice. Not pursued: Reduce White Point through the Accessibility Shortcut
+(side-button presses; five presses start Emergency SOS).
 
-**Experiments, in order** (each one after the owner's OK; safe actions only):
-
-1. `payloadURL` with `https://example.com` for Safari: proves the field on the owner's phone.
-2. The owner makes the shortcut; PhonyScreen opens `shortcuts://run-shortcut?...&text=5`, reads the level before
-   and after, then restores it.
-3. Locked phone, Auto-Brightness on, and getting back to the app that was open.
+**Next on the phone:** the owner makes the shortcut once; PhonyScreen opens
+`shortcuts://run-shortcut?name=PhonyScreen%20Brightness&input=text&text=5`, reads the level before and after, then
+restores it. Then: a locked phone, Auto-Brightness on, and getting back to the app that was open. Setup could offer
+the shortcut as an iCloud link (`shortcuts://import-shortcut`, the owner taps Add) instead of building it by hand.
 
 ## Ideas not yet tested
 
