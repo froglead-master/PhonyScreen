@@ -130,6 +130,10 @@ Branch `v0.1.0-design`. Mockups: https://claude.ai/artifact/SrJNJWZtp8qEVKhtw4nM
   taskbar the foreground, so the window looked hidden); showing it again after "Pause while hidden" no longer ends
   in a stream restart (the resume task was garbage-collected mid-way, "Task was destroyed but it is pending!", and
   the watchdog restarted 6 s later; it counted in Settings › Connection).
+- [x] Settings › Shortcuts by action (owner 2026-12-10): each action (Tap, Scroll, Home, App Switcher, Back, Zoom, Lock,
+  Copy) with its key and a row of big pictures, one per way of doing it with the mouse, the touchpad or the
+  touchscreen, their words on hover; chips at the top pick which inputs to show, by default the ones the PC has
+  (checked once per run). Home also by a two-finger click on the touchpad (Windows makes it a right-click).
 - [x] Optional: pause the picture and sound while PhonyScreen is hidden in the tray, keeping the connection
   (Settings > Window, off by default; owner 2026-12-09). Unit-tested; not yet tried on the phone.
 - [x] Keys for the phone (2026-12-09): F8 Spotlight (Cmd+Space), F9 Siri, F10 the iPhone's own screenshot

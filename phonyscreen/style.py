@@ -360,50 +360,33 @@ def _m_scroll(s, u, x=12.0, head=2.0):
     _arrow(s, [(x, 10.5), (x, 15.5)], u, head=head)
 
 
-def _fingers(s, u, pts):
-    """Two fingers on the touchpad: two dots side by side where the motion starts."""
-    for x, y in pts:
-        pygame.draw.circle(s, _WHITE, (x * u, y * u), 1.35 * u)
-
-
-def _m_two_scroll(s, u):
-    _fingers(s, u, ((10.2, 10.5), (13.8, 10.5)))
-    _arrow(s, [(12, 7.8), (12, 4.6)], u, w=1.4, head=1.6)
-    _arrow(s, [(12, 13.2), (12, 16.4)], u, w=1.4, head=1.6)
-
-
 def _m_home(s, u):
     _arrow(s, [(12, 23), (12, 10)], u)
 
 
 def _m_hold(s, u):
-    _arrow(s, [(12, 23), (12, 13)], u)
-    _stroke(s, _arc_pts(12, 7.8, 2.1, 0, 2 * math.pi, 24), 1.3, u)  # resting there
-
-
-def _m_two_up(s, u):
-    _fingers(s, u, ((10.2, 21.5), (13.8, 21.5)))
-    _arrow(s, [(12, 18.8), (12, 8)], u)
-
-
-def _m_two_hold(s, u):
-    _fingers(s, u, ((10.2, 21.5), (13.8, 21.5)))
-    _arrow(s, [(12, 18.8), (12, 11)], u)
-    _stroke(s, _arc_pts(12, 6.2, 2.1, 0, 2 * math.pi, 24), 1.3, u)  # resting there
+    _arrow(s, [(11, 23), (11, 9)], u)
+    _pause(s, u, 13.6, 9.5)  # held there
 
 
 def _m_back(s, u):
     _arrow(s, [(8.5, 10.5), (15.5, 10.5)], u)
 
 
-def _m_two_back(s, u):
-    _fingers(s, u, ((8.6, 8.9), (8.6, 12.1)))
-    _arrow(s, [(10.8, 10.5), (15.6, 10.5)], u, head=1.9)
-
-
 def _m_pinch(s, u):
     _arrow(s, [(11, 11.5), (8.5, 14)], u, head=1.9)
     _arrow(s, [(13, 9.5), (15.5, 7)], u, head=1.9)
+
+
+def _m_lock(s, u):
+    pygame.draw.rect(s, _WHITE, pygame.Rect(9.3 * u, 10 * u, 5.4 * u, 4.6 * u), border_radius=int(1 * u))
+    _stroke(s, _arc_pts(12, 10, 1.9, 0, math.pi, 12) + [(10.1, 10.3)], 1.3, u)
+    _stroke(s, [(13.9, 10), (13.9, 10.3)], 1.3, u)
+
+
+def _m_copy(s, u):
+    _stroke(s, _rrect_pts(8.8, 6.5, 4.6, 5.8, 0.8), 1.2, u, closed=True)
+    _stroke(s, _rrect_pts(10.8, 8.7, 4.6, 5.8, 0.8), 1.2, u, closed=True)
 
 
 def _m_lbutton(s, u):
@@ -431,18 +414,19 @@ def _dev_mouse(s, u):
     _stroke(s, [(12, 6.5), (12, 9.5)], 1.7, u)
 
 
-def _dev_touchpad(s, u):
-    _stroke(s, _rrect_pts(3, 5, 18, 14, 2.5), 1.7, u, closed=True)
-    for x in (9.5, 14.5):
-        pygame.draw.circle(s, _WHITE, (x * u, 12 * u), 1.7 * u)
+def _dev_touchpad(s, u):  # wider than tall, like a laptop's touchpad (owner 2026-12-10)
+    _stroke(s, _rrect_pts(2.6, 6.5, 18.8, 11.5, 2.2), 1.7, u, closed=True)
+    for x in (10, 14):
+        pygame.draw.circle(s, _WHITE, (x * u, 12.25 * u), 1.5 * u)
 
 
-def _dev_touch(s, u):
-    _stroke(s, _rrect_pts(2.5, 4, 19, 12.5, 1.8), 1.7, u, closed=True)
-    _stroke(s, [(12, 16.5), (12, 19.5)], 1.7, u)
-    _stroke(s, [(8, 19.8), (16, 19.8)], 1.7, u)
-    pygame.draw.circle(s, _WHITE, (12 * u, 10.2 * u), 1.9 * u)
-    _stroke(s, _arc_pts(12, 10.2, 4, 0, 2 * math.pi, 32), 1.1, u)
+def _dev_touch(s, u):  # a hand touching, a burst over the fingertip: like Windows' own touch icon (owner 2026-12-10)
+    finger = [(9.6, 15.2), (9.6, 9.4)] + _arc_pts(11, 9.4, 1.4, math.pi, 0, 10) + [(12.4, 9.4), (12.4, 13.2)]
+    palm = [(12.4, 13.2), (16.2, 13.2)] + _arc_pts(16.2, 14.4, 1.2, math.pi / 2, 0, 6) + [
+        (17.4, 17.4), (16.4, 19.8), (14.6, 21.2), (11.4, 21.2), (9.2, 19.6), (7.0, 16.6), (7.4, 15.0), (8.4, 14.8), (9.6, 15.9)]
+    _stroke(s, finger + palm[1:], 1.5, u)
+    for a, b in (((11, 5.4), (11, 3.4)), ((8.6, 6.3), (7.2, 4.9)), ((13.4, 6.3), (14.8, 4.9))):
+        _stroke(s, [a, b], 1.4, u)
 
 
 def _dev_keyboard(s, u):
@@ -453,17 +437,137 @@ def _dev_keyboard(s, u):
     _stroke(s, [(8, 15.6), (16, 15.6)], 1.5, u)
 
 
+# How each kind of input does an action (Settings > Shortcuts, one picture per line): touchscreen = a fingertip
+# dot on the phone, mouse = the pointer on the phone, touchpad = fingers on a touchpad.
+def _pause(s, u, x, y):
+    """Held there: a small pause sign beside (x, y)."""
+    for dx in (0, 1.9):
+        _stroke(s, [(x + dx, y - 1.6), (x + dx, y + 1.6)], 1.2, u)
+
+
+def _dot(s, u, x, y, r=1.6):
+    pygame.draw.circle(s, _WHITE, (x * u, y * u), r * u)
+
+
+def _pointer(s, u, x, y, k=0.75):
+    """The mouse pointer, its tip at (x, y)."""
+    shape = ((0, 0), (0, 7.4), (1.8, 5.8), (3.1, 8.6), (4.4, 8.0), (3.1, 5.3), (5.4, 5.2))
+    pygame.draw.polygon(s, _WHITE, [((x + k * a) * u, (y + k * b) * u) for a, b in shape])
+
+
+def _t_scroll(s, u):
+    _dot(s, u, 12, 10.5)
+    _arrow(s, [(12, 8.0), (12, 4.8)], u, w=1.4, head=1.6)
+    _arrow(s, [(12, 13.0), (12, 16.2)], u, w=1.4, head=1.6)
+
+
+def _t_home(s, u):
+    _dot(s, u, 12, 18)
+    _arrow(s, [(12, 15.6), (12, 6.5)], u)
+
+
+def _t_hold(s, u):
+    _dot(s, u, 11, 18)
+    _arrow(s, [(11, 15.6), (11, 6.5)], u)
+    _pause(s, u, 13.6, 7.0)
+
+
+def _t_back(s, u):
+    _dot(s, u, 8.6, 10.5)
+    _arrow(s, [(10.8, 10.5), (15.6, 10.5)], u, head=1.9)
+
+
+def _t_pinch(s, u):
+    _dot(s, u, 10.6, 12.0, 1.4)
+    _dot(s, u, 13.4, 9.0, 1.4)
+    _arrow(s, [(9.6, 13.1), (7.9, 14.9)], u, w=1.4, head=1.6)
+    _arrow(s, [(14.4, 7.9), (16.1, 6.1)], u, w=1.4, head=1.6)
+
+
+def _c_tap(s, u):
+    _stroke(s, _arc_pts(10.5, 9, 2.8, 0, 2 * math.pi, 24), 1.1, u)
+    _pointer(s, u, 10.5, 9, 0.85)
+
+
+def _c_home(s, u):  # dragged from the frame below the screen
+    _arrow(s, [(10, 16.6), (10, 6.5)], u)
+    _pointer(s, u, 10.4, 17.4, 0.78)
+
+
+def _c_hold(s, u):
+    _arrow(s, [(10, 16.6), (10, 6.5)], u)
+    _pause(s, u, 13.2, 7.0)
+    _pointer(s, u, 10.4, 17.4, 0.78)
+
+
+def _c_back(s, u):
+    _arrow(s, [(8.4, 7.6), (15.6, 7.6)], u, head=1.9)
+    _pointer(s, u, 8.8, 10.0, 0.78)
+
+
+def _g_pad(s, u):
+    _stroke(s, _rrect_pts(2.6, 5.5, 18.8, 13, 2.2), 1.4, u, closed=True)
+
+
+def _p_click(s, u):
+    _dot(s, u, 12, 12)
+    _stroke(s, _arc_pts(12, 12, 3.4, 0, 2 * math.pi, 24), 1.1, u)
+
+
+def _p_scroll(s, u):
+    _dot(s, u, 8.6, 12, 1.4)
+    _dot(s, u, 11.8, 12, 1.4)
+    _arrow(s, [(16.4, 12), (16.4, 8.0)], u, w=1.3, head=1.5)
+    _arrow(s, [(16.4, 12), (16.4, 16.0)], u, w=1.3, head=1.5)
+
+
+def _p_up(s, u):
+    _dot(s, u, 10.3, 15.6, 1.4)
+    _dot(s, u, 13.7, 15.6, 1.4)
+    _arrow(s, [(12, 13.4), (12, 7.8)], u, w=1.4, head=1.7)
+
+
+def _p_rest(s, u):
+    _dot(s, u, 10.3, 15.6, 1.4)
+    _dot(s, u, 13.7, 15.6, 1.4)
+    _arrow(s, [(12, 13.4), (12, 7.8)], u, w=1.4, head=1.7)
+    _pause(s, u, 14.6, 9.0)
+
+
+def _p_click2(s, u):
+    for x in (10.2, 13.8):
+        _dot(s, u, x, 12, 1.4)
+    _stroke(s, _rrect_pts(7.0, 9.0, 10, 6, 3), 1.1, u, closed=True)
+
+
+def _p_right(s, u):
+    _dot(s, u, 7.8, 10.3, 1.4)
+    _dot(s, u, 7.8, 13.7, 1.4)
+    _arrow(s, [(10.2, 12), (16.6, 12)], u, w=1.4, head=1.7)
+
+
+def _p_pinch(s, u):
+    _dot(s, u, 10.6, 13.2, 1.3)
+    _dot(s, u, 13.4, 10.8, 1.3)
+    _arrow(s, [(9.6, 14.2), (7.6, 16.0)], u, w=1.3, head=1.5)
+    _arrow(s, [(14.4, 9.8), (16.4, 8.0)], u, w=1.3, head=1.5)
+
+
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
-    "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll, "m_two_scroll": _m_two_scroll,
-    "m_home": _m_home, "m_hold": _m_hold, "m_two_up": _m_two_up, "m_two_hold": _m_two_hold, "m_back": _m_back,
-    "m_two_back": _m_two_back, "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,
+    "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,
+    "m_home": _m_home, "m_hold": _m_hold, "m_back": _m_back,
+    "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,
     "m_mbutton": _m_mbutton, "m_wheel": _m_wheel, "dev_mouse": _dev_mouse, "dev_touchpad": _dev_touchpad,
-    "dev_touch": _dev_touch, "dev_keyboard": _dev_keyboard,
+    "dev_touch": _dev_touch, "dev_keyboard": _dev_keyboard, "m_lock": _m_lock, "m_copy": _m_copy,
+    "t_scroll": _t_scroll, "t_home": _t_home, "t_hold": _t_hold, "t_back": _t_back, "t_pinch": _t_pinch,
+    "c_tap": _c_tap, "c_home": _c_home, "c_hold": _c_hold, "c_back": _c_back, "g_pad": _g_pad, "p_click": _p_click,
+    "p_scroll": _p_scroll, "p_up": _p_up, "p_rest": _p_rest, "p_click2": _p_click2, "p_right": _p_right,
+    "p_pinch": _p_pinch,
 }
 
 
