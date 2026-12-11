@@ -256,6 +256,16 @@ class _Effect:  # IDCompositionEffectGroup
     OpacityAnim, Opacity = 3, 4
 
 
+class _Matrix:  # IDCompositionMatrixTransform
+    SetMatrix, ElementAnim, Element = 3, 4, 5
+
+
+class _Clip:  # IDCompositionRectangleClip: (animation, float) slots
+    Left, Top, Right, Bottom = (3, 4), (5, 6), (7, 8), (9, 10)
+    TopRadii = ((11, 12), (13, 14), (15, 16), (17, 18))  # top-left X, Y, top-right X, Y
+    BottomRadii = ((19, 20), (21, 22), (23, 24), (25, 26))  # bottom-left X, Y, bottom-right X, Y
+
+
 class Compositor:
     """The process's Direct3D + DirectComposition devices."""
 
@@ -468,6 +478,29 @@ class Scene:
         _call(visual, _Vis.Effect, "SetEffect", (P,), e)
         return e
 
+    def matrix_anim(self, visual: int, fitted: tuple[Any, Any], duration: float) -> None:
+        """An animated 3 x 2 matrix (``fit`` of a function giving m11, m12, m21, m22, m31, m32)."""
+        mt = self._keep(_new(self.dc, _Dev.CreateMatrixTransform, "CreateMatrixTransform"))
+        coeffs, end = fitted
+        for i, (row, col) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1))):
+            c, v = coeffs[i], float(end[i])
+            if float(np.ptp(c[..., 0])) == 0.0 and not np.any(c[..., 1:]) and float(c[0, 0]) == v:
+                _call(mt, _Matrix.Element, "SetMatrixElement", (ctypes.c_int, ctypes.c_int, F), row, col, v)
+            else:
+                _call(mt, _Matrix.ElementAnim, "SetMatrixElement", (ctypes.c_int, ctypes.c_int, P), row, col,
+                      self.animation(c, v, duration))
+        _call(visual, _Vis.TransformObj, "SetTransform", (P,), mt)
+
+    def clip_anim(self, visual: int, fitted: tuple[Any, Any], duration: float) -> None:
+        """An animated rounded clip (``fit`` of left, top, right, bottom, top radius, bottom radius)."""
+        rc = self._keep(_new(self.dc, _Dev.CreateRectangleClip, "CreateRectangleClip"))
+        coeffs, end = fitted
+        rows = [(_Clip.Left, 0), (_Clip.Top, 1), (_Clip.Right, 2), (_Clip.Bottom, 3)]
+        rows += [(slots, 4) for slots in _Clip.TopRadii] + [(slots, 5) for slots in _Clip.BottomRadii]
+        for slots, i in rows:
+            self.set(rc, slots, "RectangleClip", (coeffs[i], end[i]), duration)
+        _call(visual, _Vis.ClipObj, "SetClip", (P,), rc)
+
     def clip(self, visual: int, rect: tuple[float, float, float, float]) -> None:
         r = _RECTF(*rect)
         _call(visual, _Vis.ClipRect, "SetClip", (ctypes.POINTER(_RECTF),), ctypes.byref(r))
@@ -526,12 +559,13 @@ def _segments(duration: float) -> int:
 # -- the scenes -------------------------------------------------------------------------------------
 class MorphScene:
     """The resize morph: the old picture shows at once where the window is (``__init__``); ``play``
-    grows / shrinks it into the new one, fading through the middle."""
+    moves it into the new one. With the window's parts (``morphplan``: phone, pill bar, panel) each
+    part moves on its own on a spring; without them the whole picture scales and cross-fades."""
 
-    def __init__(self, old: Any, window: Rect) -> None:
+    def __init__(self, old: Any, window: Rect, parts: Optional[dict] = None) -> None:
         self.scene = Scene(compositor())
         try:
-            self.start = window
+            self.start, self.old_pic, self.old_parts = window, old, parts
             self.old_size = old.get_size()
             ox, oy = self.scene.origin
             self.old = self.scene.visual(self.scene.root, self.scene.surface(*surface_pixels(old)))
@@ -542,7 +576,10 @@ class MorphScene:
             self.scene.close()
             raise
 
-    def play(self, new: Any, window: Rect, duration: float) -> int:
+    def play(self, new: Any, window: Rect, duration: float, parts: Optional[dict] = None) -> tuple[int, float]:
+        """Returns (screen refreshes seen, seconds played)."""
+        if self.old_parts is not None and parts is not None:
+            return self._play_parts(new, window, parts)
         sc = self.scene
         ox, oy = sc.origin
         m = morph_motion(self.start, window, duration)
@@ -557,7 +594,43 @@ class MorphScene:
             sc.set(s, (_Scale.ScaleXAnim, _Scale.ScaleX), "SetScaleX", (rect[2] / w, rect_end[2] / w), duration)
             sc.set(s, (_Scale.ScaleYAnim, _Scale.ScaleY), "SetScaleY", (rect[3] / h, rect_end[3] / h), duration)
             sc.set(sc.effect(v), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity", fit(m[alpha], duration, n), duration)
-        return sc.play(duration)
+        return sc.play(duration), duration
+
+    def _play_parts(self, new: Any, window: Rect, parts: dict) -> tuple[int, float]:
+        from phonyscreen import morphplan
+
+        sc = self.scene
+        ox, oy = sc.origin
+        plan, T = morphplan.plan(self.start[:2], self.old_parts, window[:2], parts)
+        n = _segments(T)
+        pics = {"old": self.old_pic, "new": new}
+        above = None
+        for part in plan:
+            pic = pics[part.which]
+            pw, ph = pic.get_size()
+            x, y, w, h = part.src
+            x0, y0 = max(0, x), max(0, y)
+            x1, y1 = min(pw, x + w), min(ph, y + h)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            crop = pic.subsurface((x0, y0, x1 - x0, y1 - y0)).copy()
+            outer = sc.visual(sc.root, above=above)
+            above = outer
+            inner = sc.visual(outer, sc.surface(*surface_pixels(crop)))
+            if (x0, y0) != (x, y):  # (cut at the picture's edge: the part's own pixels start further in)
+                sc.set(inner, (_Vis.OffsetXAnim, _Vis.OffsetX), "SetOffsetX", x0 - x)
+                sc.set(inner, (_Vis.OffsetYAnim, _Vis.OffsetY), "SetOffsetY", y0 - y)
+            coeffs, end = fit(part.matrix, T, n)
+            coeffs[4, :, 0] -= ox  # screen -> the overlay's pixels
+            coeffs[5, :, 0] -= oy
+            end = end - np.array([0, 0, 0, 0, ox, oy], np.float64)
+            sc.matrix_anim(outer, (coeffs, end), T)
+            if part.clip is not None:
+                sc.clip_anim(inner, fit(part.clip, T, n), T)
+            if part.alpha is not None:
+                sc.set(sc.effect(outer), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity", fit(part.alpha, T, n), T)
+        _call(sc.root, _Vis.RemoveVisual, "RemoveVisual", (P,), self.old)  # the parts take over in one frame
+        return sc.play(T), T
 
     def close(self) -> None:
         self.scene.close()

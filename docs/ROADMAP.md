@@ -374,11 +374,20 @@ opens the Shortcuts app on each run, for little gain over Control Center's slide
 
 Added 2026-12-10 (owner). Things that work but could feel better; more get added here as they come up.
 
-- [ ] **Resize morph, more organic**: size presets, mini mode and Rotate change size smoothly (260 ms ease-out
+- [x] **Resize morph, more organic**: size presets, mini mode and Rotate change size smoothly (260 ms ease-out
   with a cross-fade, `minimize.Minimizer.begin_morph` / `finish_morph`), but it could feel more natural.
   Ideas to try: a spring curve with a slight overshoot instead of ease-out, the window's edges and the
   phone's picture moving as one (no cross-fade blur in the middle), a duration that follows the size of
   the change, a steady 60 fps.
+  - Done 2026-12-11 (branch `polish-spring-morph`, on the GPU path): `phonyscreen/morphplan.py`. The window
+    moves as three parts instead of one stretched picture: the phone (frame and picture as one piece, no
+    double picture in the middle), the pill bar (a capsule stretching to its new size, icons fading across)
+    and the settings panel (moves, its bottom edge slides; fades when only one side has it). Rotate turns
+    the phone 90 degrees for real. All on a damped spring (~1.5 % overshoot) whose length follows the size of
+    the change (0.22-0.42 s, ending within 2 px). Checked over a backdrop (size change with the panel open,
+    mini mode, Rotate both ways) and in the real window with a fake phone (mini mode on / off, ~62 fps at
+    60 Hz). The software fallback keeps the old ease-out.
+  - To confirm by the owner: the feel (overshoot, length) on size presets, mini mode and Rotate.
 - [ ] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
   bend and timing, a fade that follows the shrink, the icon reacting as the window arrives, the
   reverse on show feeling like the same motion.
