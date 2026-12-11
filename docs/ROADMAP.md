@@ -399,6 +399,19 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
     for ~360 strips at the owner's window size) is taken from the motion, which plays that much faster, so
     nothing jumps and it ends on time; Genie out of the tray now starts ~55 ms after the click (was ~200).
   - To confirm by the owner: the feel of Scale and Genie both ways, and the icon's gulp.
+- [ ] **Notifications, polished** (owner 2026-12-11): the app's real icon on each notification, and a click
+  that opens it as a tap on the phone would.
+  - **Icons**: the cards draw a coloured letter tile today. ANCS gives only the app's bundle id, so the icon
+    comes from SpringBoard over the mirror's connection (`get_icon_pngdata`, ~0.1-0.3 s per app, as the app
+    search box does), fetched once per app and kept in memory. Without the phone connection (Bluetooth
+    only): the letter tile, until the icon can be fetched. Also on the silent copy in Windows' list (the
+    toast's app logo needs an image file: decide with the owner whether app icons may be cached on disk).
+  - **Click = tap on the phone**: a click on a card or on its copy in Windows' list brings PhonyScreen forward
+    (out of the tray / mini mode too) and opens the notification's app on the phone (CoreDevice
+    `launch_application`, as the app search box does), then clears the card and the copy. ANCS has no "open this
+    notification" action (only the phone's positive / negative ones: Answer, Decline, Clear), so the app opens
+    where it was, not at the exact chat. To explore: opening Notification Center on the phone and tapping that
+    notification with injected touches (exact, but depends on the phone's layout; phone test with the owner).
 - [x] **Higher fps transitions** (owner 2026-12-10): today the resize morph runs 45 fps with the settings panel
   open and 58 without, Genie 50-59 (Windows on Arm, x64 Python emulated). Aim for the monitor's own refresh
   rate (60, or 120 Hz and up where the screen has it) without dropped frames. Ideas to measure first: draw the
