@@ -607,6 +607,13 @@ docs say so. Nothing is designed to hide from apps or from the user that an agen
 There is no indicator on the phone (undocumented Apple service, no iOS app): everything the user
 sees and controls is on Windows.
 
+- [ ] **Before any agent code: split `viewer.py`** (owner, 2026-12-11), so agent mode's code lands in its own module
+  instead of growing the largest file (~4,860 lines; 83 commits touched it, the next file 31). Pure
+  moves, no logic changes: stream (`LeanMirror` / `LeanDecoder`), overlays, input gestures, settings
+  glue; `viewer.py` keeps the window loop and wiring, and names other code imports from it stay
+  importable there. A proposed split goes to the owner first, then one PR per move, smallest first.
+  The window's frame rate is checked on the owner's PC before the next move (no added work on the
+  per-frame path). The phone spike below touches no code and can run alongside.
 - [ ] **Phone spike first**, one session. Questions to answer:
   - Do the developer services' app-state notifications name the foreground app, and do they work
     over PhonyScreen's own tunnel?
@@ -732,3 +739,5 @@ simple documented protocol.
 - 2026-12-11: the owner's installed copy updated itself to 0.4.0 through the setup: one Windows prompt, the setup
   ran silently, reinstalled the service and started 0.4.0. But 0.4.0 started elevated: the setup's "original
   user" was the elevated PhonyScreen that started it. The silent launch now goes through Explorer (next release).
+- 2026-12-11: splitting `viewer.py` into smaller modules added as agent mode's first step (owner), after a
+  review of the repo's tidiness.
