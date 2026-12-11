@@ -488,8 +488,18 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
        engine kept busy): the window and the setup window close it right away (`pygame.mixer.quit()`, which
        also shuts SDL's audio down: SdlOutput starts it again with `init_subsystem`). To try with the owner:
        the phone's sound, its lip sync, a phone call (the Mute presses).
-    3. lzfse / pylzss built from source on GitHub's Arm runner, cryptography 51.
-    4. An Arm64 build in CI next to the x64 one; the updater and the setup pick the PC's architecture.
+    3. An Arm64 build in CI (branch `arm64-ci`): a `windows-arm64` job on GitHub's Arm runner, Arm64 Python,
+       lzfse / pylzss built from source (no Arm64 wheels), cryptography 51.0.1 (pinned for both builds),
+       sounddevice left out on Arm64, all tests, the PyInstaller build, the smoke tests and a check that
+       every exe / dll / pyd is Arm64 (the tunnel driver keeps only its Arm64 wintun.dll); the zip as an
+       artifact. Not a required check.
+    4. Releases per architecture (branch `arm64-release`): `install.arch()` (Windows' own: `platform.machine()`
+       says ARM64 in emulated x64 Python too), `PhonyScreen-windows-arm64.zip` / `PhonyScreen-Setup-arm64.exe`
+       (the setup script with `/DArch=arm64`, the same AppId: it replaces an x64 install in place), signed
+       under their own names in the same release by the Arm64 job. An Arm64 PC takes them (else the x64
+       files, as before), an x64 PC never; each download is verified under the name chosen; the elevated
+       setup step takes only our two setup names. The setup's smoke test is `tools/ci_setup_smoke.ps1` for
+       both. Next: the owner's x64 install updates itself to the Arm64 build at the next release.
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
@@ -535,6 +545,22 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       private vulnerability reporting turned on in the repository's settings: the owner's call), what the
       app reaches and changes on the phone and the PC, what it never logs, and what users should know
       (Apple's pairing record, Wi-Fi connections, the tunnel adapter while connected, no code signing).
+- [x] **Phone session for the Arm64 steps 1 and 2** (2026-12-11, the owner, a test window from the sound
+  branch over Wi-Fi, `--userspace-wifi`): pygame-ce and the sound through SDL work. Typing: letters, Turkish
+  letters (right text; the word typed so far is visibly pasted again, by design: iOS's smart space), AltGr
+  symbols, the emoji panel (Win+.). Touchpad scroll, Home, App Switcher; touchscreen Home and drags; a dropped
+  text file (0.3 s). Sound: through SDL, follows a change of Windows' output device mid-stream (the first try
+  was silent because Windows' default output was the owner's tablet, used as a second screen); lip sync and
+  quality good; the iPhone's speaker is muted for media sound. Ringtone previews keep playing on the iPhone:
+  they use the ringer volume, which the Mute key doesn't touch (not new).
+  - Fixed after it (branch `fix-monitor-fit-and-clipboard`): moved to a monitor with the same scaling but
+    less room, the phone kept its size and ran under the taskbar; now a change of the monitor's work area
+    takes the size preset again for it (with the resize morph) and keeps the window inside. And the phone's
+    clipboard text, put back after typing ç / ş / emoji, was read back as a copy on the phone and replaced
+    what was on Windows' clipboard (after a dropped file, the file's text would have gone there); the
+    put-back is now never a copy.
+  - Ideas: a 120 fps picture (the phone sends at most ~58 fps while scrolling, like Xcode's mirroring; the
+    stream request has no frame-rate option: research); a less visible re-paste when typing Turkish letters.
 
 ## 7. Agent mode: AI agents drive the phone, supervised 💤
 

@@ -25,7 +25,22 @@ logger = logging.getLogger(__name__)
 # The setup's AppId (installer/PhonyScreen.iss): never change it, or Windows sees a second app.
 APP_ID = "{9A76524A-39D4-4303-AE23-5E06A1A3694E}"
 UNINSTALL_KEY = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
-SETUP_ASSET = "PhonyScreen-Setup.exe"
+SETUP_ASSET = "PhonyScreen-Setup.exe"  # the x64 setup (also what Arm64 PCs ran before there was an Arm64 build)
+ARCHES = ("x64", "arm64")
+
+
+def arch() -> str:
+    """The PC's own architecture: "arm64" or "x64". ``platform.machine()`` names Windows' own (it says
+    ARM64 in an x64 Python emulated on Arm too), so an x64 copy on an Arm PC moves to the Arm64 build at
+    its next update (Arm64 build, 2026-12-11: decoding a third cheaper than under emulation)."""
+    import platform
+
+    return "arm64" if platform.machine().upper() in ("ARM64", "AARCH64") else "x64"
+
+
+def setup_asset(machine: str = "x64") -> str:
+    """The release's setup for an architecture (``PhonyScreen-Setup.exe`` / ``PhonyScreen-Setup-arm64.exe``)."""
+    return SETUP_ASSET if machine == "x64" else f"PhonyScreen-Setup-{machine}.exe"
 UNINSTALLER_GLOB = "unins*.*"  # unins000.exe / .dat (/ .msg): Inno Setup's uninstaller and its log
 
 
