@@ -175,3 +175,44 @@ def test_morph_by_parts_plays_on_a_real_device(monkeypatch):
     finally:
         ms.close()
     assert frames >= 1 and secs == pytest.approx(0.05, abs=0.01)
+
+
+# -- the tray effects' GPU timing (polish pass: poured / swallowed in, the same motion out) ----------
+def test_genie_pours_in_at_speed():
+    p = np.linspace(0, 1, 201)
+    slide, bend = ga.genie_slide(p), ga.genie_bend(p)
+    assert slide[0] == 0 and slide[-1] == pytest.approx(1) and np.all(np.diff(slide) >= 0)
+    assert bend[0] == 0 and bend[100] == pytest.approx(1) and np.all(np.diff(bend) >= 0)
+    assert bend[10] > 0.15  # the sides start curving at once
+    start_speed, end_speed = slide[40] - slide[39], slide[-1] - slide[-2]
+    assert end_speed > 4 * start_speed  # gentle start, arriving at speed
+    assert ga.genie_alpha(np.array([0.0]))[0] == 1 and ga.genie_alpha(np.array([1.0]))[0] == pytest.approx(0.25)
+
+
+def test_scale_fades_as_it_shrinks():
+    e = np.linspace(0, 1, 101)
+    a = ga.scale_alpha(e)
+    assert a[0] == 1 and a[-1] == pytest.approx(0.15) and np.all(np.diff(a) <= 0)
+    assert a[30] == 1  # nothing fades while it is still big
+    r = ga.scale_at(WIN, ICON, np.array([-0.02]))[:, 0]  # the spring's overshoot: a little bigger
+    assert r[2] > WIN[2] - WIN[0]
+
+
+def test_first_time():
+    assert ga.first_time(lambda t: t, 1.0, 0.5) == pytest.approx(0.5, abs=0.01)
+    assert ga.first_time(lambda t: t * 0, 1.0, 0.5) == 1.0
+
+
+def test_into_the_tray_calls_arrived_once_on_a_real_device():
+    pygame.init()
+    compositor_or_skip()
+    for effect in ("scale", "genie"):
+        calls = []
+        src = picture(60, 120)
+        turned = mz.surface_to_canonical(src, "bottom") if effect == "genie" else None
+        frames, secs = ga.tray_scene(effect, src, (10, 10, 70, 130), (200, 300, 224, 324), "bottom", True, 0.12,
+                                     lambda: calls.append("hide"), turned, lambda: calls.append("arrived"))
+        assert calls == ["hide", "arrived"]
+    frames, secs = ga.tray_scene("scale", picture(60, 120), (10, 10, 70, 130), (200, 300, 224, 324), "bottom",
+                                 False, 0.12, lambda: None)
+    assert 0.2 <= secs <= 0.45  # out of the tray: the spring's own length

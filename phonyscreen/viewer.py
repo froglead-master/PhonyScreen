@@ -3897,7 +3897,8 @@ def main(
             menu_on = False
             bar.hover = None
             minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
-                           lambda: winwindow.hide_window(hwnd))  # Settings > Window > Tray animation
+                           lambda: winwindow.hide_window(hwnd),  # Settings > Window > Tray animation
+                           arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
             window_hidden = True
             logger.info("hidden in the tray")
             apply_tray_pause()
