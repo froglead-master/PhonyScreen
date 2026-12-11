@@ -4844,6 +4844,9 @@ def main(
     if link is not None:
         link.stop()
     lab.stop()
+    from phonyscreen import audio
+
+    audio.close_all()  # a backend still running past its join: SDL_Quit would close the device holding the GIL
     pygame.quit()
     return 0
 
