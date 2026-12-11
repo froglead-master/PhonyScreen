@@ -80,7 +80,7 @@ PUBLIC_KEY = "RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy"
 # is lost"). Its secret half is kept offline by the owner, never on GitHub, and signs only the release that
 # replaces PUBLIC_KEY after it was lost or leaked. Empty until the owner makes it
 # (tools/new_signing_key.py --recovery).
-RECOVERY_KEY = ""
+RECOVERY_KEY = "RWSg0PiBqECLd0t+ASNHsnOCW06PhfcQLvhPZLXvBK4bSvdZdMKkC+Ba"
 
 
 def trusted_keys() -> list[str]:
