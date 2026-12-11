@@ -514,15 +514,37 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
     open to every program**: moved to v0.4 (installer and window without admin, 2026-12-10).
   - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
     restrict it to the user (and admins).
+    - Checked 2026-12-11 (owner's PC): the record PhonyScreen uses is Apple's, kept by the Apple Devices app's
+      usbmuxd (AppleMobileDeviceProcess) in `C:\ProgramData\Apple\Lockdown\<udid>.plist`, with an explicit
+      `BUILTIN\Users:(F)` entry: every account on the PC can read and replace it. Tightening that file would
+      protect little: usbmuxd hands the whole record (host private key, escrow bag) to any program that asks
+      over its localhost port, even a non-admin one and with the phone unplugged (measured: a plain user
+      process got all 9 keys; only the key names were printed). pymobiledevice3's own cache
+      (`%USERPROFILE%\.pymobiledevice3`) is the user's, admins' and SYSTEM's only, inherited from the profile;
+      the tunnel service (LocalSystem) uses the system profile's, admins and SYSTEM only. PhonyScreen keeps
+      no copy of its own (config.json holds the UDID and the phone's IP).
+    - Proposed (Claude, to confirm with the owner): leave Apple's file alone (Apple's service, other users'
+      Apple tools, and it wouldn't close usbmuxd's door) and say it plainly in SECURITY.md: trust a phone
+      only on a PC whose programs you trust, and how to withdraw every computer's trust on the iPhone.
   - **Clipboard privacy**: skip copies that password managers mark as private
     (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0), so passwords copied
     on Windows don't land on the phone's clipboard; mark our own writes of phone copies the same way when asked.
   - **Updates**: downgrades are already refused (the signed version must match and be newer). Missing: a
     written plan for a lost or leaked signing key (how users get a new key without trusting the old one).
+    - Written 2026-12-11 (docs/RELEASING.md, "If the signing key leaks or is lost"): contain first (the GitHub
+      account is the real root: updates come only from this repository's Releases), a new pair, one moving
+      release still signed with the old key that carries the new public key, users told the date and key id,
+      a manual download for anyone who won't trust the moving release. A lost key: users download the next
+      version by hand once. Proposed, for the owner to decide: an offline recovery key built into the app as a
+      second trusted key, so neither case needs a manual download.
   - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
     commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
     Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).
   - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
+    - Written 2026-12-11 (`SECURITY.md`): private reports through GitHub's "Report a vulnerability" (needs
+      private vulnerability reporting turned on in the repository's settings: the owner's call), what the
+      app reaches and changes on the phone and the PC, what it never logs, and what users should know
+      (Apple's pairing record, Wi-Fi connections, the tunnel adapter while connected, no code signing).
 - [x] **Phone session for the Arm64 steps 1 and 2** (2026-12-11, the owner, a test window from the sound
   branch over Wi-Fi, `--userspace-wifi`): pygame-ce and the sound through SDL work. Typing: letters, Turkish
   letters (right text; the word typed so far is visibly pasted again, by design: iOS's smart space), AltGr
