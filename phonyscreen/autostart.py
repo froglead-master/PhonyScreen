@@ -233,7 +233,8 @@ def sync(previous: bool = False) -> bool:
                 return _set_run(exe) is None
             return False
         if exe is not None and os.path.normcase(cmd) != os.path.normcase(str(exe)):
-            _set_run(exe)
+            if unavailable_reason(exe) is None:  # only a copy in Program Files takes the entry over (as the task)
+                _set_run(exe)
         return True
     try:
         cmd = registered_command()
