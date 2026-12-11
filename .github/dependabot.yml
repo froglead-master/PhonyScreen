@@ -1,0 +1,13 @@
+# Keeps the GitHub Actions pinned to commit SHAs current (a pull request when an action has a new
+# release). Python packages are locked with hashes by tools/lock_requirements.py, and pip-audit
+# (.github/workflows/security.yml) reports known flaws in them; pymobiledevice3 stays pinned on purpose
+# (the app subclasses its internals).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

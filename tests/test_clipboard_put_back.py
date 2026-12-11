@@ -32,7 +32,7 @@ def test_the_put_back_text_isnt_a_phone_copy(monkeypatch):
     m._on_device_clipboard(types.SimpleNamespace(text="the phone's own text", image=None))  # read back
     assert m.phone_clip is None  # nothing for Windows' clipboard
     m._on_device_clipboard(types.SimpleNamespace(text="the phone's own text", image=None))  # copied again later
-    assert m.phone_clip == (1, "the phone's own text")  # a real copy on the phone goes to Windows as before
+    assert m.phone_clip == (1, "the phone's own text", False)  # a real copy on the phone goes to Windows as before
 
 
 def test_a_new_copy_on_the_phone_still_reaches_windows(monkeypatch):
@@ -40,11 +40,11 @@ def test_a_new_copy_on_the_phone_still_reaches_windows(monkeypatch):
     m, _ = mirror()
     asyncio.run(m._restore_phone_clipboard())
     m._on_device_clipboard(types.SimpleNamespace(text="something copied on the phone", image=None))
-    assert m.phone_clip == (1, "something copied on the phone")
+    assert m.phone_clip == (1, "something copied on the phone", False)
 
 
 def test_the_put_back_echo_expires(monkeypatch):
     m, _ = mirror()
     m._put_back = ("old", time.monotonic() - viewer.PUT_BACK_ECHO - 1)
     m._on_device_clipboard(types.SimpleNamespace(text="old", image=None))
-    assert m.phone_clip == (1, "old")  # long after: a copy like any other
+    assert m.phone_clip == (1, "old", False)  # long after: a copy like any other

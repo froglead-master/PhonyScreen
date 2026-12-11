@@ -50,11 +50,16 @@ def test_build_makes_signs_and_publishes_the_setup():
     yml = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     smoke = (ROOT / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
     assert "installer\\PhonyScreen.iss" in yml and "/DArch=arm64" in yml
+    # the release job signs and publishes (security pass, 2026-12-11: only it holds the key)
+    release = yml[yml.index("\n  release:\n"):]
+    sign_step = release[release.index("Sign the release"):release.index("Attach to release")]
+    assert 'sign_release.py "$f"' in sign_step
     for m in install.ARCHES:  # both setups built, smoke-tested, signed and published (Arm64 build, 2026-12-11)
         name = install.setup_asset(m)
-        assert f"sign_release.py {name}" in yml and f"ci_setup_smoke.ps1 -Setup .\\{name}" in yml
+        assert f"ci_setup_smoke.ps1 -Setup .\\{name}" in yml
+        assert name in sign_step and updater.zip_asset(m) in sign_step
         for f in (name, name + ".minisig", updater.zip_asset(m), updater.zip_asset(m) + ".minisig"):
-            assert f in yml
+            assert f in release
     assert install.APP_ID in smoke  # the smoke test checks the uninstall entry
 
 

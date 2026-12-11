@@ -7,24 +7,28 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Read only; the release job alone may write (it attaches the files to a GitHub Release on version tags).
+# Actions are pinned to commit SHAs (a moved tag can't change what runs) and Python packages to hashes
+# (requirements.lock; docs/RELEASING.md "Dependencies").
 permissions:
-  contents: write  # to attach the zip and the setup to a GitHub Release on version tags
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.13"
           architecture: x64  # runs natively on x64 and under emulation on Windows on Arm
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
@@ -102,44 +106,15 @@ jobs:
         shell: pwsh
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: PhonyScreen-windows
           path: PhonyScreen-windows.zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: PhonyScreen-Setup
           path: PhonyScreen-Setup.exe
-
-      # In-app updates install only what this signature covers (phonyscreen/updater.py). The secret key
-      # is the repository secret PHONYSCREEN_SIGNING_KEY (docs/RELEASING.md); without it, no release.
-      - name: Sign the release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          PHONYSCREEN_SIGNING_KEY: ${{ secrets.PHONYSCREEN_SIGNING_KEY }}
-        run: |
-          $tag = "${{ github.ref_name }}"
-          $ver = python -c "import phonyscreen; print(phonyscreen.__version__)"
-          if ("v$ver" -ne $tag) { throw "tag $tag doesn't match the app's version $ver (phonyscreen/__init__.py)" }
-          python tools/sign_release.py PhonyScreen-windows.zip $tag
-          if ($LASTEXITCODE -ne 0) { throw "signing failed: not publishing an unsigned release" }
-          python tools/sign_release.py PhonyScreen-Setup.exe $tag
-          if ($LASTEXITCODE -ne 0) { throw "signing the setup failed: not publishing an unsigned release" }
-
-      - name: Attach to release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            PhonyScreen-windows.zip
-            PhonyScreen-windows.zip.minisig
-            PhonyScreen-windows.zip.sha256
-            PhonyScreen-Setup.exe
-            PhonyScreen-Setup.exe.minisig
-            PhonyScreen-Setup.exe.sha256
-          generate_release_notes: true
 
   # The native Arm64 build (docs/ROADMAP.md §6 Optimizations, 2026-12-11): decoding measured a third cheaper
   # than the x64 build under emulation on the owner's Windows on Arm PC. Its zip and setup go into the same
@@ -148,9 +123,11 @@ jobs:
   windows-arm64:
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.13"
           architecture: arm64
@@ -158,8 +135,7 @@ jobs:
       - name: Install dependencies (lzfse and pylzss are built from source, no Arm64 wheels)
         run: |
           python -c "import platform, struct; print(platform.machine(), struct.calcsize('P') * 8, 'bit')"
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
@@ -238,38 +214,127 @@ jobs:
         shell: pwsh
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: PhonyScreen-windows-arm64
           path: PhonyScreen-windows-arm64.zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: PhonyScreen-Setup-arm64
           path: PhonyScreen-Setup-arm64.exe
 
+  # The release job's path on every other run: the same files, signed with a throwaway key and verified. No
+  # key, no write access, no approval.
+  release-check:
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    needs: [windows, windows-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install what signing needs
+        run: python -m pip install --require-hashes --only-binary ":all:" -r requirements-sign.lock
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: The release files
+        run: |
+          set -e
+          for f in PhonyScreen-windows.zip PhonyScreen-Setup.exe PhonyScreen-windows-arm64.zip PhonyScreen-Setup-arm64.exe; do
+            test -s "artifacts/$f" || { echo "missing $f"; exit 1; }
+            mv "artifacts/$f" .
+          done
+          ls -l PhonyScreen-*
+
+      - name: Sign with a throwaway key and verify
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib
+          from phonyscreen import __version__, signing, updater
+          secret, public = signing.generate()
+          for name in ("PhonyScreen-windows.zip", "PhonyScreen-Setup.exe",
+                       "PhonyScreen-windows-arm64.zip", "PhonyScreen-Setup-arm64.exe"):
+              data = pathlib.Path(name).read_bytes()
+              comment = updater.trusted_comment(__version__, hashlib.sha256(data).hexdigest(), name)
+              updater.verify_release(data, signing.sign(data, secret, comment), __version__, public, file=name)
+              print("ok", name)
+          PY
+
+  # Signs and publishes, on version tags only. The only job that sees the signing key or may write to the
+  # repository: the builds above run third-party code (PyInstaller, every package), this one runs only
+  # tools/sign_release.py with cryptography. The `release` environment holds it until the owner approves
+  # (repository settings: required reviewer, v* tags only; the key can live there as an environment secret).
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, windows-arm64]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write  # attach the files to the GitHub Release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install what signing needs
+        run: python -m pip install --require-hashes --only-binary ":all:" -r requirements-sign.lock
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: The release files
+        run: |
+          set -e
+          for f in PhonyScreen-windows.zip PhonyScreen-Setup.exe PhonyScreen-windows-arm64.zip PhonyScreen-Setup-arm64.exe; do
+            test -s "artifacts/$f" || { echo "missing $f"; exit 1; }
+            mv "artifacts/$f" .
+          done
+          ls -l PhonyScreen-*
+
+      # In-app updates install only what this signature covers (phonyscreen/updater.py). The secret key
+      # is the repository secret PHONYSCREEN_SIGNING_KEY (docs/RELEASING.md); without it, no release.
       - name: Sign the release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
         env:
           PHONYSCREEN_SIGNING_KEY: ${{ secrets.PHONYSCREEN_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $ver = python -c "import phonyscreen; print(phonyscreen.__version__)"
-          if ("v$ver" -ne $tag) { throw "tag $tag doesn't match the app's version $ver (phonyscreen/__init__.py)" }
-          python tools/sign_release.py PhonyScreen-windows-arm64.zip $tag
-          if ($LASTEXITCODE -ne 0) { throw "signing failed: not publishing an unsigned release" }
-          python tools/sign_release.py PhonyScreen-Setup-arm64.exe $tag
-          if ($LASTEXITCODE -ne 0) { throw "signing the setup failed: not publishing an unsigned release" }
+          set -e
+          ver=$(python -c "import phonyscreen; print(phonyscreen.__version__)")
+          if [ "v$ver" != "$TAG" ]; then echo "tag $TAG doesn't match the app's version $ver (phonyscreen/__init__.py)"; exit 1; fi
+          for f in PhonyScreen-windows.zip PhonyScreen-Setup.exe PhonyScreen-windows-arm64.zip PhonyScreen-Setup-arm64.exe; do
+            python tools/sign_release.py "$f" "$TAG" || { echo "signing $f failed: not publishing an unsigned release"; exit 1; }
+          done
 
       - name: Attach to release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60  # v3
         with:
           files: |
+            PhonyScreen-windows.zip
+            PhonyScreen-windows.zip.minisig
+            PhonyScreen-windows.zip.sha256
+            PhonyScreen-Setup.exe
+            PhonyScreen-Setup.exe.minisig
+            PhonyScreen-Setup.exe.sha256
             PhonyScreen-windows-arm64.zip
             PhonyScreen-windows-arm64.zip.minisig
             PhonyScreen-windows-arm64.zip.sha256
             PhonyScreen-Setup-arm64.exe
             PhonyScreen-Setup-arm64.exe.minisig
             PhonyScreen-Setup-arm64.exe.sha256
+          generate_release_notes: true

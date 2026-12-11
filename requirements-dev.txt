@@ -1,3 +1,5 @@
 numpy
 pytest
 pyflakes
+# builds the app in CI (.github/workflows/build.yml)
+pyinstaller
