@@ -277,3 +277,70 @@ def set_shape(hwnd: Optional[int], rects: list[tuple[int, int, int, int, int]]) 
                 _gdi32.CombineRgn(region, region, r, 2)  # RGN_OR
                 _gdi32.DeleteObject(r)
         _user32.SetWindowRgn(hwnd, region, True)  # Windows now owns the region
+
+
+class EventWaiter:
+    """``wait(ms)``: the window loop's wait for events, without pygame's polling (optimizations, 2026-12-11).
+
+    pygame 2.6's ``event.wait(timeout)`` checks for events and sleeps 1 ms in a loop: an empty window
+    took ~1.8 % of a core and woke the CPU ~1000 times a second (measured on the owner's PC), which keeps
+    it out of its deeper idle states. Here the thread blocks in ``MsgWaitForMultipleObjectsEx`` until a
+    window message arrives (input, painting, a drop) or another thread posts a pygame event: every
+    ``pygame.event.post`` also sets our wake-up event (wrapped once per process). A posted event wakes
+    the loop within ~0.5 ms. Elsewhere, or if Windows refuses: pygame's own wait."""
+
+    _wake = None  # the process's wake-up event (one: pygame.event.post is wrapped once)
+
+    def __init__(self) -> None:
+        self.ok = False
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            import pygame
+
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            u = ctypes.WinDLL("user32", use_last_error=True)
+            u.MsgWaitForMultipleObjectsEx.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
+                                                      wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+            u.MsgWaitForMultipleObjectsEx.restype = wintypes.DWORD
+            k.SetEvent.argtypes = [wintypes.HANDLE]
+            k.SetEvent.restype = wintypes.BOOL
+            if EventWaiter._wake is None:
+                k.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+                k.CreateEventW.restype = wintypes.HANDLE
+                wake = k.CreateEventW(None, False, False, None)  # auto-reset
+                if not wake:
+                    return
+                EventWaiter._wake = wake
+                post = pygame.event.post
+
+                def post_and_wake(event: "pygame.event.Event") -> bool:
+                    try:
+                        return post(event)
+                    finally:
+                        k.SetEvent(wake)
+
+                post_and_wake.__wrapped__ = post  # type: ignore[attr-defined]
+                pygame.event.post = post_and_wake
+            self._msgwait = u.MsgWaitForMultipleObjectsEx
+            self._handles = (wintypes.HANDLE * 1)(EventWaiter._wake)
+            self.ok = True
+        except Exception:  # noqa: BLE001 - pygame's own wait then
+            self.ok = False
+
+    def wait(self, ms: int) -> list:
+        """The events there are, waiting up to ``ms`` for one (an empty list after a timeout)."""
+        import pygame
+
+        events = pygame.event.get()
+        if events or not self.ok:
+            if not events:
+                ev = pygame.event.wait(ms)
+                return [ev] + pygame.event.get() if ev.type != pygame.NOEVENT else pygame.event.get()
+            return events
+        # QS_ALLINPUT; MWMO_INPUTAVAILABLE: also input that is queued but was already seen
+        self._msgwait(1, self._handles, max(0, int(ms)), 0x04FF, 0x0004)
+        return pygame.event.get()

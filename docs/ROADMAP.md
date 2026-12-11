@@ -450,6 +450,22 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   or the window is hidden, polling loops that could wait for events, time from launch to the first picture. A
   native Arm64 build for Windows on Arm (no x64 emulation) if the dependencies that didn't build before
   (cryptography, lzfse) now do. Measure before and after on the owner's PC.
+  - Measured 2026-12-11 (owner's PC, x64 Python emulated on Arm), without the phone:
+    - Idle: pygame 2.6's `event.wait(timeout)` polls every 1 ms; an empty window took ~1.8 % of a core and woke
+      the CPU ~1000 times a second (keeps it out of deep idle). Fixed: `winwindow.EventWaiter` blocks in
+      `MsgWaitForMultipleObjectsEx` and every `pygame.event.post` wakes it (~0.5 ms). The idle window now
+      turns 4 times a second (its 250 ms timeout) with no redraws: 0.4-1.2 % (was 1.8-3.5 %).
+    - Start-up: process start -> first window frame 1.9 s; importing the viewer is 1.25 s of it, of which
+      pymobiledevice3 is 0.85 s (its utils pull in questionary / prompt_toolkit and requests, ~0.37 s, the
+      CLI's). The window doesn't need it: moving the connection code (`LeanMirror`, `LeanDecoder`,
+      `run_backend`, ~1,650 lines) out of viewer.py into its own module imported by the connection thread
+      would open the window ~0.85 s sooner. Not done yet (a big move: own PR).
+    - Arm64 build, what's missing (PyPI, every pinned package): cryptography 51 has Arm64 wheels (we have
+      50.0.2: a bump); pygame 2.6.1 has none (pygame-ce 2.5.8 does: a migration); sounddevice ships PortAudio
+      for x64 only (an Arm64 PortAudio, or the sound played through SDL instead); lzfse and pylzss (pyimg4,
+      for the disk image) have none (built from source on an Arm runner). av, numpy, zxing-cpp, pywin32,
+      winrt and wintun have Arm64 builds. Worth it if decoding (FFmpeg's HEVC, now emulated) gets much
+      cheaper: to measure first (a test clip decoded by x64 and Arm64 Python, then a phone session).
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
