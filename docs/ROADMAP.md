@@ -488,6 +488,17 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
        engine kept busy): the window and the setup window close it right away (`pygame.mixer.quit()`, which
        also shuts SDL's audio down: SdlOutput starts it again with `init_subsystem`). To try with the owner:
        the phone's sound, its lip sync, a phone call (the Mute presses).
+       Deadlock fixed (branch `fix-sdl-audio-deadlock`, 2026-12-11; a CI run timed out once in the SDL sound
+       test): pygame-ce's `AudioDevice.pause` / `close` keep the GIL while SDL takes the device lock / waits
+       for its audio thread, and that thread holds the lock while our callback waits for the GIL. A stress
+       loop (start, push, busy Python 0-50 ms, stop, close) hung within 1-62 cycles, every run, always in
+       `stop`. The app could have frozen the same way when the sound stops (tray pause, camera, reconnect)
+       or on quit. SdlOutput now opens, pauses and closes the device through ctypes on the SDL2.dll pygame-ce
+       loaded (`audio.sdl_library`; ctypes lets go of the GIL during each call), and the window calls
+       `audio.close_all()` before `pygame.quit()` (SDL_Quit closes open devices holding the GIL too).
+       1,200 cycles without a hang; `tests/test_audio_sdl.py::test_sdl_stop_and_close_never_deadlock` (60
+       cycles in a subprocess, ~4 s) hung 5 of 5 times on the old code. Same callbacks on the real device
+       (100 a second).
     3. An Arm64 build in CI (branch `arm64-ci`): a `windows-arm64` job on GitHub's Arm runner, Arm64 Python,
        lzfse / pylzss built from source (no Arm64 wheels), cryptography 51.0.1 (pinned for both builds),
        sounddevice left out on Arm64, all tests, the PyInstaller build, the smoke tests and a check that
