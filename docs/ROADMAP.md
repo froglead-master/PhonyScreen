@@ -522,6 +522,18 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
     commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
     Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).
+    - Done 2026-12-11 (branch `security-supply-chain`; docs/RELEASING.md "Dependencies"): `requirements.lock`
+      (every package of both builds with its hashes, one universal file, `tools/lock_requirements.py` with uv),
+      installed with `--require-hashes` (pip and PyInstaller included; before, numpy, pytest, pyflakes and
+      PyInstaller weren't pinned at all); every action pinned to a commit SHA; the token read-only, signing and
+      publishing moved to a `release` job on Ubuntu that alone sees the key and may write, installs only
+      cryptography (`requirements-sign.lock`) and checks itself with a throwaway key on every other run;
+      Dependabot for the actions; a "Security checks" workflow (pip-audit on the locks: no known flaws today;
+      CodeQL for Python and the workflows). `tests/test_requirements_lock.py` keeps the locks and the
+      workflows honest. Left: lzfse / pylzss's build tools on the Arm64 runner aren't hash-checked (pip).
+    - For the owner (repository settings, not code): a protected `release` environment (the release job waits
+      for the owner's approval; the signing key moved into it), a tag rule so only the owner can push `v*`,
+      Dependabot alerts, and private vulnerability reporting (SECURITY.md points to it).
   - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
 
 ## 7. Agent mode: AI agents drive the phone, supervised 💤
