@@ -517,6 +517,18 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   - **Clipboard privacy**: skip copies that password managers mark as private
     (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0), so passwords copied
     on Windows don't land on the phone's clipboard; mark our own writes of phone copies the same way when asked.
+    - Done 2026-12-11 (branch `security-clipboard-privacy`): a Windows copy marked private (KeePass, 1Password,
+      Bitwarden and Windows' own conventions: `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer
+      Ignore`, `CanIncludeInClipboardHistory` or `CanUploadToCloudClipboard` = 0) is never put on the phone's
+      clipboard (apps there can read it, Universal Clipboard shares it with the owner's other Apple devices).
+      Ctrl+V in the window still pastes it: it is typed key by key instead (printable ASCII, Tab, Return;
+      a password with ç or emoji isn't sent, a note says so). A phone copy that marks itself private
+      (nspasteboard.org concealed / transient types, a local-only flag) is written to Windows marked the same
+      way, so it stays out of Win+V's history and the cloud clipboard. Tests: fake clipboard in the real
+      window loop; the real clipboard round trip runs on CI only.
+    - To try with the owner (phone): a password copied from their Windows password manager, Ctrl+V into a
+      field on the phone (typed, the phone's clipboard unchanged); a password copied on the iPhone (Passwords
+      app or their manager): which marker iOS reports, and that it doesn't show in Win+V.
   - **Updates**: downgrades are already refused (the signed version must match and be newer). Missing: a
     written plan for a lost or leaked signing key (how users get a new key without trusting the old one).
   - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
