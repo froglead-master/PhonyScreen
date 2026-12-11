@@ -57,10 +57,13 @@ def _icon_file() -> Optional[Path]:
         return None
 
 
-def note_xml(key: str, title: str, text: str, attribution: str) -> str:
+def note_xml(key: str, title: str, text: str, attribution: str, icon: Optional[Path] = None) -> str:
+    """``icon``: the app's icon file (appicons.py), shown as the copy's logo (it has to be a file)."""
     lines = "".join(f"<text>{escape(t)}</text>" for t in (title, text) if t)
     attr = f'<text placement="attribution">{escape(attribution)}</text>' if attribution else ""
-    return (f"<toast launch={quoteattr('open:' + key)}><visual><binding template=\"ToastGeneric\">{lines}{attr}"
+    logo = (f'<image placement="appLogoOverride" hint-crop="none" src={quoteattr(icon.resolve().as_uri())}/>'
+            if icon is not None else "")
+    return (f"<toast launch={quoteattr('open:' + key)}><visual><binding template=\"ToastGeneric\">{lines}{logo}{attr}"
             f"</binding></visual><audio silent=\"true\"/></toast>")
 
 

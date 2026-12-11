@@ -105,12 +105,16 @@ class Item:
     test: bool = False
 
 
+TEST_APP = "com.apple.MobileSMS"  # the test card's app (Messages): its icon shows if fetched
+
+
 class NotificationCenter:
     def __init__(self, settings: dict, apps: dict, *, perform: Callable[[int, bool], None] = lambda u, p: None,
                  open_window: Callable[[], None] = lambda: None, save_apps: Callable[[dict], None] = lambda a: None,
                  ask_app_name: Callable[[str], None] = lambda a: None,
                  toaster_factory: Optional[Callable[[], Any]] = None,
-                 play_sound: Optional[Callable[[], None]] = None) -> None:
+                 play_sound: Optional[Callable[[], None]] = None,
+                 icons: Any = None, open_app: Callable[[str], None] = lambda app_id: None) -> None:
         self.settings = settings
         self.apps = apps  # app id -> {"name": str, "muted": bool}; config notify_apps
         self.perform = perform
@@ -119,7 +123,9 @@ class NotificationCenter:
         self.ask_app_name = ask_app_name
         self._toaster_factory = toaster_factory
         self._toaster: Any = None
-        self._listed: dict[str, None] = {}  # keys with a copy in Windows' list, oldest first
+        self._listed: dict[str, str] = {}  # keys with a copy in Windows' list (-> app id), oldest first
+        self.icons = icons  # appicons.IconCache: the apps' icons on disk (polish pass, 2026-12-11)
+        self.open_app = open_app  # a click opens the notification's app on the phone
         self.play_sound = play_sound or _system_sound
         self.items: dict[str, Item] = {}
         self.status = "starting"
@@ -143,9 +149,10 @@ class NotificationCenter:
             return
         from phonyscreen import toasts
 
-        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text, it.app)):
+        icon = self.icons.path(it.app_id) if self.icons is not None and it.app_id else None
+        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text, it.app, icon)):
             self._listed.pop(it.key, None)
-            self._listed[it.key] = None
+            self._listed[it.key] = it.app_id
             while len(self._listed) > MAX_LISTED:
                 self._listed.pop(next(iter(self._listed)))
 
@@ -182,6 +189,8 @@ class NotificationCenter:
             self.save_apps(self.apps)
         if n.app_id and n.app_id not in KNOWN_APPS and not self.apps[n.app_id].get("name"):
             self.ask_app_name(n.app_id)
+        if n.app_id and self.icons is not None and n.category not in ancs.CALLS:
+            self.icons.want(n.app_id)
         if n.category in ancs.CALLS:
             self._call(n, front)
             return
@@ -192,7 +201,8 @@ class NotificationCenter:
                 self.changed = True
             if str(n.uid) in self._listed:
                 title, text = self._title_text(n)
-                self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps)))
+                self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
+                                app_id=n.app_id))
             return
         why = ("off" if not self.settings.get("notify", True) else "already on the phone" if n.preexisting
                else "app switched off" if n.app_id and (self.apps.get(n.app_id) or {}).get("muted")
@@ -259,11 +269,22 @@ class NotificationCenter:
         if self.items.pop(key, None) is not None:
             self.changed = True
 
+    def icon_ready(self, app_id: str) -> None:
+        """An app's icon has just arrived: the cards and the copies of its notes on screen get it."""
+        for it in list(self.items.values()):
+            if it.app_id == app_id and it.kind == "note":
+                self.changed = True
+                if it.key in self._listed:
+                    self._list(it)
+
     # -- clicks on the cards ----------------------------------------------------------------------
     def press(self, key: str, action: str) -> None:
         it = self.items.get(key)
         if action == "open":  # a card, or its copy in Windows' list (which Windows takes out itself)
+            app_id = (it.app_id if it is not None else "") or self._listed.get(key, "")
             self.open_window()
+            if app_id and not (it is not None and (it.test or it.kind != "note")):
+                self.open_app(app_id)  # as a tap on the phone would (polish pass, 2026-12-11)
             if it is not None and it.kind == "note":
                 self._drop(key)
             self._unlist(key)
@@ -319,7 +340,9 @@ class NotificationCenter:
         self._tests += 1
         it = Item(key=f"test-{self._tests}", kind="note", title="Gamze Uc",
                   text="Running ten minutes late, see you at the entrance.", app="Messages",
-                  category=ancs.SOCIAL, expires=time.monotonic() + NOTE_SECONDS, test=True)
+                  app_id=TEST_APP, category=ancs.SOCIAL, expires=time.monotonic() + NOTE_SECONDS, test=True)
+        if self.icons is not None:  # (its icon only; a click doesn't open Messages on the phone)
+            self.icons.want(TEST_APP)
         if not self.settings.get("notify_text", True):
             it.text = ""
         self._list(it)
@@ -369,9 +392,12 @@ def _duration(seconds: float) -> str:
 
 
 def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
-                 now_wall: Optional[float] = None) -> tuple[Optional[pygame.Surface], list]:
+                 now_wall: Optional[float] = None,
+                 icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
+                 ) -> tuple[Optional[pygame.Surface], list]:
     """The cards stacked top down for the top-right corner (calls first, then the newest note): the picture
-    and its hit rectangles ((x, y, w, h), "action:key")."""
+    and its hit rectangles ((x, y, w, h), "action:key"). ``icon(app_id, px)``: the app's icon, else a
+    coloured letter tile."""
     if not items:
         return None, []
     now_wall = time.time() if now_wall is None else now_wall
@@ -389,21 +415,28 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
         hits: list = []
         if it.kind == "note":
             fs, small = p(14), p(12)
-            icon = p(38)
-            tw = w - 3 * pad - icon
+            isz = p(38)
+            tw = w - 3 * pad - isz
             lines = style.wrap(it.text, fs, tw)[:3] if it.text else []
             if len(style.wrap(it.text, fs, tw)) > 3 and lines:
                 lines[-1] = _ellipsize(lines[-1] + " …", fs, tw)
             h = pad + small + p(4) + fs + p(4) + len(lines) * (fs + p(5)) + pad
-            h = max(h, icon + 2 * pad)
+            h = max(h, isz + 2 * pad)
             s = pygame.Surface((w, h), pygame.SRCALPHA)
             s.blit(style.round_rect(w, h, p(18), CARD_BG), (0, 0))
             s.blit(style.round_rect(w, h, p(18), CARD_EDGE, 1), (0, 0))
-            color = CATEGORY_COLORS.get(it.category, (110, 110, 120))
-            s.blit(style.round_rect(icon, icon, p(9), color), (pad, pad))
-            style.blit_center(s, style.text((it.app[:1] or "•").upper(), p(18), style.ON_ACCENT, "semibold"),
-                              (pad + icon / 2, pad + icon / 2))
-            x = pad * 2 + icon
+            pic = None
+            if icon is not None and it.app_id:
+                with contextlib.suppress(Exception):
+                    pic = icon(it.app_id, isz)
+            if pic is not None:
+                s.blit(pic, (pad, pad))
+            else:
+                color = CATEGORY_COLORS.get(it.category, (110, 110, 120))
+                s.blit(style.round_rect(isz, isz, p(9), color), (pad, pad))
+                style.blit_center(s, style.text((it.app[:1] or "•").upper(), p(18), style.ON_ACCENT, "semibold"),
+                                  (pad + isz / 2, pad + isz / 2))
+            x = pad * 2 + isz
             head = style.text(_ellipsize(it.app.upper(), small, tw - p(40)), small, style.ON_DARK_MUTED)
             s.blit(head, (x, pad))
             close_key = f"close:{it.key}"
