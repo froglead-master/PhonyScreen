@@ -51,7 +51,13 @@ jobs:
           --collect-all winrt
           --recursive-copy-metadata pymobiledevice3
           --hidden-import phonyscreen.viewer
+          --exclude-module IPython --exclude-module jedi --exclude-module parso
+          --exclude-module tkinter --exclude-module _tkinter
           phonyscreen.py
+
+      # what the app never loads (tools/prune_build.py; polish pass "Smaller download", 2026-12-11)
+      - name: Prune
+        run: python tools/prune_build.py dist\PhonyScreen x64
 
       - name: Smoke test the build
         shell: pwsh
@@ -150,7 +156,12 @@ jobs:
           --collect-all winrt
           --recursive-copy-metadata pymobiledevice3
           --hidden-import phonyscreen.viewer
+          --exclude-module IPython --exclude-module jedi --exclude-module parso
+          --exclude-module tkinter --exclude-module _tkinter
           phonyscreen.py
+
+      - name: Prune
+        run: python tools/prune_build.py dist\PhonyScreen arm64
 
       - name: Smoke test the build
         shell: pwsh
@@ -171,9 +182,8 @@ jobs:
             $code, $text = Run-Exe $cmd
             if ($code -ne 0) { throw "$($cmd -join ' ') failed to load ($code)" }
           }
-          # every DLL and the exe really Arm64 (an x64 one would run emulated, or not at all); the tunnel
-          # driver package carries wintun.dll for every architecture: only the Arm64 one is kept
-          Get-ChildItem dist\PhonyScreen\_internal\pytun_pmd3\wintun\bin -Directory | Where-Object Name -ne "arm64" | Remove-Item -Recurse -Force
+          # every DLL and the exe really Arm64 (an x64 one would run emulated, or not at all; the Prune step left
+          # only the Arm64 wintun.dll of the tunnel driver)
           $bad = Get-ChildItem dist\PhonyScreen -Recurse -Include *.exe, *.dll, *.pyd | Where-Object {
             $s = [IO.File]::OpenRead($_.FullName); $r = New-Object IO.BinaryReader($s)
             $s.Position = 0x3C; $pe = $r.ReadInt32(); $s.Position = $pe + 4; $m = $r.ReadUInt16(); $s.Dispose()
