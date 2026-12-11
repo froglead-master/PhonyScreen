@@ -735,7 +735,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if argv[:1] == ["selftest"]:  # used by CI: check the packaged app can load everything it needs
         import av
         import pygame
-        import sounddevice
+        import pygame._sdl2.audio  # the sound output (audio.SdlOutput; Arm64 build, 2026-12-11)
 
         from phonyscreen import viewer
         from phonyscreen.audio import AacEldDecoder
@@ -747,7 +747,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             from winrt.windows.ui.notifications import ToastNotificationManager
 
             print(f"winrt ok ({GattSession.__name__}, {ToastNotificationManager.__name__})")
-        print(f"sounddevice {sounddevice.__version__} (PortAudio {sounddevice.get_portaudio_version()[1]})")
+        print(f"SDL audio ok ({pygame._sdl2.audio.__name__}, SDL {'.'.join(map(str, pygame.get_sdl_version()))})")
+        try:  # (the old output, kept as the fallback where it is installed: x64)
+            import sounddevice
+
+            print(f"sounddevice {sounddevice.__version__} (PortAudio {sounddevice.get_portaudio_version()[1]})")
+        except Exception as e:  # noqa: BLE001
+            print(f"sounddevice not there ({type(e).__name__}): SDL only")
         print(
             f"selftest ok: PhonyScreen {__version__} ({viewer.__name__}), "
             f"PyAV {av.__version__}, pygame {pygame.version.ver}"

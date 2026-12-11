@@ -480,7 +480,14 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
        by both match except font anti-aliasing; the real window's start-up, GPU morph (~62 fps) and idle CPU
        unchanged. To try with the owner on the phone: typing (AltGr, Turkish keys), touchpad and touchscreen
        gestures, drag and drop, moving between monitors.
-    2. Sound without sounddevice's x64-only PortAudio (an Arm64 PortAudio, or SDL's audio through pygame-ce).
+    2. Sound through SDL (branch `arm64-sound`): `audio.SdlOutput` = pygame-ce's `pygame._sdl2.audio` device, s16
+       stereo 48 kHz, 10 ms blocks, the same callback into the jitter buffer; sounddevice stays only as the
+       fallback where it is installed (x64). On the owner's speakers (silence): ~3 % of a core while playing,
+       as sounddevice, no underruns in 10 s. Found on the way: `pygame.init()` opened the sound device for
+       pygame's mixer, which we never use, for the window's whole life (an audio thread and Windows' audio
+       engine kept busy): the window and the setup window close it right away (`pygame.mixer.quit()`, which
+       also shuts SDL's audio down: SdlOutput starts it again with `init_subsystem`). To try with the owner:
+       the phone's sound, its lip sync, a phone call (the Mute presses).
     3. lzfse / pylzss built from source on GitHub's Arm runner, cryptography 51.
     4. An Arm64 build in CI next to the x64 one; the updater and the setup pick the PC's architecture.
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
