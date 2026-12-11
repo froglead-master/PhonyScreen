@@ -488,8 +488,18 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
        engine kept busy): the window and the setup window close it right away (`pygame.mixer.quit()`, which
        also shuts SDL's audio down: SdlOutput starts it again with `init_subsystem`). To try with the owner:
        the phone's sound, its lip sync, a phone call (the Mute presses).
-    3. lzfse / pylzss built from source on GitHub's Arm runner, cryptography 51.
-    4. An Arm64 build in CI next to the x64 one; the updater and the setup pick the PC's architecture.
+    3. An Arm64 build in CI (branch `arm64-ci`): a `windows-arm64` job on GitHub's Arm runner, Arm64 Python,
+       lzfse / pylzss built from source (no Arm64 wheels), cryptography 51.0.1 (pinned for both builds),
+       sounddevice left out on Arm64, all tests, the PyInstaller build, the smoke tests and a check that
+       every exe / dll / pyd is Arm64 (the tunnel driver keeps only its Arm64 wintun.dll); the zip as an
+       artifact. Not a required check.
+    4. Releases per architecture (branch `arm64-release`): `install.arch()` (Windows' own: `platform.machine()`
+       says ARM64 in emulated x64 Python too), `PhonyScreen-windows-arm64.zip` / `PhonyScreen-Setup-arm64.exe`
+       (the setup script with `/DArch=arm64`, the same AppId: it replaces an x64 install in place), signed
+       under their own names in the same release by the Arm64 job. An Arm64 PC takes them (else the x64
+       files, as before), an x64 PC never; each download is verified under the name chosen; the elevated
+       setup step takes only our two setup names. The setup's smoke test is `tools/ci_setup_smoke.ps1` for
+       both. Next: the owner's x64 install updates itself to the Arm64 build at the next release.
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the

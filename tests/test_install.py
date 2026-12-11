@@ -31,7 +31,10 @@ def signed(data: bytes, secret: str, version: str, file: str) -> str:
 # -- the setup script and the code agree -------------------------------------------------------------
 def test_setup_script_matches_the_code():
     assert "AppId={" + install.APP_ID + "\n" in ISS  # Inno writes a literal "{" as "{{"
-    assert re.search(r"^OutputBaseFilename=(.+)$", ISS, re.M).group(1) + ".exe" == install.SETUP_ASSET
+    assert re.search(r"^OutputBaseFilename=(.+)$", ISS, re.M).group(1) == "{#SetupName}"
+    names = dict(re.findall(r'#if Arch == "(\w+)"\s+#define SetupName "([^"]+)"', ISS))  # per architecture
+    names["x64"] = re.search(r'#else\s+#define SetupName "([^"]+)"', ISS).group(1)
+    assert {m: n + ".exe" for m, n in names.items()} == {m: install.setup_asset(m) for m in install.ARCHES}
     assert f"ViewerMutex = '{instances.MARKER_NAME}'" in ISS  # waits for this mutex before installing
     assert "{param:LAUNCH|0}" in ISS and "/LAUNCH=1" in updater.SETUP_ARGS
     assert "DefaultDirName={autopf}\\PhonyScreen" in ISS  # Program Files: start at login and old copies rely on it
@@ -45,11 +48,14 @@ def test_setup_script_matches_the_code():
 
 def test_build_makes_signs_and_publishes_the_setup():
     yml = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
-    assert "installer\\PhonyScreen.iss" in yml
-    assert "sign_release.py PhonyScreen-Setup.exe" in yml
-    for f in (install.SETUP_ASSET, install.SETUP_ASSET + ".minisig"):
-        assert f in yml
-    assert install.APP_ID in yml  # the smoke test checks the uninstall entry
+    smoke = (ROOT / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    assert "installer\\PhonyScreen.iss" in yml and "/DArch=arm64" in yml
+    for m in install.ARCHES:  # both setups built, smoke-tested, signed and published (Arm64 build, 2026-12-11)
+        name = install.setup_asset(m)
+        assert f"sign_release.py {name}" in yml and f"ci_setup_smoke.ps1 -Setup .\\{name}" in yml
+        for f in (name, name + ".minisig", updater.zip_asset(m), updater.zip_asset(m) + ".minisig"):
+            assert f in yml
+    assert install.APP_ID in smoke  # the smoke test checks the uninstall entry
 
 
 # -- which copy is the installed one ---------------------------------------------------------------
