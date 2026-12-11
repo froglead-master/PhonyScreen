@@ -507,6 +507,19 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   Ideas: exclude unused packages, a slim FFmpeg build with only what we use, numpy only where it is needed (or
   without it), better zip compression, `-OO` bytecode. UPX is out: packed exes get flagged by antivirus, and the
   app isn't code-signed. Every cut gets the smoke test and a phone test (video, sound, recording, screenshot).
+  - Done 2026-12-11 (branch `polish-smaller-download`, on the Arm64 branches), measured on a local x64 build
+    made like CI's: 259 MB unpacked / 115 MB zip -> 204 MB / 90 MB (-22 %), smoke tests passing.
+    - PyInstaller leaves out IPython, jedi and parso (pymobiledevice3 imports IPython only inside its R&D
+      shells, which PhonyScreen never opens: jedi alone was 23 MB) and tkinter (~11 MB with Tcl/Tk's data;
+      only IPython and Pillow's Tk helper import it).
+    - `tools/prune_build.py` after PyInstaller, before the smoke tests, in both jobs: pygame-ce's docs,
+      examples and tests (13 MB), Pillow's AVIF plugin (7.5 MB; Pillow loads without it), and the tunnel
+      driver's wintun.dll for the other architectures.
+    - Tried and kept: FFmpeg's encoders the app never uses (x265 12 MB, SVT-AV1 7 MB, VPX, dav1d) are linked
+      into FFmpeg itself: without any of them PyAV doesn't load. Cutting them needs our own FFmpeg / PyAV
+      build (~40 MB less; a project of its own). numpy's OpenBLAS (20 MB) is loaded with numpy. The setup
+      already uses LZMA2 ultra, solid.
+  - [ ] Left for later: a slim FFmpeg build (decoders HEVC / AAC, the x264 encoder, MP4 muxing only).
 - [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
   key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
   never clipboard or typed text. To do, biggest first:
