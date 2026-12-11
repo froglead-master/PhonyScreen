@@ -403,9 +403,13 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   that opens it as a tap on the phone would.
   - **Icons**: the cards draw a coloured letter tile today. ANCS gives only the app's bundle id, so the icon
     comes from SpringBoard over the mirror's connection (`get_icon_pngdata`, ~0.1-0.3 s per app, as the app
-    search box does), fetched once per app and kept in memory. Without the phone connection (Bluetooth
-    only): the letter tile, until the icon can be fetched. Also on the silent copy in Windows' list (the
-    toast's app logo needs an image file: decide with the owner whether app icons may be cached on disk).
+    search box does). Also on the silent copy in Windows' list (its app logo has to be an image file).
+  - Decided 2026-12-11 (owner): icons are saved on disk, in `%APPDATA%\PhonyScreen\app-icons\`, small PNGs
+    (~64 px, a few KB) only for apps that have sent a notification (config.json already lists those apps and
+    their names for the per-app switches, so the files reveal nothing new; notification text is never
+    saved). So icons show on the Windows copies too, and with only Bluetooth connected or right after a
+    start. Refreshed at most once a day while the phone is connected (an app may change its icon); the
+    uninstaller's "remove settings" choice removes the folder. No icon yet: the letter tile.
   - **Click = tap on the phone**: a click on a card or on its copy in Windows' list brings PhonyScreen forward
     (out of the tray / mini mode too) and opens the notification's app on the phone (CoreDevice
     `launch_application`, as the app search box does), then clears the card and the copy. ANCS has no "open this
