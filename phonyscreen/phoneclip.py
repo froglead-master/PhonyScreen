@@ -117,8 +117,33 @@ def snapshot_html_text(snapshot: dict[str, Any]) -> Optional[str]:
     return None
 
 
+# Types a copy carries to say "don't keep or show this" (nspasteboard.org; password managers on Apple's
+# platforms add them). Such a phone copy is marked private on Windows too (winclip.private_formats).
+CONCEALED_UTIS = frozenset({
+    "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
+    "com.agilebits.onepassword", "de.petermaurer.TransientPasteboardType",
+})
+
+
+def snapshot_concealed(snapshot: dict[str, Any]) -> bool:
+    """Whether a phone copy marks itself private: a concealed / transient type on any item, or a local-only
+    flag in its metadata (iOS's UIPasteboard ``localOnly`` option, if the phone reports it)."""
+    pasteboard = snapshot.get("pasteboard")
+    if isinstance(pasteboard, dict):
+        snapshot = pasteboard
+    for item in snapshot.get("items") or []:
+        if isinstance(item, dict) and CONCEALED_UTIS.intersection(item.get("types") or []):
+            return True
+    for key in ("metadata", "sourceMetadata"):
+        meta = snapshot.get(key)
+        if isinstance(meta, dict) and any(meta.get(k) for k in ("localOnly", "isLocalOnly")):
+            return True
+    return False
+
+
 def install() -> None:
-    """Make pymobiledevice3's pasteboard reading fall back to the HTML. PasteboardContent.from_snapshot
+    """Make pymobiledevice3's pasteboard reading fall back to the HTML, and mark private copies
+    (``content.concealed``, snapshot_concealed). PasteboardContent.from_snapshot
     looks snapshot_text up in its module on every call, so this covers both its PasteboardMonitor and
     read_pasteboard (used by LeanMirror._clip_pull_loop)."""
     from pymobiledevice3.remote.core_device import pasteboard_service as pb
@@ -132,3 +157,13 @@ def install() -> None:
 
     snapshot_text._phonyscreen_html = True  # type: ignore[attr-defined]
     pb.snapshot_text = snapshot_text
+
+    # every content read from the phone says whether the copy is private (``concealed``)
+    original_from = pb.PasteboardContent.from_snapshot.__func__
+
+    def from_snapshot(cls, snapshot: dict[str, Any]):
+        content = original_from(cls, snapshot)
+        object.__setattr__(content, "concealed", snapshot_concealed(snapshot))  # a frozen dataclass
+        return content
+
+    pb.PasteboardContent.from_snapshot = classmethod(from_snapshot)

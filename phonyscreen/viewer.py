@@ -114,6 +114,18 @@ MODIFIER_KEYSYMS = {
     pygame.K_LSHIFT: 0xFFE1, pygame.K_RSHIFT: 0xFFE2,
 }
 CMD_KEYSYM = 0xFFEB  # Super_L -> the iPhone's Command key
+KEY_FOR_CHAR = {"\n": 0xFF0D, "\t": 0xFF09}  # a private copy typed as keys: Return, Tab; the rest is ASCII
+PRIVATE_KEY_GAP = 0.012  # between the reports of a private copy typed as keys
+PRIVATE_TYPE_MAX = 1000  # characters: a private copy longer than this isn't typed
+
+
+def keyable_text(text: str) -> Optional[str]:
+    """A private Windows copy as the virtual keyboard can type it (printable ASCII, Tab, Return; Windows'
+    line ends folded), or None when it holds anything else (ç, emoji: those only paste)."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if len(text) > PRIVATE_TYPE_MAX or any(not (0x20 <= ord(c) <= 0x7E or c in KEY_FOR_CHAR) for c in text):
+        return None
+    return text
 SHIFT_KEYSYM = 0xFFE1
 # Keys for the phone itself (v0.2). Buttons are Consumer-page usages through the same path as Home.
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
@@ -579,8 +591,8 @@ class LeanMirror(vs.VncStreamServer):
         # The base server only runs keyframe recovery while a client is attached.
         self.client = vs._VncClient(None, None)  # type: ignore[arg-type]
         self.pump: Optional[tc.TouchPump] = None  # plays the virtual fingers to the phone (touch.py)
-        self.phone_clip: Optional[tuple[int, str]] = None  # (sequence, text) last copied on the phone
-        self.phone_image: Optional[tuple[int, bytes]] = None  # (sequence, PNG/JPEG...) picture copied on the phone
+        self.phone_clip: Optional[tuple[int, str, bool]] = None  # (sequence, text, private) last copied on the phone
+        self.phone_image: Optional[tuple[int, bytes, bool]] = None  # (sequence, PNG/JPEG..., private) picture copied on the phone
         self._pushed_images: set[str] = set()  # hashes of pictures sent from Windows (not phone copies)
         self.player: Optional[Any] = None  # phonyscreen.audio.AudioPlayer, when sound is on
         self.sound_wanted = True
@@ -733,6 +745,10 @@ class LeanMirror(vs.VncStreamServer):
                         text += buf.popleft()[1]
                     erase, text = self._typed_word.paste(text, time.perf_counter())
                     await self._type_text(text, erase)
+                    self._kb_used_t = time.perf_counter()
+                elif ev[0] == "type_keys":  # a private Windows copy, pasted: keys only, never the clipboard
+                    self._typed_word.forget()
+                    await self._type_keys(ev[1])
                     self._kb_used_t = time.perf_counter()
                 elif ev[0] == "clip_to_phone":
                     if self._clipboard_monitor is not None:
@@ -1151,6 +1167,18 @@ class LeanMirror(vs.VncStreamServer):
         finally:
             self._clip_restore_task = asyncio.create_task(self._restore_phone_clipboard())
 
+    async def _type_keys(self, text: str) -> None:
+        """Type ``text`` key by key on the virtual keyboard (only what keyable_text allows). For a copy
+        Windows marks private (a password): it never goes through the phone's clipboard, which other
+        apps can read and Universal Clipboard shares with the user's other devices."""
+        for ch in text:
+            keysym = KEY_FOR_CHAR.get(ch, ord(ch))
+            await self._handle_key(self.client, True, keysym)
+            await asyncio.sleep(PRIVATE_KEY_GAP)
+            await self._handle_key(self.client, False, keysym)
+            await asyncio.sleep(PRIVATE_KEY_GAP)
+        logger.info("typed a private Windows copy as keys (%d characters)", len(text))
+
     async def _set_phone_clipboard(self, text: str) -> None:
         """Put text on the phone's clipboard and wait until it's there (the monitor doesn't report
         its own changes as copies on the phone)."""
@@ -1188,14 +1216,16 @@ class LeanMirror(vs.VncStreamServer):
             logger.info("phone clipboard changed (picture, %d KB, %s)", len(image) // 1024, getattr(content, "image_uti", "?"))
             self._clip_known = None
             self._clip_seq += 1
-            self.phone_image = (self._clip_seq, image)
+            self.phone_image = (self._clip_seq, image, bool(getattr(content, "concealed", False)))
             return
-        logger.info("phone clipboard changed (%s)", f"{len(text)} chars of text" if text else "no text")
+        concealed = bool(getattr(content, "concealed", False))  # a password manager's copy on the phone
+        logger.info("phone clipboard changed (%s%s)", f"{len(text)} chars of text" if text else "no text",
+                    ", marked private" if concealed else "")
         if text:
             self._clip_known = text
         if text:
             self._clip_seq += 1
-            self.phone_clip = (self._clip_seq, text)
+            self.phone_clip = (self._clip_seq, text, concealed)
 
     def request_restart(self, why: str, delay: float = 0.0) -> None:
         """Restart the video stream from any thread (e.g. shortly after waking the phone)."""
@@ -3393,10 +3423,25 @@ def main(
             from phonyscreen import winclip
 
             seqno = winclip.sequence_number()
-            if seqno == last_clip_seqno:
+            again = then_paste and box.get("private_seqno") == seqno  # a private copy is typed at each Ctrl+V
+            if seqno == last_clip_seqno and not again:
                 return False  # unchanged since we last looked, or what we put there from the phone
             last_clip_seqno = seqno
-            text = winclip.get_text()
+            text, private = winclip.read_text()
+            if private or (not text and winclip.is_private()):
+                # a password manager's copy: never on the phone's clipboard (apps read it, Universal
+                # Clipboard shares it). An explicit paste types it instead, key by key.
+                if not again:
+                    logger.info("Windows copy marked private: not sent to the phone's clipboard")
+                box["private_seqno"] = seqno
+                if not then_paste:
+                    return False
+                keys = keyable_text(text or "")
+                if keys:
+                    mirror.post_input("type_keys", keys)
+                else:
+                    box["toast"] = ("Private copy: only plain letters can be typed in", 3.0)
+                return True
             if text:
                 if text != last_synced_clip:
                     last_synced_clip = text
@@ -4490,17 +4535,20 @@ def main(
                     from phonyscreen import winclip
 
                     last_synced_clip = clip[1]
-                    ok = winclip.set_text(clip[1], pygame.display.get_wm_info().get("window"))
+                    private = len(clip) > 2 and bool(clip[2])  # marked private on the phone: the same here
+                    ok = winclip.set_text(clip[1], pygame.display.get_wm_info().get("window"), private=private)
                     last_clip_seqno = winclip.sequence_number()  # ours: don't send it back
-                    logger.info("phone copy -> Windows clipboard (%d chars)%s", len(clip[1]), "" if ok else " FAILED")
+                    logger.info("phone copy -> Windows clipboard (%d chars)%s%s", len(clip[1]),
+                                " marked private" if private else "", "" if ok else " FAILED")
             phone_pic = mirror.phone_image
             if phone_pic is not None and phone_pic[0] != last_image_seq:
                 last_image_seq = phone_pic[0]
                 if settings["clipboard"]:
                     from phonyscreen import winclip
 
-                    def convert(data: bytes = phone_pic[1]) -> None:  # big photos take a second: not here
-                        box["clip_formats"] = (winclip.image_formats(data), len(data))
+                    def convert(data: bytes = phone_pic[1], private: bool = len(phone_pic) > 2 and bool(phone_pic[2])) -> None:
+                        formats = winclip.image_formats(data)  # big photos take a second: not here
+                        box["clip_formats"] = (formats and formats + (winclip.private_formats() if private else []), len(data))
                         with contextlib.suppress(Exception):
                             pygame.event.post(pygame.event.Event(NEWFRAME))
 
