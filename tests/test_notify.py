@@ -353,3 +353,81 @@ def test_invisible_characters_dont_break_a_card(pg):
     assert surf is not None and hits
     from phonyscreen import style
     assert style.text("‎", 12, (255, 255, 255)).get_width() == 1
+
+
+# -- the apps' icons and a click that opens the app (polish pass, 2026-12-11) -------------------------
+class FakeIcons:
+    def __init__(self, tmp_path):
+        self.folder, self.wanted = tmp_path, []
+
+    def want(self, app_id):
+        self.wanted.append(app_id)
+
+    def path(self, app_id):
+        p = self.folder / f"{app_id}.png"
+        return p if p.exists() else None
+
+    def surface(self, app_id, px):
+        return None
+
+
+def make_with_icons(tmp_path, **settings):
+    c, toaster, performed, opened, saved, asked = make(**settings)
+    icons, launched = FakeIcons(tmp_path), []
+    c.icons, c.open_app = icons, launched.append
+    return c, toaster, icons, opened, launched
+
+
+def test_icons_are_asked_for_and_shown_on_the_list_copy(tmp_path):
+    c, toaster, icons, *_ = make_with_icons(tmp_path)
+    c.on_link("note", note(1))
+    c.on_link("note", note(2, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone"))
+    assert icons.wanted == ["net.whatsapp.WhatsApp"]  # (calls: no icon)
+    assert "appLogoOverride" not in toaster.shown["1"]  # not there yet
+    (tmp_path / "net.whatsapp.WhatsApp.png").write_bytes(b"png")
+    c.changed = False
+    c.icon_ready("net.whatsapp.WhatsApp")  # it arrived: the card redraws, the copy gets it
+    assert c.changed and 'placement="appLogoOverride"' in toaster.shown["1"]
+    assert (tmp_path / "net.whatsapp.WhatsApp.png").resolve().as_uri() in toaster.shown["1"]
+
+
+def test_a_click_opens_the_app_on_the_phone(tmp_path):
+    c, toaster, icons, opened, launched = make_with_icons(tmp_path)
+    c.on_link("note", note(1))
+    c.press("1", "open")  # the card
+    assert opened and launched == ["net.whatsapp.WhatsApp"] and "1" not in c.items and "1" in toaster.removed
+    c.on_link("note", note(2, app="com.apple.MobileSMS"))
+    c.tick(time.monotonic() + notify.NOTE_SECONDS + 1)  # the card is gone, the copy stays in Windows' list
+    c.press("2", "open")  # a click on the copy
+    assert launched[-1] == "com.apple.MobileSMS"
+
+
+def test_test_cards_and_calls_open_no_app(tmp_path):
+    c, toaster, icons, opened, launched = make_with_icons(tmp_path)
+    c.test_note()
+    key = c.cards()[-1].key
+    assert c.cards()[-1].app_id == notify.TEST_APP and icons.wanted == [notify.TEST_APP]  # its icon shows
+    c.press(key, "open")
+    c.on_link("note", note(3, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone"))
+    c.press(notify.CALL_KEY, "open")
+    assert len(opened) == 2 and launched == []
+
+
+def test_cards_draw_the_apps_icon(pg):
+    import pygame as pg_
+
+    red = pg_.Surface((57, 57), pg_.SRCALPHA)
+    red.fill((255, 0, 0, 255))
+    asked = []
+
+    def icon(app_id, px):
+        asked.append((app_id, px))
+        return red if app_id == "com.x" else None
+
+    pad = round(14 * 1.5)
+    surf, _hits = notify.render_cards([notify.Item(key="1", kind="note", title="A", app="X", app_id="com.x")], 1.5, icon=icon)
+    assert ("com.x", 57) in asked and tuple(surf.get_at((pad + 20, pad + 20)))[:3] == (255, 0, 0)  # the app's icon
+    surf, _hits = notify.render_cards([notify.Item(key="2", kind="note", title="B", app="Y", app_id="com.y",
+                                                   category=ancs.SOCIAL)], 1.5, icon=icon)
+    tile = notify.CATEGORY_COLORS[ancs.SOCIAL]
+    assert tuple(surf.get_at((pad + 4, pad + 28)))[:3] == tuple(tile[:3])  # no icon yet: the letter tile

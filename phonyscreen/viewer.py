@@ -76,6 +76,7 @@ BACKSPACE_GAP = 0.012  # between the reports that select the start of a word bef
 # hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
 # without PC typing, or when the window loses focus (tested on the phone 2026-12-09).
 KEYBOARD_IDLE = 10.0
+OPEN_WAIT = 120.0  # a clicked notification waits this long for the iPhone to be unlocked, then its app opens
 # A dropped file's way onto the phone's clipboard (measured 2.5-3.2 MB/s over Wi-Fi, docs/FEATURES.md):
 DROP_TIMEOUT = 20.0  # given up after this long ...
 DROP_MIN_RATE = 500_000  # ... plus the time its size takes at this many bytes a second
@@ -2998,6 +2999,37 @@ def main(
 
         return toasts.Toaster(lambda key, action: notify_post("toast", (key, action)))
 
+    from phonyscreen import appicons
+
+    # the apps' icons on disk (polish pass, 2026-12-11), fetched over the mirror's connection
+    app_icons = appicons.IconCache(photo_provider, on_new=lambda app_id: notify_post("icon", app_id))
+    pending_open: dict[str, Any] = {}  # a clicked notification's app, waiting for the phone to be unlocked
+
+    def open_from_notification(app_id: str) -> None:
+        """A click on a notification: its app opens on the phone, as a tap on the notification there
+        would (ANCS can't open the notification itself: the app opens where it was). A sleeping or locked
+        phone opens it once unlocked (within ``OPEN_WAIT``)."""
+        if photo_provider() is None:
+            box["toast"] = "Not connected to the iPhone"
+            return
+        if is_idle(box.get("mirror")):
+            pending_open.update(app=app_id, until=time.monotonic() + OPEN_WAIT)
+            logger.info("notifications: the app opens once the iPhone is unlocked")
+            return
+        pending_open.clear()
+        logger.info("notifications: opening the app on the phone")  # (no app names in the log)
+        fut = appsearch.open_on_phone(photo_provider, app_id)
+
+        def done(f: Any) -> None:
+            e = f.exception()
+            if e is not None:
+                logger.info("notifications: the app didn't open (%s)", describe(e) or type(e).__name__)
+                box["toast"] = "Couldn't open it on the iPhone"
+                with contextlib.suppress(Exception):
+                    pygame.event.post(pygame.event.Event(NEWFRAME))
+
+        fut.add_done_callback(done)
+
     link: Optional[ancsmod.AncsLink] = None
     center = notifymod.NotificationCenter(
         settings, dict(load_config().get("notify_apps") or {}),
@@ -3005,7 +3037,7 @@ def main(
         open_window=lambda: pygame.event.post(pygame.event.Event(TRAY_EVENT, action="show")),
         save_apps=lambda apps: update_config(notify_apps=apps),
         ask_app_name=lambda app_id: link.ask_app_name(app_id) if link is not None else None,
-        toaster_factory=make_toaster)
+        toaster_factory=make_toaster, icons=app_icons, open_app=open_from_notification)
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_ANCS"):
         try:
             link = ancsmod.AncsLink(lambda kind, value: notify_post("link", (kind, value)))
@@ -3046,7 +3078,7 @@ def main(
                 return
             box["cards_win"] = win
         ui_c = winwindow.ui_scale(hwnd) if hwnd else 1.0
-        surf, hits = notifymod.render_cards(items, ui_c, center.hover)
+        surf, hits = notifymod.render_cards(items, ui_c, center.hover, icon=app_icons.surface)
         if surf is None:
             win.hide()
             return
@@ -3066,6 +3098,8 @@ def main(
                                    quiet=k == "note" and not notifymod.windows_accepts_notifications())
                 elif kind == "toast":  # a click on a copy in Windows' list
                     center.press(*value)
+                elif kind == "icon":  # an app's icon has arrived (appicons.py)
+                    center.icon_ready(value)
                 elif kind == "cards":
                     ev_kind, target = value
                     if ev_kind == "click" and target:
@@ -3075,6 +3109,11 @@ def main(
                         center.set_hover(target)
             except Exception:  # noqa: BLE001 - never stop the window over a notification
                 logger.exception("notifications: handling an event failed")
+        app_icons.retry()  # icons wanted while the phone wasn't connected
+        if pending_open and (time.monotonic() > pending_open["until"] or not is_idle(box.get("mirror"))):
+            app_id = pending_open.pop("app")
+            if time.monotonic() <= pending_open.pop("until"):
+                open_from_notification(app_id)
         if center.tick():
             try:
                 update_cards()

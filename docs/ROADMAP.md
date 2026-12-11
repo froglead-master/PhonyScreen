@@ -399,7 +399,7 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
     for ~360 strips at the owner's window size) is taken from the motion, which plays that much faster, so
     nothing jumps and it ends on time; Genie out of the tray now starts ~55 ms after the click (was ~200).
   - To confirm by the owner: the feel of Scale and Genie both ways, and the icon's gulp.
-- [ ] **Notifications, polished** (owner 2026-12-11): the app's real icon on each notification, and a click
+- [x] **Notifications, polished** (owner 2026-12-11): the app's real icon on each notification, and a click
   that opens it as a tap on the phone would.
   - **Icons**: the cards draw a coloured letter tile today. ANCS gives only the app's bundle id, so the icon
     comes from SpringBoard over the mirror's connection (`get_icon_pngdata`, ~0.1-0.3 s per app, as the app
@@ -410,6 +410,15 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
     saved). So icons show on the Windows copies too, and with only Bluetooth connected or right after a
     start. Refreshed at most once a day while the phone is connected (an app may change its icon); the
     uninstaller's "remove settings" choice removes the folder. No icon yet: the letter tile.
+  - Built 2026-12-11 (branch `polish-notifications`): `phonyscreen/appicons.py` (fetch, 96 px rounded PNG,
+    sanitized file names, at most once a day, a failed fetch waits 10 min, no app names in the log), icons on
+    the cards and as the copies' logo; a click on a card or a copy opens the app on the phone
+    (`appsearch.open_on_phone`) and brings the window forward; with the phone asleep it opens once unlocked
+    (up to 2 minutes). Calls and the test card open nothing. Checked with tests (a fake SpringBoard over a
+    real event loop, the toast XML, clicks on cards and on copies whose card had gone) and a rendered card.
+  - To try with the owner (phone): real icons arriving (first notification of an app, then instantly the
+    next time, also with only Bluetooth), the logo on the Windows copy, a click opening the app (unlocked,
+    and asleep then unlocked). Whether a locked phone that is awake opens the app is not known yet.
   - **Click = tap on the phone**: a click on a card or on its copy in Windows' list brings PhonyScreen forward
     (out of the tray / mini mode too) and opens the notification's app on the phone (CoreDevice
     `launch_application`, as the app search box does), then clears the card and the copy. ANCS has no "open this

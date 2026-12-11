@@ -173,14 +173,27 @@ class AppList:
 
     def launch(self, app: App) -> concurrent.futures.Future:
         """Open ``app`` on the phone (a running copy is brought forward, not restarted)."""
-        from pymobiledevice3.remote.core_device.app_service import AppServiceService
-
-        async def go() -> None:
-            async with AppServiceService(self._rsd()) as svc:
-                await asyncio.wait_for(svc.launch_application(app.bundle, kill_existing=False), OP_TIMEOUT)
-
         log.info("apps: opening %s", app.bundle)
-        return self.run(go())
+        return open_on_phone(self.provider, app.bundle)
+
+
+def open_on_phone(provider: Provider, bundle: str) -> concurrent.futures.Future:
+    """Open the app ``bundle`` on the phone over the mirror's connection (CoreDevice's launcher; a running
+    copy is brought forward, not restarted). Also used by a click on a notification (notify.py)."""
+    from pymobiledevice3.remote.core_device.app_service import AppServiceService
+
+    got = provider()
+    if got is None:
+        f: concurrent.futures.Future = concurrent.futures.Future()
+        f.set_exception(ConnectionError("not connected"))
+        return f
+    loop, rsd = got
+
+    async def go() -> None:
+        async with AppServiceService(rsd) as svc:
+            await asyncio.wait_for(svc.launch_application(bundle, kill_existing=False), OP_TIMEOUT)
+
+    return asyncio.run_coroutine_threadsafe(go(), loop)
 
 
 @dataclasses.dataclass
