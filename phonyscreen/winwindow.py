@@ -341,6 +341,47 @@ class EventWaiter:
                 ev = pygame.event.wait(ms)
                 return [ev] + pygame.event.get() if ev.type != pygame.NOEVENT else pygame.event.get()
             return events
-        # QS_ALLINPUT; MWMO_INPUTAVAILABLE: also input that is queued but was already seen
-        self._msgwait(1, self._handles, max(0, int(ms)), 0x04FF, 0x0004)
-        return pygame.event.get()
+        import time
+
+        deadline = time.perf_counter() + max(0, int(ms)) / 1000
+        stuck = 0
+        while True:
+            left = max(0, int((deadline - time.perf_counter()) * 1000))
+            # QS_ALLINPUT; MWMO_INPUTAVAILABLE: also input that is queued but was already seen
+            r = self._msgwait(1, self._handles, left, 0x04FF, 0x0004)
+            events = pygame.event.get()
+            if events or r not in (0, 1) or left == 0:  # an event, the timeout (0x102) or an error
+                return events
+            if r == 0:  # our wake-up, set by a post whose event was already taken: wait on
+                continue
+            # A window message that gave SDL no event. SDL takes every message of the thread when it pumps,
+            # so normally there is none left; but with no SDL window (the tests' dummy driver) nobody takes
+            # them, and the wait would return at once, again and again (2026-12-11, GitHub's x64 runner).
+            # Dispatch them here and wait for the rest of the time; never spin.
+            if self._drain() == 0:
+                stuck += 1
+                if stuck >= 3:
+                    ev = pygame.event.wait(max(1, left))
+                    return [ev] + pygame.event.get() if ev.type != pygame.NOEVENT else pygame.event.get()
+
+    def _drain(self) -> int:
+        """Dispatch the thread's waiting window messages (at most 200); how many there were."""
+        import ctypes
+        from ctypes import wintypes
+
+        if not hasattr(self, "_peek"):
+            u = ctypes.WinDLL("user32", use_last_error=True)
+            u.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT,
+                                       wintypes.UINT]
+            u.PeekMessageW.restype = wintypes.BOOL
+            u.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u.DispatchMessageW.restype = ctypes.c_ssize_t
+            self._peek, self._translate, self._dispatch = u.PeekMessageW, u.TranslateMessage, u.DispatchMessageW
+        msg = wintypes.MSG()
+        n = 0
+        while n < 200 and self._peek(ctypes.byref(msg), None, 0, 0, 0x0001):  # PM_REMOVE
+            self._translate(ctypes.byref(msg))
+            self._dispatch(ctypes.byref(msg))
+            n += 1
+        return n
