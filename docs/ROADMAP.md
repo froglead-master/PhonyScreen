@@ -550,4 +550,8 @@ simple documented protocol.
 - 2026-12-11: v0.4.0 released: iPhone notifications and calls over Bluetooth (cards, Answer / Decline /
   Hang Up, a silent copy in Windows' list), the installer, and the installed window without admin rights (the
   PhonyScreen Tunnel service), phone-tested and installed by the owner. Dimming the phone's screen moved to
-  the ideas. Still to see: an update of the installed copy through the setup (the owner's 0.4.0 update).
+  the ideas. A crash fix went in just before the tag (PR #102: the PC's audio output was left unclosed when the
+  iPhone refused its sound during a call; reproduced and fixed).
+- 2026-12-11: the owner's installed copy updated itself to 0.4.0 through the setup: one Windows prompt, the setup
+  ran silently, reinstalled the service and started 0.4.0. But 0.4.0 started elevated: the setup's "original
+  user" was the elevated PhonyScreen that started it. The silent launch now goes through Explorer (next release).

@@ -83,7 +83,10 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN PhonyScreen /F"; Flags:
 Filename: "{app}\PhonyScreen.exe"; Parameters: "tunnel-service install"; Flags: runhidden waituntilterminated; StatusMsg: "Setting up the PhonyScreen Tunnel service..."
 ; as the signed-in user, not with the setup's admin rights: the window runs without them
 Filename: "{app}\PhonyScreen.exe"; Description: "Start PhonyScreen"; Flags: nowait postinstall skipifsilent runasoriginaluser
-Filename: "{app}\PhonyScreen.exe"; Flags: nowait runasoriginaluser; Check: LaunchAfterSilentInstall
+; after a silent install (an update, or a zip copy installing itself) the setup was started by an elevated
+; PhonyScreen, so its "original user" has admin rights too (2026-12-11: the updated 0.4.0 started elevated).
+; Explorer starts programs as the signed-in user, without admin rights.
+Filename: "{win}\explorer.exe"; Parameters: """{app}\PhonyScreen.exe"""; Flags: nowait; Check: LaunchAfterSilentInstall
 
 [UninstallRun]
 ; closes a running PhonyScreen the way a new launch does (it unmutes the phone if it muted it)
