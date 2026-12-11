@@ -42,6 +42,9 @@ USB_RETURN_SECONDS = 12  # after a USB connection dropped, wait this long for th
 # -- helpers -------------------------------------------------------------------
 _status_cb = None  # set while the viewer window is open: progress messages show there too
 CONSOLE_HIDDEN = False
+# v0.4: the installed copy runs without admin rights; the PhonyScreen Tunnel service starts the tunnel
+# helpers (tunnelsvc.py). Set by main() when this process isn't elevated and the service is there.
+USE_SERVICE = False
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW for helper processes
 
 
@@ -93,6 +96,12 @@ def run_pmd3(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[st
     return subprocess.run(
         pmd3_cmd(*args), capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
     )
+
+
+def _service_installed() -> bool:
+    from phonyscreen import tunnelsvc
+
+    return tunnelsvc.installed()
 
 
 def is_admin() -> bool:
@@ -328,6 +337,12 @@ def _pump_output(proc: subprocess.Popen, stream, name: str, lines: Optional[queu
 
 
 def _helper(args: list[str], job: Optional[object], split_stderr: bool) -> subprocess.Popen:
+    if USE_SERVICE:
+        from phonyscreen import tunnelsvc
+
+        request = tunnelsvc.op_for(args)
+        if request is not None:  # the service runs it (as SYSTEM); its stdout / stderr come over the pipe
+            return tunnelsvc.ServiceHelper(request)  # type: ignore[return-value]
     proc = subprocess.Popen(
         pmd3_cmd(*args),
         stdout=subprocess.PIPE,
@@ -598,6 +613,8 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
             return None
 
     def admin() -> tuple[bool, str]:
+        if USE_SERVICE:
+            return True, "Not needed: the PhonyScreen Tunnel service makes the link"
         return is_admin(), "Granted: needed for the link to the iPhone"
 
     def apple() -> tuple[bool, str]:
@@ -732,6 +749,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         _ls.setup(verbose=False, role="update-helper")
         return updater.helper_main(argv)
+    if argv[:1] == ["tunnel-service"]:  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py); install / remove
+        from phonyscreen import logsetup as _ls
+        from phonyscreen import tunnelsvc
+
+        _ls.setup(verbose=False, role="tunnel-service")
+        if argv[1:2] == ["install"]:
+            ensure_firewall_rule()  # the installer runs it as admin: the window then needs no rights for it
+        return tunnelsvc.main(argv[1:], lambda args: pmd3_cmd(*args))
     if argv[:1] == ["close"]:  # the uninstaller: close a running PhonyScreen first
         from phonyscreen import logsetup as _ls
 
@@ -760,9 +785,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=f"PhonyScreen {__version__}")
     args, viewer_args = parser.parse_known_args(argv)
 
-    if sys.platform == "win32" and not is_admin() and os.environ.get("PHONYSCREEN_NO_ELEVATE") == "1":
+    global USE_SERVICE
+    admin = is_admin()
+    if sys.platform == "win32" and not admin and os.environ.get("PHONYSCREEN_NO_ELEVATE") == "1":
         logger.warning("PHONYSCREEN_NO_ELEVATE: running without administrator rights (tests only: no tunnel)")
-    elif sys.platform == "win32" and not is_admin():
+    elif sys.platform == "win32" and not admin and _service_installed():
+        USE_SERVICE = True
+        logger.info("no administrator rights needed: the PhonyScreen Tunnel service makes the connection")
+    elif sys.platform == "win32" and not admin:
         say("Administrator rights are needed for the tunnel; asking Windows...")
         if relaunch_as_admin(argv):
             logger.info("the elevated copy continues on its own (its lines follow under its own pid)")
@@ -772,7 +802,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     global CONSOLE_HIDDEN
     CONSOLE_HIDDEN = hide_own_console()
-    ensure_firewall_rule()
+    if admin:  # the installer made the rule for the installed copy
+        ensure_firewall_rule()
     try:
         first_run = args.command == "connect" and not load_config().get("udid") and not args.wifi
         if args.command == "setup" or first_run:

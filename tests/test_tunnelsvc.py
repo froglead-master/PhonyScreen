@@ -1,0 +1,133 @@
+"""The PhonyScreen Tunnel service (v0.4, tunnelsvc.py): what it accepts, and its pipe end to end with a
+fake helper in place of pymobiledevice3 (no admin rights, no service installed)."""
+
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from phonyscreen import launcher, tunnelsvc
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="named pipes: Windows")
+
+FAKE_WIFI = ("import sys, time\nprint('fd00::1 54321', flush=True)\n"
+             "for i in range(300):\n    print('tick', i, file=sys.stderr, flush=True); time.sleep(0.1)\n")
+
+
+def test_only_two_requests_with_fixed_arguments():
+    assert tunnelsvc.helper_args({"op": "usb"}) == ["remote", "tunneld", "--no-wifi", "--no-mobdev2"]
+    assert tunnelsvc.helper_args({"op": "wifi", "ip": "192.168.50.115"}) == [
+        "lockdown", "start-tunnel", "--mobdev2-host", "192.168.50.115", "--script-mode"]
+    assert tunnelsvc.helper_args({"op": "wifi", "ip": "fe80::1"})[3] == "fe80::1"
+    for bad in ({"op": "wifi", "ip": "8.8.8.8"}, {"op": "wifi", "ip": "127.0.0.1"},
+                {"op": "wifi", "ip": "192.168.1.2 --rsd x"}, {"op": "wifi", "ip": "0.0.0.0"},
+                {"op": "wifi", "ip": "224.0.0.1"}, {"op": "wifi"}, {"op": "run", "cmd": "calc"}, ["usb"], None):
+        with pytest.raises(ValueError):
+            tunnelsvc.helper_args(bad)
+
+
+def test_the_launcher_hands_only_tunnel_helpers_to_the_service():
+    assert tunnelsvc.op_for(["remote", "tunneld", "--no-wifi", "--no-mobdev2"]) == {"op": "usb"}
+    assert tunnelsvc.op_for(["lockdown", "start-tunnel", "--mobdev2-host", "10.0.0.5", "--script-mode"]) == {
+        "op": "wifi", "ip": "10.0.0.5"}
+    assert tunnelsvc.op_for(["mounter", "auto-mount"]) is None  # no admin needed: the window runs it
+
+
+def test_launcher_uses_the_service_when_not_elevated(monkeypatch):
+    made = []
+
+    class Fake:
+        def __init__(self, request):
+            made.append(request)
+
+    monkeypatch.setattr(tunnelsvc, "ServiceHelper", Fake)
+    monkeypatch.setattr(launcher, "USE_SERVICE", True)
+    proc = launcher._helper(["lockdown", "start-tunnel", "--mobdev2-host", "192.168.1.9", "--script-mode"], None, True)
+    assert isinstance(proc, Fake) and made == [{"op": "wifi", "ip": "192.168.1.9"}]
+
+
+@pytest.fixture
+def server():
+    name = f"{tunnelsvc.PIPE_NAME}.test{time.monotonic_ns()}"
+
+    def command(args):
+        if args[0] == "lockdown":
+            return [sys.executable, "-c", FAKE_WIFI]
+        return [sys.executable, "-c", "print('usb up')"]
+
+    srv = tunnelsvc.PipeServer(command, name=name, idle=2.0)
+    t = threading.Thread(target=srv.serve, daemon=True)
+    t.start()
+    assert srv.ready.wait(5)
+    yield name, srv, t
+    srv.stop.set()
+    t.join(5)
+
+
+def _alive(pid):
+    return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+
+
+@windows
+def test_the_helper_runs_while_the_window_holds_the_pipe_and_ends_with_it(server):
+    name, _srv, _t = server
+    h = tunnelsvc.ServiceHelper({"op": "wifi", "ip": "192.168.50.115"}, name=name, verify=False)
+    assert h.stdout.readline().strip() == "fd00::1 54321"  # what start_wifi_tunnel waits for
+    assert h.stderr.readline().startswith("tick")
+    assert h.poll() is None and _alive(h.pid)
+    h.terminate()  # the window closes its end (or ends, or crashes)
+    for _ in range(50):
+        if not _alive(h.pid):
+            break
+        time.sleep(0.1)
+    assert not _alive(h.pid)  # the service noticed within its heartbeat and ended the helper
+
+
+@windows
+def test_a_helper_that_ends_reports_its_code_and_the_service_idles_out(server):
+    name, srv, t = server
+    h = tunnelsvc.ServiceHelper({"op": "usb"}, name=name, verify=False)
+    assert h.stdout.readline().strip() == "usb up"
+    assert h.wait(5) == 0 and h.stdout.readline() == ""
+    t.join(8)
+    assert not t.is_alive()  # no client for longer than ``idle``: stopped by itself
+
+
+@windows
+def test_the_service_refuses_anything_else(server):
+    name, _srv, _t = server
+    with open(name, "r+b", buffering=0) as f:
+        f.write(b'{"op": "run", "cmd": "calc"}\n')
+        assert b"refused" in f.read(300)
+    with pytest.raises(ValueError):  # the window doesn't even ask
+        tunnelsvc.ServiceHelper({"op": "wifi", "ip": "8.8.8.8"}, name=name, verify=False)
+
+
+@windows
+def test_no_service_means_the_launcher_elevates_as_before():
+    assert tunnelsvc.installed() in (True, False)  # answers without admin rights, never raises
+    if not tunnelsvc.installed():
+        assert tunnelsvc.service_pid() is None
+
+
+def test_a_new_launch_never_closes_the_service_or_its_helper():
+    from phonyscreen import instances
+
+    exe = r"C:\Program Files\PhonyScreen\PhonyScreen.exe"
+    procs = [{"pid": 10, "ppid": 1, "name": "PhonyScreen.exe", "cmd": f'"{exe}" tunnel-service'},
+             {"pid": 11, "ppid": 10, "name": "PhonyScreen.exe", "cmd": f'"{exe}" pmd3 remote tunneld --no-wifi --no-mobdev2'},
+             {"pid": 20, "ppid": 1, "name": "PhonyScreen.exe", "cmd": f'"{exe}"'}]  # the new window
+    viewers, helpers = instances.classify(procs, 20, {1, 10, 11, 20}, (exe.lower(),))
+    assert viewers == [] and helpers == []
+
+
+def test_the_setup_installs_and_removes_the_service_and_starts_the_app_as_the_user():
+    from pathlib import Path
+
+    iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    assert 'Parameters: "tunnel-service install"' in iss and 'Parameters: "tunnel-service remove"' in iss
+    assert "stop PhonyScreenTunnel" in iss  # before the files change
+    launches = [ln for ln in iss.splitlines() if ln.startswith(r'Filename: "{app}\PhonyScreen.exe"') and "Parameters" not in ln]
+    assert launches and all("runasoriginaluser" in ln for ln in launches)  # never the setup's admin rights

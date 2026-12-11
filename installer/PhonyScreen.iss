@@ -2,8 +2,10 @@
 ;
 ;   iscc /DAppVersion=0.4.0 /DSourceDir=..\dist\PhonyScreen installer\PhonyScreen.iss
 ;
-; Per machine into Program Files (only admins can change the files there: PhonyScreen runs as admin),
-; a Start-menu shortcut, an entry in Settings > Apps with an uninstaller. Not code-signed on purpose
+; Per machine into Program Files (only admins can change the files there), a Start-menu shortcut, an
+; entry in Settings > Apps with an uninstaller, and the "PhonyScreen Tunnel" service (phonyscreen/tunnelsvc.py:
+; it makes the connection to the iPhone, so the installed window runs without admin rights) with the
+; firewall rule. Not code-signed on purpose
 ; (README: SmartScreen's "More info > Run anyway"); the release signs it with minisign like the zip.
 ;
 ; Silent use (the app's own "Install PhonyScreen"): /SILENT /SUPPRESSMSGBOXES /NORESTART /LAUNCH=1
@@ -74,12 +76,16 @@ Name: "{autoprograms}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDi
 Name: "{autodesktop}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDir: "{app}"; Comment: "Mirror and control your iPhone"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\PhonyScreen.exe"; Description: "Start PhonyScreen"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\PhonyScreen.exe"; Flags: nowait; Check: LaunchAfterSilentInstall
+; the service and the firewall rule (an update installs the service again: it points at this folder)
+Filename: "{app}\PhonyScreen.exe"; Parameters: "tunnel-service install"; Flags: runhidden waituntilterminated; StatusMsg: "Setting up the PhonyScreen Tunnel service..."
+; as the signed-in user, not with the setup's admin rights: the window runs without them
+Filename: "{app}\PhonyScreen.exe"; Description: "Start PhonyScreen"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\PhonyScreen.exe"; Flags: nowait runasoriginaluser; Check: LaunchAfterSilentInstall
 
 [UninstallRun]
 ; closes a running PhonyScreen the way a new launch does (it unmutes the phone if it muted it)
 Filename: "{app}\PhonyScreen.exe"; Parameters: "close"; Flags: runhidden waituntilterminated; RunOnceId: "CloseApp"
+Filename: "{app}\PhonyScreen.exe"; Parameters: "tunnel-service remove"; Flags: runhidden waituntilterminated; RunOnceId: "TunnelService"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=PhonyScreen"; Flags: runhidden; RunOnceId: "FirewallRule"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN PhonyScreen /F"; Flags: runhidden; RunOnceId: "StartAtLogin"
 
@@ -103,9 +109,12 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  I: Integer;
+  I, Code: Integer;
 begin
   Result := '';
+  { The tunnel service runs PhonyScreen.exe from the install folder: stop it before the files change. }
+  if Exec(ExpandConstant('{sys}\sc.exe'), 'stop PhonyScreenTunnel', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Sleep(3000);
   { The app started this setup and is closing: give it time. Run by hand, Windows' Restart Manager
     offers to close a PhonyScreen that holds the install folder's files. }
   if WizardSilent then

@@ -22,8 +22,12 @@ If Windows SmartScreen says "Windows protected your PC" when you start PhonyScre
 ## Administrator rights
 
 PhonyScreen creates a private network link to the iPhone (the same kind Apple's developer tools
-use), and Windows allows that only with administrator rights. Windows asks each time PhonyScreen
-starts; click **Yes**.
+use), and Windows allows that only with administrator rights.
+
+- **Installed with `PhonyScreen-Setup.exe`:** nothing to do. The setup adds a small Windows service,
+  **PhonyScreen Tunnel**, that makes this one link; PhonyScreen itself runs without administrator
+  rights and Windows doesn't ask. The service starts only while PhonyScreen needs it.
+- **Run from the zip:** Windows asks each time PhonyScreen starts; click **Yes**.
 
 - **No prompt appeared:** it may be behind other windows (look for a flashing taskbar button), or
   your account isn't an administrator. Right-click PhonyScreen and choose **Run as administrator**.

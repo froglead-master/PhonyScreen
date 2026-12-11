@@ -332,6 +332,16 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   workaround, Windows' notifications and their buttons as for any app, start at login as a plain Run entry. To
   decide in the PR: how the window reaches the phone (the tunnel's network adapter, which every local program can
   reach, or a pipe that only the signed-in user can open). Dev runs keep `--userspace`.
+  - Decided 2026-12-11: the owner put frame rate first ("if A puts a risk to that we should move with B"), so no
+    in-app Python network stack for the shipped app (every video packet through Python). The service keeps
+    today's Wintun tunnel; the window reaches the phone through its adapter (as today) and talks to the service
+    over a named pipe only for starting / stopping the two tunnel helpers.
+  - PR 1 (branch `v0.4-no-admin`): `phonyscreen/tunnelsvc.py` (the service, its pipe, `ServiceHelper`), the
+    launcher stops asking for admin when the service is there, the installer adds / removes it and the
+    firewall rule, starts the app as the signed-in user, CI checks it. Still to do before a release (PR 2):
+    updates of the installed copy (Program Files needs admin: an elevated update step, one prompt per update),
+    start at login as a plain Run entry, removing older copies in Program Files, then a phone test on a real
+    install.
 - [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
   `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
