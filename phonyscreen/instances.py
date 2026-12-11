@@ -28,7 +28,8 @@ NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 TUNNEL_WORDS = ("start-tunnel", "tunneld")
 NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "analyze", "--version", "--help",
                 "--apply-update",  # the update helper (updater.py) waits for the new version: never close it
-                "close")  # the uninstaller's "close the running PhonyScreen" (launcher.cmd_close)
+                "close",  # the uninstaller's "close the running PhonyScreen" (launcher.cmd_close)
+                "tunnel-service")  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py): never close it
 CLOSE_WAIT = 10.0  # seconds an earlier instance gets to close by itself
 
 

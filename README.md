@@ -37,15 +37,15 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 - Windows 10/11 (x64, or Windows on Arm via built-in emulation)
 - iPhone on **iOS 27 or later**
 - [Apple Devices](https://apps.microsoft.com/) from the Microsoft Store (provides the iPhone USB driver)
-- Administrator rights (the iOS tunnel creates a virtual network adapter; PhonyScreen asks for them, and also adds a Windows Firewall rule so the phone's video stream can reach it)
+- Administrator rights once, to install (the iOS tunnel creates a virtual network adapter: the setup adds a small service, PhonyScreen Tunnel, that makes it, and a Windows Firewall rule so the phone's video stream can reach PhonyScreen; PhonyScreen itself then runs without them. A zip copy asks for them at each start instead)
 
 ## Quick start (.exe)
 
-1. Download **`PhonyScreen-Setup.exe`** from [Releases](../../releases) and run it. It installs PhonyScreen into `C:\Program Files` (only administrators can change files there, and PhonyScreen runs with administrator rights, so no other program can swap it), adds it to the Start menu, and to Settings › Apps with an uninstaller.
+1. Download **`PhonyScreen-Setup.exe`** from [Releases](../../releases) and run it. It installs PhonyScreen into `C:\Program Files` (only administrators can change files there, so no other program can swap it), adds it to the Start menu, and to Settings › Apps with an uninstaller.
    > Windows SmartScreen may say "Windows protected your PC" because PhonyScreen isn't code-signed. Click **More info → Run anyway**. The source code is all here if you'd rather build it yourself.
 
    **Just trying it?** Download `PhonyScreen-windows.zip` instead, unzip it anywhere and start `PhonyScreen.exe`. It works the same and asks once whether to install itself (or later: Settings › About › Install PhonyScreen); installing removes the zip folder. **Start when you log in** needs the installed copy.
-2. **First time only:** plug the iPhone in by USB and start `PhonyScreen.exe`. A setup checklist opens and ticks each step off as soon as it's done: Windows' administrator prompt (PhonyScreen creates a private network link to the iPhone, which needs it), Apple Devices, trusting the PC, **Developer Mode** (Settings → Privacy & Security, needs a phone restart; you can turn it off again later), the developer disk image, Wi-Fi access and Windows Firewall. A zip copy also adds itself to the Start menu and desktop. (`PhonyScreen.exe setup` opens the checklist again. If a step doesn't tick off, the [setup guide](docs/SETUP.md) explains each one.)
+2. **First time only:** plug the iPhone in by USB and start `PhonyScreen.exe`. A setup checklist opens and ticks each step off as soon as it's done: administrator rights (a zip copy asks Windows for them; the installed one has its service), Apple Devices, trusting the PC, **Developer Mode** (Settings → Privacy & Security, needs a phone restart; you can turn it off again later), the developer disk image, Wi-Fi access and Windows Firewall. A zip copy also adds itself to the Start menu and desktop. (`PhonyScreen.exe setup` opens the checklist again. If a step doesn't tick off, the [setup guide](docs/SETUP.md) explains each one.)
 
    <img src="docs/img/setup-all-set.png" width="560" alt="The setup checklist with every step ticked off and All set">
 3. **After that:** start PhonyScreen. (Unzipped a newer download somewhere else? It points the shortcuts at itself and offers to remove the older copy.) It uses USB if the phone is plugged in; otherwise it finds the phone on your Wi-Fi by itself (no IP address needed).

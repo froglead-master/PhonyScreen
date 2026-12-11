@@ -100,10 +100,31 @@ jobs:
           & "$app\PhonyScreen.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "the installed exe didn't start" }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) "PhonyScreen.lnk"))) { throw "no Start-menu shortcut" }
+          # the PhonyScreen Tunnel service (phonyscreen/tunnelsvc.py): there, startable by signed-in users,
+          # its pipe answers and refuses anything but a tunnel request, and it stops by itself when idle
+          $svc = Get-Service PhonyScreenTunnel -ErrorAction Stop
+          Write-Host "service: $($svc.DisplayName), $($svc.StartType), $($svc.Status)"
+          $sd = (& sc.exe sdshow PhonyScreenTunnel) -join ""
+          if ($sd -notmatch "\(A;;[A-Z]*RP[A-Z]*;;;IU\)") { throw "signed-in users can't start the service: $sd" }
+          if (-not (Get-NetFirewallRule -DisplayName PhonyScreen -ErrorAction SilentlyContinue)) { throw "no firewall rule" }
+          Start-Service PhonyScreenTunnel
+          $pipe = New-Object System.IO.Pipes.NamedPipeClientStream(".", "PhonyScreen.Tunnel", [System.IO.Pipes.PipeDirection]::InOut)
+          $pipe.Connect(10000)
+          $w = New-Object System.IO.StreamWriter($pipe); $w.AutoFlush = $true
+          $r = New-Object System.IO.StreamReader($pipe)
+          $w.WriteLine('{"op": "run", "cmd": "calc"}')
+          $answer = $r.ReadLine()
+          $pipe.Dispose()
+          Write-Host "service answered: $answer"
+          if ($answer -notmatch "refused") { throw "the service didn't refuse a bad request: $answer" }
+          for ($i = 0; $i -lt 60 -and (Get-Service PhonyScreenTunnel).Status -ne "Stopped"; $i++) { Start-Sleep -Milliseconds 500 }
+          if ((Get-Service PhonyScreenTunnel).Status -ne "Stopped") { throw "the service didn't stop by itself when idle" }
           Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
           # the uninstaller runs on as a copy in TEMP: wait for it to finish
           for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path $key) { throw "the uninstall entry is still there" }
+          if (Get-Service PhonyScreenTunnel -ErrorAction SilentlyContinue) { throw "the service is still there" }
+          if (Get-NetFirewallRule -DisplayName PhonyScreen -ErrorAction SilentlyContinue) { throw "the firewall rule is still there" }
           if (Test-Path $app) { Get-ChildItem -Recurse $app | Select-Object -First 20; throw "the install folder is still there" }
           Write-Host "install and uninstall ok"
 

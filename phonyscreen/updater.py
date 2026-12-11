@@ -425,6 +425,11 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
             logger.info("update helper: kept the setup's uninstaller (%d files)", carried)
         if old.exists():
             shutil.rmtree(old)
+        if sys.platform == "win32":  # v0.4: the tunnel service runs this folder's exe; its path stays the same
+            from phonyscreen import tunnelsvc
+
+            with _suppress():
+                tunnelsvc.stop()
         _rename(install, old)
         _rename(new, install)
     except Exception as e:  # noqa: BLE001 - nothing changed for the user: start the old version again
