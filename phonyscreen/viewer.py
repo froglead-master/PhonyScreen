@@ -847,15 +847,30 @@ class LeanMirror(vs.VncStreamServer):
         player = AudioPlayer()
         if not player.start():
             return
-        svc = vs.DisplayService(self._rsd)
-        await svc.connect()
-        transport, receiver_ip = vs.open_media_receiver(svc, (4 * 1024 * 1024, 1024 * 1024))
-        answer = await svc.start_audio_stream(
-            receiver_ip=receiver_ip,
-            receiver_port=transport.port,
-            sender_ip=self._sender_ip,
-            client_session_id=self._shared_session_id,
-        )
+        svc: Any = None
+        transport: Any = None
+        try:
+            svc = vs.DisplayService(self._rsd)
+            await svc.connect()
+            transport, receiver_ip = vs.open_media_receiver(svc, (4 * 1024 * 1024, 1024 * 1024))
+            answer = await svc.start_audio_stream(
+                receiver_ip=receiver_ip,
+                receiver_port=transport.port,
+                sender_ip=self._sender_ip,
+                client_session_id=self._shared_session_id,
+            )
+        except BaseException:
+            # The phone can refuse (2026-12-11: "a phone or VoIP call is in progress", when the window came back
+            # from the tray during a call). The player was already playing: left unclosed, Python freed it a few
+            # seconds later while PortAudio's thread still called into it, and PhonyScreen crashed (access
+            # violation, no Python frame). Close everything that was opened.
+            player.close()
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+            if svc is not None:
+                await settle(svc.close(), 2.0)
+            raise
         cfg = answer["connection"].get("streamConfig", {})
         source_port = int(cfg.get("SourcePort", 0))
         self._audio_local_ssrc = int(cfg.get("RemoteSSRC", 0))
