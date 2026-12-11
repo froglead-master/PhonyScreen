@@ -520,9 +520,14 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       build (~40 MB less; a project of its own). numpy's OpenBLAS (20 MB) is loaded with numpy. The setup
       already uses LZMA2 ultra, solid.
   - [ ] Left for later: a slim FFmpeg build (decoders HEVC / AAC, the x264 encoder, MP4 muxing only).
-- [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
+- [x] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
   key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
   never clipboard or typed text. To do, biggest first:
+  - Done 2026-12-11 in PRs #115 (clipboard privacy), #116 (SECURITY.md, the leaked / lost key plan, the
+    pairing record), #119 (the recovery key), #118 (supply chain), plus the repository settings below.
+    Left to the owner: make the recovery key (`tools/new_signing_key.py --recovery`), optionally move the
+    signing key into the `release` environment, and the phone tests of the clipboard privacy. The next
+    release is the first through the new `release` job: approve it in GitHub (docs/RELEASING.md).
   - **Run less as admin**, **install into Program Files**, **narrower firewall rule** and **the local tunnel
     open to every program**: moved to v0.4 (installer and window without admin, 2026-12-10).
   - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
