@@ -17,6 +17,18 @@
 #ifndef SourceDir
   #define SourceDir "..\dist\PhonyScreen"
 #endif
+; The architecture of the build it installs (/DArch=arm64 for the native Arm64 build, 2026-12-11). The same
+; AppId for both: the Arm64 setup replaces an x64 install in place (and the x64 one still runs on Arm PCs).
+#ifndef Arch
+  #define Arch "x64"
+#endif
+#if Arch == "arm64"
+  #define SetupName "PhonyScreen-Setup-arm64"
+  #define ArchAllowed "arm64"
+#else
+  #define SetupName "PhonyScreen-Setup"
+  #define ArchAllowed "x64compatible"
+#endif
 
 [Setup]
 ; Never change the AppId (phonyscreen/install.py APP_ID): Windows would see a second app.
@@ -35,11 +47,11 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ; the app is x64 Python: native on x64, emulated on Windows on Arm
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#ArchAllowed}
+ArchitecturesInstallIn64BitMode={#ArchAllowed}
 MinVersion=10.0.17763
 OutputDir={#SourceDir}\..
-OutputBaseFilename=PhonyScreen-Setup
+OutputBaseFilename={#SetupName}
 SetupIconFile=..\assets\phonyscreen.ico
 UninstallDisplayIcon={app}\PhonyScreen.exe
 UninstallDisplayName=PhonyScreen

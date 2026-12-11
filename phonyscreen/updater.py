@@ -59,8 +59,18 @@ logger = logging.getLogger(__name__)
 
 REPO = "froglead-master/PhonyScreen"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-ASSET = "PhonyScreen-windows.zip"
+ASSET = "PhonyScreen-windows.zip"  # the x64 zip; Arm64: zip_asset("arm64")
 SIG_ASSET = ASSET + ".minisig"
+
+
+def zip_asset(machine: str = "x64") -> str:
+    """The release's zip for an architecture (``PhonyScreen-windows.zip`` / ``PhonyScreen-windows-arm64.zip``)."""
+    return ASSET if machine == "x64" else f"PhonyScreen-windows-{machine}.zip"
+
+
+def setup_names() -> set[str]:
+    """Every setup a release signs: the elevated step installs any of them (each is checked by its name)."""
+    return {install_mod.setup_asset(m) for m in install_mod.ARCHES}
 EXE = "PhonyScreen.exe"
 # The release key's public half. The secret half is the GitHub secret PHONYSCREEN_SIGNING_KEY
 # (docs/RELEASING.md). Never read a key from anywhere else: the app runs as administrator, and a
@@ -110,24 +120,36 @@ class Release:
     size: int
     setup_url: str = ""  # the setup and its signature (releases since 0.4.0)
     setup_sig_url: str = ""
+    zip_name: str = ASSET  # the files chosen for this PC's architecture: each signature must name them
+    setup_name: str = install_mod.SETUP_ASSET
 
 
-def release_from_json(data: dict) -> Optional[Release]:
-    """The release from GitHub's API answer, or None if it has no signed Windows zip."""
+def release_from_json(data: dict, machine: Optional[str] = None) -> Optional[Release]:
+    """The release from GitHub's API answer, or None if it has no signed Windows zip. ``machine`` (default:
+    this PC's, ``install.arch``): an Arm64 PC takes the Arm64 zip and setup when the release has them
+    (signed), else the x64 ones (as before there was an Arm64 build); an x64 PC only ever the x64 ones."""
     tag = str(data.get("tag_name") or "")
     if data.get("draft") or data.get("prerelease") or parse_version(tag) is None:
         return None
+    machine = machine or install_mod.arch()
     assets = {a.get("name"): a for a in data.get("assets") or [] if isinstance(a, dict)}
-    z, s = assets.get(ASSET), assets.get(SIG_ASSET)
-    if not z or not s:
+    zip_name = setup_name = ""
+    for m in ([machine, "x64"] if machine != "x64" else ["x64"]):
+        if assets.get(zip_asset(m)) and assets.get(zip_asset(m) + ".minisig"):
+            zip_name = zip_asset(m)
+            setup_name = install_mod.setup_asset(m)
+            break
+    if not zip_name:
         return None
-    setup, setup_sig = assets.get(install_mod.SETUP_ASSET), assets.get(install_mod.SETUP_ASSET + ".minisig")
+    z, s = assets[zip_name], assets[zip_name + ".minisig"]
+    setup, setup_sig = assets.get(setup_name), assets.get(setup_name + ".minisig")
     return Release(tag=tag, version=tag.lstrip("v"), notes=str(data.get("body") or "").strip(),
                    page=str(data.get("html_url") or f"https://github.com/{REPO}/releases"),
                    zip_url=str(z.get("browser_download_url")), sig_url=str(s.get("browser_download_url")),
                    size=int(z.get("size") or 0),
                    setup_url=str(setup.get("browser_download_url") or "") if setup and setup_sig else "",
-                   setup_sig_url=str(setup_sig.get("browser_download_url") or "") if setup and setup_sig else "")
+                   setup_sig_url=str(setup_sig.get("browser_download_url") or "") if setup and setup_sig else "",
+                   zip_name=zip_name, setup_name=setup_name)
 
 
 def _get(url: str, limit: int, timeout: float = 30.0, progress: Optional[Callable[[int, int], None]] = None) -> bytes:
@@ -211,12 +233,12 @@ def download_verified(rel: Release, progress: Optional[Callable[[int, int], None
     signature = _get(rel.sig_url, 64 * 1024).decode("utf-8", "replace")
     data = _get(rel.zip_url, MAX_ZIP, timeout=60.0, progress=progress)
     try:
-        verify_release(data, signature, rel.version)
+        verify_release(data, signature, rel.version, file=rel.zip_name)
     except UpdateRefused as e:
         logger.warning("update %s REFUSED, nothing installed: %s", rel.version, e)
         raise
-    logger.info("update %s downloaded and verified (%d bytes, sha256 %s)", rel.version, len(data),
-                hashlib.sha256(data).hexdigest())
+    logger.info("update %s (%s) downloaded and verified (%d bytes, sha256 %s)", rel.version, rel.zip_name,
+                len(data), hashlib.sha256(data).hexdigest())
     return data
 
 
@@ -233,7 +255,7 @@ def download_setup_and_signature(rel: Release,
     signature = _get(rel.setup_sig_url, 64 * 1024).decode("utf-8", "replace")
     data = _get(rel.setup_url, MAX_ZIP, timeout=60.0, progress=progress)
     try:
-        verify_release(data, signature, rel.version, file=install_mod.SETUP_ASSET)
+        verify_release(data, signature, rel.version, file=rel.setup_name)
     except UpdateRefused as e:
         logger.warning("setup %s REFUSED, nothing run: %s", rel.version, e)
         raise
@@ -274,10 +296,12 @@ def elevated_setup_main(argv: list[str], is_admin: Callable[[], bool]) -> int:
     try:
         data = setup_path.read_bytes()
         signature = sig_path.read_text(encoding="utf-8", errors="replace")
-        verify_release(data, signature, version, file=install_mod.SETUP_ASSET)
+        if setup_path.name not in setup_names():  # (x64 or Arm64; its signature must name that same file)
+            raise UpdateRefused(f"{setup_path.name} isn't one of the release's setups")
+        verify_release(data, signature, version, file=setup_path.name)
         if not is_newer(version, __version__):
             raise UpdateRefused(f"{version} isn't newer than {__version__}")
-        path = stage_setup(data)  # the bytes just verified, never the file again
+        path = stage_setup(data, name=setup_path.name)  # the bytes just verified, never the file again
         start_setup(path)
     except UpdateRefused as e:
         logger.warning("install-setup %s REFUSED, nothing run: %s", version, e)
@@ -329,7 +353,7 @@ def run_elevated(args: list[str], timeout: float = 600.0) -> Optional[int]:
         k32.CloseHandle(info.hProcess)
 
 
-def stage_setup(data: bytes, folder: Optional[Path] = None) -> Path:
+def stage_setup(data: bytes, folder: Optional[Path] = None, name: str = install_mod.SETUP_ASSET) -> Path:
     """Write the verified setup into a fresh admin-only folder (``install.setup_dir``)."""
     folder = folder if folder is not None else install_mod.setup_dir()
     if folder is None:
@@ -337,7 +361,7 @@ def stage_setup(data: bytes, folder: Optional[Path] = None) -> Path:
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
-    path = folder / install_mod.SETUP_ASSET
+    path = folder / name
     path.write_bytes(data)
     return path
 
@@ -701,7 +725,7 @@ class Updater:
                 raise UpdateError("the latest release has no installer yet")
             data = download_setup_verified(rel, prog)
             self.move_phase = "starting"
-            path = stage_setup(data)
+            path = stage_setup(data, name=rel.setup_name)
             if before_start is not None:
                 before_start()
             start_setup(path)
@@ -727,7 +751,7 @@ class Updater:
         self.phase = "installing"
         folder = Path(tempfile.mkdtemp(prefix="PhonyScreen-update-"))
         try:
-            setup, sig = folder / install_mod.SETUP_ASSET, folder / (install_mod.SETUP_ASSET + ".minisig")
+            setup, sig = folder / rel.setup_name, folder / (rel.setup_name + ".minisig")
             setup.write_bytes(data)
             sig.write_text(signature, encoding="utf-8")
             logger.info("update %s: asking Windows for the rights to run the setup", rel.version)

@@ -28,14 +28,15 @@ def signed(data: bytes, secret: str, version: str, file: str = install.SETUP_ASS
 @pytest.fixture
 def staged(monkeypatch):
     out = []
-    monkeypatch.setattr(updater, "stage_setup", lambda data: out.append(("stage", data)) or Path("staged.exe"))
+    monkeypatch.setattr(updater, "stage_setup",
+                        lambda data, name=install.SETUP_ASSET: out.append(("stage", data)) or Path(f"staged-{name}"))
     monkeypatch.setattr(updater, "start_setup", lambda path: out.append(("start", path)))
     monkeypatch.setattr(updater, "__version__", "0.4.0")
     return out
 
 
-def files(tmp_path, data: bytes, sig: str):
-    setup, sigf = tmp_path / "PhonyScreen-Setup.exe", tmp_path / "PhonyScreen-Setup.exe.minisig"
+def files(tmp_path, data: bytes, sig: str, name: str = install.SETUP_ASSET):
+    setup, sigf = tmp_path / name, tmp_path / (name + ".minisig")
     setup.write_bytes(data)
     sigf.write_text(sig, encoding="utf-8")
     return str(setup), str(sigf)
@@ -49,7 +50,7 @@ def test_the_elevated_step_runs_only_a_signed_newer_setup(tmp_path, test_key, st
     assert run(["--install-setup", setup, sig, "0.4.1"], lambda: False) == 3  # not elevated
     assert staged == []
     assert run(["--install-setup", setup, sig, "0.4.1"], lambda: True) == 0
-    assert staged == [("stage", data), ("start", Path("staged.exe"))]  # the bytes it verified
+    assert staged == [("stage", data), ("start", Path("staged-PhonyScreen-Setup.exe"))]  # the bytes it verified
 
 
 def test_the_elevated_step_refuses_a_swapped_wrong_or_older_setup(tmp_path, test_key, staged):
@@ -136,3 +137,22 @@ def test_a_window_without_admin_offers_no_copy_in_program_files(monkeypatch, tmp
     found = oldcopies.candidates(here, [str(old_pf), str(old_dl)], [], [], admin=False)
     assert found == [old_dl]
     assert set(oldcopies.candidates(here, [str(old_pf), str(old_dl)], [], [], admin=True)) == {old_pf, old_dl}
+
+
+# -- the native Arm64 build (2026-12-11): each PC takes its own architecture's files ---------------------
+def test_the_elevated_step_takes_the_arm64_setup_signed_as_itself(tmp_path, test_key, staged):
+    name = install.setup_asset("arm64")
+    data = b"MZ arm64 setup 0.4.1"
+    setup, sig = files(tmp_path, data, signed(data, test_key, "0.4.1", file=name), name)
+    assert updater.elevated_setup_main(["--install-setup", setup, sig, "0.4.1"], lambda: True) == 0
+    assert staged == [("stage", data), ("start", Path(f"staged-{name}"))]
+    staged.clear()
+    other = tmp_path / "x"
+    other.mkdir()
+    setup, sig = files(other, data, signed(data, test_key, "0.4.1"), name)  # signed as the x64 setup
+    assert updater.elevated_setup_main(["--install-setup", setup, sig, "0.4.1"], lambda: True) == 4
+    third = tmp_path / "y"
+    third.mkdir()
+    setup, sig = files(third, data, signed(data, test_key, "0.4.1", file="evil.exe"), "evil.exe")  # not ours
+    assert updater.elevated_setup_main(["--install-setup", setup, sig, "0.4.1"], lambda: True) == 4
+    assert staged == []

@@ -12,6 +12,11 @@
    published. A zip copy updates from the zip, and its "Install PhonyScreen" downloads the setup;
    an installed copy (v0.4 and later: its window runs without admin rights) updates by running the
    setup. Keep publishing both: v0.3 and older only know the zip.
+   Since the native Arm64 build (2026-12-11) a second job on GitHub's Arm runner (`windows-arm64`) adds six
+   more: `PhonyScreen-windows-arm64.zip` and `PhonyScreen-Setup-arm64.exe` with theirs. An Arm64 PC
+   updates to those (`updater.release_from_json`; a release without them: the x64 files, which run
+   emulated); an x64 PC never takes them. Each signature names its own file, and the updater checks the
+   file under the name it chose. Keep the x64 names as they are: every older version looks for them.
 4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
    notice.
 
