@@ -4,14 +4,18 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Arm64 build**: a native build for Windows on Arm PCs, which decodes the video with less work than the emulated x64 one. Each PC's updates pick its own build
-- **Smoother window animations**: resizing, rotating and mini mode on a spring, drawn by the GPU; Scale and Genie into the tray, with the tray icon reacting as the window arrives
+- Nothing yet
+
+## 0.5.0 (2026-12-11)
+
+- **Native Arm64 build** for Windows on Arm PCs (`PhonyScreen-Setup-arm64.exe`): no x64 emulation, about a quarter less processor work while the picture moves. Arm PCs update to it on their own
+- **Animations on the GPU**, at the screen's own refresh rate (up to 120 Hz): resizing, rotating and mini mode on a spring, with the phone, the bar and the settings panel each moving on their own; Genie and Scale into the tray, and the tray icon reacts as the window arrives
 - **Notifications** show the app's icon, and a click opens the app on the iPhone
 - **Private clipboard copies stay private**: a password manager's copy on Windows never goes to the iPhone's clipboard, and a private copy on the iPhone stays out of Windows' clipboard history
-- A smaller download, and an idle window that uses less of the processor
-- The window shrinks to fit when its monitor has less room (a smaller screen, a taskbar that grew)
-- Fixed: after updating itself, the installed copy started with administrator rights
-- Security: dependencies installed by hash, a recovery key for signed updates, and the release key held only by the release job
+- A download about 22 % smaller, and much less work while the window is idle
+- The window fits its monitor again when it moves to a smaller screen
+- Fixed: typing Turkish letters or emoji could replace what you had copied on Windows; after updating itself, the installed copy started with administrator rights; a zip copy next to an installed PhonyScreen had no video
+- Security: releases signed in a separate approved step, every dependency checked by hash, and a recovery key for updates
 
 ## 0.4.0 (2026-12-11)
 
