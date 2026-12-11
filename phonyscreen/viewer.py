@@ -71,6 +71,7 @@ HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 HOME_BUTTON = vs._BTN_HOME
 APP_SWITCHER_GAP = 0.15  # Home pressed twice this far apart opens the App Switcher (confirmed on iOS 27.2)
 RESTORE_AFTER = 1.5  # after typing ç/ş/ğ through the phone's clipboard, put its old text back this much later
+PUT_BACK_ECHO = 10.0  # s: the text put back, read back by the clipboard monitor this soon, isn't a copy on the phone
 BACKSPACE_GAP = 0.012  # between the reports that select the start of a word before it is pasted again
 # While PhonyScreen's virtual keyboard is attached, iOS hides its own on-screen keyboard (it counts as a
 # hardware keyboard). It is attached on the first key typed on the PC and detached again after this long
@@ -604,6 +605,7 @@ class LeanMirror(vs.VncStreamServer):
         # put back after typing. Not read back before typing: a read right after one of our writes
         # can return stale contents.
         self._clip_known: Optional[str] = None
+        self._put_back: tuple[Optional[str], float] = (None, 0.0)  # (text, when) we restored after typing
         self._clip_restore_task: Optional[asyncio.Task[None]] = None
         self.drop_result: Optional[tuple[int, str]] = None  # (sequence, message) of the last file drop
         self._drop_task: Optional[asyncio.Task[None]] = None
@@ -1173,6 +1175,7 @@ class LeanMirror(vs.VncStreamServer):
     async def _restore_phone_clipboard(self) -> None:
         await asyncio.sleep(RESTORE_AFTER)
         if self._clip_known is not None:  # unknown (e.g. a picture): the typed text stays
+            self._put_back = (self._clip_known, time.monotonic())
             with contextlib.suppress(Exception):
                 await self._set_phone_clipboard(self._clip_known)
 
@@ -1181,6 +1184,14 @@ class LeanMirror(vs.VncStreamServer):
         text = getattr(content, "text", None)
         if text in self._typed_texts:
             return  # put there to type it (possibly read back stale), not a copy on the phone
+        back, back_t = self._put_back
+        if text is not None and text == back and time.monotonic() - back_t < PUT_BACK_ECHO:
+            # what we put back after typing, read back as a change: not a copy on the phone, and not for
+            # Windows' clipboard (owner 2026-12-11: it replaced what was copied there; after a dropped file,
+            # the file's text would have gone to Windows)
+            self._put_back = (None, 0.0)
+            logger.info("phone clipboard: our own put-back read back (not a copy)")
+            return
         image = getattr(content, "image", None)
         if image and not text:
             if hashlib.sha1(image).hexdigest() in self._pushed_images:
@@ -3181,6 +3192,30 @@ def main(
         if m is not None:
             m.target_height = target_h
 
+    def fit_on_monitor() -> None:
+        """Move the window back inside its monitor's work area if it sticks out (its top-left first)."""
+        wr = winwindow.window_rect(hwnd)
+        if wr is None or wr[0] < -30000 or (mini and settings["mini_snap"]):  # (mini mode keeps its corner itself)
+            return
+        wa = winwindow.work_area(hwnd, screen_wh)
+        w, h = wr[2] - wr[0], wr[3] - wr[1]
+        x = max(wa[0], min(wr[0], wa[2] - w))
+        y = max(wa[1], min(wr[1], wa[3] - h))
+        if (x, y) != (wr[0], wr[1]):
+            winwindow.move_window(hwnd, x, y)
+
+    def refit_to_monitor(work: tuple[int, int, int, int]) -> None:
+        """The window is on another monitor (same scaling) or its work area changed: the size preset (or
+        mini mode's share) is taken again for this monitor, with the resize morph, and the window kept on it."""
+        want = wanted_height()
+        if want != target_h:
+            logger.info("another monitor's area (%dx%d): phone %d px -> %d px", work[2] - work[0], work[3] - work[1],
+                        target_h, want)
+            begin_resize_morph()
+            set_target(want)
+            end_resize()
+        fit_on_monitor()
+
     def shaped_snapshot() -> pygame.Surface:
         """The window as it looks now, cut to its shape (for the minimize animation)."""
         surf = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
@@ -3277,6 +3312,7 @@ def main(
 
     running = True
     dpi_checked = 0.0
+    seen_work = winwindow.work_area(hwnd, screen_wh)  # the monitor's area the size was fitted to
     size_fix = False
     while running:
         busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (box.get("mirror") and box["mirror"].phone_clip
@@ -3321,15 +3357,23 @@ def main(
             if on_top_now() and winwindow.is_topmost(hwnd) is False:  # something took it away (a resize)
                 set_always_on_top(True)
             new_ui = winwindow.ui_scale(hwnd)
+            work_now = winwindow.work_area(hwnd, screen_wh)
             if abs(new_ui - ui) > 0.01:
                 logger.info("Windows scaling here: %d %% (was %d %%): redrawing at the new size", round(new_ui * 100),
                             round(ui * 100))
                 ui = new_ui
+                seen_work = work_now
                 set_target(wanted_height())  # the size presets (and mini mode) are shares of this monitor
                 relayout(force=True)
+                fit_on_monitor()
                 redraw = True
             else:  # SDL resizes the window to Windows' suggestion on a DPI change, without telling us
                 size_fix = True
+                if work_now != seen_work and not window_hidden and winwindow.is_shown(hwnd):
+                    # another monitor with the same scaling (owner 2026-12-11: moved to a smaller screen, the
+                    # phone kept its size and ran under the taskbar), or this one's resolution / taskbar changed
+                    seen_work = work_now
+                    refit_to_monitor(work_now)
         if size_fix:  # resized from outside (Windows' suggested size on a DPI change): back to ours
             size_fix = False
             wr = winwindow.window_rect(hwnd)
