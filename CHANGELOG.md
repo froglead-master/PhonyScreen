@@ -1,0 +1,81 @@
+# Changelog
+
+What changed in each release, in short. Each version's full notes are on its [release page](https://github.com/froglead-master/PhonyScreen/releases).
+
+## Unreleased
+
+- **Arm64 build**: a native build for Windows on Arm PCs, which decodes the video with less work than the emulated x64 one. Each PC's updates pick its own build
+- **Smoother window animations**: resizing, rotating and mini mode on a spring, drawn by the GPU; Scale and Genie into the tray, with the tray icon reacting as the window arrives
+- **Notifications** show the app's icon, and a click opens the app on the iPhone
+- **Private clipboard copies stay private**: a password manager's copy on Windows never goes to the iPhone's clipboard, and a private copy on the iPhone stays out of Windows' clipboard history
+- A smaller download, and an idle window that uses less of the processor
+- The window shrinks to fit when its monitor has less room (a smaller screen, a taskbar that grew)
+- Fixed: after updating itself, the installed copy started with administrator rights
+- Security: dependencies installed by hash, a recovery key for signed updates, and the release key held only by the release job
+
+## 0.4.0 (2026-12-11)
+
+- **Notifications and calls** from the iPhone over Bluetooth, with Answer, Decline and Hang Up
+- **Installer** (`PhonyScreen-Setup.exe`) into `C:\Program Files`, with an uninstaller
+- **No admin prompt**: the installed copy runs without administrator rights; a small service, PhonyScreen Tunnel, makes the one connection that needs them
+- Fixed: a crash when the iPhone refused its sound during a call
+
+## 0.3.1 (2026-12-10)
+
+- **Photos panel**: photos in Hidden and Recently Deleted no longer show
+- **Older copies** are offered for removal only when they are really older
+
+## 0.3.0 (2026-12-10)
+
+- **Photos**: browse the camera roll beside the phone and drag photos into any folder or app (HEIC arrives as JPG)
+- **QR codes** on the iPhone's screen: open the link or copy it
+- **Open an app** with Ctrl+Space
+- Older copies of PhonyScreen are found and offered for removal
+
+## 0.2.4 (2026-12-10)
+
+- **Settings › Shortcuts** lists every gesture and key by action, for mouse, touchpad and touchscreen
+- Settings and tray fixes
+
+## 0.2.3 (2026-12-10)
+
+- **Smooth size changes** for phone sizes, mini mode and Rotate
+- Minimize uses Windows' own animation; Scale or Genie into the tray (optional)
+- Fixed: "i" + "ş" typed as "i iş" in search fields on a Turkish keyboard
+- Updates delete the previous version once the new one has run for a minute
+
+## 0.2.2 (2026-12-10)
+
+- The iPhone's camera is ready in a second or two instead of about 10 seconds
+- Phone size is one row: Small, Medium, Large, Actual
+- Clearer speed sliders, a Shortcuts page, and the iPhone's real model in Settings › Connection
+
+## 0.2.1 (2026-12-10)
+
+- **Pause while hidden in the tray** (optional)
+- The theme's first choice is called Auto
+
+## 0.2.0 (2026-12-09)
+
+- **Keys for the iPhone**: Spotlight, Siri, its own screenshot, volume and media keys
+- **Drop a file on the window** to send it to the iPhone
+- **Light theme**, following Windows
+
+## 0.1.3 (2026-12-09)
+
+- **Mini mode**, a **tray icon** with Win + Shift + I, and **start with Windows**
+- Keep PhonyScreen on top works now
+- Updates show in Settings › About
+
+## 0.1.2 (2026-12-09)
+
+- The iPhone's own keyboard and camera work while connected
+
+## 0.1.1 (2026-12-09)
+
+- Turkish words typed without a stray space, emoji panel and voice typing reach the iPhone
+- Reconnects after a Wi-Fi drop
+
+## 0.1.0 (2026-12-07)
+
+First release: the iPhone's live screen in a window, controlled from the PC over USB or Wi-Fi, with its sound, a shared clipboard, screenshots and recordings, a locked-phone keypad, a setup checklist and signed in-app updates.
