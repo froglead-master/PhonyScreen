@@ -77,6 +77,20 @@ def hide_own_console() -> bool:
         return False
 
 
+def no_console() -> bool:
+    """The packaged app is a windowed exe (v0.4): no console at all, so errors go to a message box.
+    It used to be a console exe that hid its console; with Windows Terminal as the console host that no longer
+    works, and the window without admin rights (the tunnel service) showed a terminal beside it (2026-12-11)."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    import ctypes
+
+    try:
+        return not ctypes.windll.kernel32.GetConsoleWindow()
+    except Exception:
+        return False
+
+
 def show_error_box(msg: str) -> None:
     if sys.platform == "win32":
         with contextlib.suppress(Exception):
@@ -807,7 +821,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     global CONSOLE_HIDDEN
-    CONSOLE_HIDDEN = hide_own_console()
+    CONSOLE_HIDDEN = hide_own_console() or no_console()
     if admin:  # the installer made the rule for the installed copy
         ensure_firewall_rule()
     try:

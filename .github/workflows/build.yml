@@ -35,7 +35,7 @@ jobs:
 
       - name: Build (PyInstaller, one folder)
         run: >
-          pyinstaller --noconfirm --clean --onedir --console --name PhonyScreen --icon assets/phonyscreen.ico
+          pyinstaller --noconfirm --clean --onedir --windowed --name PhonyScreen --icon assets/phonyscreen.ico
           --collect-all pymobiledevice3
           --collect-all pytun_pmd3
           --collect-all developer_disk_image
@@ -53,20 +53,25 @@ jobs:
         shell: pwsh
         run: |
           $exe = "dist\PhonyScreen\PhonyScreen.exe"
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "--version failed" }
-          & $exe pmd3 version
-          if ($LASTEXITCODE -ne 0) { throw "pymobiledevice3 passthrough failed" }
-          & $exe selftest
-          if ($LASTEXITCODE -ne 0) { throw "selftest failed (viewer, PyAV or pygame missing from the build)" }
-          & $exe pmd3 mounter --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "mounter command failed to load" }
-          & $exe pmd3 lockdown start-tunnel --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "tunnel command failed to load" }
-          & $exe pmd3 remote tunneld --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "tunneld command failed to load" }
-          & $exe pmd3 usbmux list
-          Write-Host "usbmux list exit code: $LASTEXITCODE (no device on CI, so a failure here is expected)"
+          # a windowed exe (no console window, v0.4): run it with its output redirected, the way PhonyScreen runs
+          # its own helpers, and wait for it (PowerShell doesn't wait for a windowed program otherwise)
+          function Run-Exe([string[]]$a) {
+            $p = Start-Process $exe -ArgumentList $a -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            $text = (Get-Content out.txt, err.txt -Raw) -join ""
+            return @($p.ExitCode, $text)
+          }
+          $code, $text = Run-Exe @("--version"); Write-Host $text
+          if ($code -ne 0 -or $text -notmatch "PhonyScreen") { throw "--version failed ($code)" }
+          $code, $text = Run-Exe @("pmd3", "version"); Write-Host $text
+          if ($code -ne 0 -or -not $text.Trim()) { throw "pymobiledevice3 passthrough failed or printed nothing through the pipe ($code)" }
+          $code, $text = Run-Exe @("selftest"); Write-Host $text
+          if ($code -ne 0 -or $text -notmatch "selftest ok") { throw "selftest failed (viewer, PyAV or pygame missing from the build)" }
+          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"), @("pmd3", "remote", "tunneld", "--help"))) {
+            $code, $text = Run-Exe $cmd
+            if ($code -ne 0) { throw "$($cmd -join ' ') failed to load ($code)" }
+          }
+          $code, $text = Run-Exe @("pmd3", "usbmux", "list")
+          Write-Host "usbmux list exit code: $code (no device on CI, so a failure here is expected)"
           exit 0
 
       - name: Zip
@@ -97,8 +102,9 @@ jobs:
           $loc = (Get-ItemProperty $key).InstallLocation
           Write-Host "installed into $loc, version $((Get-ItemProperty $key).DisplayVersion)"
           if ($loc.TrimEnd('\') -ne $app) { throw "InstallLocation is $loc, expected $app" }
-          & "$app\PhonyScreen.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "the installed exe didn't start" }
+          $p = Start-Process "$app\PhonyScreen.exe" -ArgumentList "--version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput ver.txt
+          Get-Content ver.txt
+          if ($p.ExitCode -ne 0) { throw "the installed exe didn't start" }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) "PhonyScreen.lnk"))) { throw "no Start-menu shortcut" }
           # the PhonyScreen Tunnel service (phonyscreen/tunnelsvc.py): there, startable by signed-in users,
           # its pipe answers and refuses anything but a tunnel request, and it stops by itself when idle
