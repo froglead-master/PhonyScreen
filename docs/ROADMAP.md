@@ -347,6 +347,11 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     the admin-only setup folder; the setup restarts PhonyScreen as the user); start at login is a Run entry
     (the setup removes the old task, the app carries the choice over); copies in Program Files aren't offered
     for removal from a window without admin. Next: a phone test on a real install with the owner.
+  - Real install, 2026-12-11 (the owner, PR #98's setup): installed, started from the setup's last page with no
+    admin prompt, the service connected over Wi-Fi and the picture came up. But a Windows Terminal window opened
+    beside it: the exe was a console program that hid its console, which doesn't work with Windows Terminal as
+    the console host (before, the elevated copy always got the classic console). Now a windowed exe (branch
+    `v0.4-no-console`).
 - [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
   `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
