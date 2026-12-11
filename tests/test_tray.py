@@ -358,3 +358,18 @@ def test_tray_pause_task_is_kept_until_it_ends():
         assert m._spawned == set()
 
     asyncio.run(main())
+
+
+def test_icon_pulse_gulps_and_comes_back():
+    from phonyscreen import tray
+
+    k = tray.pulse_scales()
+    assert k[-1] == 1.0 and max(k) <= 1.0
+    assert min(k) == pytest.approx(0.8, abs=0.02) and k.index(min(k)) < len(k) // 2  # down quickly, back slowly
+    assert 0.25 <= len(k) * tray.PULSE_STEP <= 0.4
+    from io import BytesIO
+
+    from PIL import Image
+
+    img = Image.open(BytesIO(tray.icon_frame_png(24, 0.8)))
+    assert img.size == (24, 24) and img.getpixel((0, 0))[3] == 0  # smaller, in the middle of its square

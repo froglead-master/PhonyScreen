@@ -388,9 +388,17 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
     mini mode, Rotate both ways) and in the real window with a fake phone (mini mode on / off, ~62 fps at
     60 Hz). The software fallback keeps the old ease-out.
   - To confirm by the owner: the feel (overshoot, length) on size presets, mini mode and Rotate.
-- [ ] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
+- [x] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
   bend and timing, a fade that follows the shrink, the icon reacting as the window arrives, the
   reverse on show feeling like the same motion.
+  - Done 2026-12-11 (branch `polish-tray-animations`, GPU path; the software fallback keeps its look):
+    Genie: strips of 4 rows instead of 6 (smoother edges), the sides start curving at once and the
+    picture pours in at speed; out of the tray the same motion backwards (out fast, settling). Scale fades
+    as it shrinks and springs out of the icon on show (the resize morph's spring). The tray icon gulps
+    (shrinks to 80 % and springs back, 0.33 s) as the window arrives in it. The build time (Genie: ~55 ms
+    for ~360 strips at the owner's window size) is taken from the motion, which plays that much faster, so
+    nothing jumps and it ends on time; Genie out of the tray now starts ~55 ms after the click (was ~200).
+  - To confirm by the owner: the feel of Scale and Genie both ways, and the icon's gulp.
 - [x] **Higher fps transitions** (owner 2026-12-10): today the resize morph runs 45 fps with the settings panel
   open and 58 without, Genie 50-59 (Windows on Arm, x64 Python emulated). Aim for the monitor's own refresh
   rate (60, or 120 Hz and up where the screen has it) without dropped frames. Ideas to measure first: draw the

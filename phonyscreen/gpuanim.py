@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import logging
+import math
 import sys
 import threading
 import time
@@ -36,7 +37,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 Rect = tuple[int, int, int, int]
-GENIE_BAND = 6  # source rows per strip (as the software genie's bands)
+GENIE_BAND = 4  # source rows per strip (the software genie's bands are 6: smoother edges here)
 SEGMENTS_PER_SECOND = 60  # cubic segments per second of motion (a 260 ms morph: 16)
 
 
@@ -122,12 +123,17 @@ def fade_np(p: Any) -> Any:
 
 def scale_motion(win: Rect, icon: Rect, p: Any) -> Any:
     """minimize.scale_rect without rounding: (x0, y0, w, h) at progress p (array)."""
-    p = np.asarray(p, np.float64)
+    return scale_at(win, icon, np_ease_in_out(np.asarray(p, np.float64)))
+
+
+def scale_at(win: Rect, icon: Rect, e: Any) -> Any:
+    """(x0, y0, w, h) of the window shrunk ``e`` of the way into the icon (below 0: a little past the
+    window, the spring's overshoot)."""
+    e = np.asarray(e, np.float64)
     ww, wh = win[2] - win[0], win[3] - win[1]
     icx, icy = (icon[0] + icon[2]) / 2, (icon[1] + icon[3]) / 2
     isz = max(8, icon[2] - icon[0])
     k_end = min(1.0, isz * 1.4 / max(1, max(ww, wh)))
-    e = np_ease_in_out(p)
     k = 1 + (k_end - 1) * e
     cx = (win[0] + win[2]) / 2 + (icx - (win[0] + win[2]) / 2) * e
     cy = (win[1] + win[3]) / 2 + (icy - (win[1] + win[3]) / 2) * e
@@ -135,10 +141,41 @@ def scale_motion(win: Rect, icon: Rect, p: Any) -> Any:
     return np.stack([cx - w / 2, cy - h / 2, w, h])
 
 
-def genie_motion(win_c: Rect, icon_c: Rect, rows: Any) -> tuple[Callable[[Any], Any], Callable[[Any], Any], float]:
+# -- the tray effects' timing on the GPU (polish pass, 2026-12-11) ------------------------------------
+# Into the tray the window starts gently and arrives at speed (poured / swallowed); out of the tray
+# Genie plays the same motion backwards (out fast, settling) and Scale springs out of the icon with
+# the resize morph's spring. The software path keeps its ease-in-out.
+def np_ease_in(x: Any) -> Any:
+    """Gentle start, arriving at speed (2.5 x the average)."""
+    x = _np_clip01(x)
+    return (x * x + x * x * x) / 2
+
+
+def genie_bend(p: Any) -> Any:
+    """How far the sides have curved in: at once, settling (ease-out over the first half)."""
+    return 1 - (1 - _np_clip01(np.asarray(p, np.float64) / 0.5)) ** 2
+
+
+def genie_slide(p: Any) -> Any:
+    """How far the picture has slid into the icon: from 15 %, speeding up into it."""
+    return np_ease_in((np.asarray(p, np.float64) - 0.15) / 0.85)
+
+
+def genie_alpha(p: Any) -> Any:
+    return 1 - 0.75 * np_smoothstep(0.55, 1.0, genie_slide(p))
+
+
+def scale_alpha(e: Any) -> Any:
+    """Scale fades as it shrinks: from half its way down to 15 % in the icon."""
+    return 0.15 + 0.85 * np_smoothstep(0.0, 0.55, 1 - np.asarray(e, np.float64))
+
+
+def genie_motion(win_c: Rect, icon_c: Rect, rows: Any, timing: str = "classic"
+                 ) -> tuple[Callable[[Any], Any], Callable[[Any], Any], float]:
     """minimize.genie_frame in canonical coordinates (the taskbar below), per strip.
     ``rows`` = each strip's middle source row. Returns (shift(p): how far the picture has slid,
-    strips(p) -> [2, strips, len(p)]: left edge and width of each strip, ty: where the icon is)."""
+    strips(p) -> [2, strips, len(p)]: left edge and width of each strip, ty: where the icon is).
+    ``timing``: "classic" = the software genie's, "pour" = the GPU's (``genie_bend`` / ``genie_slide``)."""
     L, T0, R, B0 = win_c
     tx = (icon_c[0] + icon_c[2]) / 2
     ty = max(B0 + 1.0, (icon_c[1] + icon_c[3]) / 2)
@@ -148,11 +185,13 @@ def genie_motion(win_c: Rect, icon_c: Rect, rows: Any) -> tuple[Callable[[Any], 
 
     def shift(p: Any) -> Any:
         p = np.asarray(p, np.float64)
+        if timing == "pour":
+            return genie_slide(p) * (ty - T0)
         return np_ease_in_out(np.maximum(0.0, (p - 0.2) / 0.8)) * (ty - T0)
 
     def strips(p: Any) -> Any:
         p = np.asarray(p, np.float64)
-        c = np_ease_in_out(np.minimum(1.0, p / 0.55))
+        c = genie_bend(p) if timing == "pour" else np_ease_in_out(np.minimum(1.0, p / 0.55))
         y = T0 + shift(p)[None, :] + rows[:, None]
         f = _np_clip01((y - T0) / span)
         k = (1 - np.cos(np.pi * f)) / 2 * c[None, :]
@@ -516,9 +555,10 @@ class Scene:
             _U.ShowWindow(self.hwnd, 4)  # SW_SHOWNOACTIVATE
             self.shown = True
 
-    def play(self, duration: float) -> int:
+    def play(self, duration: float, at: Optional[tuple[float, Callable[[], None]]] = None) -> int:
         """Commit and wait until the compositor has played ``duration`` seconds; returns the screen
-        refreshes seen meanwhile (the frame rate the motion ran at)."""
+        refreshes seen meanwhile (the frame rate the motion ran at). ``at`` = (seconds, function):
+        called once that far into the motion (the tray icon reacting)."""
         self.commit()
         t0 = time.perf_counter()
         frames = 0
@@ -526,6 +566,10 @@ class Scene:
             if not vsync():
                 time.sleep(1 / 120)
             frames += 1
+            if at is not None and time.perf_counter() - t0 >= at[0]:
+                with contextlib.suppress(Exception):
+                    at[1]()
+                at = None
         vsync()  # the last value is on screen
         return frames
 
@@ -636,19 +680,40 @@ class MorphScene:
         self.scene.close()
 
 
-MAX_SKIP = 0.08  # seconds of motion a slow start may skip (the effects barely move that early)
+MAX_SKIP = 0.08  # at most this much of a motion's time may go to building it (it then plays faster)
+_build_est: dict[str, float] = {"genie": 0.05}  # the last build times (seconds), to plan for the next
+
+
+def first_time(fn: Callable[[Any], Any], duration: float, level: float) -> float:
+    """The first time (seconds) a rising curve reaches ``level`` (``duration`` if never)."""
+    t = np.linspace(0.0, duration, 241)
+    hit = np.nonzero(np.asarray(fn(t)) >= level)[0]
+    return float(t[hit[0]]) if len(hit) else duration
+
+
+ARRIVE = 0.85  # how far into the icon the window is when the icon reacts
 
 
 def tray_scene(effect: str, src: Any, window: Rect, icon: Rect, side: str, forward: bool, duration: float,
-               at_start: Callable[[], None], turned: Optional[Any] = None) -> int:
+               at_start: Callable[[], None], turned: Optional[Any] = None,
+               arrived: Optional[Callable[[], None]] = None) -> tuple[int, float]:
     """Scale or Genie into the tray icon (``forward``) or out of it. The overlay shows the first frame,
-    then ``at_start`` runs (hide the window / nothing), then the motion plays. For the genie, ``turned``
-    is the picture turned towards the icon (minimize.surface_to_canonical). Returns the refreshes seen.
+    then ``at_start`` runs (hide the window / nothing), then the motion plays; ``arrived`` runs as the
+    window reaches the icon (into the tray only). For the genie, ``turned`` is the picture turned
+    towards the icon (minimize.surface_to_canonical). Returns (screen refreshes seen, seconds played).
 
-    The time spent building (the genie's strips: ~50 ms) is taken off the start of the motion, so it
-    ends when it would have; into the tray the window's picture shows at once while the strips are
-    built, and the window hides under it."""
+    The time spent building (the genie's strips: ~50 ms on the owner's PC) is taken from the motion,
+    which plays that much faster and so ends when it would have (cutting its start instead made the
+    bend jump); into the tray the window's picture shows at once while the strips are built, and the
+    window hides under it. Scale out of the tray is a spring (morphplan's), its length from the
+    distance."""
+    from phonyscreen import morphplan
+
     t_call = time.perf_counter()
+    if effect != "genie" and not forward:
+        x0, y0, w, h = scale_at(window, icon, np.array([1.0]))[:, 0]  # (in the icon)
+        duration = morphplan.duration_for(math.hypot(window[0] - x0, window[1] - y0)
+                                          + max(window[2] - window[0] - w, window[3] - window[1] - h) / 2)
     sc = Scene(compositor())
     try:
         ox, oy = sc.origin
@@ -660,40 +725,54 @@ def tray_scene(effect: str, src: Any, window: Rect, icon: Rect, side: str, forwa
             sc.commit()
             vsync()
             at_start()
-        skip = min(MAX_SKIP, time.perf_counter() - t_call)
-        dur = duration - skip
+        t_build = time.perf_counter()
+        lost = min(MAX_SKIP, duration / 4, t_build - t_call + _build_est.get(effect, 0.0))
+        dur = duration - lost
         n = _segments(dur)
 
         def prog(t: Any) -> Any:
-            p = (np.asarray(t, np.float64) + skip) / duration
+            p = np.asarray(t, np.float64) / dur
             return p if forward else 1 - p
 
-        sc.set(sc.effect(sc.root), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity",
-               fit(lambda t: fade_np(prog(t)), dur, n), dur)
         if effect == "genie":
+            sc.set(sc.effect(sc.root), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity",
+                   fit(lambda t: genie_alpha(prog(t)), dur, n), dur)
             _genie(sc, turned if turned is not None else src, window, icon, side, prog, dur)
+            arrive_t = first_time(lambda t: genie_slide(prog(t)), dur, ARRIVE)
         else:
+            if forward:
+                def ease(t: Any) -> Any:
+                    return np_ease_in(prog(t))
+            else:
+                def ease(t: Any) -> Any:
+                    return 1 - morphplan.spring(t, dur)
+            sc.set(sc.effect(sc.root), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity",
+                   fit(lambda t: scale_alpha(ease(t)), dur, n), dur)
             w, h = src.get_size()
             v = sc.visual(sc.root, sc.surface(*surface_pixels(src)))
-            r, r_end = fit(lambda t: scale_motion(window, icon, prog(t)), dur, n)
+            r, r_end = fit(lambda t: scale_at(window, icon, ease(t)), dur, n)
             sc.set(v, (_Vis.OffsetXAnim, _Vis.OffsetX), "SetOffsetX", (r[0] - [ox, 0, 0, 0], r_end[0] - ox), dur)
             sc.set(v, (_Vis.OffsetYAnim, _Vis.OffsetY), "SetOffsetY", (r[1] - [oy, 0, 0, 0], r_end[1] - oy), dur)
             s = sc.scale(v)
             sc.set(s, (_Scale.ScaleXAnim, _Scale.ScaleX), "SetScaleX", (r[2] / w, r_end[2] / w), dur)
             sc.set(s, (_Scale.ScaleYAnim, _Scale.ScaleY), "SetScaleY", (r[3] / h, r_end[3] / h), dur)
+            arrive_t = first_time(ease, dur, ARRIVE)
+        if effect == "genie":
+            _build_est["genie"] = time.perf_counter() - t_build
+        at = (arrive_t, arrived) if forward and arrived is not None else None
         if still is not None:  # the strips take its place in the same frame
             _call(sc.root, _Vis.RemoveVisual, "RemoveVisual", (P,), still)
-            frames = sc.play(dur)
+            frames = sc.play(dur, at)
         elif forward:  # the first frame covers the window before it goes
             sc.commit()
             vsync()
             at_start()
-            frames = sc.play(dur)
+            frames = sc.play(dur, at)
         else:
             frames = sc.play(dur)
             at_start()
             vsync()
-        return frames
+        return frames, dur
     finally:
         sc.close()
 
@@ -707,7 +786,7 @@ def _genie(sc: Scene, turned: Any, window: Rect, icon: Rect, side: str, prog: Ca
     ws, hs = turned.get_size()
     starts = np.arange(0, hs, GENIE_BAND)
     ends = np.minimum(starts + GENIE_BAND, hs)
-    shift, strips, ty = genie_motion(win_c, icon_c, (starts + ends) / 2)
+    shift, strips, ty = genie_motion(win_c, icon_c, (starts + ends) / 2, "pour")
     ox, oy = sc.origin
     m11, m12, m21, m22 = SIDE_MATRIX[side]
     layer = sc.visual(sc.root)
@@ -715,7 +794,7 @@ def _genie(sc: Scene, turned: Any, window: Rect, icon: Rect, side: str, prog: Ca
     canvas = sc.visual(layer)
     sc.clip(canvas, (-1e6, -1e6, 1e6, ty))  # what has poured into the icon is gone
     slider = sc.visual(canvas)
-    n = max(6, round(duration * 30))  # strips: fewer segments (hundreds of curves)
+    n = 8  # strips: few segments (hundreds of gentle curves; the build is the latency)
     sh, sh_end = fit(lambda t: shift(prog(t)), duration, n)
     sc.set(slider, (_Vis.OffsetYAnim, _Vis.OffsetY), "SetOffsetY", (sh, sh_end), duration)
     surf = sc.surface(*surface_pixels(turned))

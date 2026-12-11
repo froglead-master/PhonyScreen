@@ -548,14 +548,14 @@ class Minimizer:
                 and window[0] > -30000 and animations_enabled())  # (-32000: a minimized window)
 
     def hide(self, window: Optional[Rect], target: Optional[taskbar.Target], snapshot: Callable[[], pygame.Surface],
-             hide_window: Callable[[], None]) -> None:
+             hide_window: Callable[[], None], arrived: Optional[Callable[[], None]] = None) -> None:
         """Into the tray: the overlay takes the window's place, the window hides under it, the
-        overlay flies into the icon."""
+        overlay flies into the icon. ``arrived``: as it reaches the icon (GPU path: the icon reacts)."""
         if not self._animate(window, target):
             hide_window()
             return
         src = self._source(snapshot())
-        if self._play_gpu(src, window, target, True, hide_window):
+        if self._play_gpu(src, window, target, True, hide_window, arrived):
             return
         try:
             ov = Overlay()
@@ -596,7 +596,7 @@ class Minimizer:
             ov.close()
 
     def _play_gpu(self, src: Any, window: Rect, target: taskbar.Target, forward: bool,
-                  window_step: Callable[[], None]) -> bool:
+                  window_step: Callable[[], None], arrived: Optional[Callable[[], None]] = None) -> bool:
         """Scale / Genie on the GPU; False: not done (the software path plays it). ``window_step``
         (hide / show the real window) runs exactly once when True is returned."""
         if not use_gpu():
@@ -610,8 +610,8 @@ class Minimizer:
 
         try:
             turned = surface_to_canonical(src, target.side) if self.effect == "genie" else None
-            frames = gpuanim.tray_scene(self.effect, src, window, target.rect, target.side, forward,
-                                        self._duration(), step, turned)
+            frames, secs = gpuanim.tray_scene(self.effect, src, window, target.rect, target.side, forward,
+                                              self._duration(), step, turned, arrived)
         except gpuanim.GpuError as e:
             logger.info("GPU %s failed (%s): software", self.effect, e)
             if not done:
@@ -619,7 +619,7 @@ class Minimizer:
             step()
             return True
         step()
-        self.last_fps = frames / self._duration()
+        self.last_fps = frames / max(1e-3, secs)
         logger.debug("%s %s (GPU): %d screen refreshes, %.0f fps", self.effect, "hide" if forward else "show",
                       frames, self.last_fps)
         return True

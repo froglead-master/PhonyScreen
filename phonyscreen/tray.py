@@ -16,6 +16,7 @@ import ctypes
 import io
 import logging
 import threading
+import time
 from ctypes import wintypes as wt
 from typing import Callable, Optional
 
@@ -28,6 +29,9 @@ WM_LBUTTONUP = 0x0202
 WM_RBUTTONUP = 0x0205
 WM_CONTEXTMENU = 0x007B
 WM_APP_TRAY = 0x8000 + 1
+WM_TIMER = 0x0113
+PULSE_TIMER = 7
+PULSE_STEP = 0.02  # seconds per frame of the icon's pulse
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO, NIF_SHOWTIP = 0x1, 0x2, 0x4, 0x10, 0x80
 NIIF_USER, NIIF_NOSOUND = 0x4, 0x10
@@ -90,6 +94,9 @@ def _dlls() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
     user32.DestroyMenu.argtypes = [wt.HMENU]
     user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
     user32.SetForegroundWindow.argtypes = [wt.HWND]
+    user32.SetTimer.restype = ctypes.c_size_t
+    user32.SetTimer.argtypes = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p]
+    user32.KillTimer.argtypes = [wt.HWND, ctypes.c_size_t]
     user32.CreateIconFromResourceEx.restype = wt.HICON
     user32.CreateIconFromResourceEx.argtypes = [ctypes.c_void_p, wt.DWORD, wt.BOOL, wt.DWORD, ctypes.c_int,
                                                ctypes.c_int, wt.UINT]
@@ -109,6 +116,36 @@ def icon_png(size: int) -> bytes:
     return buf.getvalue()
 
 
+def pulse_scales(step: float = PULSE_STEP) -> list[float]:
+    """The icon's size per frame as the window arrives in it (polish pass, 2026-12-11): it gulps
+    (down to 80 % in 90 ms) and springs back (240 ms). It can't grow: the tray gives it a fixed square."""
+    out, t = [], step
+    while t < 0.33:
+        if t < 0.09:
+            u = t / 0.09
+            out.append(1 - 0.2 * (1 - (1 - u) ** 2))
+        else:
+            u = (t - 0.09) / 0.24
+            out.append(0.8 + 0.2 * (1 - (1 - u) ** 3))
+        t += step
+    return out + [1.0]
+
+
+def icon_frame_png(size: int, k: float) -> bytes:
+    """The app icon drawn at ``k`` of its size in the middle of its square."""
+    from PIL import Image
+
+    from phonyscreen import appicon
+
+    inner = max(4, round(size * k))
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img = appicon.render(size).resize((inner, inner), Image.LANCZOS) if inner != size else appicon.render(size)
+    canvas.alpha_composite(img, ((size - inner) // 2, (size - inner) // 2))
+    buf = io.BytesIO()
+    canvas.save(buf, "PNG")
+    return buf.getvalue()
+
+
 class Tray:
     """Tray icon + global hotkey on a thread of their own. ``on_event(name)`` runs on that thread.
     ``state()`` gives (window shown, mini mode) for the menu's labels."""
@@ -123,6 +160,9 @@ class Tray:
         self._thread = threading.Thread(target=self._run, daemon=True, name="tray")
         self._icon: Optional[int] = None
         self._balloon: Optional[tuple[str, str]] = None
+        self._frames: list[int] = []  # the pulse's icons (made at the first pulse)
+        self._pulse_t: Optional[float] = None
+        self._size = 16
 
     def start(self, timeout: float = 3.0) -> bool:
         self._thread.start()
@@ -143,6 +183,13 @@ class Tray:
             u = ctypes.WinDLL("user32")
             u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
             u.PostMessageW(self.hwnd, WM_APP_TRAY + 1, 0, 0)
+
+    def pulse(self) -> None:
+        """The icon gulps: the window has just arrived in it (any thread)."""
+        if self.hwnd and self.ok:
+            u = ctypes.WinDLL("user32")
+            u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+            u.PostMessageW(self.hwnd, WM_APP_TRAY + 2, 0, 0)
 
     def icon_rect(self) -> Optional[tuple[int, int, int, int]]:
         """Where our icon is on screen (physical px: the process is DPI aware), from Windows; None
@@ -178,6 +225,28 @@ class Tray:
         nid.hIcon = self._icon
         nid.szTip = "PhonyScreen"
         return bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)))
+
+    def _start_pulse(self, user32: ctypes.WinDLL) -> None:
+        if not self._frames:
+            for k in pulse_scales()[:-1]:
+                png = icon_frame_png(self._size, k)
+                buf = ctypes.create_string_buffer(png, len(png))
+                self._frames.append(user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000,
+                                                                    self._size, self._size, 0) or 0)
+        self._pulse_t = time.perf_counter()
+        user32.SetTimer(self.hwnd, PULSE_TIMER, int(PULSE_STEP * 1000), None)
+
+    def _pulse_frame(self, user32: ctypes.WinDLL, shell32: ctypes.WinDLL) -> None:
+        """The frame for the time since the pulse began (timers run late, frames are skipped then)."""
+        i = int((time.perf_counter() - (self._pulse_t or 0.0)) / PULSE_STEP)
+        done = self._pulse_t is None or i >= len(self._frames)
+        nid = self._nid()
+        nid.uFlags = NIF_ICON
+        nid.hIcon = self._icon if done else (self._frames[i] or self._icon)
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
+        if done:
+            user32.KillTimer(self.hwnd, PULSE_TIMER)
+            self._pulse_t = None
 
     def _menu(self, user32: ctypes.WinDLL) -> None:
         shown, mini = self.state()
@@ -221,6 +290,12 @@ class Tray:
                     nid.dwInfoFlags = NIIF_USER | NIIF_NOSOUND
                     shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
                     return 0
+                if msg == WM_APP_TRAY + 2:
+                    self._start_pulse(user32)
+                    return 0
+                if msg == WM_TIMER and wparam == PULSE_TIMER:
+                    self._pulse_frame(user32, shell32)
+                    return 0
                 if msg == WM_HOTKEY and wparam == HOTKEY_ID:
                     self.on_event("toggle")
                     return 0
@@ -232,8 +307,10 @@ class Tray:
                     shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
                     if self.hotkey_ok:
                         user32.UnregisterHotKey(hwnd, HOTKEY_ID)
-                    if self._icon:
-                        user32.DestroyIcon(self._icon)
+                    user32.KillTimer(hwnd, PULSE_TIMER)
+                    for h in [self._icon, *self._frames]:
+                        if h:
+                            user32.DestroyIcon(h)
                     user32.DestroyWindow(hwnd)
                     user32.PostQuitMessage(0)
                     return 0
@@ -251,7 +328,7 @@ class Tray:
                                                None, None, hinst, None)
             if not self.hwnd:
                 raise OSError(f"CreateWindowEx failed ({ctypes.get_last_error()})")
-            size = max(16, user32.GetSystemMetrics(49))  # SM_CXSMICON at the system's scaling
+            size = self._size = max(16, user32.GetSystemMetrics(49))  # SM_CXSMICON at the system's scaling
             png = icon_png(size)
             buf = ctypes.create_string_buffer(png, len(png))
             self._icon = user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000, size, size, 0)
