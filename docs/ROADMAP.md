@@ -473,6 +473,16 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       (swscale) is about twice as fast natively. At 60 fps about half a core less while the picture moves.
       The conversion is 30-45 % of the work under emulation. (One first x64 run gave 23 ms for decoding
       alone: the CPU's power state; compare paired runs only.)
+  - **Arm64 build** (owner 2026-12-11: start it), in steps, each its own PR:
+    1. pygame-ce 2.5.8 instead of pygame 2.6.1 (branch `arm64-pygame-ce`; still x64): all 457 tests pass on it
+       (one tray test assumed a new window has no focus: SDL 2.32's dummy driver gives it the focus); 35 UI
+       pictures (pill, menu, every settings page in both themes at 100 / 150 %, cards, the app icon) drawn
+       by both match except font anti-aliasing; the real window's start-up, GPU morph (~62 fps) and idle CPU
+       unchanged. To try with the owner on the phone: typing (AltGr, Turkish keys), touchpad and touchscreen
+       gestures, drag and drop, moving between monitors.
+    2. Sound without sounddevice's x64-only PortAudio (an Arm64 PortAudio, or SDL's audio through pygame-ce).
+    3. lzfse / pylzss built from source on GitHub's Arm runner, cryptography 51.
+    4. An Arm64 build in CI next to the x64 one; the updater and the setup pick the PC's architecture.
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
