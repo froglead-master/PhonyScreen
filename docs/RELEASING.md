@@ -74,12 +74,52 @@ Keeping it safe:
   Whoever can change the workflow on `main` and push a tag can sign a release.
 - Only `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
 
-If the key leaks: make a new pair (above), merge the new public key, and publish a release.
-Installed copies only trust the old key, so they would accept updates signed by whoever holds the
-leaked key until they have the new version. Say so in the release notes, and ask users to download
-that release by hand.
+## If the signing key leaks or is lost
 
-If the key is lost (not leaked): same steps. Users then download the next version by hand once.
+What the key can and can't do: installed copies look for updates only in this repository's Releases (the
+GitHub API over HTTPS) and install only what verifies with the public key built into them. So a leaked key
+on its own isn't enough to reach anyone: it also takes publishing a release here (the owner's GitHub
+account, or a workflow change merged to `main` plus a tag) or breaking HTTPS to GitHub. The GitHub account
+is the real root of trust; the key is the second lock.
+
+**If the key leaks** (seen anywhere it shouldn't be: a log, a chat, a commit, a lost device with the backup):
+
+1. **Contain**, the same hour: in GitHub, check the Releases page, the tags, `.github/workflows/` on `main`,
+   recent Actions runs, the account's sessions, personal access tokens, SSH / deploy keys, collaborators
+   and the security log. Delete any release you didn't publish. If anything looks wrong, treat the
+   GitHub account as taken: change its password, sign out every session, revoke every token, re-check
+   two-factor, and only then go on.
+2. **New pair**: run `tools\new_signing_key.py` (above). It replaces the GitHub secret with the new key and
+   puts the new public key into `updater.PUBLIC_KEY`; keep the old secret line in the password manager for
+   step 3, marked "leaked, do not use".
+3. **A moving release, signed with the old key**: installed copies only trust the old key, so the release
+   that brings the new public key has to be signed with the old one, or nothing updates by itself. Bump the
+   version, merge the new public key, put the **old** secret back into `PHONYSCREEN_SIGNING_KEY` for this
+   one tag, tag and publish, then set the secret to the new key again and check the release workflow
+   didn't run with the old one since. From the next release on, everything is signed with the new key, and
+   copies that installed the moving release refuse anything the old key signs.
+4. **Tell users**: release notes and README: "the update signing key was replaced on <date>; anything signed
+   with key id <old id> after that date is not ours". Users who would rather not trust an update signed with
+   the leaked key download the new version by hand from the Releases page and check it with the new public
+   key (the `minisign` line above), which is also published outside GitHub (froglead.com, once that page
+   exists).
+5. Delete the old secret line from the password manager once every supported version has the new key.
+
+Until a copy has the moving release, whoever holds the leaked key and can also publish here could serve it
+an update: that's why step 1 comes first, and why the GitHub account matters most.
+
+**If the key is lost** (not leaked: the GitHub secret is gone and the backup too): no installed copy can be
+updated automatically any more. Make a new pair, publish the next version signed with it, and ask users,
+in the release notes, the README and on froglead.com, to download that version by hand once (Settings ›
+About will keep saying an update failed to verify). From that version on, updates work again.
+
+**Proposed, not built yet: a recovery key.** A second key pair made once, whose public half is built into
+the app next to `PUBLIC_KEY` and whose secret half lives only offline (password manager plus a printed copy
+in a safe place; never on GitHub, never on a PC that builds releases). It signs nothing except a moving
+release after a loss or a leak. With it, a lost key needs no manual download, and a leaked one can be
+replaced without signing with the leaked key. It needs: the updater accepting either key, the moving
+release signed by hand with the recovery key (`tools/sign_release.py`, not in CI), and the owner keeping
+two secrets safe instead of one.
 
 ## What an update does on the user's PC
 
