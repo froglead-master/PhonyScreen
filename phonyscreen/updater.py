@@ -5,7 +5,7 @@ Nothing is installed without the user's click. The flow:
 1. ``check()``: the latest release from the GitHub API; newer than this version?
 2. ``download_verified()``: the release zip and its ``.minisig``, both held in memory. The
    signature must verify with ``PUBLIC_KEY`` (embedded here; the secret half signs releases in the
-   GitHub workflow), and its trusted comment must name this file, this release's version and the
+   GitHub workflow) or ``RECOVERY_KEY`` (kept offline; only after the release key is lost or leaked), and its trusted comment must name this file, this release's version and the
    zip's SHA-256. Anything else is refused and logged (``UpdateRefused``): PhonyScreen runs as
    administrator and isn't code-signed, so this signature is what stands between a download and
    admin rights.
@@ -76,6 +76,16 @@ EXE = "PhonyScreen.exe"
 # (docs/RELEASING.md). Never read a key from anywhere else: the app runs as administrator, and a
 # key from the environment or config.json would let any program on the account install code.
 PUBLIC_KEY = "RWSYX68qEkY1MswhB/+1lWtk7H4NgYrEQewEOO7birC/vcX6pa+z8owy"
+# The recovery key's public half (security pass, 2026-12-11; docs/RELEASING.md "If the signing key leaks or
+# is lost"). Its secret half is kept offline by the owner, never on GitHub, and signs only the release that
+# replaces PUBLIC_KEY after it was lost or leaked. Empty until the owner makes it
+# (tools/new_signing_key.py --recovery).
+RECOVERY_KEY = ""
+
+
+def trusted_keys() -> list[str]:
+    """The keys a release may be signed with: the release key, then the recovery key if there is one."""
+    return [k for k in (PUBLIC_KEY, RECOVERY_KEY) if k]
 CHECK_EVERY = 24 * 3600.0  # automatic checks: about once a day
 MAX_ZIP = 1024 * 1024 * 1024
 START_TIMEOUT = 90.0  # the new version must show its window within this time, or it's rolled back
@@ -214,10 +224,18 @@ def verify_release(data: bytes, signature: str, version: str, public_key: Option
                    file: str = ASSET) -> None:
     """Raises UpdateRefused unless ``data`` is the signed ``file`` (the zip, or the setup) of exactly
     ``version``."""
-    try:
-        comment = signing.verify(data, signature, public_key or PUBLIC_KEY)
-    except signing.SignatureError as e:
-        raise UpdateRefused(f"signature: {e}") from None
+    comment, error = None, None
+    for i, key in enumerate([public_key] if public_key else trusted_keys()):
+        try:
+            comment = signing.verify(data, signature, key)
+        except signing.SignatureError as e:
+            error = error or e  # the release key's reason, if neither verifies
+            continue
+        if i:
+            logger.warning("update %s v%s is signed with the recovery key", file, version.lstrip("v"))
+        break
+    if comment is None:
+        raise UpdateRefused(f"signature: {error}") from None
     fields = parse_trusted_comment(comment)
     if fields["file"] != file:
         raise UpdateRefused(f"signed for another file ({fields['file']})")
