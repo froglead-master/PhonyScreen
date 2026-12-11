@@ -182,7 +182,7 @@ How the update path was tested on 2026-12-02, before the first real release. The
 (`tests/test_updater.py`) cover the pieces; this runs the real thing:
 
 1. **Real builds**: two PyInstaller builds with CI's flags (`.github/workflows/build.yml`), an old
-   and a new `__version__`, in a short folder such as `C:\Users\cemto\pse2e` (long paths break
+   and a new `__version__`, in a short folder such as `C:\pse2e` (long paths break
    PyInstaller: MAX_PATH).
 2. **A fake GitHub**: a local HTTP server that answers like the "latest release" API, serving the
    new build's zip and its `.minisig`. Point the app at it with `PHONYSCREEN_UPDATE_API`. The

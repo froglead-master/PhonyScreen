@@ -453,7 +453,7 @@ def test_classify_relative_launch_and_live_helpers():
     r"""2026-12-01: the owner started PhonyScreen as `.venv\Scripts\python phonyscreen.py -v` (no folder in
     the command line). The second launch didn't see it and ended its live Wi-Fi tunnel (the helper's
     parent was the helper's own venv launcher, which counted as "a helper", not as a live starter)."""
-    base = r"C:\Users\cemto\AppData\Local\Programs\Python\Python313\python.exe"
+    base = r"C:\Users\me\AppData\Local\Programs\Python\Python313\python.exe"
     procs = [
         proc(70, 1, r".venv\Scripts\python  phonyscreen.py -v"),  # venv launcher of the viewer
         proc(71, 70, f'"{base}" phonyscreen.py -v'),  # the viewer
