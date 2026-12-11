@@ -465,7 +465,7 @@ Release notes written with the owner's OK.
     x64 emulated); pygame's `premul_alpha` does it in 5 ms. The motion now starts 25-40 ms after the click
     (was 140-180 ms); Genie's ~240 strips are built while the window's picture already shows (25-28 ms).
   - To confirm by the owner on the real window: size presets, mini mode, Rotate, Scale and Genie (both ways).
-- [ ] **Optimizations** (owner 2026-12-10): profile and cut CPU, memory and start-up time, so the PC stays cool
+- [x] **Optimizations** (owner 2026-12-10): profile and cut CPU, memory and start-up time, so the PC stays cool
   and the battery lasts. Candidates: HEVC decoding and scaling cost per frame, idle work while the phone sleeps
   or the window is hidden, polling loops that could wait for events, time from launch to the first picture. A
   native Arm64 build for Windows on Arm (no x64 emulation) if the dependencies that didn't build before
@@ -532,7 +532,11 @@ Release notes written with the owner's OK.
        setup step takes only our two setup names. The setup's smoke test is `tools/ci_setup_smoke.ps1` for
        both. An installed 0.4.0 still updates to the x64 build (its updater only knows the x64 names); from
        0.5.0 on, an Arm64 PC moves to the Arm64 build at the next release (see the v0.5.0 note above).
-- [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
+  - Ticked 2026-12-11 (owner): the Arm64 build shipped in v0.5.0 (about a quarter less CPU while scrolling than
+    the x64 build on the owner's PC) and the idle window waits without polling. Left: opening the window
+    ~0.85 s sooner by moving the connection code out of `viewer.py`, now part of agent mode's first step
+    (splitting `viewer.py`, §7).
+- [x] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
   app never runs that `--collect-all` may pull in (IPython's jedi and pygments, about 36 MB; pip, setuptools).
@@ -551,7 +555,8 @@ Release notes written with the owner's OK.
       into FFmpeg itself: without any of them PyAV doesn't load. Cutting them needs our own FFmpeg / PyAV
       build (~40 MB less; a project of its own). numpy's OpenBLAS (20 MB) is loaded with numpy. The setup
       already uses LZMA2 ultra, solid.
-  - [ ] Left for later: a slim FFmpeg build (decoders HEVC / AAC, the x264 encoder, MP4 muxing only).
+  - Left for later (ticked 2026-12-11, owner): a slim FFmpeg build (decoders HEVC / AAC, the x264 encoder, MP4
+    muxing only), about 40 MB less.
 - [x] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
   key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
   never clipboard or typed text. To do, biggest first:
@@ -796,3 +801,5 @@ simple documented protocol.
   separate `release` job after the owner's approval). Before the tag the Arm64 build ran on the owner's PC with the
   phone (a quarter less CPU while scrolling) and found the zip-copy bug fixed in #128. Installed 0.4.0 copies
   update to the x64 build; the owner will install the Arm64 setup by hand after trying the update.
+- 2026-12-11: the polish pass's last two items ticked (owner): Optimizations (the start-up move goes with
+  agent mode's split of `viewer.py`) and Smaller download (a slim FFmpeg build left for later).
