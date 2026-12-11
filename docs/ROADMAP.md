@@ -520,9 +520,14 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       build (~40 MB less; a project of its own). numpy's OpenBLAS (20 MB) is loaded with numpy. The setup
       already uses LZMA2 ultra, solid.
   - [ ] Left for later: a slim FFmpeg build (decoders HEVC / AAC, the x264 encoder, MP4 muxing only).
-- [ ] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
+- [x] **Security hardening** (owner 2026-12-10: it should be secure). Already in place: signed updates (minisign,
   key in the code only), staging outside temp folders, start at login only from Program Files, logs hold sizes,
   never clipboard or typed text. To do, biggest first:
+  - Done 2026-12-11 in PRs #115 (clipboard privacy), #116 (SECURITY.md, the leaked / lost key plan, the
+    pairing record), #119 (the recovery key), #118 (supply chain), plus the repository settings below.
+    Left to the owner: make the recovery key (`tools/new_signing_key.py --recovery`), optionally move the
+    signing key into the `release` environment, and the phone tests of the clipboard privacy. The next
+    release is the first through the new `release` job: approve it in GitHub (docs/RELEASING.md).
   - **Run less as admin**, **install into Program Files**, **narrower firewall rule** and **the local tunnel
     open to every program**: moved to v0.4 (installer and window without admin, 2026-12-10).
   - **Pairing record**: it gives full access to the phone. Check where it is stored and who can read it;
@@ -572,6 +577,20 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
     commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
     Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).
+    - Done 2026-12-11 (branch `security-supply-chain`; docs/RELEASING.md "Dependencies"): `requirements.lock`
+      (every package of both builds with its hashes, one universal file, `tools/lock_requirements.py` with uv),
+      installed with `--require-hashes` (pip and PyInstaller included; before, numpy, pytest, pyflakes and
+      PyInstaller weren't pinned at all); every action pinned to a commit SHA; the token read-only, signing and
+      publishing moved to a `release` job on Ubuntu that alone sees the key and may write, installs only
+      cryptography (`requirements-sign.lock`) and checks itself with a throwaway key on every other run;
+      Dependabot for the actions; a "Security checks" workflow (pip-audit on the locks: no known flaws today;
+      CodeQL for Python and the workflows). `tests/test_requirements_lock.py` keeps the locks and the
+      workflows honest. Left: lzfse / pylzss's build tools on the Arm64 runner aren't hash-checked (pip).
+    - Repository settings (owner's OK 2026-12-11, turned on by Claude the same day): a protected `release`
+      environment (required reviewer: the owner; `v*` tags only) that the release job runs in, a tag ruleset
+      "Release tags v*" (only admins create, move or delete them), Dependabot alerts, private vulnerability
+      reporting (SECURITY.md points to it). Left to the owner: moving `PHONYSCREEN_SIGNING_KEY` from the
+      repository's secrets into the environment's (Claude never handles the key); it works from either.
   - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
     - Written 2026-12-11 (`SECURITY.md`): private reports through GitHub's "Report a vulnerability" (needs
       private vulnerability reporting turned on in the repository's settings: the owner's call), what the
