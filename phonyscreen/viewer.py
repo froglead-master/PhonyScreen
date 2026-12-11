@@ -3056,8 +3056,10 @@ def main(
             except Exception:  # noqa: BLE001 - never stop the window over a notification
                 logger.exception("notifications: handling an event failed")
         if center.tick():
-            with contextlib.suppress(Exception):
+            try:
                 update_cards()
+            except Exception:  # noqa: BLE001 - never stop the window over a card
+                logger.exception("notifications: couldn't draw the cards")
     bezel = BezelDrag()  # presses on the frame around the screen
     system = SystemSwipe()  # drags from the frame below the screen: Home / App Switcher, no touches
 
@@ -3431,6 +3433,7 @@ def main(
                     "update_notes": tuple(updatecard.notes_preview(upd.release.notes))
                     if upd.phase == "available" and upd.release else (),
                     "notify_status": notifymod.STATUS_TEXT.get(center.status, center.status),
+                    "notify_state": center.status,
                     "notify_phone_link": phone_link_running(),
                     "notify_apps": tuple(sorted(((aid, notifymod.app_label(aid, center.apps), bool(e.get("muted")))
                                                  for aid, e in center.apps.items()), key=lambda a: a[1].casefold())),

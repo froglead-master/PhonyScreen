@@ -44,31 +44,38 @@ KNOWN_APPS = {"com.apple.MobileSMS": "Messages", "com.apple.mobilephone": "Phone
               "com.apple.Passbook": "Wallet", "com.apple.Health": "Health", "com.apple.findmy": "Find My"}
 CATEGORY_COLORS = {ancs.SOCIAL: (48, 209, 88), ancs.EMAIL: (10, 132, 255), ancs.SCHEDULE: (255, 69, 58),
                    ancs.NEWS: (255, 55, 95), ancs.MISSED_CALL: (48, 209, 88), ancs.VOICEMAIL: (48, 209, 88)}
-STATUS_TEXT = {"starting": "Starting…", "connecting": "Looking for your iPhone…", "connected": "Connected",
-               "not paired": "iPhone not paired with Windows", "no notifications shared":
-               "Turn on Share System Notifications on the iPhone", "off": "Off", "error": "Something went wrong",
-               "unavailable": "Not available", "no bluetooth": "No Bluetooth on this PC"}
+# short: Settings > Notifications' first row; a hint below says what to do (panel.NOTIFY_HINTS)
+STATUS_TEXT = {"starting": "Starting…", "connecting": "Looking for it…", "connected": "Connected",
+               "not paired": "Not paired", "no notifications shared": "Not reachable", "off": "Off",
+               "error": "Something went wrong", "unavailable": "Not available", "no bluetooth": "No Bluetooth"}
 
 # Windows' own "quiet" (Do Not Disturb, full screen, presentation): only calls show as cards then
 QUNS_ACCEPTS_NOTIFICATIONS = 5
 
 
-def windows_accepts_notifications() -> bool:
+def quiet_state() -> Optional[int]:
+    """Windows' SHQueryUserNotificationState (5 = accepts notifications; 2 busy / full screen, 3 presentation,
+    6 quiet time, 7 an app in full screen, 1 locked); None if it can't be read."""
     if sys.platform != "win32":
-        return True
+        return None
     try:
         import ctypes
 
         state = ctypes.c_int(0)
         if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0:
-            return True
-        return state.value == QUNS_ACCEPTS_NOTIFICATIONS
+            return None
+        return state.value
     except Exception:  # noqa: BLE001
-        return True
+        return None
+
+
+def windows_accepts_notifications() -> bool:
+    state = quiet_state()
+    return state is None or state == QUNS_ACCEPTS_NOTIFICATIONS
 
 
 def app_label(app_id: str, apps: dict) -> str:
-    known = (apps.get(app_id) or {}).get("name") or KNOWN_APPS.get(app_id)
+    known = ancs.clean((apps.get(app_id) or {}).get("name") or "") or KNOWN_APPS.get(app_id)
     if known:
         return known
     tail = app_id.rsplit(".", 1)[-1] if app_id else ""
@@ -187,26 +194,29 @@ class NotificationCenter:
                 title, text = self._title_text(n)
                 self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps)))
             return
-        if not self.settings.get("notify", True) or n.preexisting:
-            return
-        if n.app_id and (self.apps.get(n.app_id) or {}).get("muted"):
-            return
-        if front and self.settings.get("notify_front", "show") == "hide":
-            return
-        if n.category == ancs.MISSED_CALL:
+        why = ("off" if not self.settings.get("notify", True) else "already on the phone" if n.preexisting
+               else "app switched off" if n.app_id and (self.apps.get(n.app_id) or {}).get("muted")
+               else "window in front" if front and self.settings.get("notify_front", "show") == "hide" else "")
+        if not why and n.category == ancs.MISSED_CALL:
             key = (n.title, n.date)
             now = time.time()
             self._missed = {k: t for k, t in self._missed.items() if now - t < MISSED_MEMORY}
             if key in self._missed:
-                return
-            self._missed[key] = now
+                why = "same missed call"
+            else:
+                self._missed[key] = now
+        if why:
+            logger.info("notifications: %s not shown (%s)", cat, why)  # kinds only, never text
+            return
         title, text = self._title_text(n)
         it = Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
                   app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent,
                   expires=time.monotonic() + NOTE_SECONDS)
         self._list(it)
-        if quiet:
-            return  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
+        if quiet:  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
+            logger.info("notifications: %s held back: Windows is busy (state %s)", cat, quiet_state())
+            return
+        logger.info("notifications: %s card%s", cat, " + list copy" if it.key in self._listed else "")
         self._show(it)
 
     def _title_text(self, n: ancs.Note) -> tuple[str, str]:

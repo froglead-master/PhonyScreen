@@ -110,7 +110,11 @@ def reset() -> None:
 
 
 def text(s: str, size: int, color: tuple, weight: str = "regular") -> pygame.Surface:
-    return font(size, weight).render(s, True, color)
+    f = font(size, weight)
+    try:
+        return f.render(s, True, color)
+    except pygame.error:  # "Text has zero width": only invisible characters (2026-12-11, WhatsApp's name)
+        return pygame.Surface((1, f.get_height()), pygame.SRCALPHA)
 
 
 def wrap(s: str, size: int, max_w: int, weight: str = "regular") -> list[str]:

@@ -81,7 +81,8 @@ Accept / Decline for calls), [island-bridge](https://github.com/1Filipek2/island
   appearance in the advertisement before it listed the device.
 
 Gotchas these projects report: subscribe only after the phone's Allow (earlier subscriptions stay silent); nothing
-connects after an iPhone restart until it has been unlocked once; a Focus silences a call completely (no ANCS
+connects after an iPhone restart until it has been unlocked once (not so on the owner's iPhone, 2026-12-11: notifications
+came ~40 s after a restart, still locked); a Focus silences a call completely (no ANCS
 event); the app in the foreground on the phone posts nothing; message text needs Show Previews = Always; a new LE
 pairing once changed an existing headset's link key on Linux. iOS 26.3 added "Notification Forwarding" to one
 third-party accessory at a time, in the EU only; whether it changes ANCS there is unknown.

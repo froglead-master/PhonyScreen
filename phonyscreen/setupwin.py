@@ -25,8 +25,10 @@ POLL = 3.0  # seconds between checks while a step waits for the user
 GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 STORE_URL = "ms-windows-store://search/?query=Apple%20Devices"
 BLUETOOTH_URL = "ms-settings:bluetooth"
-PHONE_LINK_NOTE = ("Phone Link is running too: every notification would show twice. Turn notifications off in "
-                   "Phone Link's settings, or remove the iPhone there.")
+# owner 2026-12-11: Phone Link runs with its notifications and calls already off (Windows' Settings >
+# Bluetooth & devices > Mobile devices > the iPhone); removing the phone there may take the Bluetooth pairing too
+PHONE_LINK_NOTE = ("Phone Link is running too. If its notifications are on, each one shows twice: turn off "
+                   "Notifications and Calls in Windows' Settings › Bluetooth & devices › Mobile devices.")
 
 
 class SetupError(Exception):

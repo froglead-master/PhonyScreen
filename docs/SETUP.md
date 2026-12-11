@@ -115,8 +115,9 @@ picture isn't running. **Skip** leaves it out; Settings › Notifications has th
 - **Paired already, but it doesn't tick off:** on the iPhone, open **Settings › Bluetooth**, tap **(i)**
   next to this PC and turn on **Share System Notifications**. The iPhone must be nearby with Bluetooth on.
 - **"No Bluetooth on this PC":** the PC has no Bluetooth, or it's turned off. Skip this step.
-- **Phone Link runs too:** Phone Link would show every notification as well, so each one shows twice.
-  Turn notifications off in Phone Link's settings, or remove the iPhone there.
+- **Phone Link runs too:** if its notifications are on, each notification shows twice. Turn off
+  **Notifications** and **Calls** in Windows' **Settings › Bluetooth & devices › Mobile devices**, on the
+  iPhone's page. Don't remove the iPhone there: that may also remove the Bluetooth pairing PhonyScreen uses.
 - Answer / Decline answer or end the call on the iPhone; the call's sound stays on the iPhone (or its AirPods).
 
 ## Still stuck?

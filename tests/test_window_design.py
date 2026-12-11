@@ -285,10 +285,13 @@ def test_the_notifications_step_can_be_skipped_and_warns_about_phone_link():
 def test_only_optional_steps_can_be_skipped():
     flow = SetupFlow({"admin": lambda: (False, "")}, poll=0.01)
     flow.start()
-    time.sleep(0.1)
+    for _ in range(300):  # poll, don't sleep a fixed time (a busy CI runner)
+        if flow.current is not None:
+            break
+        time.sleep(0.01)
     flow.skip()
     time.sleep(0.1)
-    assert flow.current.key == "admin" and flow.current.state == "now"
+    assert flow.current is not None and flow.current.key == "admin" and flow.current.state == "now"
     flow.stop()
 
 
