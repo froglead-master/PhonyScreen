@@ -186,7 +186,7 @@ jobs:
           python-version: "3.13"
           architecture: arm64
 
-      - name: Install dependencies (lzfse and pylzss have no Arm64 wheels: built from source here)
+      - name: Install dependencies (lzfse and pylzss are built from source, no Arm64 wheels)
         run: |
           python -c "import platform, struct; print(platform.machine(), struct.calcsize('P') * 8, 'bit')"
           python -m pip install --upgrade pip
