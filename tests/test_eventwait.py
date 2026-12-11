@@ -65,3 +65,23 @@ def test_post_is_wrapped_once():
     first = pygame.event.post
     winwindow.EventWaiter()
     assert pygame.event.post is first
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' wait")
+def test_a_stray_window_message_doesnt_end_the_wait(window):
+    """A message nobody takes (no SDL window: the dummy driver) woke the wait at once, again and again
+    (GitHub's x64 runner, 2026-12-11): it is dispatched and the wait goes on."""
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.WinDLL("user32")
+    u.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    k = ctypes.WinDLL("kernel32")
+    w = winwindow.EventWaiter()
+    pygame.event.get()
+    for _ in range(3):
+        u.PostThreadMessageW(k.GetCurrentThreadId(), 0x8000 + 77, 0, 0)  # WM_APP + 77, for no window
+    c0, t0 = time.process_time(), time.perf_counter()
+    events = w.wait(300)
+    assert time.perf_counter() - t0 >= 0.25 and not [e for e in events if e.type == pygame.USEREVENT]
+    assert time.process_time() - c0 < 0.05  # waited, didn't spin
