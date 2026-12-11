@@ -9,9 +9,9 @@
    matches `__version__`, signs both (`tools/sign_release.py`) and attaches six files to the GitHub
    Release: `PhonyScreen-windows.zip` and `PhonyScreen-Setup.exe`, each with its `.minisig` (the
    signature) and `.sha256`. If the signing key is missing or wrong, the workflow fails and nothing is
-   published. Updates download the zip (installed copies too: the folder swap keeps the setup's
-   uninstaller); a zip copy's "Install PhonyScreen" downloads the setup. Keep publishing both: v0.3
-   and older only know the zip.
+   published. A zip copy updates from the zip, and its "Install PhonyScreen" downloads the setup;
+   an installed copy (v0.4 and later: its window runs without admin rights) updates by running the
+   setup. Keep publishing both: v0.3 and older only know the zip.
 4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
    notice.
 
@@ -21,8 +21,9 @@ about once a day (Settings › About). It ignores drafts, pre-releases and relea
 
 ## How updates are protected
 
-PhonyScreen runs as administrator and isn't code-signed, so a forged update would get admin rights
-on the user's PC. Before anything is installed, the app checks:
+An update is installed with admin rights (a zip copy runs as administrator; an installed copy runs
+the setup through one elevated step) and PhonyScreen isn't code-signed, so a forged update would get
+admin rights on the user's PC. Before anything is installed, the app checks:
 
 - the **signature**: Ed25519 in minisign's format, made with the release key. The app contains
   only the public half (`PUBLIC_KEY` in `phonyscreen/updater.py`). It never reads a key from
@@ -81,6 +82,16 @@ that release by hand.
 If the key is lost (not leaked): same steps. Users then download the next version by hand once.
 
 ## What an update does on the user's PC
+
+**An installed copy** (v0.4 and later, from `PhonyScreen-Setup.exe`): Install (a click) → download the
+setup and its signature → verify → ask Windows for admin rights once (`PhonyScreen.exe --install-setup`,
+which verifies the files again, refuses an older version and copies the setup into the admin-only
+`Program Files\PhonyScreen.setup`) → PhonyScreen closes → the setup runs silently, stops the
+PhonyScreen Tunnel service, replaces the files and starts PhonyScreen again as the user. No automatic
+rollback on this path; the setup is installed and uninstalled on every build. Saying no to Windows'
+prompt leaves everything as it was.
+
+**A zip copy:**
 
 Install (a click; never on its own) → download → verify → unpack next to the install folder as
 `PhonyScreen.update-<version>` → start the new version from there as the update helper → when it

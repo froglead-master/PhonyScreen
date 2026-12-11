@@ -211,7 +211,9 @@ Released as v0.3.0 on 2026-12-10 (PRs #76-#79).
 - Still for the owner to try on v0.3.0: a drag from the installed (admin) window into Explorer, opening a real QR
   link, and the older-copy card with a new download.
 
-## 5. v0.4: installer, iPhone notifications and calls on Windows 💤
+## 5. v0.4: installer, iPhone notifications and calls on Windows ✅
+
+Released as v0.4.0 on 2026-12-11 (PRs #87-#100).
 
 Research done 2026-12-10 (docs/FINDINGS.md, "v0.4 research"), both items feasible on the owner's phone. Plan below
 written 2026-12-10, waiting for the owner's picks; work starts after the v0.3 release. The installer and the
@@ -248,7 +250,7 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   from the top, so a maximized window's minimize / maximize / close buttons stay visible. Confirmed by the owner
   (2026-12-10, window running as admin, Test notification): the card top right below the title-bar buttons, the
   copy in Win+N without a second pop-up, and a click on the copy brings PhonyScreen forward.
-- [ ] **Installer** (2026-12-10, PR #91, merged; CI builds and smoke-tests it; waiting for the owner's try on a real install).
+- [x] **Installer** (2026-12-10, PR #91; CI builds and smoke-tests it; the owner installed it on 2026-12-11, see "Window without admin").
   `installer/PhonyScreen.iss` (Inno Setup 6, on GitHub's Windows runners) builds `PhonyScreen-Setup.exe` from the
   PyInstaller folder; CI installs it silently, starts the installed exe, uninstalls and checks nothing is left.
   Minisign-signed like the zip, still not code-signed (SmartScreen's "More info → Run anyway" once). Per-machine
@@ -270,7 +272,7 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     `remove_after_install`, only if it `looks_like_app`) and the setup folder.
   - Left for later items: the AppUserModelID on the shortcut (with Windows' notifications, which need it; the
     exe has to set the same one), the firewall rule made at install and narrowed (with the window without admin).
-- [ ] **Bluetooth link, notifications and calls, all three looks** (2026-12-10, branch `v0.4-notifications`; one PR,
+- [x] **Bluetooth link, notifications and calls, all three looks** (2026-12-10, branch `v0.4-notifications`; one PR,
   since the owner tries them together; waiting for the owner's try with the phone). Moved before the window without
   admin so the looks can be tried sooner.
   - `phonyscreen/ancs.py`: `AncsLink` on its own thread and loop, from start to quit, separate from the tunnel and
@@ -293,7 +295,7 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     notification, Test call (nothing reaches the phone).
   - Still to do: app icons from SpringBoard (a letter on the category's colour now), Hang Up checked on a real
     call. (A click on Windows' notifications from the admin window works: confirmed with the list copy, PR #93.)
-- [ ] **Setup and pairing** (2026-12-11, branch `v0.4-pairing`): a setup step "Notifications and calls": is the
+- [x] **Setup and pairing** (2026-12-11, PR #95, branch `v0.4-pairing`): a setup step "Notifications and calls": is the
   iPhone paired with Windows and is ANCS there; a button opens Windows' Bluetooth settings to pair; on the iPhone:
   Allow, and Share System Notifications (Settings › Bluetooth › (i)); drawn phone art and a docs/SETUP.md section.
   If Phone Link runs: say every notification would show twice, and how to turn its notifications off or unpair it.
@@ -325,7 +327,7 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   - Phone Link: not unpaired. Windows' Mobile devices page has only "Remove" for the whole phone (it may take the
     Bluetooth pairing too); its Notifications and Calls switches were already off on the owner's PC, so nothing
     showed twice. The Phone Link warning now says "if its notifications are on" and points to those switches.
-- [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
+- [x] **Window without admin** (PRs #97-#100; moved from the polish pass's security list): only the tunnel needs admin. A small
   Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
   tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing
   parsed from the phone (video, pictures, HTML) or dropped files with admin rights, drag and drop without the UIPI
@@ -359,16 +361,14 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     after another, and the owner's printer and Adobe tools came first (Shell-Core events 9705-9708). Offered a
     non-elevated sign-in task instead (~5 s); the owner chose to keep the Run entry (shown in Windows' Startup
     apps). Not tested yet: an update of the installed copy through the setup (needs a newer signed release).
-- [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
-  Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
-  `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
-  (or at the next start after a crash), the level read back through the diagnostics relay. Tested 2026-12-10:
-  the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
-  back to the app that was open. Setting, off by default.
+
 
 Not in v0.4: call sound through the PC (Hands-Free: needs package identity, which an Inno Setup install doesn't
 give; only an MSIX or a sparse package signed with a trusted certificate does, and Phone Link holds the role);
 replying to messages (ANCS can't); Apple Media Service (now playing, play / pause) is an idea for later.
+Dimming the phone's screen while connected (an iPhone Shortcut PhonyScreen runs on connect and close) was
+dropped on 2026-12-11 (owner: "users can dim it themselves"): every user would make a Shortcut first, and iOS
+opens the Shortcuts app on each run, for little gain over Control Center's slider. Kept as an idea below.
 
 ## 6. Polish pass 💤
 
@@ -484,6 +484,15 @@ simple documented protocol.
 
 ---
 
+## Ideas, not planned
+
+- **Dim the phone's screen while connected** (dropped from v0.4 on 2026-12-11). The plan was: one shortcut the owner makes once ("PhonyScreen
+  Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
+  `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
+  (or at the next start after a crash), the level read back through the diagnostics relay. Tested 2026-12-10:
+  the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
+  back to the app that was open. Setting, off by default.
+
 ## Change log
 
 - 2026-12-01: roadmap written; milestone 1 marked done (PR #3).
@@ -538,3 +547,7 @@ simple documented protocol.
   Windows' minimize animation, Scale and Genie into the tray icon. A polish pass added as milestone 6 (a more
   organic resize, nicer tray animations); agent mode is now milestone 7, the download page 8, the iOS
   companion app 9.
+- 2026-12-11: v0.4.0 released: iPhone notifications and calls over Bluetooth (cards, Answer / Decline /
+  Hang Up, a silent copy in Windows' list), the installer, and the installed window without admin rights (the
+  PhonyScreen Tunnel service), phone-tested and installed by the owner. Dimming the phone's screen moved to
+  the ideas. Still to see: an update of the installed copy through the setup (the owner's 0.4.0 update).
