@@ -108,7 +108,7 @@ def test_scenes_build_and_play_on_a_real_device():
     compositor_or_skip()
     ms = ga.MorphScene(picture(60, 120), (10, 10, 70, 130))
     try:
-        frames = ms.play(picture(90, 180), (10, 10, 100, 190), 0.05)
+        frames, secs = ms.play(picture(90, 180), (10, 10, 100, 190), 0.05)
     finally:
         ms.close()
     assert frames >= 1
@@ -157,3 +157,21 @@ def test_gpu_failure_falls_back_to_software(monkeypatch):
     m.hide(WIN, taskbar.Target(ICON, "bottom", True), lambda: pygame.Surface((10, 20), pygame.SRCALPHA),
            lambda: played.append("hide"))
     assert played == ["frame", "hide", "play"]
+
+
+def test_morph_by_parts_plays_on_a_real_device(monkeypatch):
+    """Phone, pill bar and panel as their own parts (morphplan), Rotate included."""
+    pygame.init()
+    compositor_or_skip()
+    from phonyscreen import morphplan
+
+    monkeypatch.setattr(morphplan, "MIN_DURATION", 0.03)
+    monkeypatch.setattr(morphplan, "MAX_DURATION", 0.05)
+    port = {"frame": (0, 20, 60, 120), "bar": (10, 0, 40, 14), "panel": (66, 0, 50, 140), "rot": 0, "panel_radius": 6}
+    land = {"frame": (0, 20, 120, 60), "bar": (30, 0, 60, 14), "panel": None, "rot": 90}
+    ms = ga.MorphScene(picture(116, 140), (10, 10, 126, 150), port)
+    try:
+        frames, secs = ms.play(picture(120, 80), (10, 10, 130, 90), 0.26, land)
+    finally:
+        ms.close()
+    assert frames >= 1 and secs == pytest.approx(0.05, abs=0.01)

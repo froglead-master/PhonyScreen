@@ -3150,6 +3150,11 @@ def main(
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         return surf
 
+    def morph_parts() -> dict:
+        """The window's parts for the resize morph (morphplan: each moves on its own)."""
+        return {"frame": tuple(lay.frame), "bar": tuple(lay.bar), "rot": rot_shown,
+                "panel": tuple(lay.panel) if lay.panel is not None else None, "panel_radius": chrome.px(44, lay.ui) / 2}
+
     def adopt_disp(new_disp: tuple[int, int], rot: int) -> None:
         """The window takes a new picture size / orientation (touch mapping, frame, layout)."""
         nonlocal disp, rot_shown, remap, bz
@@ -3170,7 +3175,7 @@ def main(
         instant): its picture goes into an overlay; ``end_resize`` takes the new size at once, and the
         morph plays after the next drawn frame (minimize.Minimizer.finish_morph)."""
         if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
-            if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot):
+            if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts()):
                 box["morph_t"] = time.perf_counter()
 
     def end_resize() -> None:
@@ -4666,7 +4671,7 @@ def main(
             y += img.get_height() + 6
         pygame.display.flip()
         if minimizer.morphing:  # drawn at the new size: morph into it, then show the window
-            minimizer.finish_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot)
+            minimizer.finish_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts())
             pygame.display.flip()  # (it isn't layered any more: Windows repaints it)
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True

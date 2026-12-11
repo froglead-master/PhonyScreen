@@ -469,7 +469,8 @@ class Minimizer:
         _W.u.ShowWindow(hwnd, SW_MINIMIZE)
 
     # -- the resize morph (size presets, mini mode, Rotate; owner 2026-12-10) ------------------------
-    def begin_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> bool:
+    def begin_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface],
+                    parts: Optional[dict] = None) -> bool:
         """Before a resize: the window's picture goes into an overlay at its place and the real window
         turns invisible (layered, alpha 0), so it can change size unseen. Call ``finish_morph`` once it
         has been drawn at its new size. False: no morph (animations off, minimized, no overlay)."""
@@ -480,7 +481,7 @@ class Minimizer:
         ov: Any = None
         if use_gpu():
             try:
-                ov = gpuanim.MorphScene(src, window)
+                ov = gpuanim.MorphScene(src, window, parts)
             except gpuanim.GpuError as e:
                 logger.info("GPU morph unavailable (%s): software", e)
         if ov is None:
@@ -495,7 +496,8 @@ class Minimizer:
         self._morph = (ov, src, window)
         return True
 
-    def finish_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface]) -> None:
+    def finish_morph(self, hwnd: Optional[int], window: Optional[Rect], snapshot: Callable[[], pygame.Surface],
+                     parts: Optional[dict] = None) -> None:
         """The window is drawn at its new size (still invisible): grow / shrink the old picture into the
         new one in the overlay (ease-out, a cross-fade through the middle), then show the window."""
         morph, self._morph = self._morph, None
@@ -505,8 +507,8 @@ class Minimizer:
         try:
             if window is not None and window[0] > -30000 and isinstance(ov, gpuanim.MorphScene):
                 try:
-                    frames = ov.play(self._source(snapshot()), window, MORPH_DURATION)
-                    self.last_fps = frames / MORPH_DURATION
+                    frames, secs = ov.play(self._source(snapshot()), window, MORPH_DURATION, parts)
+                    self.last_fps = frames / secs
                     logger.debug("resize morph (GPU): %d screen refreshes, %.0f fps", frames, self.last_fps)
                 except gpuanim.GpuError as e:
                     logger.info("GPU morph failed: %s", e)
