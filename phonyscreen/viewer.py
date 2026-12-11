@@ -2717,6 +2717,7 @@ def main(
     with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
     minimizer = minimize.Minimizer(str(settings.get("tray_effect", "off")))
+    waiter = winwindow.EventWaiter()  # the loop's wait for events (optimizations, 2026-12-11)
     minimizer.attach(hwnd)  # Windows' own minimize animation
     if minimize.use_gpu():  # the animations' GPU devices (~0.1 s), before the first one needs them
         threading.Thread(target=minimize.gpuanim.warm, name="gpu-warm", daemon=True).start()
@@ -3286,8 +3287,7 @@ def main(
         busy = busy or apps_on  # the caret blinks
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
-        events = [pygame.event.wait(30 if busy else 250)]
-        events += pygame.event.get()
+        events = waiter.wait(30 if busy else 250)  # (winwindow.EventWaiter: no 1 ms polling)
         notify_pump()
         now = time.perf_counter()
         redraw = False

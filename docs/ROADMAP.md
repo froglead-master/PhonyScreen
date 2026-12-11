@@ -450,6 +450,29 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
   or the window is hidden, polling loops that could wait for events, time from launch to the first picture. A
   native Arm64 build for Windows on Arm (no x64 emulation) if the dependencies that didn't build before
   (cryptography, lzfse) now do. Measure before and after on the owner's PC.
+  - Measured 2026-12-11 (owner's PC, x64 Python emulated on Arm), without the phone:
+    - Idle: pygame 2.6's `event.wait(timeout)` polls every 1 ms; an empty window took ~1.8 % of a core and woke
+      the CPU ~1000 times a second (keeps it out of deep idle). Fixed: `winwindow.EventWaiter` blocks in
+      `MsgWaitForMultipleObjectsEx` and every `pygame.event.post` wakes it (~0.5 ms). The idle window now
+      turns 4 times a second (its 250 ms timeout) with no redraws: 0.4-1.2 % (was 1.8-3.5 %).
+    - Start-up: process start -> first window frame 1.9 s; importing the viewer is 1.25 s of it, of which
+      pymobiledevice3 is 0.85 s (its utils pull in questionary / prompt_toolkit and requests, ~0.37 s, the
+      CLI's). The window doesn't need it: moving the connection code (`LeanMirror`, `LeanDecoder`,
+      `run_backend`, ~1,650 lines) out of viewer.py into its own module imported by the connection thread
+      would open the window ~0.85 s sooner. Not done yet (a big move: own PR).
+    - Arm64 build, what's missing (PyPI, every pinned package): cryptography 51 has Arm64 wheels (we have
+      50.0.2: a bump); pygame 2.6.1 has none (pygame-ce 2.5.8 does: a migration); sounddevice ships PortAudio
+      for x64 only (an Arm64 PortAudio, or the sound played through SDL instead); lzfse and pylzss (pyimg4,
+      for the disk image) have none (built from source on an Arm runner). av, numpy, zxing-cpp, pywin32,
+      winrt and wintun have Arm64 builds.
+    - Decoding, x64 emulated vs native Arm64 (owner's OK to download the official Python 3.13.17 Arm64
+      embeddable + av / numpy Arm64 wheels into a scratch folder; a 1206 x 2622 HEVC test clip made with
+      libx265, WPP, a scrolling page; decoded as LeanDecoder does, slice threads; paired runs):
+      decoding alone 12.8 -> 9.0 ms CPU per frame (-30 %); decoding + RGB at the window's size
+      604 x 1312 AREA 20 -> 13.5 ms (-33 %), 874 x 1900 bilinear 26 -> 16.5 ms (-37 %): the conversion
+      (swscale) is about twice as fast natively. At 60 fps about half a core less while the picture moves.
+      The conversion is 30-45 % of the work under emulation. (One first x64 run gave 23 ms for decoding
+      alone: the CPU's power state; compare paired runs only.)
 - [ ] **Smaller download** (owner 2026-12-10: as small as possible): v0.2.3's zip is 116 MB, about 300 MB
   unpacked. Biggest installed packages (dev venv, not yet measured in the build): FFmpeg inside PyAV (65 MB; we use only the HEVC and AAC
   decoders, x264, AAC encoding and MP4), numpy with its maths library (55 MB), pygame (26 MB), and things the
