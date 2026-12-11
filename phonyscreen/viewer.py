@@ -2838,7 +2838,7 @@ def main(
     def autostart_check() -> None:
         from phonyscreen import autostart
 
-        settings["autostart"] = autostart.sync()
+        settings["autostart"] = autostart.sync(previous=bool(settings.get("autostart")))
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -2871,7 +2871,10 @@ def main(
             elif upd.can_move and cfg_.get("udid") and not cfg_.get("install_offered"):
                 box["offer_install"] = True
                 pygame.event.post(pygame.event.Event(NEWFRAME))
-            found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [], __version__, versions)
+            from phonyscreen import launcher as _launcher
+
+            found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [], __version__, versions,
+                                         admin=_launcher.is_admin())
             if found:
                 logger.info("old copies: an earlier copy is in %s", found[0])
                 box["old_copy"] = found[0]

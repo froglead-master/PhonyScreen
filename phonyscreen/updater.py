@@ -222,6 +222,12 @@ def download_verified(rel: Release, progress: Optional[Callable[[int, int], None
 
 def download_setup_verified(rel: Release, progress: Optional[Callable[[int, int], None]] = None) -> bytes:
     """The release's setup, verified like the zip (it runs with admin rights)."""
+    return download_setup_and_signature(rel, progress)[0]
+
+
+def download_setup_and_signature(rel: Release,
+                                 progress: Optional[Callable[[int, int], None]] = None) -> tuple[bytes, str]:
+    """The setup, verified, and its signature (the elevated step checks it again: ``elevated_setup_main``)."""
     if not rel.setup_url or not rel.setup_sig_url:
         raise UpdateError(f"release {rel.version} has no signed setup")
     signature = _get(rel.setup_sig_url, 64 * 1024).decode("utf-8", "replace")
@@ -233,7 +239,94 @@ def download_setup_verified(rel: Release, progress: Optional[Callable[[int, int]
         raise
     logger.info("setup %s downloaded and verified (%d bytes, sha256 %s)", rel.version, len(data),
                 hashlib.sha256(data).hexdigest())
-    return data
+    return data, signature
+
+
+# -- an installed copy without admin rights (v0.4, the PhonyScreen Tunnel service) -----------------------
+# Its window runs as the user and can't change Program Files, so an update runs the release's signed setup
+# through one elevated step (Windows' prompt): ``PhonyScreen.exe --install-setup SETUP SIG VERSION``. That
+# step reads both files ONCE, checks the signature with the embedded key, the version and that it's newer,
+# then writes those same bytes into the admin-only setup folder and starts the setup there: a file swapped
+# in the user's temp folder meanwhile can't get through. The setup stops the service, replaces the files
+# and starts PhonyScreen again as the user (``/LAUNCH=1``, ``runasoriginaluser``).
+INSTALL_SETUP_ARG = "--install-setup"
+
+
+def needs_elevated_update() -> bool:
+    """An installed copy whose window has no admin rights (it uses the tunnel service)."""
+    try:
+        from phonyscreen import launcher
+
+        return bool(launcher.USE_SERVICE) and install_mod.this_copy_installed()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def elevated_setup_main(argv: list[str], is_admin: Callable[[], bool]) -> int:
+    """``--install-setup SETUP SIG VERSION``, run elevated: verify, stage, start the setup. 0 = started."""
+    if len(argv) != 4 or argv[0] != INSTALL_SETUP_ARG:
+        logger.warning("install-setup: bad arguments")
+        return 2
+    if not is_admin():
+        logger.warning("install-setup: not elevated")
+        return 3
+    setup_path, sig_path, version = Path(argv[1]), Path(argv[2]), argv[3]
+    try:
+        data = setup_path.read_bytes()
+        signature = sig_path.read_text(encoding="utf-8", errors="replace")
+        verify_release(data, signature, version, file=install_mod.SETUP_ASSET)
+        if not is_newer(version, __version__):
+            raise UpdateRefused(f"{version} isn't newer than {__version__}")
+        path = stage_setup(data)  # the bytes just verified, never the file again
+        start_setup(path)
+    except UpdateRefused as e:
+        logger.warning("install-setup %s REFUSED, nothing run: %s", version, e)
+        return 4
+    except Exception:  # noqa: BLE001
+        logger.exception("install-setup %s failed", version)
+        return 5
+    logger.info("install-setup %s: the setup runs", version)
+    return 0
+
+
+def run_elevated(args: list[str], timeout: float = 600.0) -> Optional[int]:
+    """Run this exe with ``args`` elevated (Windows' prompt) and wait: its exit code, None if the user
+    said no or it couldn't start."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):  # noqa: N801
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                    ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    info = SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x40 | 0x400  # SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC
+    info.lpVerb, info.lpFile = "runas", sys.executable
+    info.lpParameters = subprocess.list2cmdline(args)
+    info.nShow = 0
+    if not shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
+        logger.info("elevated step not started (error %d: declined?)", ctypes.get_last_error())
+        return None
+    try:
+        k32.WaitForSingleObject(info.hProcess, int(timeout * 1000))
+        code = wintypes.DWORD()
+        k32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        k32.CloseHandle(info.hProcess)
 
 
 def stage_setup(data: bytes, folder: Optional[Path] = None) -> Path:
@@ -626,6 +719,34 @@ class Updater:
         if self.on_quit is not None:
             self.on_quit()
 
+    def _install_with_setup(self, rel: Release, prog: Callable[[int, int], None]) -> None:
+        """An installed copy without admin rights: the signed setup, through one elevated step."""
+        import tempfile
+
+        data, signature = download_setup_and_signature(rel, prog)
+        self.phase = "installing"
+        folder = Path(tempfile.mkdtemp(prefix="PhonyScreen-update-"))
+        try:
+            setup, sig = folder / install_mod.SETUP_ASSET, folder / (install_mod.SETUP_ASSET + ".minisig")
+            setup.write_bytes(data)
+            sig.write_text(signature, encoding="utf-8")
+            logger.info("update %s: asking Windows for the rights to run the setup", rel.version)
+            code = run_elevated([INSTALL_SETUP_ARG, str(setup), str(sig), rel.version])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        if code is None:
+            self.phase, self.message = "error", "Installing needs Windows' permission. Click Install to try again."
+            return
+        if code == 4:
+            raise UpdateRefused("the elevated step refused the setup")
+        if code != 0:
+            raise UpdateError(f"the setup didn't start (code {code}); nothing was changed")
+        logger.info("update %s: the setup runs; closing PhonyScreen so it can replace the files", rel.version)
+        global quitting_for_update
+        quitting_for_update = True
+        if self.on_quit is not None:
+            self.on_quit()
+
     @property
     def can_install(self) -> bool:
         return install_dir() is not None
@@ -688,6 +809,9 @@ class Updater:
             self.progress = done / total if total else 0.0
 
         try:
+            if needs_elevated_update():
+                self._install_with_setup(rel, prog)
+                return
             data = download_verified(rel, prog)
             self.phase = "installing"
             app = stage(data, install, rel.version)

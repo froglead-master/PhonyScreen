@@ -94,7 +94,7 @@ def in_program_files(folder: Path) -> bool:
 
 def candidates(here: Path, remembered: Iterable[str], shortcut_targets: Iterable[str],
                kept: Iterable[str], here_version: Optional[str] = None,
-               versions: Optional[dict] = None) -> list[Path]:
+               versions: Optional[dict] = None, admin: bool = True) -> list[Path]:
     """Earlier copies to offer for removal, the most recently used first. Pure apart from looking at disk."""
     mine = version_tuple(here_version)
     here_safe = in_program_files(here)
@@ -118,6 +118,8 @@ def candidates(here: Path, remembered: Iterable[str], shortcut_targets: Iterable
             continue
         if not here_safe and in_program_files(f):
             continue  # the Program Files install is the one to keep, whatever this copy is
+        if not admin and in_program_files(f):
+            continue  # v0.4: a window without admin rights can't remove it there
         theirs = version_tuple(copy_version(f, versions))
         if mine is not None and theirs is not None and theirs >= mine:
             continue  # not older: the same version or a newer one

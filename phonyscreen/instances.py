@@ -29,7 +29,8 @@ TUNNEL_WORDS = ("start-tunnel", "tunneld")
 NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "analyze", "--version", "--help",
                 "--apply-update",  # the update helper (updater.py) waits for the new version: never close it
                 "close",  # the uninstaller's "close the running PhonyScreen" (launcher.cmd_close)
-                "tunnel-service")  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py): never close it
+                "tunnel-service",  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py): never close it
+                "--install-setup")  # v0.4: an update's elevated step (updater.elevated_setup_main)
 CLOSE_WAIT = 10.0  # seconds an earlier instance gets to close by itself
 
 

@@ -10,6 +10,10 @@ The task's XML goes to PowerShell's Register-ScheduledTask on stdin: never throu
 as admin; a temp file could be swapped between writing and reading). Windows' task defaults are wrong for
 this, so the XML says: no stop on battery, no time limit (the default kills it after 72 h), normal
 priority (the default 7 is below normal), and only one copy.
+
+v0.4: the installed copy's window runs without admin rights (the PhonyScreen Tunnel service makes the
+connection), so for it this is a plain entry in the user's Run key (``RUN_KEY``): no task, no admin rights.
+The setup removes the old task; ``sync(previous=True)`` then writes the Run entry, so the choice carries over.
 """
 
 from __future__ import annotations
@@ -25,6 +29,55 @@ from xml.sax.saxutils import escape
 logger = logging.getLogger("phonyscreen.autostart")
 
 TASK = "PhonyScreen"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE = "PhonyScreen"
+
+
+def use_run_entry() -> bool:
+    """The window runs without admin rights (tunnel service): a Run entry, not a task."""
+    try:
+        from phonyscreen import launcher
+
+        return bool(launcher.USE_SERVICE)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def run_command(exe: Path) -> str:
+    return f'"{exe}"'
+
+
+def registered_run() -> Optional[str]:
+    """The exe the Run entry starts, or None when there is none."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            value, _kind = winreg.QueryValueEx(k, RUN_VALUE)
+    except OSError:
+        return None
+    return str(value).strip().strip('"')
+
+
+def _set_run(exe: Optional[Path]) -> Optional[str]:
+    import winreg
+
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            if exe is None:
+                try:
+                    winreg.DeleteValue(k, RUN_VALUE)
+                except FileNotFoundError:
+                    pass
+            else:
+                winreg.SetValueEx(k, RUN_VALUE, 0, winreg.REG_SZ, run_command(exe))
+    except OSError as e:
+        logger.warning("start with Windows: couldn't change the Run entry: %s", e)
+        return f"Windows didn't accept it: {e}"
+    logger.info("start with Windows: %s (Run entry)", f"on ({exe})" if exe else "off")
+    return None
+
+
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
@@ -140,6 +193,8 @@ def enable(exe: Optional[Path] = None) -> Optional[str]:
     if why:
         return why
     assert exe is not None
+    if use_run_entry():
+        return _set_run(exe)
     script = ("[Console]::InputEncoding = [Text.Encoding]::UTF8; $x = [Console]::In.ReadToEnd(); "
               f"Register-ScheduledTask -TaskName '{TASK}' -Xml $x -Force | Out-Null")
     res = _run([powershell(), "-NoProfile", "-NonInteractive", "-Command", script], stdin=task_xml(exe, current_user()))
@@ -152,6 +207,8 @@ def enable(exe: Optional[Path] = None) -> Optional[str]:
 
 
 def disable() -> Optional[str]:
+    if use_run_entry():
+        return _set_run(None)
     if registered_command() is None:
         return None
     res = _run([_system32("schtasks.exe"), "/Delete", "/TN", TASK, "/F"])
@@ -163,9 +220,21 @@ def disable() -> Optional[str]:
     return None
 
 
-def sync() -> bool:
+def sync(previous: bool = False) -> bool:
     """At start: is it on? A task that starts another copy (an older install folder) is pointed at this one,
-    if this one may be started with admin rights."""
+    if this one may be started with admin rights. With a Run entry (no admin rights): the same for the entry,
+    and ``previous`` (the saved setting) turns it on when the setup removed the old task."""
+    if use_run_entry():
+        exe = app_exe()
+        cmd = registered_run()
+        if cmd is None:
+            if previous and exe is not None and unavailable_reason(exe) is None and registered_command() is None:
+                logger.info("start with Windows: was on (a task before v0.4): now a Run entry")
+                return _set_run(exe) is None
+            return False
+        if exe is not None and os.path.normcase(cmd) != os.path.normcase(str(exe)):
+            _set_run(exe)
+        return True
     try:
         cmd = registered_command()
     except Exception as e:
