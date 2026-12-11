@@ -131,7 +131,7 @@ safe place; never on GitHub, never in a CI secret, never on a PC that builds rel
 except a moving release after the release key was lost or leaked, so neither case needs a manual download
 and a leaked key never has to sign again.
 
-Recovery public key: `none yet`
+Recovery public key: `RWSg0PiBqECLd0t+ASNHsnOCW06PhfcQLvhPZLXvBK4bSvdZdMKkC+Ba`
 
 **Making it** (once; the owner runs it, like the release key):
 
