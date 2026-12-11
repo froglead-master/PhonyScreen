@@ -370,9 +370,14 @@ Dimming the phone's screen while connected (an iPhone Shortcut PhonyScreen runs 
 dropped on 2026-12-11 (owner: "users can dim it themselves"): every user would make a Shortcut first, and iOS
 opens the Shortcuts app on each run, for little gain over Control Center's slider. Kept as an idea below.
 
-## 6. Polish pass 💤
+## 6. Polish pass ✅
 
 Added 2026-12-10 (owner). Things that work but could feel better; more get added here as they come up.
+Released as v0.5.0 (2026-12-11), the first release with a native Arm64 build next to the x64 one. Before the
+tag, the Arm64 build from `main`'s CI ran on the owner's PC with the phone (as administrator: its own Wi-Fi
+tunnel through the Arm64 tunnel driver, video, sound, notifications), using about a quarter less CPU while
+scrolling than the installed x64 0.4.0 (median 100 % vs 133 % of one core). It found that a zip copy next to an
+installation used the installed service without admin (no firewall rule, so no video): fixed in #128 first.
 
 - [x] **Resize morph, more organic**: size presets, mini mode and Rotate change size smoothly (260 ms ease-out
   with a cross-fade, `minimize.Minimizer.begin_morph` / `finish_morph`), but it could feel more natural.
