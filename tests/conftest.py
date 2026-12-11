@@ -6,6 +6,8 @@ import os
 os.environ.setdefault("PHONYSCREEN_NO_TRAY", "1")
 # Nor the Bluetooth link to a real iPhone's notifications (test_notify.py uses fakes)
 os.environ.setdefault("PHONYSCREEN_NO_ANCS", "1")
+# Window animations in software (test_gpuanim.py turns the GPU path on where it needs it)
+os.environ.setdefault("PHONYSCREEN_NO_GPU_ANIM", "1")
 
 import pytest  # noqa: E402
 

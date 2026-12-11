@@ -2717,6 +2717,8 @@ def main(
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
     minimizer = minimize.Minimizer(str(settings.get("tray_effect", "off")))
     minimizer.attach(hwnd)  # Windows' own minimize animation
+    if minimize.use_gpu():  # the animations' GPU devices (~0.1 s), before the first one needs them
+        threading.Thread(target=minimize.gpuanim.warm, name="gpu-warm", daemon=True).start()
 
     box.update({"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
                 "userspace_wifi": args.userspace_wifi})

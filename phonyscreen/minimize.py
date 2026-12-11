@@ -24,6 +24,11 @@ once, and after it has been drawn there the overlay grows / shrinks into the new
 
 Until v0.2.2 the minimize button played Scale / Genie into the taskbar button, found in a screen
 capture of the taskbar; that guessing is gone.
+
+Since the polish pass (2026-12-11) the morph and the tray effects play on the GPU (gpuanim.py:
+DirectComposition, at the screen's own refresh rate, no work per frame in Python). The software
+drawing here stays as the fallback: no Direct3D device, an error while building the scene, or
+PHONYSCREEN_NO_GPU_ANIM=1.
 """
 
 from __future__ import annotations
@@ -31,13 +36,14 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import os
 import sys
 import time
 from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import taskbar
+from phonyscreen import gpuanim, taskbar
 
 logger = logging.getLogger(__name__)
 
@@ -395,6 +401,11 @@ def surface_rgba(surf: pygame.Surface) -> Any:
     return np.frombuffer(pygame.image.tobytes(surf, "RGBA"), np.uint8).reshape(h, w, 4)
 
 
+def use_gpu() -> bool:
+    """The GPU path (gpuanim) unless turned off or found unavailable."""
+    return os.environ.get("PHONYSCREEN_NO_GPU_ANIM") != "1" and gpuanim.available()
+
+
 # -- the native animation ------------------------------------------------------------------------
 _subclass_proc = None
 
@@ -466,12 +477,19 @@ class Minimizer:
                 or not animations_enabled()):
             return False
         src = self._source(snapshot())
-        try:
-            ov = Overlay()
-        except OSError as e:
-            logger.info("%s", e)
-            return False
-        ov.show_surface(src, window[0], window[1])
+        ov: Any = None
+        if use_gpu():
+            try:
+                ov = gpuanim.MorphScene(src, window)
+            except gpuanim.GpuError as e:
+                logger.info("GPU morph unavailable (%s): software", e)
+        if ov is None:
+            try:
+                ov = Overlay()
+            except OSError as e:
+                logger.info("%s", e)
+                return False
+            ov.show_surface(src, window[0], window[1])
         vsync()
         set_window_alpha(hwnd, 0)
         self._morph = (ov, src, window)
@@ -485,7 +503,14 @@ class Minimizer:
             return
         ov, old, start = morph
         try:
-            if window is not None and window[0] > -30000:
+            if window is not None and window[0] > -30000 and isinstance(ov, gpuanim.MorphScene):
+                try:
+                    frames = ov.play(self._source(snapshot()), window, MORPH_DURATION)
+                    self.last_fps = frames / MORPH_DURATION
+                    logger.debug("resize morph (GPU): %d screen refreshes, %.0f fps", frames, self.last_fps)
+                except gpuanim.GpuError as e:
+                    logger.info("GPU morph failed: %s", e)
+            elif window is not None and window[0] > -30000:
                 new = self._source(snapshot())
                 old_at_new = _scaled(old, new.get_size())
                 t0 = time.perf_counter()
@@ -528,6 +553,8 @@ class Minimizer:
             hide_window()
             return
         src = self._source(snapshot())
+        if self._play_gpu(src, window, target, True, hide_window):
+            return
         try:
             ov = Overlay()
         except OSError as e:
@@ -550,6 +577,8 @@ class Minimizer:
             show_window()
             return
         src = self._source(snapshot())
+        if self._play_gpu(src, window, target, False, show_window):
+            return
         try:
             ov = Overlay()
         except OSError:
@@ -564,11 +593,45 @@ class Minimizer:
         finally:
             ov.close()
 
+    def _play_gpu(self, src: Any, window: Rect, target: taskbar.Target, forward: bool,
+                  window_step: Callable[[], None]) -> bool:
+        """Scale / Genie on the GPU; False: not done (the software path plays it). ``window_step``
+        (hide / show the real window) runs exactly once when True is returned."""
+        if not use_gpu():
+            return False
+        done = []
+
+        def step() -> None:
+            if not done:
+                done.append(1)
+                window_step()
+
+        try:
+            turned = surface_to_canonical(src, target.side) if self.effect == "genie" else None
+            frames = gpuanim.tray_scene(self.effect, src, window, target.rect, target.side, forward,
+                                        self._duration(), step, turned)
+        except gpuanim.GpuError as e:
+            logger.info("GPU %s failed (%s): software", self.effect, e)
+            if not done:
+                return False
+            step()
+            return True
+        step()
+        self.last_fps = frames / self._duration()
+        logger.debug("%s %s (GPU): %d screen refreshes, %.0f fps", self.effect, "hide" if forward else "show",
+                      frames, self.last_fps)
+        return True
+
     def _duration(self) -> float:
         return GENIE_DURATION if self.effect == "genie" else DURATION
 
     def _source(self, snap: pygame.Surface) -> Any:
-        """Prepared once per animation: premultiplied pixels (smoothscale shrinks them correctly)."""
+        """Prepared once per animation: premultiplied pixels (smoothscale shrinks them correctly).
+        pygame's premul_alpha where the surface is BGRA already: 5 ms at the owner's window size, the
+        numpy way 118 ms (x64 Python emulated on Arm; 2026-12-11), the same pixels."""
+        if snap.get_bitsize() == 32 and snap.get_masks() == (0xFF0000, 0xFF00, 0xFF, 0xFF000000):
+            with contextlib.suppress(AttributeError, ValueError, pygame.error):  # (pygame < 2.1.4)
+                return snap.premul_alpha()
         prem = premultiply(surface_rgba(snap), bgra=True)  # BGRA: the overlay copies it straight from memory
         return pygame.image.frombuffer(prem.tobytes(), snap.get_size(), "BGRA").copy()
 

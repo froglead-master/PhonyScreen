@@ -382,12 +382,26 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
 - [ ] **Scale and Genie into the tray icon, nicer**: both work (confirmed on v0.2.3). Ideas: a smoother genie
   bend and timing, a fade that follows the shrink, the icon reacting as the window arrives, the
   reverse on show feeling like the same motion.
-- [ ] **Higher fps transitions** (owner 2026-12-10): today the resize morph runs 45 fps with the settings panel
+- [x] **Higher fps transitions** (owner 2026-12-10): today the resize morph runs 45 fps with the settings panel
   open and 58 without, Genie 50-59 (Windows on Arm, x64 Python emulated). Aim for the monitor's own refresh
   rate (60, or 120 Hz and up where the screen has it) without dropped frames. Ideas to measure first: draw the
   animation on the GPU (SDL's renderer or DirectComposition) instead of software surfaces, fewer and smaller
   pixel copies per frame (half resolution while moving, the final frame sharp), Genie's mesh with numpy, frames
   paced by the screen's vblank instead of a fixed 60.
+  - Done first (owner 2026-12-11: GPU animations before the curves, which build on them; branch
+    `polish-gpu-animations`): `phonyscreen/gpuanim.py`. DirectComposition plays the morph, Scale and Genie:
+    the pictures go to the GPU once and the motion is handed over as curves, so Windows draws every frame at
+    the screen's own rate and Python only waits. Same motion as before (the curves are the software path's,
+    compared in tests); the software drawing stays as the fallback.
+  - Measured on the owner's PC (Snapdragon X, 2304 x 1536, the window 1650 x 1450 with the panel open): the
+    screen runs at 60 Hz and Windows' dynamic refresh rate raises it to 120 Hz while something moves. GPU:
+    ~120 fps for the morph, Scale and Genie (61 when the screen stays at 60); software: 52-58. DWM counted
+    0 missed and 0 dropped frames. In the real window (fake phone, mini mode on / off): GPU 61-123 fps,
+    software 52-56.
+  - Faster start for every animation, both paths: premultiplying the window's picture took 118 ms (numpy,
+    x64 emulated); pygame's `premul_alpha` does it in 5 ms. The motion now starts 25-40 ms after the click
+    (was 140-180 ms); Genie's ~240 strips are built while the window's picture already shows (25-28 ms).
+  - To confirm by the owner on the real window: size presets, mini mode, Rotate, Scale and Genie (both ways).
 - [ ] **Optimizations** (owner 2026-12-10): profile and cut CPU, memory and start-up time, so the PC stays cool
   and the battery lasts. Candidates: HEVC decoding and scaling cost per frame, idle work while the phone sleeps
   or the window is hidden, polling loops that could wait for events, time from launch to the first picture. A
