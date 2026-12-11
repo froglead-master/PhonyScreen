@@ -5,16 +5,20 @@ stereo) per packet. Two details make FFmpeg decode it:
   * the phone's AudioSpecificConfig (F8 E6 40 00) says 512-sample frames, but the frames hold
     480; flipping frameLengthFlag gives F8 E6 50 00, which FFmpeg's AAC-ELD decoder accepts;
   * the decoder needs the output sample rate / layout set explicitly.
-Decoded audio goes through a small jitter buffer to the default output device: SDL's audio through
-pygame-ce (``pygame._sdl2.audio``; Arm64 build, 2026-12-11: sounddevice ships PortAudio for x64 only),
-else sounddevice where it is installed.
+Decoded audio goes through a small jitter buffer to the default output device: SDL2's audio (the DLL
+pygame-ce loaded, called through ctypes; Arm64 build, 2026-12-11: sounddevice ships PortAudio for x64
+only), else sounddevice where it is installed.
 """
 
 from __future__ import annotations
 
 import collections
+import ctypes
+import importlib
 import logging
+import sys
 import threading
+import weakref
 from typing import Any, Optional
 
 logger = logging.getLogger("phonyscreen.audio")
@@ -103,35 +107,129 @@ class JitterBuffer:
             self._started = False
 
 
+SDL_INIT_AUDIO = 0x10
+AUDIO_S16LSB = 0x8010
+# void SDLCALL callback(void *userdata, Uint8 *stream, int len); SDLCALL is cdecl
+SDL_AUDIO_CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)
+
+
+class SdlAudioSpec(ctypes.Structure):
+    _fields_ = [
+        ("freq", ctypes.c_int),
+        ("format", ctypes.c_uint16),
+        ("channels", ctypes.c_uint8),
+        ("silence", ctypes.c_uint8),
+        ("samples", ctypes.c_uint16),
+        ("padding", ctypes.c_uint16),
+        ("size", ctypes.c_uint32),
+        ("callback", SDL_AUDIO_CALLBACK),
+        ("userdata", ctypes.c_void_p),
+    ]
+
+
+_sdl_lib: Optional[ctypes.CDLL] = None
+
+
+def sdl_library() -> ctypes.CDLL:
+    """The SDL2.dll pygame-ce loaded (never a second copy: SDL keeps its state per module), with full
+    prototypes. Called through ctypes, which lets go of the GIL during each call: pygame-ce's
+    ``_sdl2.audio.AudioDevice.pause`` / ``close`` keep it, and SDL waits there for its audio thread, which
+    may be in our callback waiting for the GIL (deadlock; 2026-12-11, a CI run hung; a stress loop hung
+    within 1-62 stops, every run)."""
+    global _sdl_lib
+    if _sdl_lib is None:
+        importlib.import_module("pygame")  # loads SDL2.dll
+
+        if sys.platform != "win32":
+            raise RuntimeError("SDL output through ctypes is for Windows")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        handle = kernel32.GetModuleHandleW("SDL2.dll")
+        if not handle:
+            raise RuntimeError("SDL2.dll isn't loaded")
+        lib = ctypes.CDLL("SDL2.dll", handle=handle)
+        lib.SDL_InitSubSystem.argtypes = [ctypes.c_uint32]
+        lib.SDL_InitSubSystem.restype = ctypes.c_int
+        lib.SDL_GetError.argtypes = []
+        lib.SDL_GetError.restype = ctypes.c_char_p
+        lib.SDL_OpenAudioDevice.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(SdlAudioSpec),
+                                            ctypes.POINTER(SdlAudioSpec), ctypes.c_int]
+        lib.SDL_OpenAudioDevice.restype = ctypes.c_uint32
+        lib.SDL_PauseAudioDevice.argtypes = [ctypes.c_uint32, ctypes.c_int]
+        lib.SDL_PauseAudioDevice.restype = None
+        lib.SDL_CloseAudioDevice.argtypes = [ctypes.c_uint32]
+        lib.SDL_CloseAudioDevice.restype = None
+        _sdl_lib = lib
+    return _sdl_lib
+
+
+_open_outputs: "weakref.WeakSet[SdlOutput]" = weakref.WeakSet()
+
+
 class SdlOutput:
-    """The default output device through SDL (pygame-ce's ``pygame._sdl2.audio``): s16 stereo 48 kHz, the
-    same 10 ms blocks; SDL converts if the device wants another format. ``stop`` / ``close`` like
-    sounddevice's stream."""
+    """The default output device through SDL2 (the DLL pygame-ce ships): s16 stereo 48 kHz, the same 10 ms
+    blocks; SDL converts if the device wants another format. ``stop`` / ``close`` like sounddevice's stream.
+    Every SDL call goes through ctypes, without the GIL (``sdl_library``)."""
 
     def __init__(self, pull: Any) -> None:
-        import pygame._sdl2.audio as sdl_audio
-        import pygame._sdl2.sdl2 as sdl
-
+        sdl = sdl_library()
         # SDL's audio subsystem on its own: the window closes pygame's mixer (pygame.init opens a device
-        # for it, never used), and that shuts the subsystem down; init_subsystem counts, so it's harmless
-        # where it is up already.
-        sdl.init_subsystem(sdl.INIT_AUDIO)
+        # for it, never used), and that shuts the subsystem down; it counts, so it's harmless where it is
+        # up already.
+        if sdl.SDL_InitSubSystem(SDL_INIT_AUDIO) != 0:
+            raise RuntimeError(f"SDL audio: {(sdl.SDL_GetError() or b'').decode(errors='replace')}")
         self.name = "SDL"
-
-        def callback(_device: Any, stream: Any) -> None:
-            stream[:] = self.pull(len(stream))
-
         self.pull = pull
-        self._dev = sdl_audio.AudioDevice(devicename=None, iscapture=False, frequency=RATE,
-                                          audioformat=sdl_audio.AUDIO_S16, numchannels=2, chunksize=FRAME_SAMPLES,
-                                          allowed_changes=0, callback=callback)
-        self._dev.pause(0)  # (starts playing)
+        self._lock = threading.Lock()
+        self._id = 0
+
+        def callback(_userdata: Any, stream: int, length: int) -> None:  # SDL's audio thread
+            try:
+                data = pull(length)
+                ctypes.memmove(stream, data, min(len(data), length))
+                if len(data) < length:
+                    ctypes.memset(stream + len(data), 0, length - len(data))
+            except BaseException:  # noqa: BLE001 - never let garbage play; ctypes would only print it
+                ctypes.memset(stream, 0, length)
+
+        # Kept here (not the callback referencing self): SDL calls it until the device is closed, and
+        # nothing holds self in a cycle, so __del__ closes a device left open.
+        self._callback = SDL_AUDIO_CALLBACK(callback)
+        want = SdlAudioSpec(freq=RATE, format=AUDIO_S16LSB, channels=2, samples=FRAME_SAMPLES,
+                            callback=self._callback)
+        got = SdlAudioSpec()
+        self._id = sdl.SDL_OpenAudioDevice(None, 0, ctypes.byref(want), ctypes.byref(got), 0)
+        if not self._id:
+            raise RuntimeError(f"SDL audio: {(sdl.SDL_GetError() or b'').decode(errors='replace')}")
+        _open_outputs.add(self)
+        sdl.SDL_PauseAudioDevice(self._id, 0)  # (starts playing)
 
     def stop(self) -> None:
-        self._dev.pause(1)
+        with self._lock:
+            if self._id:
+                sdl_library().SDL_PauseAudioDevice(self._id, 1)
 
     def close(self) -> None:
-        self._dev.close()
+        with self._lock:
+            dev, self._id = self._id, 0
+        if dev:
+            # Waits for SDL's audio thread to end, our callback included: it gets the GIL meanwhile.
+            sdl_library().SDL_CloseAudioDevice(dev)
+        _open_outputs.discard(self)
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001 - interpreter shutdown
+            pass
+
+
+def close_all() -> None:
+    """Close every SDL output still open, before ``pygame.quit()``: SDL_Quit closes open devices too, but
+    with the GIL held (the same deadlock as above)."""
+    for out in list(_open_outputs):
+        out.close()
 
 
 class AudioPlayer:

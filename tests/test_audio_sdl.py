@@ -55,6 +55,46 @@ def test_sdl_plays_exactly_what_was_pushed():
     assert r.returncode == 0 and r.stdout.startswith("ok"), r.stdout + r.stderr
 
 
+STRESS = textwrap.dedent(r"""
+    import faulthandler, random, sys, time
+    sys.path.insert(0, sys.argv[1])
+    faulthandler.dump_traceback_later(float(sys.argv[3]), exit=True)  # a deadlock holds the GIL: only C code can say where
+    from phonyscreen import audio
+    import pygame
+    pygame.init()
+    pygame.mixer.quit()
+    tone = bytes(range(256)) * 15
+    random.seed(1)
+    for i in range(int(sys.argv[2])):
+        p = audio.AudioPlayer()
+        assert p.start() and p.backend == "SDL", p.backend
+        for _ in range(10):
+            p.push(tone)
+        end = time.perf_counter() + random.uniform(0.0, 0.05)
+        while time.perf_counter() < end:  # busy Python: SDL's audio thread waits in the callback for the GIL
+            pass
+        p.close()  # (stop, then close)
+    last = audio.SdlOutput(lambda n: bytes(n))  # left open: close_all, as the window does before pygame.quit()
+    audio.close_all()
+    assert not last._id and not audio._open_outputs
+    pygame.quit()
+    faulthandler.cancel_dump_traceback_later()
+    print("ok")
+""")
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not is_ce(), reason="the app's platform; pygame-ce")
+def test_sdl_stop_and_close_never_deadlock():
+    """pygame-ce's AudioDevice.pause / close kept the GIL while SDL waited for its audio thread, which sat
+    in our callback waiting for the GIL (2026-12-11: CI hung; this loop hung within 1-62 cycles, every run).
+    The SDL calls go through ctypes now, which lets the GIL go."""
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy", PYGAME_HIDE_SUPPORT_PROMPT="1")
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "-c", STRESS, repo, "60", "45"], env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0 and r.stdout.startswith("ok"), r.stdout + r.stderr
+
+
 def test_falls_back_to_sounddevice_when_sdl_fails(monkeypatch):
     from phonyscreen import audio
 

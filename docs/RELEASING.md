@@ -3,17 +3,19 @@
 ## Publishing a release
 
 1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
-2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`.
+2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
+   (Actions › the run › Review deployments): nothing is signed or published before that.
 3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
    Setup on the runner; a silent install, start and uninstall are smoke-tested), checks that the tag
-   matches `__version__`, signs both (`tools/sign_release.py`) and attaches six files to the GitHub
-   Release: `PhonyScreen-windows.zip` and `PhonyScreen-Setup.exe`, each with its `.minisig` (the
-   signature) and `.sha256`. If the signing key is missing or wrong, the workflow fails and nothing is
+   matches `__version__`, signs them (`tools/sign_release.py`, in its `release` job, once the x64 and the
+   Arm64 builds have passed) and attaches them to the GitHub Release: `PhonyScreen-windows.zip`,
+   `PhonyScreen-Setup.exe` and their Arm64 twins (`-arm64`), each with its `.minisig` (the signature)
+   and `.sha256`. If the signing key is missing or wrong, the workflow fails and nothing is
    published. A zip copy updates from the zip, and its "Install PhonyScreen" downloads the setup;
    an installed copy (v0.4 and later: its window runs without admin rights) updates by running the
    setup. Keep publishing both: v0.3 and older only know the zip.
-   Since the native Arm64 build (2026-12-11) a second job on GitHub's Arm runner (`windows-arm64`) adds six
-   more: `PhonyScreen-windows-arm64.zip` and `PhonyScreen-Setup-arm64.exe` with theirs. An Arm64 PC
+   The Arm64 files (since 2026-12-11) are built by a second job on GitHub's Arm runner
+   (`windows-arm64`): `PhonyScreen-windows-arm64.zip` and `PhonyScreen-Setup-arm64.exe`. An Arm64 PC
    updates to those (`updater.release_from_json`; a release without them: the x64 files, which run
    emulated); an x64 PC never takes them. Each signature names its own file, and the updater checks the
    file under the name it chose. Keep the x64 names as they are: every older version looks for them.
@@ -77,7 +79,7 @@ needs it: tests sign with throwaway keys, and the app only knows the public key
 Keeping it safe:
 - Protect the GitHub account (two-factor login, nobody else with admin access to the repository).
   Whoever can change the workflow on `main` and push a tag can sign a release.
-- Only `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
+- Only the `release` job of `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
 
 ## If the signing key leaks or is lost
 
@@ -202,3 +204,30 @@ The scripts lived in a session's scratchpad; rebuild them from this description.
 A real update from GitHub worked on 2026-12-09: the owner's v0.1.0, run as admin, installed the
 published v0.1.1 from Settings › About and restarted as 0.1.1. Not checked separately: an install
 under Program Files, and a rollback from a published release that fails to start.
+
+## Dependencies
+
+What runs in the builds is pinned so a release can't change under us (security pass, 2026-12-11):
+
+- **Python packages**: `requirements.txt` (the app) and `requirements-dev.txt` (tests, PyInstaller) say what
+  we want; `requirements.lock` pins every package they pull in, with the SHA-256 of every file PyPI has for
+  it (both builds, x64 and Arm64, from one universal file). CI installs only that, with
+  `pip install --require-hashes`: a package swapped on PyPI, or a version that wasn't locked, fails the
+  build. Exception: lzfse and pylzss are built from source on the Arm64 runner, and pip doesn't hash-check
+  the build tools it fetches for that (setuptools). To change a version, edit `requirements.txt` and run
+  `python -m pip install uv` then `python tools/lock_requirements.py`; `tests/test_requirements_lock.py`
+  fails while the two disagree.
+- **GitHub Actions** are pinned to commit SHAs (the tag in a comment), so a moved tag can't change what
+  runs. Dependabot (`.github/dependabot.yml`) opens a pull request when one has a new release.
+- **Permissions**: the workflow's token is read-only; only the `release` job may write, and only it sees the
+  signing key. It runs after both builds, on Ubuntu, and installs nothing but `cryptography`
+  (`requirements-sign.lock`): the builds run third-party code (PyInstaller and every package), the job that
+  signs doesn't. It runs in the protected `release` environment: GitHub holds it until the owner approves
+  it (Actions › the run › Review deployments), and only for `v*` tags. A tag ruleset ("Release tags v*")
+  lets only repository admins create, move or delete those tags. The signing key can be moved from the
+  repository's secrets into that environment's (Settings › Environments › release), so no other job can
+  read it. On every other run, `release-check` signs the four files with a throwaway key as a check.
+- **Known flaws**: the "Security checks" workflow runs `pip-audit` on the lock files (pushes, pull requests
+  and every Monday) and CodeQL on the Python code and the workflows (findings in the Security tab). It
+  isn't a required check: a newly published flaw shouldn't block unrelated work, but look at it before a
+  release.

@@ -151,6 +151,7 @@ def test_content_says_concealed():
 def test_phone_copy_keeps_its_privacy():
     m = viewer.LeanMirror.__new__(viewer.LeanMirror)
     m._typed_texts, m._clip_seq, m._clip_known, m.phone_clip, m.phone_image = set(), 0, None, None, None
+    m._put_back = (None, 0.0)
 
     class Content:
         text, image, concealed = "pw", None, True
