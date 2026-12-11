@@ -310,10 +310,14 @@ def test_settings_page_and_developer_tests():
     apps = {r.key: r.value for r in rows if r.key.startswith("notify_app:")}
     assert apps == {"notify_app:a.b": "off", "notify_app:c.d": "on"}
     assert not any(r.kind == "note" for r in rows)  # connected: no pairing hint
-    rows = panel.page_rows("Notifications", {"notify_status": "iPhone not paired with Windows"})
-    assert any("Share System Notifications" in r.hint for r in rows)
-    assert "notify_bluetooth" in [r.key for r in rows]  # not connected: a way to pair
+    rows = panel.page_rows("Notifications", {"notify_status": "Not paired", "notify_state": "not paired"})
+    assert rows[1].kind == "note" and "Add device" in rows[1].hint  # what to do, right under the status
+    assert "notify_bluetooth" in [r.key for r in rows]  # not paired: a way to pair
     assert not any("Phone Link" in r.hint for r in rows)
+    rows = panel.page_rows("Notifications", {"notify_status": "Not reachable", "notify_state": "no notifications shared"})
+    assert "Share System Notifications" in rows[1].hint and "Bluetooth on" in rows[1].hint
+    for state, text in notify.STATUS_TEXT.items():
+        assert len(text) <= 20, state  # fits beside "iPhone" in the narrowest panel
     rows = panel.page_rows("Notifications", {"notify_status": "Connected", "notify_phone_link": True})
     assert any("Phone Link" in r.hint for r in rows) and "notify_bluetooth" not in [r.key for r in rows]
     for status in ("not paired", "no notifications shared", "no bluetooth"):  # every NotReady status is said
@@ -334,3 +338,18 @@ def test_cards_sit_top_right_newest_note_first(pg):
     _s, hits = notify.render_cards([old, new, notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
     tops = {n: r[1] for r, n in hits if n.startswith("open:")}
     assert tops["open:call"] < tops["open:2"] < tops["open:1"]
+
+
+def test_invisible_characters_dont_break_a_card(pg):
+    """2026-12-11, phone test: WhatsApp's name on the iPhone starts with a left-to-right mark (U+200E); its
+    cards never showed ("Text has zero width" while drawing the app's letter)."""
+    assert ancs.clean("‎WhatsApp") == "WhatsApp"
+    assert ancs.clean("Gamze \U0001F468‍\U0001F469") == "Gamze \U0001F468‍\U0001F469"  # emoji joiner kept
+    note = ancs.note_from({ancs.A_APP: "net.whatsapp.WhatsApp", ancs.A_TITLE: "‎Gamze", ancs.A_MESSAGE: "⁨hi⁩"},
+                          5, ancs.SOCIAL, 0, ancs.ADDED)
+    assert (note.title, note.message) == ("Gamze", "hi")
+    assert notify.app_label("net.whatsapp.WhatsApp", {"net.whatsapp.WhatsApp": {"name": "‎WhatsApp"}}) == "WhatsApp"
+    surf, hits = notify.render_cards([notify.Item(key="1", kind="note", title="‎", text="‏", app="‎")], 1.5)
+    assert surf is not None and hits
+    from phonyscreen import style
+    assert style.text("‎", 12, (255, 255, 255)).get_width() == 1

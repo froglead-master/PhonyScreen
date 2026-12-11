@@ -32,6 +32,7 @@ import logging
 import struct
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -58,6 +59,9 @@ NOTE_ATTRS = ((A_APP, None), (A_TITLE, 64), (A_SUBTITLE, 64), (A_MESSAGE, 300), 
               (A_POSITIVE, None), (A_NEGATIVE, None))
 APP_DISPLAY_NAME = 0
 REPLY_TIMEOUT = 4.0  # an attribute request with no reply is given up
+# the phone's ANCS error "Invalid Parameter" as Windows reports it (ATT error 0xA2): the notification is gone
+# already (2026-12-11: iOS rebuilds the missed-call list right after a declined call and drops the old uids)
+ATT_INVALID_PARAMETER = 0x806500A2
 RETRY_FIRST, RETRY_MAX = 5.0, 60.0  # looking for the phone again after a lost connection
 
 
@@ -214,10 +218,19 @@ class DataParser:
             start = at + 1  # same header, other attributes: another client's reply
 
 
+def clean(s: str) -> str:
+    """Without invisible formatting characters (Unicode Cf: WhatsApp's name starts with a left-to-right mark,
+    which drew as nothing and broke its card, 2026-12-11), apart from the zero-width joiner inside emoji."""
+    return "".join(c for c in s if c == "‍" or unicodedata.category(c) != "Cf").strip()
+
+
 def note_from(attrs: dict[int, str], uid: int, category: int, flags: int, event: int) -> Note:
+    def a(key: int) -> str:
+        return clean(attrs.get(key, ""))
+
     return Note(uid=uid, category=category, flags=flags, event=event, app_id=attrs.get(A_APP, ""),
-                title=attrs.get(A_TITLE, ""), subtitle=attrs.get(A_SUBTITLE, ""), message=attrs.get(A_MESSAGE, ""),
-                date=attrs.get(A_DATE, ""), positive=attrs.get(A_POSITIVE, ""), negative=attrs.get(A_NEGATIVE, ""))
+                title=a(A_TITLE), subtitle=a(A_SUBTITLE), message=a(A_MESSAGE),
+                date=attrs.get(A_DATE, ""), positive=a(A_POSITIVE), negative=a(A_NEGATIVE))
 
 
 def wanted(event: int, flags: int, category: int) -> bool:
@@ -453,7 +466,7 @@ class AncsLink:
                             category, flags, event = src
                             self._emit("note", note_from(attrs, key, category, flags, event))
                     else:
-                        self._emit("app", (key, attrs.get(APP_DISPLAY_NAME, "")))
+                        self._emit("app", (key, clean(attrs.get(APP_DISPLAY_NAME, ""))))
 
             ds.add_value_changed(on_ds)
             ns.add_value_changed(on_ns)
@@ -472,7 +485,10 @@ class AncsLink:
                         if key not in sources:
                             continue  # removed meanwhile
                         parser.expect_note(key)
-                        await self._write(note_request(key), "attributes")
+                        if not await self._write(note_request(key), "attributes"):
+                            parser.forget(key)  # no reply will come: don't wait REPLY_TIMEOUT for it
+                            sources.pop(key, None)
+                            continue
                     else:
                         parser.expect_app(key)
                         await self._write(app_request(key), "app name")
@@ -541,7 +557,10 @@ class AncsLink:
         try:
             st = await cp.write_value_with_option_async(w.detach_buffer(), GattWriteOption.WRITE_WITH_RESPONSE)
         except OSError as e:
-            logger.info("notifications: %s failed: %s", what, e)
+            if (getattr(e, "winerror", 0) or 0) & 0xFFFFFFFF == ATT_INVALID_PARAMETER:
+                logger.debug("notifications: %s: that notification is gone already", what)
+            else:
+                logger.info("notifications: %s failed: %s", what, e)
             return False
         if st != GattCommunicationStatus.SUCCESS:
             logger.info("notifications: %s: %s", what, GattCommunicationStatus(st).name)

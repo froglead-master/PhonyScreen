@@ -18,6 +18,11 @@ from phonyscreen import style
 NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
 PAGES = ("General", "Touch", "Shortcuts", "Sound", "Notifications", "Window", "Connection", "About")
+# Settings > Notifications: what to do for each state of the Bluetooth link (ancs statuses)
+NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
+                "no notifications shared": "On the iPhone: Bluetooth on, and Settings › Bluetooth › (i) › "
+                                           "Share System Notifications on.",
+                "no bluetooth": "Turn Bluetooth on in Windows."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
@@ -237,9 +242,15 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
         ]
     if page == "Notifications":  # v0.4: iPhone notifications and calls over Bluetooth (notify.py)
-        status = info.get("notify_status", "")
-        rows = [Row("info", label="iPhone", value=status),
-                Row("toggle", "notify", "iPhone notifications"),
+        state = info.get("notify_state", "")
+        rows = [Row("info", label="iPhone", value=info.get("notify_status", ""))]
+        if state in NOTIFY_HINTS:  # what to do, right under the status (2026-12-11 phone test)
+            rows.append(Row("note", hint=NOTIFY_HINTS[state]))
+            if state in ("not paired", "no bluetooth"):
+                rows.append(Row("button", "notify_bluetooth", "Open Bluetooth settings"))
+        if info.get("notify_phone_link"):
+            rows.append(Row("note", hint="Phone Link runs too. If its notifications are on, each shows twice."))
+        rows += [Row("toggle", "notify", "iPhone notifications"),
                 Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
                 Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
                 Row("toggle", "notify_sound", "Sound"),
@@ -251,12 +262,6 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         if apps:
             rows.append(Row("header", label="Apps"))
             rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
-        if status and status not in ("Connected", "Starting…"):
-            rows.append(Row("button", "notify_bluetooth", "Open Bluetooth settings", "Add device › Bluetooth › the iPhone."))
-            rows.append(Row("note", hint="Pair the iPhone in Windows' Bluetooth settings, then on the iPhone: "
-                                         "Settings › Bluetooth › (i) › Share System Notifications."))
-        if info.get("notify_phone_link"):
-            rows.append(Row("note", hint="Phone Link runs too: notifications show twice. Turn them off in Phone Link."))
         return rows
     if page == "About":
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
@@ -545,8 +550,12 @@ class SettingsPanel:
             s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
             pygame.draw.line(s, style.ROW_LINE, (x, y + rh - 1), (x + w, y + rh - 1))
         elif row.kind == "info":
-            a = style.text(row.label, max(11, round(12.5 * ui)), style.MUTED)
-            b = style.text(row.value, max(11, round(12.5 * ui)), style.TEXT)
+            fs = max(11, round(12.5 * ui))
+            a = style.text(row.label, fs, style.MUTED)
+            value, room = row.value, w - a.get_width() - p(16)  # a long value ends in "…", never over the label
+            while value and style.font(fs).size(value)[0] > room:
+                value = value[:-2].rstrip() + "…" if len(value) > 2 else ""
+            b = style.text(value, fs, style.TEXT)
             s.blit(a, (x, y + (p(28) - a.get_height()) // 2))
             s.blit(b, (x + w - b.get_width(), y + (p(28) - b.get_height()) // 2))
             pygame.draw.line(s, style.ROW_LINE, (x, y + p(28) - 1), (x + w, y + p(28) - 1))

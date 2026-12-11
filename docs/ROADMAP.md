@@ -303,9 +303,28 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     Bluetooth). Phone Link's process (`PhoneExperienceHost.exe`, Toolhelp snapshot) puts a warning on the step and
     on "All set". Settings › Notifications: Open Bluetooth settings while not connected, the same Phone Link note.
     Existing users don't see the step (setup opens on a first run); they have Settings › Notifications.
-- [ ] **Phone tests** (safe actions, owner present): test calls from the owner's second phone (decline, answer, hang
+- [x] **Phone tests** (safe actions, owner present): test calls from the owner's second phone (decline, answer, hang
   up), a test notification, the window hidden in the tray with Pause on, the phone restarted (iOS sends nothing
   until it is unlocked once), Bluetooth off and on, the PC asleep and awake, then Phone Link unpaired.
+  Done 2026-12-11 with the owner (admin window over Wi-Fi, branch `v0.4-phone-tests`):
+  - Notifications: Nanit, WhatsApp, Health and others as cards + Win+N copies. A ringing Clock timer sends nothing
+    over ANCS (iOS's own full-screen alert). A missed call's copy left Win+N when iOS cleared it after the call back.
+  - Calls: Decline ended the call (button to "action sent" 0.12 s), Answer picked it up on the iPhone and turned the
+    card into the slim one, Hang Up ended it.
+  - Hidden in the tray with Pause on: the streams stopped 0.1 s after the hide; a WhatsApp card showed, a click
+    brought the window back with video 0.1 s later. Fixed on the way: WhatsApp's name starts with an invisible
+    left-to-right mark (U+200E) and every WhatsApp card failed to draw ("Text has zero width"), silently; now
+    `ancs.clean` strips format characters, `style.text` draws invisible text as nothing, card errors are logged, and
+    each notification logs where it went (card / held back with Windows' state / not shown and why; kinds only).
+  - Bluetooth off on the iPhone: "Not reachable" (the long status ran over its label: statuses are short now, with a
+    hint under them); back to Connected 3-5 s after Bluetooth came back.
+  - iPhone restart: Bluetooth notifications came back ~40 s later while it was still locked (not after the first
+    unlock, as other projects reported); the picture only after the unlock (Wi-Fi tunnel + disk image mount: video
+    16 s after it), on its own.
+  - PC asleep and awake: neither the picture nor the Bluetooth link dropped.
+  - Phone Link: not unpaired. Windows' Mobile devices page has only "Remove" for the whole phone (it may take the
+    Bluetooth pairing too); its Notifications and Calls switches were already off on the owner's PC, so nothing
+    showed twice. The Phone Link warning now says "if its notifications are on" and points to those switches.
 - [ ] **Window without admin** (moved from the polish pass's security list): only the tunnel needs admin. A small
   Windows service installed by the setup ("PhonyScreen Tunnel", runs the tunnel with the in-process stack, so no
   tunneld left open on 127.0.0.1:49151) and the window runs as the user: no UAC prompt at each start, nothing
