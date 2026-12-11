@@ -113,6 +113,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 
 ## Workflow (owner's standing rules)
 - One branch + PR per item (docs/ROADMAP.md order), auto-merge (merge commit) once CI is green, then switch the folder back to `main` and pull, so the owner tests the latest.
+- Keeping the repo tidy (owner 2026-12-11): docs/GITHUB.md. Read it before opening a PR or a release: branch names, PR titles, a CHANGELOG.md line for user-facing changes, nothing pushed after auto-merge is on, no personal paths or scratch files in the repo, release titles `PhonyScreen X.Y.Z`.
 - Releases and the signing key: docs/RELEASING.md. Never read, print or commit the secret key (`PHONYSCREEN_SIGNING_KEY`, or any file holding it); the public key is `updater.PUBLIC_KEY`.
 
 ## Developing on this PC
