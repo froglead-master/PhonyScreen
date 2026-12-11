@@ -131,3 +131,7 @@ def test_the_setup_installs_and_removes_the_service_and_starts_the_app_as_the_us
     assert "stop PhonyScreenTunnel" in iss  # before the files change
     launches = [ln for ln in iss.splitlines() if ln.startswith(r'Filename: "{app}\PhonyScreen.exe"') and "Parameters" not in ln]
     assert launches and all("runasoriginaluser" in ln for ln in launches)  # never the setup's admin rights
+    # a silent install (update, zip copy installing itself) was started by an elevated PhonyScreen: its "original
+    # user" is elevated too, so it starts the app through Explorer (2026-12-11: the updated 0.4.0 ran as admin)
+    silent = [ln for ln in iss.splitlines() if "Check: LaunchAfterSilentInstall" in ln]
+    assert len(silent) == 1 and silent[0].startswith(r'Filename: "{win}\explorer.exe"') and "PhonyScreen.exe" in silent[0]
