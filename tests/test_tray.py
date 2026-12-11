@@ -108,8 +108,15 @@ def test_tray_click_hides_only_a_window_in_front_and_never_replays_the_animation
     monkeypatch.setattr(minimize.Minimizer, "show", lambda self, *a: (animated.append("show"), a[-1]()))
     got = {}
 
+    from phonyscreen import viewer
+
+    monkeypatch.setattr(viewer, "TRAY_CLICK_FOCUS", 0.5)
+
     def script(mirror):
         t = FakeTray.instances[0]
+        # (SDL 2.32's dummy driver, in pygame-ce, focuses a new window: it lost the focus a while ago)
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+        time.sleep(0.7)
         t.on_event("click")  # on screen, never had the focus (behind other windows): to the front, no animation
         time.sleep(0.3)
         got["behind"] = (list(fake_tray), list(animated))

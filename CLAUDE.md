@@ -103,7 +103,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 - Windows takes about 2 s to refuse a connection to a closed localhost port: `tunneld_listening` checks tunneld's port with a 0.4 s socket connect before any HTTP request.
 - Dismissed Windows Firewall prompts create Block rules for the exe (tunnel adapter counts as Public network); launcher deletes them.
 - Wi-Fi: Bonjour was unreliable → subnet scan. Tunnel via `lockdown start-tunnel --mobdev2-host IP`.
-- ARM64 Python can't build some deps (cryptography, lzfse). Use x64 Python 3.13 even on Windows on Arm.
+- ARM64 Python can't build some deps (cryptography, lzfse). Use x64 Python 3.13 even on Windows on Arm. The Arm64 build is under way (2026-12-11, docs/ROADMAP.md §6 Optimizations): native decoding measured about a third cheaper. Step 1 = pygame-ce 2.5.8 instead of pygame 2.6.1 (no Arm64 wheels): same API for everything we use; 457 tests pass; 35 UI pictures drawn by both match except font anti-aliasing; the real window's start-up, GPU morph and idle CPU unchanged. Under SDL 2.32's dummy driver a new window gets the focus (pygame 2.6's didn't): tests that need "never focused" post WINDOWFOCUSLOST first. Still to do: sound (sounddevice's PortAudio is x64 only), lzfse / pylzss from source, cryptography 51, an Arm64 CI build and per-architecture updates / setup.
 
 ## Phone tests (owner's standing rules)
 - Ask the owner before every phone session: their own PhonyScreen window may be open, and two connections knock each other off the phone.
@@ -115,7 +115,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 - Releases and the signing key: docs/RELEASING.md. Never read, print or commit the secret key (`PHONYSCREEN_SIGNING_KEY`, or any file holding it); the public key is `updater.PUBLIC_KEY`.
 
 ## Developing on this PC
-- `py -3.13 -m venv .venv` then `.venv\Scripts\pip install -r requirements.txt` (x64 Python).
+- `py -3.13 -m venv .venv` then `.venv\Scripts\pip install -r requirements.txt` (x64 Python). The app uses pygame-ce (since 2026-12-11, for the Arm64 build): a venv made before that has pygame 2.6, so `pip uninstall -y pygame` first (both packages write `pygame/`).
 - Run: `.venv\Scripts\python phonyscreen.py -v` from an **Administrator** terminal (the tunnel creates a network adapter). `python phonyscreen.py setup` once per phone.
 - Logs go to the terminal with `-v`. Lint: `python -m pyflakes phonyscreen tests`. Tests: `.venv\Scripts\pip install -r requirements-dev.txt`, then `python -m pytest -q` (CI runs both).
 - pymobiledevice3 CLI is available for experiments: `python phonyscreen.py pmd3 developer core-device universal-hid-service --help` (needs a tunnel; `pmd3 remote tunneld` in another admin terminal).
