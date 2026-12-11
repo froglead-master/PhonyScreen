@@ -140,6 +140,14 @@ class AudioPlayer:
         if not on:
             self.buffer.clear()
 
+    def __del__(self) -> None:
+        # Never let a playing stream be freed unclosed: PortAudio's thread would call into freed memory and
+        # crash the process (2026-12-11, during a phone call; reproduced with an unclosed RawOutputStream).
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001 - interpreter shutdown
+            pass
+
     def close(self) -> None:
         if self._stream is not None:
             try:
