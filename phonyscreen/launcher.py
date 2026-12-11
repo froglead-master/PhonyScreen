@@ -699,6 +699,19 @@ def setup_warnings() -> dict[str, Callable[[], str]]:
     return {"notify": lambda: PHONE_LINK_NOTE if ancs.phone_link_running() else ""}
 
 
+def _this_copy_installed() -> bool:
+    """Only the installed copy uses the tunnel service (2026-12-11, the Arm64 test): a zip copy on a PC
+    that also has PhonyScreen installed ran without admin through the service, so it had no firewall
+    rule (no video), its "Install PhonyScreen" couldn't write to Program Files, and it took over start
+    at login. A zip copy asks for admin as it always did."""
+    try:
+        from phonyscreen import install
+
+        return install.this_copy_installed()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def cmd_setup() -> int:
     """The setup window; when it's done, PhonyScreen starts."""
     from phonyscreen.setupwin import SetupFlow, SetupWindow
@@ -816,7 +829,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     admin = is_admin()
     if sys.platform == "win32" and not admin and os.environ.get("PHONYSCREEN_NO_ELEVATE") == "1":
         logger.warning("PHONYSCREEN_NO_ELEVATE: running without administrator rights (tests only: no tunnel)")
-    elif sys.platform == "win32" and not admin and _service_installed():
+    elif sys.platform == "win32" and not admin and _service_installed() and _this_copy_installed():
         USE_SERVICE = True
         logger.info("no administrator rights needed: the PhonyScreen Tunnel service makes the connection")
     elif sys.platform == "win32" and not admin:

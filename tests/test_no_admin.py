@@ -156,3 +156,39 @@ def test_the_elevated_step_takes_the_arm64_setup_signed_as_itself(tmp_path, test
     setup, sig = files(third, data, signed(data, test_key, "0.4.1", file="evil.exe"), "evil.exe")  # not ours
     assert updater.elevated_setup_main(["--install-setup", setup, sig, "0.4.1"], lambda: True) == 4
     assert staged == []
+
+
+# -- a zip copy on a PC that also has PhonyScreen installed (2026-12-11, the Arm64 test) -------------------
+def test_a_zip_copy_doesnt_take_over_start_at_login(run_key, monkeypatch, tmp_path):
+    installed = tmp_path / "Program Files" / "PhonyScreen" / "PhonyScreen.exe"
+    zip_copy = tmp_path / "Downloads" / "PhonyScreen" / "PhonyScreen.exe"
+    for var in ("ProgramW6432", "ProgramFiles(x86)"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "Program Files"))
+    autostart._set_run(installed)
+    monkeypatch.setattr(autostart, "app_exe", lambda: zip_copy)
+    assert autostart.sync() is True and autostart.registered_run() == str(installed)  # left as it was
+
+
+@pytest.mark.parametrize("installed,uses_service,asked_admin", [(True, True, False), (False, False, True)])
+def test_only_the_installed_copy_uses_the_tunnel_service(monkeypatch, installed, uses_service, asked_admin):
+    """A zip copy ran without admin through the installed service: no firewall rule of its own (no video),
+    its Install couldn't write to Program Files. It asks for admin as before."""
+    from phonyscreen import launcher
+
+    if sys.platform != "win32":
+        pytest.skip("Windows")
+    monkeypatch.setattr(launcher, "USE_SERVICE", False)
+    monkeypatch.setattr(launcher, "is_admin", lambda: False)
+    monkeypatch.delenv("PHONYSCREEN_NO_ELEVATE", raising=False)
+    monkeypatch.setattr(launcher, "_service_installed", lambda: True)
+    monkeypatch.setattr(launcher, "_this_copy_installed", lambda: installed)
+    asked = []
+    monkeypatch.setattr(launcher, "relaunch_as_admin", lambda argv: asked.append(argv) or True)
+    monkeypatch.setattr(launcher, "cmd_connect", lambda *a, **k: 0)
+    monkeypatch.setattr(launcher, "cmd_setup", lambda: 0)
+    monkeypatch.setattr(launcher, "load_config", lambda: {"udid": "test"})
+    monkeypatch.setattr(launcher, "hide_own_console", lambda: False)  # (never hide the terminal running the tests)
+    monkeypatch.setattr(launcher, "no_console", lambda: False)
+    assert launcher.main(["connect"]) == 0
+    assert launcher.USE_SERVICE is uses_service and bool(asked) is asked_admin
