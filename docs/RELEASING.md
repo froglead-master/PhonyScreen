@@ -79,12 +79,79 @@ Keeping it safe:
   Whoever can change the workflow on `main` and push a tag can sign a release.
 - Only `.github/workflows/build.yml` uses the secret, and only on `v*` tags.
 
-If the key leaks: make a new pair (above), merge the new public key, and publish a release.
-Installed copies only trust the old key, so they would accept updates signed by whoever holds the
-leaked key until they have the new version. Say so in the release notes, and ask users to download
-that release by hand.
+## If the signing key leaks or is lost
 
-If the key is lost (not leaked): same steps. Users then download the next version by hand once.
+What the key can and can't do: installed copies look for updates only in this repository's Releases (the
+GitHub API over HTTPS) and install only what verifies with the public key built into them. So a leaked key
+on its own isn't enough to reach anyone: it also takes publishing a release here (the owner's GitHub
+account, or a workflow change merged to `main` plus a tag) or breaking HTTPS to GitHub. The GitHub account
+is the real root of trust; the key is the second lock.
+
+**If the key leaks** (seen anywhere it shouldn't be: a log, a chat, a commit, a lost device with the backup):
+
+1. **Contain**, the same hour: in GitHub, check the Releases page, the tags, `.github/workflows/` on `main`,
+   recent Actions runs, the account's sessions, personal access tokens, SSH / deploy keys, collaborators
+   and the security log. Delete any release you didn't publish. If anything looks wrong, treat the
+   GitHub account as taken: change its password, sign out every session, revoke every token, re-check
+   two-factor, and only then go on.
+2. **New pair**: run `tools\new_signing_key.py` (above). It replaces the GitHub secret with the new key and
+   puts the new public key into `updater.PUBLIC_KEY`; keep the old secret line in the password manager for
+   step 3, marked "leaked, do not use".
+3. **A moving release.** Once the installed versions carry the recovery key (below), sign it with that
+   instead ("Using it") and skip the rest of this step. Before that: **signed with the old key**:
+   installed copies only trust the old key, so the release
+   that brings the new public key has to be signed with the old one, or nothing updates by itself. Bump the
+   version, merge the new public key, put the **old** secret back into `PHONYSCREEN_SIGNING_KEY` for this
+   one tag, tag and publish, then set the secret to the new key again and check the release workflow
+   didn't run with the old one since. From the next release on, everything is signed with the new key, and
+   copies that installed the moving release refuse anything the old key signs.
+4. **Tell users**: release notes and README: "the update signing key was replaced on <date>; anything signed
+   with key id <old id> after that date is not ours". Users who would rather not trust an update signed with
+   the leaked key download the new version by hand from the Releases page and check it with the new public
+   key (the `minisign` line above), which is also published outside GitHub (froglead.com, once that page
+   exists).
+5. Delete the old secret line from the password manager once every supported version has the new key.
+
+Until a copy has the moving release, whoever holds the leaked key and can also publish here could serve it
+an update: that's why step 1 comes first, and why the GitHub account matters most.
+
+**If the key is lost** (not leaked: the GitHub secret is gone and the backup too): no installed copy can be
+updated automatically any more. Make a new pair, publish the next version signed with it, and ask users,
+in the release notes, the README and on froglead.com, to download that version by hand once (Settings ›
+About will keep saying an update failed to verify). From that version on, updates work again.
+
+### The recovery key
+
+Decided with the owner 2026-12-11. A second key pair, made once, whose public half is built into the app
+next to the release key (`updater.RECOVERY_KEY`): every PhonyScreen accepts a release signed with either.
+Its secret half lives only offline, apart from the release key: in the password manager and on paper in a
+safe place; never on GitHub, never in a CI secret, never on a PC that builds releases. It signs nothing
+except a moving release after the release key was lost or leaked, so neither case needs a manual download
+and a leaked key never has to sign again.
+
+Recovery public key: `none yet`
+
+**Making it** (once; the owner runs it, like the release key):
+
+    .venv\Scripts\python tools\new_signing_key.py --recovery
+
+It writes the secret to `%USERPROFILE%\PhonyScreen-release-RECOVERY-key-SECRET.txt` (never to GitHub),
+puts the public half into `updater.RECOVERY_KEY` and the line above, and shows only the public key. Copy
+the line into the password manager, print it, delete the file, and merge the two changed files through a
+pull request. From the release that has it, every update can be rescued.
+
+**Using it** (instead of step 3 of the leak plan, or after a loss):
+
+1. Make a new release key (`tools\new_signing_key.py`), and a new recovery key too
+   (`--recovery --out` another file): the old recovery secret will have been on a PC.
+2. Bump the version, merge both new public keys, push the tag, but don't approve the `release` job: build
+   only. Download the four files from the run's artifacts.
+3. On a PC you trust, with the old recovery secret in `PHONYSCREEN_SIGNING_KEY` for that one command
+   window: `python tools\sign_release.py FILE vX.Y.Z` for each of the four files (it checks the signature
+   with the keys the app trusts). Close the window; delete the secret from that PC.
+4. Create the GitHub release for the tag by hand and attach the four files with their `.minisig` and
+   `.sha256`. Installed copies accept it with the recovery key (logged as such) and from then on trust only
+   the new keys.
 
 ## What an update does on the user's PC
 

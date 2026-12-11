@@ -19,6 +19,11 @@ again with --no-github --reuse BACKUPFILE.
 Options: --out FILE (backup file), --repo OWNER/NAME, --no-github (skip step 3), --reuse FILE (take
 the secret from an existing backup file instead of making a new pair), --root DIR (repository
 folder to update; default: this one).
+
+The recovery key (docs/RELEASING.md "If the signing key leaks or is lost"): `--recovery` makes the second
+pair instead. Its secret never goes to GitHub (no step 3; default backup file
+%USERPROFILE%\\PhonyScreen-release-RECOVERY-key-SECRET.txt): keep it offline (password manager and a printed
+copy), apart from the release key. Its public half goes into updater.RECOVERY_KEY and docs/RELEASING.md.
 """
 
 from __future__ import annotations
@@ -39,6 +44,8 @@ SECRET_NAME = "PHONYSCREEN_SIGNING_KEY"
 DEFAULT_REPO = "froglead-master/PhonyScreen"
 CODE_RE = re.compile(r'^PUBLIC_KEY = "RW[A-Za-z0-9+/]{54}"(?=\r?$)', re.M)
 DOC_RE = re.compile(r"(minisign -Vm PhonyScreen-windows\.zip -P )RW[A-Za-z0-9+/]{54}")
+RECOVERY_CODE_RE = re.compile(r'^RECOVERY_KEY = "(?:RW[A-Za-z0-9+/]{54})?"(?=\r?$)', re.M)
+RECOVERY_DOC_RE = re.compile(r"(Recovery public key: `)(?:RW[A-Za-z0-9+/]{54}|none yet)`")
 
 
 def public_from_secret(secret: str) -> str:
@@ -54,25 +61,33 @@ def self_check(secret: str, public: str) -> None:
         raise SystemExit("the new key pair didn't verify: nothing was changed")
 
 
-def update_repo(root: Path, public: str) -> None:
+def update_repo(root: Path, public: str, recovery: bool = False) -> None:
     code, doc = root / "phonyscreen" / "updater.py", root / "docs" / "RELEASING.md"
     c, d = (open(p, encoding="utf-8", newline="").read() for p in (code, doc))  # keep their line endings
-    if len(CODE_RE.findall(c)) != 1 or len(DOC_RE.findall(d)) != 1:
+    code_re, doc_re = (RECOVERY_CODE_RE, RECOVERY_DOC_RE) if recovery else (CODE_RE, DOC_RE)
+    if len(code_re.findall(c)) != 1 or len(doc_re.findall(d)) != 1:
         raise SystemExit(f"couldn't find the public key in {code} / {doc}: update them by hand to {public}")
+    name = "RECOVERY_KEY" if recovery else "PUBLIC_KEY"
     with open(code, "w", encoding="utf-8", newline="") as f:
-        f.write(CODE_RE.sub(f'PUBLIC_KEY = "{public}"', c))
+        f.write(code_re.sub(f'{name} = "{public}"', c))
     with open(doc, "w", encoding="utf-8", newline="") as f:
-        f.write(DOC_RE.sub(lambda m: m.group(1) + public, d))
+        f.write(doc_re.sub(lambda m: m.group(1) + public + ("`" if recovery else ""), d))
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Make a new PhonyScreen release signing key pair.")
-    ap.add_argument("--out", type=Path, default=Path(os.path.expanduser("~")) / "PhonyScreen-release-signing-key-SECRET.txt")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--recovery", action="store_true", help="make the offline recovery key (never sent to GitHub)")
     ap.add_argument("--repo", default=DEFAULT_REPO)
     ap.add_argument("--no-github", action="store_true")
     ap.add_argument("--reuse", type=Path)
     ap.add_argument("--root", type=Path, default=ROOT)
     args = ap.parse_args(argv)
+    if args.out is None:
+        name = "PhonyScreen-release-RECOVERY-key-SECRET.txt" if args.recovery else "PhonyScreen-release-signing-key-SECRET.txt"
+        args.out = Path(os.path.expanduser("~")) / name
+    if args.recovery:
+        args.no_github = True  # the recovery key's secret stays offline
 
     if args.reuse:
         secret = args.reuse.read_text(encoding="utf-8").strip()
@@ -105,9 +120,12 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"GitHub secret {SECRET_NAME} set on {args.repo}")
 
-    update_repo(args.root, public)
-    print(f"public key: {public}")
+    update_repo(args.root, public, recovery=args.recovery)
+    print(f"{'recovery ' if args.recovery else ''}public key: {public}")
     print("written to phonyscreen/updater.py and docs/RELEASING.md")
+    if args.recovery:
+        print("Keep the recovery secret apart from the release key: password manager plus a printed copy,")
+        print("never on GitHub or on a PC that builds releases. It is used only after a lost or leaked key.")
     print()
     print("Next: copy the line from the backup file into your password manager, check it's there,")
     print(f"then delete {backup} (and empty the Recycle Bin).")
