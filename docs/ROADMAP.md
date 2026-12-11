@@ -342,6 +342,11 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
     updates of the installed copy (Program Files needs admin: an elevated update step, one prompt per update),
     start at login as a plain Run entry, removing older copies in Program Files, then a phone test on a real
     install.
+  - PR 2 (branch `v0.4-no-admin-2`): updates of the installed copy run the release's signed setup through one
+    elevated step (`--install-setup`: verifies the bytes it read once, refuses older versions, stages them in
+    the admin-only setup folder; the setup restarts PhonyScreen as the user); start at login is a Run entry
+    (the setup removes the old task, the app carries the choice over); copies in Program Files aren't offered
+    for removal from a window without admin. Next: a phone test on a real install with the owner.
 - [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
   `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close

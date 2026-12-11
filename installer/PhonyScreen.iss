@@ -76,6 +76,9 @@ Name: "{autoprograms}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDi
 Name: "{autodesktop}\PhonyScreen"; Filename: "{app}\PhonyScreen.exe"; WorkingDir: "{app}"; Comment: "Mirror and control your iPhone"; Tasks: desktopicon
 
 [Run]
+; v0.4: "Start when you log in" was a task with admin rights; the window now runs without them and makes a
+; plain Run entry instead (autostart.py carries the choice over on its next start)
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN PhonyScreen /F"; Flags: runhidden
 ; the service and the firewall rule (an update installs the service again: it points at this folder)
 Filename: "{app}\PhonyScreen.exe"; Parameters: "tunnel-service install"; Flags: runhidden waituntilterminated; StatusMsg: "Setting up the PhonyScreen Tunnel service..."
 ; as the signed-in user, not with the setup's admin rights: the window runs without them
@@ -88,6 +91,7 @@ Filename: "{app}\PhonyScreen.exe"; Parameters: "close"; Flags: runhidden waitunt
 Filename: "{app}\PhonyScreen.exe"; Parameters: "tunnel-service remove"; Flags: runhidden waituntilterminated; RunOnceId: "TunnelService"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=PhonyScreen"; Flags: runhidden; RunOnceId: "FirewallRule"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN PhonyScreen /F"; Flags: runhidden; RunOnceId: "StartAtLogin"
+Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PhonyScreen /f"; Flags: runhidden; RunOnceId: "StartAtLoginRun"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

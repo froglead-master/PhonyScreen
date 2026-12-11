@@ -749,6 +749,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         _ls.setup(verbose=False, role="update-helper")
         return updater.helper_main(argv)
+    if argv[:1] == ["--install-setup"]:  # v0.4: an installed copy's update, the one elevated step (updater.py)
+        from phonyscreen import logsetup as _ls
+        from phonyscreen import updater
+
+        _ls.setup(verbose=False, role="install-setup")
+        return updater.elevated_setup_main(argv, is_admin)
     if argv[:1] == ["tunnel-service"]:  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py); install / remove
         from phonyscreen import logsetup as _ls
         from phonyscreen import tunnelsvc
