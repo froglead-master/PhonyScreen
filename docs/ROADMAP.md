@@ -531,9 +531,11 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       Dependabot for the actions; a "Security checks" workflow (pip-audit on the locks: no known flaws today;
       CodeQL for Python and the workflows). `tests/test_requirements_lock.py` keeps the locks and the
       workflows honest. Left: lzfse / pylzss's build tools on the Arm64 runner aren't hash-checked (pip).
-    - For the owner (repository settings, not code): a protected `release` environment (the release job waits
-      for the owner's approval; the signing key moved into it), a tag rule so only the owner can push `v*`,
-      Dependabot alerts, and private vulnerability reporting (SECURITY.md points to it).
+    - Repository settings (owner's OK 2026-12-11, turned on by Claude the same day): a protected `release`
+      environment (required reviewer: the owner; `v*` tags only) that the release job runs in, a tag ruleset
+      "Release tags v*" (only admins create, move or delete them), Dependabot alerts, private vulnerability
+      reporting (SECURITY.md points to it). Left to the owner: moving `PHONYSCREEN_SIGNING_KEY` from the
+      repository's secrets into the environment's (Claude never handles the key); it works from either.
   - A short SECURITY.md: how to report a problem, what the app can reach on the phone and on the PC.
 - [x] **Phone session for the Arm64 steps 1 and 2** (2026-12-11, the owner, a test window from the sound
   branch over Wi-Fi, `--userspace-wifi`): pygame-ce and the sound through SDL work. Typing: letters, Turkish

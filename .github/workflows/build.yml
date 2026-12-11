@@ -214,12 +214,61 @@ jobs:
           name: PhonyScreen-Setup-arm64
           path: PhonyScreen-Setup-arm64.exe
 
-  # Signs and publishes, on version tags. The only job that sees the signing key or may write to the
-  # repository: the builds above run third-party code (PyInstaller, every package), this one runs only
-  # tools/sign_release.py with cryptography. On other runs it checks the same files with a throwaway key.
-  release:
+  # The release job's path on every other run: the same files, signed with a throwaway key and verified. No
+  # key, no write access, no approval.
+  release-check:
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     needs: [windows, windows-arm64]
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install what signing needs
+        run: python -m pip install --require-hashes --only-binary ":all:" -r requirements-sign.lock
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: The release files
+        run: |
+          set -e
+          for f in PhonyScreen-windows.zip PhonyScreen-Setup.exe PhonyScreen-windows-arm64.zip PhonyScreen-Setup-arm64.exe; do
+            test -s "artifacts/$f" || { echo "missing $f"; exit 1; }
+            mv "artifacts/$f" .
+          done
+          ls -l PhonyScreen-*
+
+      - name: Sign with a throwaway key and verify
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib
+          from phonyscreen import __version__, signing, updater
+          secret, public = signing.generate()
+          for name in ("PhonyScreen-windows.zip", "PhonyScreen-Setup.exe",
+                       "PhonyScreen-windows-arm64.zip", "PhonyScreen-Setup-arm64.exe"):
+              data = pathlib.Path(name).read_bytes()
+              comment = updater.trusted_comment(__version__, hashlib.sha256(data).hexdigest(), name)
+              updater.verify_release(data, signing.sign(data, secret, comment), __version__, public, file=name)
+              print("ok", name)
+          PY
+
+  # Signs and publishes, on version tags only. The only job that sees the signing key or may write to the
+  # repository: the builds above run third-party code (PyInstaller, every package), this one runs only
+  # tools/sign_release.py with cryptography. The `release` environment holds it until the owner approves
+  # (repository settings: required reviewer, v* tags only; the key can live there as an environment secret).
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, windows-arm64]
+    runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write  # attach the files to the GitHub Release
     steps:
@@ -248,25 +297,9 @@ jobs:
           done
           ls -l PhonyScreen-*
 
-      - name: Check signing with a throwaway key (not a version tag)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          python - <<'PY'
-          import hashlib, pathlib
-          from phonyscreen import __version__, signing, updater
-          secret, public = signing.generate()
-          for name in ("PhonyScreen-windows.zip", "PhonyScreen-Setup.exe",
-                       "PhonyScreen-windows-arm64.zip", "PhonyScreen-Setup-arm64.exe"):
-              data = pathlib.Path(name).read_bytes()
-              comment = updater.trusted_comment(__version__, hashlib.sha256(data).hexdigest(), name)
-              updater.verify_release(data, signing.sign(data, secret, comment), __version__, public, file=name)
-              print("ok", name)
-          PY
-
       # In-app updates install only what this signature covers (phonyscreen/updater.py). The secret key
       # is the repository secret PHONYSCREEN_SIGNING_KEY (docs/RELEASING.md); without it, no release.
       - name: Sign the release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           PHONYSCREEN_SIGNING_KEY: ${{ secrets.PHONYSCREEN_SIGNING_KEY }}
           TAG: ${{ github.ref_name }}
@@ -279,7 +312,6 @@ jobs:
           done
 
       - name: Attach to release (version tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60  # v3
         with:
           files: |

@@ -3,7 +3,8 @@
 ## Publishing a release
 
 1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
-2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`.
+2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
+   (Actions › the run › Review deployments): nothing is signed or published before that.
 3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
    Setup on the runner; a silent install, start and uninstall are smoke-tested), checks that the tag
    matches `__version__`, signs them (`tools/sign_release.py`, in its `release` job, once the x64 and the
@@ -154,7 +155,11 @@ What runs in the builds is pinned so a release can't change under us (security p
 - **Permissions**: the workflow's token is read-only; only the `release` job may write, and only it sees the
   signing key. It runs after both builds, on Ubuntu, and installs nothing but `cryptography`
   (`requirements-sign.lock`): the builds run third-party code (PyInstaller and every package), the job that
-  signs doesn't. On other runs it signs the four files with a throwaway key as a check.
+  signs doesn't. It runs in the protected `release` environment: GitHub holds it until the owner approves
+  it (Actions › the run › Review deployments), and only for `v*` tags. A tag ruleset ("Release tags v*")
+  lets only repository admins create, move or delete those tags. The signing key can be moved from the
+  repository's secrets into that environment's (Settings › Environments › release), so no other job can
+  read it. On every other run, `release-check` signs the four files with a throwaway key as a check.
 - **Known flaws**: the "Security checks" workflow runs `pip-audit` on the lock files (pushes, pull requests
   and every Monday) and CodeQL on the Python code and the workflows (findings in the Security tab). It
   isn't a required check: a newly published flaw shouldn't block unrelated work, but look at it before a
