@@ -379,6 +379,21 @@ tunnel through the Arm64 tunnel driver, video, sound, notifications), using abou
 scrolling than the installed x64 0.4.0 (median 100 % vs 133 % of one core). It found that a zip copy next to an
 installation used the installed service without admin (no firewall rule, so no video): fixed in #128 first.
 
+The release (2026-12-11): tag `v0.5.0` on `main` (5b9e8c8, after #128 and #129), [release](https://github.com/froglead-master/PhonyScreen/releases/tag/v0.5.0)
+built, signed and published by the new `release` job after the owner's approval (its first run): 12 files, the
+x64 and Arm64 zips and setups (93 / 83 MB zips, 68 / 60 MB setups) with their `.minisig` and `.sha256`. Checked
+against GitHub's live answer with the app's own logic: an Arm64 PC picks the Arm64 files, an x64 PC the x64 ones.
+Release notes written with the owner's OK.
+- An installed 0.4.0 updates to the **x64** 0.5.0: its updater only knows the x64 names. From 0.5.0 on, the
+  updater picks the PC's architecture, so Arm64 PCs move to the native build at the next release (or by
+  installing `PhonyScreen-Setup-arm64.exe` by hand: the same AppId, it replaces the install in place).
+- [ ] The owner's plan: update the installed copy to 0.5.0 (x64) through Settings › About and use it, then
+  uninstall (keeping the settings), install `PhonyScreen-Setup-arm64.exe` and use that. Report anything that
+  differs between the two.
+- [ ] Not tried on the phone yet: clipboard privacy (#115: a password manager's copy never reaches the phone,
+  Ctrl+V types it), the sound-stop fix (#123), the monitor refit and the clipboard put-back (#113) with the
+  owner's second monitor.
+
 - [x] **Resize morph, more organic**: size presets, mini mode and Rotate change size smoothly (260 ms ease-out
   with a cross-fade, `minimize.Minimizer.begin_morph` / `finish_morph`), but it could feel more natural.
   Ideas to try: a spring curve with a slight overshoot instead of ease-out, the window's edges and the
@@ -515,7 +530,8 @@ installation used the installed service without admin (no firewall rule, so no v
        under their own names in the same release by the Arm64 job. An Arm64 PC takes them (else the x64
        files, as before), an x64 PC never; each download is verified under the name chosen; the elevated
        setup step takes only our two setup names. The setup's smoke test is `tools/ci_setup_smoke.ps1` for
-       both. Next: the owner's x64 install updates itself to the Arm64 build at the next release.
+       both. An installed 0.4.0 still updates to the x64 build (its updater only knows the x64 names); from
+       0.5.0 on, an Arm64 PC moves to the Arm64 build at the next release (see the v0.5.0 note above).
   - Ticked 2026-12-11 (owner): the Arm64 build shipped in v0.5.0 (about a quarter less CPU while scrolling than
     the x64 build on the owner's PC) and the idle window waits without polling. Left: opening the window
     ~0.85 s sooner by moving the connection code out of `viewer.py`, now part of agent mode's first step
@@ -781,5 +797,9 @@ simple documented protocol.
   user" was the elevated PhonyScreen that started it. The silent launch now goes through Explorer (next release).
 - 2026-12-11: splitting `viewer.py` into smaller modules added as agent mode's first step (owner), after a
   review of the repo's tidiness.
+- 2026-12-11: polish pass done and released as v0.5.0 (the first release with x64 and Arm64 builds, signed in the
+  separate `release` job after the owner's approval). Before the tag the Arm64 build ran on the owner's PC with the
+  phone (a quarter less CPU while scrolling) and found the zip-copy bug fixed in #128. Installed 0.4.0 copies
+  update to the x64 build; the owner will install the Arm64 setup by hand after trying the update.
 - 2026-12-11: the polish pass's last two items ticked (owner): Optimizations (the start-up move goes with
   agent mode's split of `viewer.py`) and Smaller download (a slim FFmpeg build left for later).
