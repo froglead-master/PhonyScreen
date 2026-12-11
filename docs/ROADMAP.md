@@ -523,7 +523,7 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       (`%USERPROFILE%\.pymobiledevice3`) is the user's, admins' and SYSTEM's only, inherited from the profile;
       the tunnel service (LocalSystem) uses the system profile's, admins and SYSTEM only. PhonyScreen keeps
       no copy of its own (config.json holds the UDID and the phone's IP).
-    - Proposed (Claude, to confirm with the owner): leave Apple's file alone (Apple's service, other users'
+    - Decided 2026-12-11 (owner: "document only"): leave Apple's file alone (Apple's service, other users'
       Apple tools, and it wouldn't close usbmuxd's door) and say it plainly in SECURITY.md: trust a phone
       only on a PC whose programs you trust, and how to withdraw every computer's trust on the iPhone.
   - **Clipboard privacy**: skip copies that password managers mark as private
@@ -535,8 +535,15 @@ Added 2026-12-10 (owner). Things that work but could feel better; more get added
       account is the real root: updates come only from this repository's Releases), a new pair, one moving
       release still signed with the old key that carries the new public key, users told the date and key id,
       a manual download for anyone who won't trust the moving release. A lost key: users download the next
-      version by hand once. Proposed, for the owner to decide: an offline recovery key built into the app as a
-      second trusted key, so neither case needs a manual download.
+      version by hand once.
+    - Recovery key (owner 2026-12-11: "build it"; branch `security-recovery-key`): `updater.RECOVERY_KEY`, a
+      second trusted public key (empty until made); `verify_release` accepts either, logs a recovery-signed
+      update, and checks file, version and SHA-256 the same way. `tools/new_signing_key.py --recovery` makes
+      the pair without GitHub (backup file, public half into the code and docs/RELEASING.md). Procedure in
+      docs/RELEASING.md "The recovery key".
+    - **For the owner**: run `.venv\Scripts\python tools\new_signing_key.py --recovery` once, keep the secret
+      offline (password manager + paper), merge the two changed files. Copies only trust it from the release
+      that carries it.
   - **Supply chain**: pin every dependency with hashes (`pip install --require-hashes`), pin GitHub Actions to
     commit SHAs, `contents: write` only for the release job, the release behind a protected environment,
     Dependabot or `pip-audit` in CI for known flaws, and a static scan (bandit or CodeQL).

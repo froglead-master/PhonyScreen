@@ -97,7 +97,9 @@ is the real root of trust; the key is the second lock.
 2. **New pair**: run `tools\new_signing_key.py` (above). It replaces the GitHub secret with the new key and
    puts the new public key into `updater.PUBLIC_KEY`; keep the old secret line in the password manager for
    step 3, marked "leaked, do not use".
-3. **A moving release, signed with the old key**: installed copies only trust the old key, so the release
+3. **A moving release.** Once the installed versions carry the recovery key (below), sign it with that
+   instead ("Using it") and skip the rest of this step. Before that: **signed with the old key**:
+   installed copies only trust the old key, so the release
    that brings the new public key has to be signed with the old one, or nothing updates by itself. Bump the
    version, merge the new public key, put the **old** secret back into `PHONYSCREEN_SIGNING_KEY` for this
    one tag, tag and publish, then set the secret to the new key again and check the release workflow
@@ -118,13 +120,38 @@ updated automatically any more. Make a new pair, publish the next version signed
 in the release notes, the README and on froglead.com, to download that version by hand once (Settings ›
 About will keep saying an update failed to verify). From that version on, updates work again.
 
-**Proposed, not built yet: a recovery key.** A second key pair made once, whose public half is built into
-the app next to `PUBLIC_KEY` and whose secret half lives only offline (password manager plus a printed copy
-in a safe place; never on GitHub, never on a PC that builds releases). It signs nothing except a moving
-release after a loss or a leak. With it, a lost key needs no manual download, and a leaked one can be
-replaced without signing with the leaked key. It needs: the updater accepting either key, the moving
-release signed by hand with the recovery key (`tools/sign_release.py`, not in CI), and the owner keeping
-two secrets safe instead of one.
+### The recovery key
+
+Decided with the owner 2026-12-11. A second key pair, made once, whose public half is built into the app
+next to the release key (`updater.RECOVERY_KEY`): every PhonyScreen accepts a release signed with either.
+Its secret half lives only offline, apart from the release key: in the password manager and on paper in a
+safe place; never on GitHub, never in a CI secret, never on a PC that builds releases. It signs nothing
+except a moving release after the release key was lost or leaked, so neither case needs a manual download
+and a leaked key never has to sign again.
+
+Recovery public key: `none yet`
+
+**Making it** (once; the owner runs it, like the release key):
+
+    .venv\Scripts\python tools\new_signing_key.py --recovery
+
+It writes the secret to `%USERPROFILE%\PhonyScreen-release-RECOVERY-key-SECRET.txt` (never to GitHub),
+puts the public half into `updater.RECOVERY_KEY` and the line above, and shows only the public key. Copy
+the line into the password manager, print it, delete the file, and merge the two changed files through a
+pull request. From the release that has it, every update can be rescued.
+
+**Using it** (instead of step 3 of the leak plan, or after a loss):
+
+1. Make a new release key (`tools\new_signing_key.py`), and a new recovery key too
+   (`--recovery --out` another file): the old recovery secret will have been on a PC.
+2. Bump the version, merge both new public keys, push the tag, but don't approve the `release` job: build
+   only. Download the four files from the run's artifacts.
+3. On a PC you trust, with the old recovery secret in `PHONYSCREEN_SIGNING_KEY` for that one command
+   window: `python tools\sign_release.py FILE vX.Y.Z` for each of the four files (it checks the signature
+   with the keys the app trusts). Close the window; delete the secret from that PC.
+4. Create the GitHub release for the tag by hand and attach the four files with their `.minisig` and
+   `.sha256`. Installed copies accept it with the recovery key (logged as such) and from then on trust only
+   the new keys.
 
 ## What an update does on the user's PC
 

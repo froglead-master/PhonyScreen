@@ -15,7 +15,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import new_signing_key as nsk  # noqa: E402
-from tests.test_new_signing_key import repo  # noqa: E402,F401  (fixture)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A copy of the two files the key tool changes."""
+    root = tmp_path / "repo"
+    for rel in ("phonyscreen/updater.py", "docs/RELEASING.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes((ROOT / rel).read_bytes())
+    return root
 
 
 def signed(secret: str, version: str = "9.9.9", file: str = updater.ASSET) -> tuple[bytes, str]:
@@ -77,7 +86,7 @@ def test_shipped_code_has_a_valid_recovery_slot():
     assert (f"`{updater.RECOVERY_KEY}`" if updater.RECOVERY_KEY else "`none yet`") in text
 
 
-def test_tool_makes_the_recovery_key_offline(repo, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_tool_makes_the_recovery_key_offline(repo, tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(nsk.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
     out = tmp_path / "recovery.txt"
