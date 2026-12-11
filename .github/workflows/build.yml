@@ -172,3 +172,86 @@ jobs:
             PhonyScreen-Setup.exe.minisig
             PhonyScreen-Setup.exe.sha256
           generate_release_notes: true
+
+  # The native Arm64 build (docs/ROADMAP.md §6 Optimizations, 2026-12-11): decoding measured a third cheaper
+  # than the x64 build under emulation on the owner's Windows on Arm PC. Not a required check yet, and no
+  # release or setup from it yet (the updater and the setup choose the PC's architecture in a later step).
+  windows-arm64:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          architecture: arm64
+
+      - name: Install dependencies (lzfse and pylzss have no Arm64 wheels: built from source here)
+        run: |
+          python -c "import platform, struct; print(platform.machine(), struct.calcsize('P') * 8, 'bit')"
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+
+      - name: Lint
+        run: python -m pyflakes phonyscreen phonyscreen.py tests tools
+
+      - name: Tests
+        timeout-minutes: 15
+        run: python -m pytest -q -v --durations=15
+
+      - name: Build (PyInstaller, one folder)
+        run: >
+          pyinstaller --noconfirm --clean --onedir --windowed --name PhonyScreen --icon assets/phonyscreen.ico
+          --collect-all pymobiledevice3
+          --collect-all pytun_pmd3
+          --collect-all developer_disk_image
+          --collect-all pygame
+          --collect-all av
+          --collect-all zxingcpp
+          --collect-all winrt
+          --recursive-copy-metadata pymobiledevice3
+          --hidden-import phonyscreen.viewer
+          phonyscreen.py
+
+      - name: Smoke test the build
+        shell: pwsh
+        run: |
+          $exe = "dist\PhonyScreen\PhonyScreen.exe"
+          function Run-Exe([string[]]$a) {
+            $p = Start-Process $exe -ArgumentList $a -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            $text = (Get-Content out.txt, err.txt -Raw) -join ""
+            return @($p.ExitCode, $text)
+          }
+          $code, $text = Run-Exe @("--version"); Write-Host $text
+          if ($code -ne 0 -or $text -notmatch "PhonyScreen") { throw "--version failed ($code)" }
+          $code, $text = Run-Exe @("pmd3", "version"); Write-Host $text
+          if ($code -ne 0 -or -not $text.Trim()) { throw "pymobiledevice3 passthrough failed ($code)" }
+          $code, $text = Run-Exe @("selftest"); Write-Host $text
+          if ($code -ne 0 -or $text -notmatch "selftest ok") { throw "selftest failed" }
+          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"), @("pmd3", "remote", "tunneld", "--help"))) {
+            $code, $text = Run-Exe $cmd
+            if ($code -ne 0) { throw "$($cmd -join ' ') failed to load ($code)" }
+          }
+          # every DLL and the exe really Arm64 (an x64 one would run emulated, or not at all); the tunnel
+          # driver package carries wintun.dll for every architecture: only the Arm64 one is kept
+          Get-ChildItem dist\PhonyScreen\_internal\pytun_pmd3\wintun\bin -Directory | Where-Object Name -ne "arm64" | Remove-Item -Recurse -Force
+          $bad = Get-ChildItem dist\PhonyScreen -Recurse -Include *.exe, *.dll, *.pyd | Where-Object {
+            $s = [IO.File]::OpenRead($_.FullName); $r = New-Object IO.BinaryReader($s)
+            $s.Position = 0x3C; $pe = $r.ReadInt32(); $s.Position = $pe + 4; $m = $r.ReadUInt16(); $s.Dispose()
+            $m -ne 0xAA64
+          }
+          $bad | ForEach-Object { Write-Host "not Arm64: $($_.FullName)" }
+          if ($bad) { throw "x64 files in the Arm64 build" }
+          exit 0
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item README.md, LICENSE dist\PhonyScreen\
+          python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
+          Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows-arm64.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PhonyScreen-windows-arm64
+          path: PhonyScreen-windows-arm64.zip

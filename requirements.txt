@@ -2,7 +2,10 @@ pymobiledevice3==11.61.1
 # pygame-ce (the community edition, same "import pygame"): it has Arm64 wheels, pygame 2.6 doesn't (Arm64 build,
 # 2026-12-11). In a venv that has pygame: pip uninstall -y pygame, then install these (both write pygame/).
 pygame-ce==2.5.8
-sounddevice==0.5.2
+# sound plays through SDL (audio.SdlOutput); sounddevice is only the fallback, and its PortAudio is x64 only
+sounddevice==0.5.2; platform_machine != "ARM64"
+# 51: the first with Arm64 wheels again (pymobiledevice3 asks for >= 43); pinned so both builds have the same
+cryptography==51.0.1
 zxing-cpp==3.2.2
 # iPhone notifications and calls over Bluetooth (v0.4: phonyscreen/ancs.py, toasts.py)
 winrt-runtime==4.2.1; sys_platform == "win32"
