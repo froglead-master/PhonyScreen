@@ -5,7 +5,9 @@ stereo) per packet. Two details make FFmpeg decode it:
   * the phone's AudioSpecificConfig (F8 E6 40 00) says 512-sample frames, but the frames hold
     480; flipping frameLengthFlag gives F8 E6 50 00, which FFmpeg's AAC-ELD decoder accepts;
   * the decoder needs the output sample rate / layout set explicitly.
-Decoded audio goes through a small jitter buffer to the default output device (sounddevice).
+Decoded audio goes through a small jitter buffer to the default output device: SDL's audio through
+pygame-ce (``pygame._sdl2.audio``; Arm64 build, 2026-12-11: sounddevice ships PortAudio for x64 only),
+else sounddevice where it is installed.
 """
 
 from __future__ import annotations
@@ -101,6 +103,37 @@ class JitterBuffer:
             self._started = False
 
 
+class SdlOutput:
+    """The default output device through SDL (pygame-ce's ``pygame._sdl2.audio``): s16 stereo 48 kHz, the
+    same 10 ms blocks; SDL converts if the device wants another format. ``stop`` / ``close`` like
+    sounddevice's stream."""
+
+    def __init__(self, pull: Any) -> None:
+        import pygame._sdl2.audio as sdl_audio
+        import pygame._sdl2.sdl2 as sdl
+
+        # SDL's audio subsystem on its own: the window closes pygame's mixer (pygame.init opens a device
+        # for it, never used), and that shuts the subsystem down; init_subsystem counts, so it's harmless
+        # where it is up already.
+        sdl.init_subsystem(sdl.INIT_AUDIO)
+        self.name = "SDL"
+
+        def callback(_device: Any, stream: Any) -> None:
+            stream[:] = self.pull(len(stream))
+
+        self.pull = pull
+        self._dev = sdl_audio.AudioDevice(devicename=None, iscapture=False, frequency=RATE,
+                                          audioformat=sdl_audio.AUDIO_S16, numchannels=2, chunksize=FRAME_SAMPLES,
+                                          allowed_changes=0, callback=callback)
+        self._dev.pause(0)  # (starts playing)
+
+    def stop(self) -> None:
+        self._dev.pause(1)
+
+    def close(self) -> None:
+        self._dev.close()
+
+
 class AudioPlayer:
     """Plays pushed PCM on the default output device."""
 
@@ -108,8 +141,16 @@ class AudioPlayer:
         self.buffer = JitterBuffer()
         self.enabled = True
         self._stream: Optional[Any] = None
+        self.backend = ""
 
     def start(self) -> bool:
+        try:
+            self._stream = SdlOutput(self.buffer.pull)
+            self.backend = "SDL"
+            return True
+        except Exception as e:  # noqa: BLE001 - sounddevice, where there is one
+            logger.info("SDL audio unavailable (%s): trying sounddevice", e)
+            self._stream = None
         try:
             import sounddevice as sd
 
@@ -120,6 +161,7 @@ class AudioPlayer:
                 samplerate=RATE, channels=2, dtype="int16", blocksize=FRAME_SAMPLES, latency="low", callback=callback
             )
             self._stream.start()
+            self.backend = "sounddevice"
             return True
         except Exception as e:
             logger.warning("no audio output: %s", e)
@@ -143,6 +185,7 @@ class AudioPlayer:
     def __del__(self) -> None:
         # Never let a playing stream be freed unclosed: PortAudio's thread would call into freed memory and
         # crash the process (2026-12-11, during a phone call; reproduced with an unclosed RawOutputStream).
+        # SDL's device is closed the same way.
         try:
             self.close()
         except Exception:  # noqa: BLE001 - interpreter shutdown
