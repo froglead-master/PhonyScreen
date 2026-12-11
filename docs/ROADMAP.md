@@ -350,8 +350,15 @@ Hands-Free) needs package identity, a restricted capability and the role Phone L
   - Real install, 2026-12-11 (the owner, PR #98's setup): installed, started from the setup's last page with no
     admin prompt, the service connected over Wi-Fi and the picture came up. But a Windows Terminal window opened
     beside it: the exe was a console program that hid its console, which doesn't work with Windows Terminal as
-    the console host (before, the elevated copy always got the classic console). Now a windowed exe (branch
-    `v0.4-no-console`).
+    the console host (before, the elevated copy always got the classic console). Now a windowed exe (PR #99).
+  - Real install, continued (2026-12-11, PR #99's setup over the earlier one): no terminal; Wi-Fi and USB both
+    connect through the service with the window not elevated (USB tunnel up 5.6 s after the request; the Wi-Fi
+    tunnel as SYSTEM found the phone's pairing); quitting from the tray ended the helper and the service stopped
+    by itself within 15 s; "Start when you log in" carried over from the old task as a Run entry and started
+    PhonyScreen after a sign-out / sign-in, but only 2 minutes after the sign-in: Windows runs Run entries one
+    after another, and the owner's printer and Adobe tools came first (Shell-Core events 9705-9708). Offered a
+    non-elevated sign-in task instead (~5 s); the owner chose to keep the Run entry (shown in Windows' Startup
+    apps). Not tested yet: an update of the installed copy through the setup (needs a newer signed release).
 - [ ] **Dim the phone's screen** (separate PR, after the above): one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
   `shortcuts://run-shortcut?name=...&input=text&text=<level>`: dim on connect, restore the saved level on close
