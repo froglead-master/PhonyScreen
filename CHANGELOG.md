@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- Security: over Wi-Fi, PhonyScreen checks it is really talking to your iPhone (the certificate from when you trusted this PC), so another device on the network can't pose as it
 - Security: over USB, PhonyScreen no longer runs a local web server (pymobiledevice3's tunneld) that other programs and web pages could use to reach the iPhone or drop its connection
 
 ## 0.5.0 (2026-12-11)

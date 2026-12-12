@@ -47,7 +47,8 @@ and timings.
   To withdraw the trust of every computer: on the iPhone, Settings › General › Transfer or Reset iPhone ›
   Reset › Reset Location & Privacy.
 - **Wi-Fi connections**: PhonyScreen turns on the phone's Wi-Fi connections for paired computers, so the
-  pairing record works on your network too.
+  pairing record works on your network too. Over Wi-Fi it checks the phone's certificate from the pairing,
+  so another device on the network can't pose as your iPhone (since the release after 0.5.0).
 - **While connected**, the tunnel to the phone is a network adapter on the PC: other programs on this PC can
   reach the phone's developer services through it, as with Apple's own tools. PhonyScreen itself opens no
   port on the PC for it (until 0.5.0 the USB tunnel ran pymobiledevice3's tunneld, a local web server that

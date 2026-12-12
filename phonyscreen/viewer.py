@@ -2665,8 +2665,10 @@ def main(
 ) -> int:
     """Open the viewer. ``prepare(set_status)`` (from the launcher) runs first in the background and
     may return an ``(host, port)`` tunnel address; its progress and errors show in the window."""
+    from phonyscreen import lockdowntls
     from phonyscreen.config import load_config, update_config
 
+    lockdowntls.install()  # standalone runs too (--userspace-wifi): over the network, only the paired iPhone
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--height", type=int, default=0, help="phone height in pixels (default: remembered, or ~85%% of screen)")
     parser.add_argument(
