@@ -4,13 +4,17 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- Security: over Wi-Fi, PhonyScreen checks it is really talking to your iPhone (the certificate from when you trusted this PC), so another device on the network can't pose as it
-- Security: over USB, PhonyScreen no longer runs a local web server (pymobiledevice3's tunneld) that other programs and web pages could use to reach the iPhone or drop its connection
+- Nothing yet
+
+## 0.5.1 (2026-12-12)
+
 - **Notifications slide** in from the edge of the screen and slide back out when they go; the others move up or down to make room
 - **Swipe a notification away**: drag it to the right (or flick it) and it goes, as its × would; a short drag springs back
 - Fixed: emoji in notifications showed as empty boxes, and a long link ran out of its notification card
 - Fixed: the first click on PhonyScreen while another app was in front only brought it forward, so the close button, the other buttons and the phone needed a second click
 - Setup no longer lists steps that tick themselves off (Administrator rights, Windows Firewall), and says on each step what to do
+- Security: over Wi-Fi, PhonyScreen checks it is really talking to your iPhone (the certificate from when you trusted this PC), so another device on the network can't pose as it
+- Security: over USB, PhonyScreen no longer runs a local web server (pymobiledevice3's tunneld) that other programs and web pages could use to reach the iPhone or drop its connection
 
 ## 0.5.0 (2026-12-11)
 
