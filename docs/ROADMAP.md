@@ -701,10 +701,18 @@ the `viewer.py` split.
   the video stream keeps the iPhone awake, so today a session ends with the phone unlocked until someone locks it,
   for every user; a PhonyScreen hidden in the tray without "Pause while hidden" keeps it awake for good. Suggested
   defaults: on when Windows locks and when PhonyScreen quits, off when it hides (the phone may still be in use).
-- [ ] **Check: a still screen restarts the stream** (seen in the 2026-12-12 phone test, through the test driver over
+- [x] **Check: a still screen restarts the stream** (seen in the 2026-12-12 phone test, through the test driver over
   Wi-Fi): on the Home Screen with nothing moving the phone sent no video, and the watchdog restarted the stream every
   15-45 s ("no video for 6.0s"), each restart a "viewed remotely" banner. Check in the real window; if so, tell a
   still screen (the phone reports its screen on) from a dead stream before restarting.
+  - Confirmed and fixed 2026-12-12 (branch `fix-still-screen-restarts`): the owner's own log had 251 "no video"
+    restarts since 2026-11-23, 217 of them with the phone's screen on (6 in 2 minutes on 2026-12-11). The phone sends
+    an RTCP report on the video stream about once a second, also while it sends no picture; pymobiledevice3 dropped
+    them. Now noted (`phone_rtcp_t`): screen on + a report within `RTCP_ALIVE` (3 s) = a still screen
+    (`LeanMirror.still_screen`): no restart, and the last picture stays instead of "Waiting for your iPhone". The old
+    rule stays for an asleep phone, a phone that doesn't report its screen, no reports, and input unanswered by a
+    picture for `STALL_SECONDS`. A keyframe request (PLI) was no usable probe: answered 3 of 5. Phone-tested in a
+    real window over Wi-Fi: no video for up to 11 s on Settings, reports never older than 0.6 s, 0 restarts.
 - [ ] **Card position setting** [R16] (owner: agreed): top right (default, the owner's choice) or bottom right. Next to
   the Phone Link note, a button that opens Windows' Mobile devices page; the call card says the call's sound stays on
   the iPhone.

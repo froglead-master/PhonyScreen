@@ -60,7 +60,8 @@ from phonyscreen import touch as tc
 
 logger = logging.getLogger("phonyscreen.viewer")
 
-STALL_SECONDS = 6.0  # no video for this long -> restart the stream
+STALL_SECONDS = 6.0  # no video for this long -> restart the stream (unless the screen is just still: still_screen)
+RTCP_ALIVE = 3.0  # the phone's last RTCP report on the video stream within this long -> the stream is alive
 RESTART_BACKOFF = 5.0  # min gap between "no video" restart attempts
 STEADY_SECONDS = 10.0  # video still arriving this long after a restart -> back-off resets
 FROZEN_SECONDS = 3.0  # video data still arriving but no picture this long -> restart the stream
@@ -556,6 +557,8 @@ class LeanMirror(vs.VncStreamServer):
     camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
     tray_paused = False  # hidden in the tray with "Pause while hidden" on: streams stopped until it is shown
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
+    phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
+    last_input_t = 0.0  # when the window last sent the phone a touch, key or button
 
     def __init__(self, rsd: Any, target_height: int) -> None:
         phoneclip.install()  # Gmail/browser copies often carry only HTML inline: read their text from it
@@ -687,6 +690,7 @@ class LeanMirror(vs.VncStreamServer):
             lab.on_post(event)
         if self.streams_paused and event[0] in ("touch", "key", "type_text", "swipe_up"):
             return  # no stream: the phone takes no touches or keys (and the window says why)
+        self.last_input_t = time.perf_counter()  # still_screen: input the phone never answered with a picture
         loop = self._loop
         if loop is None or self.input_evt is None:
             return
@@ -1571,6 +1575,34 @@ class LeanMirror(vs.VncStreamServer):
                 self.note_link_error("stream restart", e)
         self.dirty_since = 0.0
 
+    async def _udp_recv_and_pipe(self, transport: Any) -> None:
+        """The base class's video receive loop, noting the phone's RTCP reports (it drops them). The phone sends
+        one about every second, also while it sends no picture because nothing on its screen changes
+        (measured 2026-12-12): they tell a still screen from a dead stream (still_screen)."""
+        recv = transport.recv
+
+        async def recv_noting_reports() -> bytes:
+            data = await recv()
+            if len(data) >= 8 and 200 <= data[1] <= 204:  # RTCP SR / RR / SDES / BYE / APP
+                self.phone_rtcp_t = time.perf_counter()
+            return data
+
+        transport.recv = recv_noting_reports
+        await super()._udp_recv_and_pipe(transport)
+
+    def still_screen(self, now: float) -> bool:
+        """No video, but only because nothing on the phone's screen changes: its screen is on and its stream
+        still reports (RTCP), and no input since the video stopped has gone unanswered for STALL_SECONDS.
+        The watchdog used to restart such a stream every 15-45 s, each restart posting iOS's "viewed
+        remotely" banner (217 of 251 "no video" restarts in the owner's log, 2026-11-23 .. 2026-12-12).
+        An asleep phone, or one that doesn't say, keeps the old rule."""
+        if self.backlight is None or not self.backlight.startswith("active"):
+            return False
+        if now - self.phone_rtcp_t > RTCP_ALIVE:
+            return False
+        unanswered = self.last_input_t > self.last_feed_t and now - self.last_input_t >= STALL_SECONDS
+        return not unanswered
+
     async def _watchdog(self) -> None:
         backoff = RESTART_BACKOFF
         while True:
@@ -1602,6 +1634,9 @@ class LeanMirror(vs.VncStreamServer):
                 self.status = ""
                 if self.last_frame_t - self.restart_t >= STEADY_SECONDS:  # pictures, not just data
                     backoff = RESTART_BACKOFF
+                continue
+            if self.still_screen(now):  # nothing to show, nothing broken: a restart would only post a banner
+                self.status = ""
                 continue
             if now - self.restart_t >= backoff:  # counted from any restart, "wake" included
                 await self._restart_stream(f"no video for {idle:.1f}s (next try in {min(backoff * 2, 30):.0f}s)")
@@ -3334,12 +3369,14 @@ def main(
         if m.camera_paused or getattr(m, "tray_paused", False):  # no video on purpose
             stream_stopped = screen_off = False
             return False
-        quiet = time.perf_counter() - m.last_feed_t
+        now = time.perf_counter()
+        quiet = now - m.last_feed_t
         if m.backlight is not None:
             # "activeOn" / "activeDimmed" (idle dimming before auto-lock): in use. "inactiveOn" (always-on
             # lock screen) / "off": asleep.
             screen_off = not m.backlight.startswith("active")
-            stream_stopped = quiet > (IDLE_SECONDS if screen_off else WAIT_SECONDS)
+            still = getattr(m, "still_screen", None)  # a still screen keeps its last picture, not "Waiting"
+            stream_stopped = quiet > (IDLE_SECONDS if screen_off else WAIT_SECONDS) and not (still and still(now))
             return screen_off or stream_stopped
         screen_off = False
         stream_stopped = quiet > IDLE_SECONDS
