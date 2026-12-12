@@ -98,6 +98,12 @@ def test_lab_window_loop(tmp_path, monkeypatch):
         mouse["pos"] = pos
         post(type_, pos=pos, touch=False, **kw)
 
+    def homes_sent(n):
+        """Wait for the n-th Home press: it goes out 0.12 s after the lift, later on a busy runner (a release
+        build once got the touchscreen swipe's press inside the frame-tap window below and failed)."""
+        wait_until(lambda: sum(e[:2] == ("button", viewer.HOME_BUTTON) for _, e in mirror.posted) >= n,
+                   timeout=10, what=f"Home press {n}")
+
     def script():
         try:
             for _ in range(500):  # until the window loop is up and recording (slow CI runners)
@@ -121,7 +127,8 @@ def test_lab_window_loop(tmp_path, monkeypatch):
                 mouse_ev(pygame.MOUSEMOTION, (x, yb - i * 30), rel=(0, -30), buttons=(1, 0, 0))
                 time.sleep(0.016)
             mouse_ev(pygame.MOUSEBUTTONUP, (x, yb - 330), button=1)
-            time.sleep(0.2)
+            homes_sent(1)
+            time.sleep(0.1)
             marks["drag1"] = time.perf_counter()
             # 3: touchscreen finger from the bottom frame, swipe up
             gesturelab.rec("mark", name="home_touch")
@@ -132,7 +139,8 @@ def test_lab_window_loop(tmp_path, monkeypatch):
                 post(pygame.FINGERMOTION, touch_id=1, finger_id=5, x=fx, y=fy - i * 30 / win_h, dx=0, dy=0, pressure=1.0)
                 time.sleep(0.016)
             post(pygame.FINGERUP, touch_id=1, finger_id=5, x=fx, y=fy - 330 / win_h, dx=0, dy=0, pressure=0.0)
-            time.sleep(0.2)
+            homes_sent(2)
+            time.sleep(0.1)
             # 4: taps on the frame do nothing
             gesturelab.rec("mark", name="frame_tap")
             marks["tap0"] = time.perf_counter()
