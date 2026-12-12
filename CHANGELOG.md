@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- Nothing yet
+- **Fewer "viewed remotely" banners on the iPhone**: when nothing on the iPhone's screen moves, PhonyScreen keeps the picture instead of restarting the video every 15-45 seconds
 
 ## 0.5.1 (2026-12-12)
 
