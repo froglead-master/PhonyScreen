@@ -233,9 +233,93 @@ def test_cards_expire_but_not_under_the_pointer():
 
 def test_at_most_three_note_cards():
     c, *_ = make()
-    for uid in range(1, 6):
-        c.on_link("note", note(uid))
+    for uid in range(1, 6):  # five apps: the three newest stay
+        c.on_link("note", note(uid, app=f"com.app{uid}"))
     assert [it.key for it in c.cards()] == ["3", "4", "5"]
+
+
+def test_notes_from_one_app_stack_on_one_card(pg):
+    c, *_ = make()
+    for uid in range(1, 6):
+        c.on_link("note", note(uid))  # all WhatsApp
+    c.on_link("note", note(9, app="com.apple.MobileSMS"))
+    assert [k for k, _n in notify.stacks(c.cards())] == ["app:com.apple.MobileSMS", "app:net.whatsapp.WhatsApp"]
+    assert [n.key for n in c.members("app:net.whatsapp.WhatsApp")] == ["5", "4", "3", "2", "1"]
+    assert len({n.expires for n in c.members("app:net.whatsapp.WhatsApp")}) == 1  # up as long as its newest
+    cards = notify.render_card_list(c.cards(), 1.0)
+    assert [(k, top) for k, _s, _h, top, _o in cards] == [("app:com.apple.MobileSMS", "9"), ("app:net.whatsapp.WhatsApp", "5")]
+    single, stacked = cards[0][1], cards[1][1]
+    assert stacked.get_height() > single.get_height()  # "4 more from ..." and the edges under it
+    names = [n for _r, n in cards[1][2]]
+    assert names == ["open:app:net.whatsapp.WhatsApp", "close:app:net.whatsapp.WhatsApp"]
+    c.press("app:net.whatsapp.WhatsApp", "close")  # x (or a swipe): the whole stack
+    assert [it.key for it in c.cards()] == ["9"]
+
+
+def test_the_first_click_on_a_stack_unfolds_it(pg):
+    """Owner 2026-12-12: "first press should unstack them, making all messages visible"."""
+    opened = []
+    c, *_ = make()
+    c.open_app = opened.append
+    for uid in range(1, 4):
+        c.on_link("note", note(uid))
+    stack = "app:net.whatsapp.WhatsApp"
+    c.press(stack, "open")
+    assert opened == [] and len(c.cards()) == 3 and stack in c.unfolded  # nothing opened: unfolded
+    cards = notify.render_card_list(c.cards(), 1.0, unfolded=c.unfolded)
+    assert [(k, o) for k, _s, _h, _t, o in cards] == [("head:" + stack, stack), (stack, ""), ("2", stack), ("1", stack)]
+    assert {n for _r, n in cards[0][2]} == {"collapse:" + stack, "close:" + stack}  # Show less, Clear
+    assert {n for _r, n in cards[1][2]} == {"open:3", "close:3"}  # each note on its own now
+    c.press("2", "close")  # one note closed: the others stay unfolded
+    assert [it.key for it in c.cards()] == ["1", "3"] and stack in c.unfolded
+    c.press(stack, "collapse")  # Show less
+    assert stack not in c.unfolded and len(notify.render_card_list(c.cards(), 1.0, unfolded=c.unfolded)) == 1
+    c.press(stack, "open")
+    c.press("3", "open")  # a note of an unfolded stack opens its app
+    assert opened == ["net.whatsapp.WhatsApp"] and [it.key for it in c.cards()] == ["1"]
+    c.tick()
+    assert c.unfolded == set()  # one note left: nothing to unfold
+
+
+def test_clear_on_an_unfolded_stack_clears_it_all():
+    c, *_ = make()
+    for uid in range(1, 4):
+        c.on_link("note", note(uid))
+    c.press("app:net.whatsapp.WhatsApp", "open")
+    c.press("app:net.whatsapp.WhatsApp", "close")
+    assert c.cards() == []
+
+
+def test_an_unfolding_stack_comes_out_from_behind_and_folds_back():
+    st = cardwin.Stack()
+    head, top, n2, n1 = _Card(30), _Card(100), _Card(100), _Card(100)
+    st.set([("app:x", top, [((0, 0, 300, 100), "open:app:x"), ((270, 0, 30, 30), "close:app:x")], "3")], 10, 316,
+           now=0.0, animate=False)
+    unfolded = [("head:app:x", head, [((200, 0, 30, 30), "close:app:x")], "3", "app:x"),
+                ("app:x", top, [((270, 0, 30, 30), "close:3")], "3", ""),
+                ("2", n2, [((270, 0, 30, 30), "close:2")], "2", "app:x"),
+                ("1", n1, [((270, 0, 30, 30), "close:1")], "1", "app:x")]
+    st.set(unfolded, 10, 316, now=1.0)
+    first = {id(p): (x, y, a) for p, x, y, a in st.frame(1.0)}
+    assert id(n1) not in first or (first[id(n1)][0] == 0 and first[id(n1)][2] < 0.2)  # behind its stack, clear
+    mid = {id(p): (x, y) for p, x, y, _a in st.frame(1.1)}
+    assert mid[id(n1)][0] == 0 and 40 < mid[id(n1)][1] < 40 + 220  # moving down, not sliding in from the edge
+    rest = [(p, y) for p, _x, y, _a in st.frame(2.0)]
+    assert sorted(y for _p, y in rest) == [0.0, 40.0, 150.0, 260.0]
+    assert [p for p, *_ in st.frame(2.0)][-1] is head  # upper cards drawn over lower ones
+    assert st.close_target("app:x") == "close:3" and st.swipeable_at(10, 50) == "app:x"
+    st.set([("app:x", top, [((270, 0, 30, 30), "close:app:x")], "3", "")], 10, 316, now=3.0)  # Show less
+    folding = {id(p): (x, y) for p, x, y, _a in st.frame(3.05)}
+    assert folding[id(n1)][0] == 0 and folding[id(n1)][1] < 260  # back behind the stack, not out to the edge
+    assert [p for p, *_ in st.frame(4.0)] == [top] and not st.busy(4.0)
+
+
+def test_a_cleared_note_leaves_its_stack():
+    c, *_ = make()
+    for uid in range(1, 4):
+        c.on_link("note", note(uid))
+    c.on_link("removed", 3)  # cleared on the phone: the next one is on top
+    assert [n.key for n in c.members("app:net.whatsapp.WhatsApp")] == ["2", "1"]
 
 
 def test_test_buttons_never_reach_the_phone():
@@ -274,7 +358,7 @@ def test_cards_draw_with_their_buttons(pg):
              notify.Item(key="1", kind="note", title="Gamze Uc", text="Running late " * 20, app="Messages")]
     surf, hits = notify.render_cards(items, 1.5)
     names = [n for _r, n in hits]
-    assert {"decline:call", "answer:call", "open:1", "close:1"} <= set(names)
+    assert {"decline:call", "answer:call", "open:app:Messages", "close:app:Messages"} <= set(names)
     assert surf.get_width() == round(356 * 1.5)
     for (x, y, w, h), _n in hits:
         assert 0 <= x and 0 <= y and x + w <= surf.get_width() and y + h <= surf.get_height()
@@ -327,7 +411,7 @@ def test_card_text_stays_inside_the_card(pg):
     link = "https://www.linkedin.com/jobs/view/" + "4450375471234" * 6
     cards = notify.render_card_list([notify.Item(key="1", kind="note", title="Gamze \u00dc\u00e7 " * 8, text=link,
                                                  app="LinkedIn")], 1.5)
-    (_key, surf, _hits), = cards
+    (_key, surf, _hits, _top, _origin), = cards
     w = surf.get_width()
     # nothing drawn in the card's right padding (the text ran out of the bubble before)
     pad = round(14 * 1.5)
@@ -359,7 +443,7 @@ def test_cards_slide_in_glide_and_slide_out():
     assert st.hits() == [((0, 70, 10, 10), "open:a")]  # where it will rest
     ya = [y for p, _x, y, _a in st.frame(1.1) if p is a][0]
     assert 0 < ya < 70
-    assert [(p, y) for p, _x, y, _a in st.frame(2.0)] == [(b, 0.0), (a, 70.0)]
+    assert sorted(((y, id(p)) for p, _x, y, _a in st.frame(2.0))) == sorted([(0.0, id(b)), (70.0, id(a))])
     st.set([("a", a, [])], 10, 400, now=2.0)  # b closed: slides out, a glides back up
     leaving = st.frame(2.1)[0]
     assert leaving[0] is b and 0 < leaving[1] < 400 and leaving[3] < 1.0
@@ -444,6 +528,18 @@ def test_a_cut_off_swipe_springs_back():
     assert st.card("n1") is not None and [x for p, x, _y, _a in st.frame(1.0) if p is note] == [0.0]
 
 
+def test_a_note_joining_a_stack_nudges_its_card():
+    st = cardwin.Stack()
+    card = _Card(100)
+    st.set([("app:x", card, [], "1")], 10, 400, now=0.0)
+    st.set([("app:x", card, [], "1")], 10, 400, now=1.0)  # the same on top (hover, a redraw): still
+    assert not st.busy(1.0)
+    st.set([("app:x", card, [], "2")], 10, 400, now=2.0)  # a new note on the stack
+    xs = [st.frame(2.0 + t)[0][1] for t in (0.0, 0.17, 0.5)]
+    assert xs[0] == 0 and 0 < xs[1] <= cardwin.NUDGE * 400 + 0.01 and xs[2] == 0
+    assert not st.busy(2.5)
+
+
 def test_compose_cuts_what_slides_past_the_edge(pg):
     card = pygame.Surface((50, 20), pygame.SRCALPHA)
     card.fill((200, 0, 0, 255))
@@ -495,10 +591,10 @@ def test_cards_sit_top_right_newest_note_first(pg):
     assert notify.card_position((300, 200), (0, 48, 1920, 1080), 1.0) == (1920 - 300 - 16, 48 + 64)  # taskbar on top
     assert notify.CARD_TOP >= 48  # a maximized window's close button (and tab rows) stay clear
     old = notify.Item(key="1", kind="note", title="Old", app="Messages")
-    new = notify.Item(key="2", kind="note", title="New", app="Messages")
+    new = notify.Item(key="2", kind="note", title="New", app="Mail")
     _s, hits = notify.render_cards([old, new, notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
     tops = {n: r[1] for r, n in hits if n.startswith("open:")}
-    assert tops["open:call"] < tops["open:2"] < tops["open:1"]
+    assert tops["open:call"] < tops["open:app:Mail"] < tops["open:app:Messages"]
 
 
 def test_invisible_characters_dont_break_a_card(pg):
