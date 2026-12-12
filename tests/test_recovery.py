@@ -522,7 +522,7 @@ def test_take_over_gives_up_if_the_earlier_one_stays(monkeypatch):
 
 def test_wifi_heartbeat_loss_is_noticed_at_once():
     t = launcher.Tunnels.__new__(launcher.Tunnels)
-    t.procs, t.mode, t._tunneld_misses, t._dead = [], "wifi", 0, None
+    t.procs, t.mode, t._dead = [], "wifi", None
     assert t.check() is None
     t._on_wifi_line("2026-12-01 14:25:20 Black pymobiledevice3.lockdown[36204] WARNING lost the heartbeat with "
                     "192.168.50.115, the device will drop the services started so far: ConnectionTerminatedError()")
@@ -582,42 +582,51 @@ def test_helper_output_is_read_so_it_cannot_block(caplog):
     assert sum("wifi-tunnel" in r.message for r in caplog.records) >= 4000
 
 
-def test_tunnels_check(monkeypatch):
+def test_tunnels_check():
     t = launcher.Tunnels.__new__(launcher.Tunnels)
-    t.procs, t.mode, t._tunneld_misses, t._dead = [], "usb", 0, None
+    t.procs, t.mode, t._dead = [], "usb", None
 
     class P:
-        returncode = 3
+        returncode = None
 
         def poll(self):
-            return 3
+            return self.returncode
 
-    has = {"v": True}
-    monkeypatch.setattr(launcher, "tunneld_has_device", lambda: has["v"])
+    p = P()
+    t.procs = [p]
     assert t.check() is None
-    has["v"] = False
-    assert t.check() is None  # one miss is a blip
-    assert t.check() == "the tunnel service lost the iPhone"
-    t.mode = "wifi"
-    t.procs = [P()]
+    p.returncode = 3
     assert t.check() == "the tunnel helper exited (code 3)"
 
 
 
 def fake_tunnels(monkeypatch, usb_answers):
-    """Tunnels with the phone, tunneld, the mount and Wi-Fi faked. ``usb_answers``: what
+    """Tunnels with the phone, the USB tunnel helper, the mount and Wi-Fi faked. ``usb_answers``: what
     successive usbmux lists return (the last one repeats)."""
-    calls = {"mount": 0, "usb": 0, "wifi": 0, "tunneld": 0}
+    calls = {"mount": 0, "usb": 0, "wifi": 0, "tunnel": 0}
     answers = list(usb_answers)
 
     def usb():
         calls["usb"] += 1
         return answers.pop(0) if len(answers) > 1 else answers[0]
 
-    def tunneld(job=None, on_line=None):
-        calls["tunneld"] += 1
-        calls["on_line"] = on_line
-        return None
+    class Helper:
+        returncode = None
+        pid = 4242
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = 1
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    def usb_tunnel(udid, job=None, on_line=None):
+        calls["tunnel"] += 1
+        calls["udid"], calls["on_line"] = udid, on_line
+        return Helper(), "fd5f::1", "56517"
 
     def wifi_find(udid, ip):
         calls["wifi"] += 1
@@ -626,7 +635,7 @@ def fake_tunnels(monkeypatch, usb_answers):
     monkeypatch.setattr(launcher, "usb_devices", usb)
     monkeypatch.setattr(launcher, "remember_usb_phone", lambda cfg, d: None)
     monkeypatch.setattr(launcher, "mount_developer_image", lambda *a: calls.__setitem__("mount", calls["mount"] + 1))
-    monkeypatch.setattr(launcher, "start_usb_tunnel", tunneld)
+    monkeypatch.setattr(launcher, "start_usb_tunnel", usb_tunnel)
     monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
     import phonyscreen.discovery as disc
     monkeypatch.setattr(disc, "find_phone", wifi_find)
@@ -644,14 +653,14 @@ def fake_tunnels(monkeypatch, usb_answers):
     return t, calls
 
 
-def test_tunneld_disconnect_line_is_noticed_at_once(monkeypatch):
+def test_usb_tunnel_closed_line_is_noticed_at_once(monkeypatch):
     phone = {"UniqueDeviceID": "x"}
     t, calls = fake_tunnels(monkeypatch, [[phone]])
-    t.open(lambda s: None)
-    monkeypatch.setattr(launcher, "tunneld_has_device", lambda: True)
+    assert t.open(lambda s: None) == ("fd5f::1", 56517)  # the viewer connects to the tunnel's own address
+    assert calls["udid"] == "x" and t.mode == "usb"
     assert t.check() is None
-    calls["on_line"]("2026-12-01 12:56:16 Black pymobiledevice3.tunneld.server[1] INFO Disconnected from tunnel --rsd fd5f::1 56517")
-    assert t.check() == "the tunnel service lost the iPhone"
+    calls["on_line"]("2026-12-12 12:56:16 Black pymobiledevice3.cli.remote[1] INFO tunnel was closed")
+    assert t.check() == "the USB tunnel lost the iPhone"
 
 
 def test_reconnect_waits_for_usb_and_skips_the_mount(monkeypatch):
@@ -664,22 +673,11 @@ def test_reconnect_waits_for_usb_and_skips_the_mount(monkeypatch):
     t.mark_ok()  # video came
     t.close()
     t.open(lambda s: None)  # usbmux: not there, not there, back
-    assert calls["wifi"] == 0 and calls["tunneld"] == 2 and t.mode == "usb"
+    assert calls["wifi"] == 0 and calls["tunnel"] == 2 and t.mode == "usb"
     assert calls["mount"] == 1  # still mounted from the working connection
     t.close()  # this one never got video: mount next time
     t.open(lambda s: None)
     assert calls["mount"] == 2
-
-
-def test_tunneld_status_requests_stay_out_of_the_log(caplog):
-    code = """print('INFO:     127.0.0.1:55904 - "GET / HTTP/1.1" 200 OK'); print('Created tunnel --rsd fd::1 1')"""
-    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
-    seen = []
-    with caplog.at_level(logging.INFO, logger="phonyscreen.tunnel"):
-        launcher._pump_output(p, p.stdout, "tunneld", on_line=seen.append).join(10)
-    assert len(seen) == 2
-    msgs = [r.message for r in caplog.records if r.levelno >= logging.INFO]
-    assert any("Created tunnel" in m for m in msgs) and not any("GET /" in m for m in msgs)
 
 
 # -- the log -----------------------------------------------------------------------------------------

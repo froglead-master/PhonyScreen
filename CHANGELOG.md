@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- Security: over USB, PhonyScreen no longer runs a local web server (pymobiledevice3's tunneld) that other programs and web pages could use to reach the iPhone or drop its connection
 - **Notifications slide** in from the edge of the screen and slide back out when they go; the others move up or down to make room
 - Fixed: emoji in notifications showed as empty boxes, and a long link ran out of its notification card
 - Fixed: the first click on PhonyScreen while another app was in front only brought it forward, so the close button, the other buttons and the phone needed a second click

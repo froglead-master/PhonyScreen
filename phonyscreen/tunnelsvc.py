@@ -7,7 +7,10 @@ would put the frame rate at risk; docs/ROADMAP.md "Window without admin").
 
 The service does nothing but start one of two pymobiledevice3 helpers, with fixed arguments:
 
-- ``{"op": "usb"}``: ``remote tunneld --no-wifi --no-mobdev2`` (USB; tunneld answers on 127.0.0.1:49151);
+- ``{"op": "usb", "udid": "00008150-..."}``: ``lockdown start-tunnel --udid UDID --script-mode`` (USB; the
+  UDID must look like one; without it, the only USB device). Until 0.5 this was ``remote tunneld``, whose
+  web server on 127.0.0.1:49151 let local programs and web pages reach the phone: no helper listens on a
+  port now;
 - ``{"op": "wifi", "ip": "192.168.1.20"}``: ``lockdown start-tunnel --mobdev2-host IP --script-mode``
   (the IP must be a private or link-local address).
 
@@ -37,6 +40,7 @@ import ipaddress
 import json
 import logging
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -54,6 +58,8 @@ PIPE_SDDL = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
 # Windows' default for a service, plus "start" (RP) for interactive users: the window starts it on demand
 SERVICE_SDDL = ("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
                 "(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)")
+# An iPhone's UDID: 8 + 16 hex digits with a dash (2018 and later), or 40 hex digits (older)
+UDID_RE = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40}")
 IDLE_SECONDS = 15.0  # the service stops this long after its last client went
 HEARTBEAT = 1.0  # a write at least this often, so a closed client is noticed
 START_TIMEOUT = 15.0  # the window waits this long for the service and its pipe
@@ -65,13 +71,19 @@ class TunnelServiceError(RuntimeError):
 
 # -- what may be asked --------------------------------------------------------------------------------
 def helper_args(request: Any) -> list[str]:
-    """The pymobiledevice3 arguments for a request; ``ValueError`` for anything else. The only input
-    that reaches a command line is an IP address, parsed and printed back by ``ipaddress``."""
+    """The pymobiledevice3 arguments for a request; ``ValueError`` for anything else. The only inputs
+    that reach a command line are a UDID (matched in full by ``UDID_RE``) and an IP address (parsed
+    and printed back by ``ipaddress``)."""
     if not isinstance(request, dict):
         raise ValueError("not a request")
     op = request.get("op")
     if op == "usb":
-        return ["remote", "tunneld", "--no-wifi", "--no-mobdev2"]
+        udid = request.get("udid")
+        if udid is None:
+            return ["lockdown", "start-tunnel", "--script-mode"]
+        if not isinstance(udid, str) or not UDID_RE.fullmatch(udid):
+            raise ValueError("not a UDID")
+        return ["lockdown", "start-tunnel", "--udid", udid, "--script-mode"]
     if op == "wifi":
         ip = ipaddress.ip_address(str(request.get("ip", "")))
         if not (ip.is_private or ip.is_link_local) or ip.is_loopback or ip.is_multicast or ip.is_unspecified:
@@ -82,8 +94,10 @@ def helper_args(request: Any) -> list[str]:
 
 def op_for(args: list[str]) -> Optional[dict]:
     """The service request for a helper the launcher wants to start (None: not one the service runs)."""
-    if args[:2] == ["remote", "tunneld"]:
+    if args == ["lockdown", "start-tunnel", "--script-mode"]:
         return {"op": "usb"}
+    if args[:3] == ["lockdown", "start-tunnel", "--udid"] and len(args) > 3:
+        return {"op": "usb", "udid": args[3]}
     if args[:3] == ["lockdown", "start-tunnel", "--mobdev2-host"] and len(args) > 3:
         return {"op": "wifi", "ip": args[3]}
     return None
