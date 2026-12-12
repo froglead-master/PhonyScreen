@@ -4,7 +4,10 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- Nothing yet
+- **Notifications slide** in from the edge of the screen and slide back out when they go; the others move up or down to make room
+- Fixed: emoji in notifications showed as empty boxes, and a long link ran out of its notification card
+- Fixed: the first click on PhonyScreen while another app was in front only brought it forward, so the close button, the other buttons and the phone needed a second click
+- Setup no longer lists steps that tick themselves off (Administrator rights, Windows Firewall), and says on each step what to do
 
 ## 0.5.0 (2026-12-11)
 

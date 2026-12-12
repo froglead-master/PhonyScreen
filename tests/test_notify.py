@@ -8,7 +8,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import ancs, cardwin, launcher, notify, panel, toasts
+from phonyscreen import ancs, cardwin, launcher, notify, panel, style, toasts
 
 
 # -- the wire format -------------------------------------------------------------------------------
@@ -290,6 +290,100 @@ def test_card_window_hit_test():
     assert cardwin.hit_at(hits, 90, 10) == "close:1"  # the later one is on top
     assert cardwin.hit_at(hits, 10, 10) == "open:1"
     assert cardwin.hit_at(hits, 10, 60) is None
+
+
+# -- 2026-12-12 (owner's screenshots): emoji, a long link, the slide --------------------------------------
+HEART = "\u2764\ufe0f"  # a WhatsApp reaction: heart + emoji presentation
+
+
+def test_emoji_come_from_the_emoji_font(pg):
+    if style.emoji_font(14) is None:
+        pytest.skip("no Segoe UI Emoji here")
+    assert style.runs(f"Reacted {HEART} to it") == (("Reacted ", False), (HEART, True), (" to it", False))
+    assert style.runs("Gamze \u00dc\u00e7 \u015f\u0130 \u2014 \u2026") == (("Gamze \u00dc\u00e7 \u015f\u0130 \u2014 \u2026", False),)
+    thumbs = "\U0001F44D\U0001F3FD"  # with its skin tone: one run
+    assert style.runs("ok " + thumbs) == (("ok ", False), (thumbs, True))
+    family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+    assert style.runs(family) == ((family, True),)
+    img = style.text(f"a {HEART} b", 20, (255, 255, 255))
+    colours = {tuple(img.get_at((x, y)))[:3] for x in range(img.get_width()) for y in range(img.get_height())
+               if img.get_at((x, y)).a > 200}
+    assert any(r > 150 and g < 90 and b < 90 for r, g, b in colours)  # the heart is red, not a white box
+    assert img.get_width() == style.measure(f"a {HEART} b", 20)
+    assert style.text("\ufe0f", 20, (255, 255, 255)).get_width() >= 1  # a stray selector alone draws as nothing
+
+
+def test_long_words_wrap_inside_the_width(pg):
+    link = "https://www.linkedin.com/jobs/view/4450375471234/?refId=abc&trackingId=xyz123"
+    lines = style.wrap(link, 14, 200)
+    assert len(lines) > 1 and "".join(lines) == link
+    assert all(style.measure(line, 14) <= 200 for line in lines)
+    assert lines[0].endswith("/")  # broken after a slash where there is one
+    assert style.wrap("a " + "x" * 300, 14, 100)[0] == "a"
+    assert style.ellipsize("x" * 300, 14, 100).endswith("\u2026") and style.measure(style.ellipsize("x" * 300, 14, 100), 14) <= 100
+
+
+def test_card_text_stays_inside_the_card(pg):
+    link = "https://www.linkedin.com/jobs/view/" + "4450375471234" * 6
+    cards = notify.render_card_list([notify.Item(key="1", kind="note", title="Gamze \u00dc\u00e7 " * 8, text=link,
+                                                 app="LinkedIn")], 1.5)
+    (_key, surf, _hits), = cards
+    w = surf.get_width()
+    # nothing drawn in the card's right padding (the text ran out of the bubble before)
+    pad = round(14 * 1.5)
+    for x in range(w - pad + 2, w - 3):
+        for y in range(round(60 * 1.5), surf.get_height() - pad):
+            assert surf.get_at((x, y))[:3] == notify.CARD_BG[:3], (x, y)
+
+
+class _Pic:
+    def __init__(self, h):
+        self.h = h
+
+    def get_height(self):
+        return self.h
+
+
+def test_cards_slide_in_glide_and_slide_out():
+    st = cardwin.Stack()
+    a, b = _Pic(100), _Pic(60)
+    st.set([("a", a, [((0, 0, 10, 10), "open:a")])], 10, 400, now=0.0)
+    assert st.frame(0.0) == []  # still clear
+    (pic, x, y, alpha), = st.frame(0.02)
+    assert pic is a and x > 300 and y == 0 and alpha < 0.5  # at the edge, coming in
+    assert st.busy(0.1)
+    x_mid = st.frame(0.1)[0][1]
+    assert 0 < x_mid < 400
+    assert st.frame(1.0) == [(a, 0.0, 0.0, 1.0)] and not st.busy(1.0)
+    st.set([("b", b, []), ("a", a, [((0, 0, 10, 10), "open:a")])], 10, 400, now=1.0)  # b on top: a glides down
+    assert st.hits() == [((0, 70, 10, 10), "open:a")]  # where it will rest
+    ya = [y for p, _x, y, _a in st.frame(1.1) if p is a][0]
+    assert 0 < ya < 70
+    assert [(p, y) for p, _x, y, _a in st.frame(2.0)] == [(b, 0.0), (a, 70.0)]
+    st.set([("a", a, [])], 10, 400, now=2.0)  # b closed: slides out, a glides back up
+    leaving = st.frame(2.1)[0]
+    assert leaving[0] is b and 0 < leaving[1] < 400 and leaving[3] < 1.0
+    assert [p for p, *_ in st.frame(3.0)] == [a] and not st.busy(3.0)
+    st.set([], 10, 400, now=3.0)
+    assert st.busy(3.1) and st.frame(5.0) == []
+
+
+def test_cards_without_animation_jump():
+    st = cardwin.Stack()
+    a = _Pic(100)
+    st.set([("a", a, [])], 10, 400, now=0.0, animate=False)
+    assert st.frame(0.0) == [(a, 0.0, 0.0, 1.0)] and not st.busy(0.0)
+    st.set([], 10, 400, now=0.0, animate=False)
+    assert st.frame(0.0) == [] and not st.busy(0.0)
+
+
+def test_compose_cuts_what_slides_past_the_edge(pg):
+    card = pygame.Surface((50, 20), pygame.SRCALPHA)
+    card.fill((200, 0, 0, 255))
+    out = cardwin.compose([(cardwin.premultiply(card), 30, 5, 0.5)], 60)
+    assert out.get_size() == (60, 25)
+    assert out.get_at((40, 10)) == pygame.Color(100, 0, 0, 128) or abs(out.get_at((40, 10)).a - 128) <= 1
+    assert out.get_at((10, 10)).a == 0
 
 
 def test_list_copy_xml_is_silent():

@@ -99,3 +99,51 @@ def test_trust_and_developer_mode_show_what_to_tap():
                    if img.get_at((x, y))[:3] == setupwin.IOS_BLUE)
         assert blue > 10  # the ring around what to tap
     pygame.quit()
+
+
+def test_only_steps_that_can_wait_are_listed():
+    """2026-12-12 (owner, installed 0.5.0): "Administrator rights" ticked itself off, telling them nothing.
+    Admin and the firewall are settled before the checklist opens; each listed step has a real check."""
+    keys = [s.key for s in setupwin.default_steps()]
+    assert "admin" not in keys and "firewall" not in keys
+    assert set(launcher.setup_checks({})) == set(keys)
+    for step in setupwin.default_steps():
+        if step.key in ("image", "wifi"):  # PhonyScreen does these: the page says there's nothing to do
+            assert step.body[0].startswith("Nothing to do"), step.key
+
+
+def test_a_zip_copy_says_it_asks_for_admin(monkeypatch):
+    monkeypatch.setattr(launcher, "USE_SERVICE", False)
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    assert launcher.setup_notes() == [launcher.ZIP_ADMIN_NOTE]
+    monkeypatch.setattr(launcher, "USE_SERVICE", True)
+    assert launcher.setup_notes() == []
+
+
+def test_step_details_stay_in_their_column():
+    import pygame
+
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    pygame.init()
+    from phonyscreen import style
+
+    style.reset()
+    style.set_theme("dark")
+    flow = setupwin.SetupFlow({})
+    for st in flow.steps:
+        st.state, st.detail = "done", "A detail far too long for the column it sits in, " * 3
+    win = setupwin.SetupWindow(flow)
+    surf = pygame.Surface((setupwin.W, setupwin.H))
+    win.draw(surf, 0)
+    x = setupwin.LEFT_W + 4  # just right of the column's edge: the page's background only
+    assert {tuple(surf.get_at((x, y)))[:3] for y in range(60, setupwin.H - 100)} == {style.PANEL[:3]}
+
+
+def test_the_first_click_on_an_inactive_window_counts(monkeypatch):
+    from phonyscreen import winwindow
+
+    monkeypatch.delenv("SDL_MOUSE_FOCUS_CLICKTHROUGH", raising=False)
+    winwindow.sdl_click_through()
+    assert os.environ["SDL_MOUSE_FOCUS_CLICKTHROUGH"] == "1"
+    src = (ROOT / "phonyscreen" / "viewer.py").read_text(encoding="utf-8")
+    assert src.index("winwindow.sdl_click_through()") < src.index("    pygame.init()")  # before SDL reads it

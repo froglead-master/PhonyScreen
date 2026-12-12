@@ -2692,6 +2692,7 @@ def main(
     if pos is not None:
         os.environ["SDL_VIDEO_WINDOW_POS"] = f"{pos[0]},{pos[1]}"
     os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")  # touchscreen handled as real fingers
+    winwindow.sdl_click_through()  # the first click on the inactive window counts (a button, a tap)
 
     pygame.init()
     pygame.mixer.quit()  # (pygame.init opens the sound device for its mixer, which we never use: audio.py plays through SDL itself)
@@ -3109,8 +3110,8 @@ def main(
         items = center.cards()
         win = box.get("cards_win")
         if not items:
-            if win is not None:
-                win.hide()
+            if win is not None:  # the last ones slide out
+                win.show_cards([], 0, 0, 0, 0, animate=minimize.animations_enabled())
             return
         if win is None:
             from phonyscreen import cardwin
@@ -3121,12 +3122,14 @@ def main(
                 return
             box["cards_win"] = win
         ui_c = winwindow.ui_scale(hwnd) if hwnd else 1.0
-        surf, hits = notifymod.render_cards(items, ui_c, center.hover, icon=app_icons.surface)
-        if surf is None:
+        cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface)
+        if not cards:
             win.hide()
             return
-        x, y = notifymod.card_position(surf.get_size(), winwindow.work_area(hwnd), ui_c)
-        win.show(notifymod.premultiplied_bgra(surf), surf.get_width(), surf.get_height(), x, y, hits)
+        x, y = notifymod.card_position(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c)
+        # slide room: to the work area's right edge, so a card never slides onto the next monitor
+        win.show_cards(cards, x, y, round(notifymod.CARD_MARGIN * ui_c), max(1, round(notifymod.CARD_GAP * ui_c)),
+                       animate=minimize.animations_enabled())
 
     def notify_pump() -> None:
         while True:

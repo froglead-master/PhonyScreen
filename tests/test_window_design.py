@@ -245,10 +245,10 @@ def test_setup_flow_ticks_steps_off_as_they_get_done():
         state["devmode"] += 1
         return state["devmode"] >= 3, "On" if state["devmode"] >= 3 else "Waiting"
 
-    checks = {k: (lambda: (True, "ok")) for k in ("admin", "apple", "phone", "trust", "image", "wifi", "firewall")}
+    checks = {k: (lambda: (True, "ok")) for k in ("apple", "phone", "trust", "image", "wifi")}
     checks["devmode"] = devmode
     flow = SetupFlow(checks, poll=0.01)
-    assert [s.key for s in flow.steps][:2] == ["admin", "apple"]
+    assert [s.key for s in flow.steps] == ["apple", "phone", "trust", "devmode", "image", "wifi", "notify"]
     flow.start()
     for _ in range(300):
         if flow.finished:
@@ -261,8 +261,7 @@ def test_setup_flow_ticks_steps_off_as_they_get_done():
 
 
 def test_the_notifications_step_can_be_skipped_and_warns_about_phone_link():
-    checks = {k: (lambda: (True, "ok")) for k in ("admin", "apple", "phone", "trust", "devmode", "image", "wifi",
-                                                   "firewall")}
+    checks = {k: (lambda: (True, "ok")) for k in ("apple", "phone", "trust", "devmode", "image", "wifi")}
     asked = []
     checks["notify"] = lambda: asked.append(1) or (False, "Not paired with Windows yet.")
     flow = SetupFlow(checks, poll=0.01, warnings={"notify": lambda: "Phone Link is running too"})
@@ -283,7 +282,7 @@ def test_the_notifications_step_can_be_skipped_and_warns_about_phone_link():
 
 
 def test_only_optional_steps_can_be_skipped():
-    flow = SetupFlow({"admin": lambda: (False, "")}, poll=0.01)
+    flow = SetupFlow({"apple": lambda: (False, "")}, poll=0.01)
     flow.start()
     for _ in range(300):  # poll, don't sleep a fixed time (a busy CI runner)
         if flow.current is not None:
@@ -291,7 +290,7 @@ def test_only_optional_steps_can_be_skipped():
         time.sleep(0.01)
     flow.skip()
     time.sleep(0.1)
-    assert flow.current is not None and flow.current.key == "admin" and flow.current.state == "now"
+    assert flow.current is not None and flow.current.key == "apple" and flow.current.state == "now"
     flow.stop()
 
 
@@ -415,7 +414,9 @@ def test_settings_window_page_grouped_and_long_switch_labels_wrap():
     pygame.init()  # before any text is measured (it worked only after an earlier test left pygame running)
     try:
         style.reset()
-        assert style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10) == ["Win\u00a0+\u00a0Shift\u00a0+\u00a0I", "shows", "it"]
+        lines = style.wrap("Win\u00a0+\u00a0Shift\u00a0+\u00a0I shows it", 12, 10)  # 10 px: every word too long
+        # the no-break group stays whole; other words break inside since 2026-12-12 (a link left its card)
+        assert lines[0] == "Win\u00a0+\u00a0Shift\u00a0+\u00a0I" and "".join(lines[1:]) == "showsit"
         sp = panel.SettingsPanel()
         short = sp._row_h(panel.Row("toggle", "x", "Short"), 1.5, 300)
         long = sp._row_h(panel.Row("toggle", "x", "A very long label that cannot fit beside the switch at all"), 1.5, 300)
