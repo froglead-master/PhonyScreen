@@ -656,7 +656,7 @@ Added 2026-12-12 from the owner's UX review against Apple's iPhone Mirroring (ma
 (R1-R23) are kept in brackets. Small changes that fix the defaults most likely to surprise a new user; none needs
 the `viewer.py` split.
 
-- [ ] **Shortcut keys remapped to Ctrl + numbers** [R11, R20] (owner 2026-12-12: the F keys grew "all over the
+- [x] **Shortcut keys remapped to Ctrl + numbers** [R11, R20] (owner 2026-12-12: the F keys grew "all over the
   place" as keys were added; the map below, Claude's proposal, approved by the owner the same day). Today: F1 Home, F2
   Lock, F3 stats (developer), F4 App Switcher, F5 / F6 / F7 PhonyScreen's screenshot / record / mini mode, F8
   Spotlight, F9 Siri, F10 the iPhone's own screenshot, F11 / F12 volume: phone and PC actions interleaved, App
@@ -687,6 +687,14 @@ the `viewer.py` split.
   down from the top right / top left (phone test). Also in "⋯", in the pill's tooltips and on the Shortcuts page; a
   one-time note for existing users that the keys changed. To check on the phone: does Cmd + 1-9 do anything in apps
   people use?
+  - Done 2026-12-12 (branch `shortcut-keys`): `phonyscreen/shortcuts.py` (the table, matched by scancode; setting
+    `shortcut_keys` "both" / "fkeys"), Control Center / Notification Center as a swipe down from the top right / left
+    (the virtual keyboard has no Globe key) and in "⋯", tooltips / menu / Settings › Shortcuts name the keys of the
+    setting, the setting itself on that page, a one-time "Shortcut keys changed" note for existing users (config
+    `keys_note_shown`). Phone-tested in a real window over Wi-Fi: Ctrl + 4 Control Center, Ctrl + 5 Notification
+    Center, Ctrl + 2 App Switcher, Ctrl + 3 Spotlight, Esc, F1 / Ctrl + 1 Home. Siri and Lock send what F9 / F2 sent
+    (not re-tried: Lock needs the owner to unlock, Siri listens). Not checked yet: Cmd + 1-9 inside apps (only
+    "F keys only" gives them to the phone now); Control Center in a landscape app.
 - [ ] **Right-click = long press at the pointer** [R10]: opens context menus and Home Screen quick actions, like
   Apple's Control-click (a touchpad's two-finger click too). Home keeps Ctrl + 1 / F1, the pill and the swipe from
   below. Middle-click Lock becomes a setting, off by default. Phone test: quick actions open every time.

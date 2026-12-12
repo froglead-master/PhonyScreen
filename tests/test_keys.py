@@ -52,9 +52,9 @@ def run_window(monkeypatch, tmp_path, script):
     return mirror, state, time.perf_counter() - t0
 
 
-def key(k, mod=0, unicode=""):
+def key(k, mod=0, unicode="", scancode=0):
     for t in (pygame.KEYDOWN, pygame.KEYUP):
-        pygame.event.post(pygame.event.Event(t, key=k, mod=mod, unicode=unicode, scancode=0))
+        pygame.event.post(pygame.event.Event(t, key=k, mod=mod, unicode=unicode, scancode=scancode))
         time.sleep(0.05)
 
 
@@ -374,25 +374,40 @@ def test_keyboard_detached_after_idle_and_on_focus_loss(monkeypatch):
     asyncio.run(main())
 
 
-# -- keys for the phone itself (v0.2): Spotlight, Siri, its own screenshot, volume, media keys ---------
+# -- shortcut keys (v0.6, shortcuts.py): Ctrl + 1 .. 0 = F1 .. F10; F11 / F12 and the media keys ---------------
 def test_phone_shortcut_keys(monkeypatch, tmp_path):
     seen = {}
-    C, S = viewer.CMD_KEYSYM, viewer.SHIFT_KEYSYM
-    keys = (pygame.K_F8, pygame.K_F9, pygame.K_F10, pygame.K_F11, pygame.K_F12,
-            viewer.K_MEDIA_PLAY, viewer.K_MEDIA_NEXT, viewer.K_MEDIA_PREV)
+    C = viewer.CMD_KEYSYM
+    ctrl = pygame.KMOD_LCTRL
 
     def script(mirror):
-        for k in keys:
+        key(pygame.K_1, ctrl, scancode=30)  # Home
+        key(pygame.K_2, ctrl, scancode=31)  # App Switcher
+        key(pygame.K_3, ctrl, scancode=32)  # Spotlight: Cmd+Space
+        key(pygame.K_4, ctrl, scancode=33)  # Control Center
+        key(pygame.K_5, ctrl, scancode=34)  # Notification Center
+        key(pygame.K_F6)  # Siri
+        key(pygame.K_7, ctrl, scancode=36)  # Lock
+        key(pygame.K_AMPERSAND, ctrl, unicode="&", scancode=30)  # AZERTY's 1 key: by position, Home
+        key(pygame.K_3, ctrl | pygame.KMOD_RALT, unicode="#", scancode=32)  # AltGr + 3 on Turkish Q: a character
+        key(pygame.K_3, ctrl | pygame.KMOD_LSHIFT, scancode=32)  # Ctrl+Shift+3: the iPhone's own screenshot
+        for k in (pygame.K_F11, pygame.K_F12, viewer.K_MEDIA_PLAY, viewer.K_MEDIA_NEXT, viewer.K_MEDIA_PREV):
             key(k)
         time.sleep(0.4)
-        seen["posted"] = [e for _, e in mirror.posted if e[0] in ("key", "button")]
+        seen["posted"] = [e for _, e in mirror.posted
+                          if e[0] in ("key", "button", "app_switcher", "swipe_down", "type_text")]
 
     run_window(monkeypatch, tmp_path, script)
     assert seen["posted"] == [
+        ("button", (0x0C, 0x40)),
+        ("app_switcher",),
         ("key", True, C), ("key", True, 0x20), ("key", False, 0x20), ("key", False, C),  # Cmd+Space
+        ("swipe_down", 0.9), ("swipe_down", 0.2),
         ("button", (0x0C, 0xCF), 0, viewer.SIRI_HOLD),
-        ("key", True, C), ("key", True, S), ("key", True, ord("3")),  # Cmd+Shift+3
-        ("key", False, ord("3")), ("key", False, S), ("key", False, C),
+        ("button", (0x0C, 0x30)),
+        ("button", (0x0C, 0x40)),
+        ("type_text", "#"),
+        ("key", True, C), ("key", True, pygame.K_3), ("key", False, pygame.K_3), ("key", False, C),  # (+ Shift held)
         ("button", (0x0C, 0xEA)), ("button", (0x0C, 0xE9)),
         ("button", (0x0C, 0xCD)), ("button", (0x0C, 0xB5)), ("button", (0x0C, 0xB6)),
     ]

@@ -102,7 +102,8 @@ def test_pill_items_and_keypad_only_while_locked():
         assert name in items
     for name in ("keypad", "battery", "screenshot", "record", "rotate", "grip"):
         assert name not in items  # keypad only while locked; no battery, no grip; the rest in the "⋯" menu
-    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate", "mini", "apps"]
+    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate", "mini", "apps", "control_center",
+                                                         "notification_center"]
     st.locked = True
     assert "keypad" in chrome.bar_items(st)
     rects = chrome.bar_rects(lay, st)
@@ -198,8 +199,13 @@ def test_shortcuts_page_by_action():
             for icon, how, frame, motion in r.options:
                 assert {icon, frame, motion} <= set(style._ICONS) and how
     keys = {r.label: r.value for r in rows if r.kind == "action"}
-    assert keys["Home"] == "F1" and keys["App Switcher"] == "F4" and keys["Lock / wake"] == "F2"
-    assert not any(r.kind == "key" and r.label in ("F1", "F2", "F4") for r in rows)  # with their action
+    assert keys["Home"] == "Ctrl + 1, F1" and keys["App Switcher"] == "Ctrl + 2, F2" and keys["Lock / wake"] == "Ctrl + 7, F7"
+    assert keys["Copy, paste"] == "Ctrl + C, Ctrl + V"
+    more = {r.label: r.value for r in rows if r.kind == "key"}
+    assert more["Ctrl + 4, F4"] == "Control Center" and more["Ctrl + Shift + 3"] == "iPhone's own screenshot"
+    assert not any(r.kind == "key" and "F1" in r.label.split(", ") for r in rows)  # with their action
+    fk = {r.label: r.value for r in setpanel.page_rows("Shortcuts", {"shortcut_keys": "fkeys"}) if r.kind == "action"}
+    assert fk["Home"] == "F1"
     assert setpanel.key_caps("Ctrl + C, Ctrl + V") == [("cap", "Ctrl"), ("sep", "+"), ("cap", "C"), ("gap", ""),
                                                       ("cap", "Ctrl"), ("sep", "+"), ("cap", "V")]
     sp, _ = _drawn_panel("Shortcuts", h=1400, ui=1.5)  # draws (every picture, keycaps) without errors
