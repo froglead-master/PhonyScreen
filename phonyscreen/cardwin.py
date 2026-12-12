@@ -13,6 +13,12 @@ edge on the resize morph's spring (``morphplan.spring``) while it fades in, goes
 The window thread hands over each card's picture (``show_cards``); ``Stack`` works out where every card
 is at a given moment, and this thread draws the frames, paced by DwmFlush, so the phone window's loop
 never runs for an animation. Windows' "Animation effects" off -> cards appear and go at once.
+
+Swipe to dismiss (owner 2026-12-12): a note dragged sideways follows the pointer (to the right; leftwards
+it resists), and on release goes out if it travelled ``SWIPE_FRACTION`` of its width or was flicked
+(``SWIPE_SPEED``), else springs back. Going out = a click on its x (``on_event("click", "close:KEY")``),
+so the phone side does what the x does. Calls aren't swiped (their buttons stay); a press that doesn't
+move ``DRAG_START`` px sideways stays a click.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ logger = logging.getLogger(__name__)
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 WM_CLOSE, WM_MOUSEMOVE, WM_LBUTTONUP, WM_MOUSELEAVE, WM_MOUSEACTIVATE, WM_SETCURSOR = 0x10, 0x200, 0x202, 0x2A3, 0x21, 0x20
+WM_LBUTTONDOWN, WM_CAPTURECHANGED = 0x201, 0x215
 WM_QUIT = 0x12
 WM_APP_SHOW, WM_APP_HIDE = 0x8000 + 21, 0x8000 + 22
 PM_REMOVE = 1
@@ -98,6 +105,8 @@ def _dlls() -> tuple[Any, Any, Any]:
     u.LoadCursorW.argtypes, u.LoadCursorW.restype = [wt.HINSTANCE, ctypes.c_void_p], wt.HANDLE
     u.SetCursor.argtypes = [wt.HANDLE]
     u.SetWindowPos.argtypes = [wt.HWND, wt.HWND] + [ctypes.c_int] * 4 + [wt.UINT]
+    u.SetCapture.argtypes, u.SetCapture.restype = [wt.HWND], wt.HWND
+    u.ReleaseCapture.restype = wt.BOOL
     g.CreateCompatibleDC.argtypes, g.CreateCompatibleDC.restype = [wt.HDC], wt.HDC
     g.DeleteDC.argtypes = [wt.HDC]
     g.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD]
@@ -116,6 +125,12 @@ def hit_at(hits: list[tuple[tuple[int, int, int, int], str]], x: int, y: int) ->
 
 
 LEAVE_SECONDS = 0.24  # out to the edge: quicker than coming in, speeding up as it goes
+DRAG_START = 8  # px sideways (and more sideways than down) before a press becomes a swipe
+SWIPE_FRACTION = 0.35  # of the card's width: let go past this and it goes
+SWIPE_SPEED = 700.0  # px/s to the right at the release: a flick goes too (once it moved SWIPE_MIN_PX)
+SWIPE_MIN_PX = 16
+SPEED_WINDOW = 0.08  # s of pointer samples the release speed is taken over
+DRAG_FADE = 0.45  # how much a card fades on its way to the edge while dragged
 Hits = list[tuple[tuple[int, int, int, int], str]]
 
 
@@ -136,6 +151,13 @@ class _Card:
     in_t0: Optional[float] = None  # sliding in since
     out_t0: Optional[float] = None  # sliding out since
     slide: float = 0.0
+    drag: Optional[float] = None  # where the pointer holds it (x), while swiped
+    out_x0: float = 0.0  # where it started sliding out from (a swipe lets go mid-way)
+    back_t0: Optional[float] = None  # springing back since (a swipe that didn't go)
+    back_from: float = 0.0
+
+    def _drag_alpha(self, x: float) -> float:
+        return 1.0 - DRAG_FADE * min(1.0, max(0.0, x / max(1.0, self.slide)))
 
     @property
     def h(self) -> int:
@@ -149,7 +171,14 @@ class _Card:
     def x_alpha(self, now: float) -> tuple[float, float]:
         if self.out_t0 is not None:
             k = _ease_in((now - self.out_t0) / LEAVE_SECONDS)
-            return self.slide * k, 1.0 - k
+            return self.out_x0 + (self.slide - self.out_x0) * k, (1.0 - k) * self._drag_alpha(self.out_x0)
+        if self.drag is not None:
+            return self.drag, self._drag_alpha(self.drag)
+        if self.back_t0 is not None:
+            dt, dur = now - self.back_t0, morphplan.duration_for(abs(self.back_from))
+            if dt < dur:
+                x = self.back_from * (1.0 - float(morphplan.spring(dt, dur)))
+                return x, self._drag_alpha(x)
         if self.in_t0 is not None:
             dt = now - self.in_t0
             dur = morphplan.duration_for(self.slide)
@@ -160,6 +189,10 @@ class _Card:
     def busy(self, now: float) -> bool:
         if self.out_t0 is not None:
             return now - self.out_t0 < LEAVE_SECONDS
+        if self.drag is not None:  # frames follow the pointer at the screen's pace
+            return True
+        if self.back_t0 is not None and now - self.back_t0 < morphplan.duration_for(abs(self.back_from)):
+            return True
         if self.in_t0 is not None and now - self.in_t0 < morphplan.duration_for(self.slide):
             return True
         return self.y_dur > 0 and now - self.y_t0 < self.y_dur
@@ -172,10 +205,13 @@ class Stack:
 
     cards: list = field(default_factory=list)  # _Card, top down
     leaving: list = field(default_factory=list)
+    swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
 
     def set(self, cards: list[tuple[str, Any, Hits]], gap: int, slide: float, now: float,
             animate: bool = True) -> None:
         old = {c.key: c for c in self.cards}
+        self.swiped &= {key for key, _s, _h in cards}
+        cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
         new: list[_Card] = []
         y = 0.0
         for key, surf, hits in cards:
@@ -196,8 +232,9 @@ class Stack:
             y += surf.get_height() + gap
         for c in old.values():  # gone: slides out from where it is
             if animate:
+                c.out_x0 = c.x_alpha(now)[0]
                 c.y_to, c.y_dur = c.y(now), 0.0
-                c.out_t0, c.slide = now, slide
+                c.out_t0, c.slide, c.drag = now, slide, None
                 self.leaving.append(c)
         self.cards = new
         self.leaving = [c for c in self.leaving if c.busy(now)]
@@ -214,6 +251,45 @@ class Stack:
             if a > 0.004:
                 out.append((c.surf, x, c.y(now), a))
         return out
+
+    def swipeable_at(self, x: int, y: int) -> Optional[str]:
+        """The key of the note resting under (x, y), if it can be swiped (it has an x: calls don't)."""
+        for c in self.cards:
+            if c.y_to <= y < c.y_to + c.h and 0 <= x < c.surf.get_width():
+                return c.key if any(name == f"close:{c.key}" for _r, name in c.hits) else None
+        return None
+
+    def card(self, key: str) -> Optional[_Card]:
+        return next((c for c in self.cards if c.key == key), None)
+
+    def drag(self, key: str, dx: float) -> None:
+        """The pointer holds the card ``dx`` px from where it rests (left of it, it resists)."""
+        c = self.card(key)
+        if c is not None:
+            c.drag = dx if dx >= 0 else -((-dx) ** 0.7)
+            c.back_t0 = None
+
+    def release(self, key: str, now: float, speed: float) -> bool:
+        """The swipe let go at ``speed`` px/s (rightwards positive): True if the card goes (it's out of
+        the stack then, sliding on from where it is); else it springs back."""
+        c = self.card(key)
+        if c is None or c.drag is None:
+            return False
+        x, c.drag = c.drag, None
+        if x >= SWIPE_FRACTION * c.surf.get_width() or (speed >= SWIPE_SPEED and x >= SWIPE_MIN_PX):
+            self.cards.remove(c)
+            c.out_x0, c.out_t0, c.y_to, c.y_dur = x, now, c.y(now), 0.0
+            self.leaving.append(c)
+            self.swiped.add(key)
+            return True
+        c.back_from, c.back_t0 = x, now
+        return False
+
+    def cancel(self, key: str, now: float) -> None:
+        """The swipe was cut off (the pointer taken away): the card springs back."""
+        c = self.card(key)
+        if c is not None and c.drag is not None:
+            c.back_from, c.back_t0, c.drag = c.drag, now, None
 
     def hits(self) -> Hits:
         """Hit rectangles of the cards as they rest (a card that's leaving takes no clicks)."""
@@ -258,6 +334,7 @@ class CardWindow:
         self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
         self._tracking = False
+        self._press: Optional[dict] = None  # a press on a card: where, when, whether it became a swipe
         self._thread = threading.Thread(target=self._run, daemon=True, name="cards")
 
     def start(self, timeout: float = 3.0) -> bool:
@@ -362,8 +439,11 @@ class CardWindow:
                 u.SetWindowPos(hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # topmost, no size/move/activate
                 shown = True
 
+        def point(lparam: int) -> tuple[int, int]:
+            return ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
+
         def target(lparam: int) -> Optional[str]:
-            x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
+            x, y = point(lparam)
             with self._lock:
                 return hit_at(self._hits, x, y)
 
@@ -371,6 +451,23 @@ class CardWindow:
             try:
                 if msg == WM_MOUSEACTIVATE:
                     return MA_NOACTIVATE  # a click never takes the focus from what the user is doing
+                if msg == WM_LBUTTONDOWN:
+                    x, y = point(lparam)
+                    self._press = {"key": self._stack.swipeable_at(x, y), "x": x, "y": y, "swiping": False,
+                                   "samples": [(time.perf_counter(), x)]}
+                    u.SetCapture(hwnd)  # the swipe goes on outside the window
+                    return 0
+                if msg == WM_MOUSEMOVE and self._press is not None:
+                    x, y = point(lparam)
+                    pr = self._press
+                    now = time.perf_counter()
+                    pr["samples"] = [(t, sx) for t, sx in pr["samples"] if now - t <= SPEED_WINDOW] + [(now, x)]
+                    dx, dy = x - pr["x"], y - pr["y"]
+                    if not pr["swiping"] and pr["key"] and abs(dx) >= DRAG_START and abs(dx) > abs(dy):
+                        pr["swiping"] = True
+                    if pr["swiping"]:
+                        self._stack.drag(pr["key"], dx)
+                        return 0
                 if msg == WM_MOUSEMOVE:
                     if not self._tracking:
                         tme = TRACKMOUSEEVENT(ctypes.sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0)
@@ -390,7 +487,25 @@ class CardWindow:
                     u.SetCursor(hand if self._hover and ":" in self._hover else arrow)
                     return 1
                 if msg == WM_LBUTTONUP:
+                    pr, self._press = self._press, None
+                    u.ReleaseCapture()
+                    if pr is not None and pr["swiping"]:
+                        x, _y = point(lparam)
+                        t0, x0 = pr["samples"][0]
+                        dt = time.perf_counter() - t0
+                        speed = (x - x0) / dt if dt > 0.005 else 0.0
+                        self._stack.drag(pr["key"], x - pr["x"])
+                        if self._stack.release(pr["key"], time.perf_counter(), speed):
+                            self.on_event("click", f"close:{pr['key']}")  # as its x
+                        with self._lock:
+                            self._hits = self._stack.hits()
+                        return 0
                     self.on_event("click", target(lparam))
+                    return 0
+                if msg == WM_CAPTURECHANGED and self._press is not None:  # taken away mid-swipe: back it goes
+                    pr, self._press = self._press, None
+                    if pr["swiping"]:
+                        self._stack.cancel(pr["key"], time.perf_counter())
                     return 0
                 if msg == WM_APP_SHOW:
                     now = time.perf_counter()
