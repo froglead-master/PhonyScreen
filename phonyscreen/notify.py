@@ -8,6 +8,10 @@ goes into Windows' notification list as a silent copy (``toasts.py``: no banner,
 The copy leaves the list when the iPhone clears the notification or its card is clicked; closing the card
 leaves it there.
 
+Stacks (owner 2026-12-12): notes from one app share one card, the newest on top with "N more" and the
+edges of the others under it; the card keeps its key (``Item.stack``), so a new note from the same app
+nudges it instead of sliding in a second card. Open / × / a swipe act on the whole stack.
+
 Calls: an incoming call (ANCS category 1) shows the caller with Answer / Decline; once answered, iOS sends an
 ongoing call (category 12) whose negative action hangs up. The call itself stays on the iPhone (or its
 AirPods). A missed call shows once (iOS sends the missed-call list again in bursts of new uids).
@@ -31,7 +35,8 @@ from phonyscreen import ancs, style
 logger = logging.getLogger(__name__)
 
 NOTE_SECONDS = 7.0  # a card stays this long (longer while the pointer is on the cards)
-MAX_NOTE_CARDS = 3
+MAX_NOTE_CARDS = 3  # stacks (apps) on screen at once
+MAX_IN_STACK = 50  # notes a stack remembers (its count)
 # below a maximized window's title bar: its minimize / maximize / close buttons (32 px tall at 100 %; browser
 # tab rows and Explorer's ~40) stay visible and clickable under the cards (owner 2026-12-10)
 CARD_TOP = 64
@@ -103,6 +108,19 @@ class Item:
     expires: Optional[float] = None
     silent: bool = False
     test: bool = False
+
+    @property
+    def stack(self) -> str:
+        """The card it shows on: one per app (a note without an app has its own)."""
+        return f"app:{self.app_id or self.app or self.key}"
+
+
+def stacks(items: list[Item]) -> list[tuple[str, list[Item]]]:
+    """The notes by app, newest stack first: (the stack's key, its notes newest first)."""
+    groups: dict[str, list[Item]] = {}
+    for it in reversed([i for i in items if i.kind == "note"]):
+        groups.setdefault(it.stack, []).append(it)
+    return list(groups.items())
 
 
 TEST_APP = "com.apple.MobileSMS"  # the test card's app (Messages): its icon shows if fetched
@@ -260,9 +278,17 @@ class NotificationCenter:
         if it.kind == "note" and not it.silent and self.settings.get("notify_sound", False):
             with contextlib.suppress(Exception):
                 self.play_sound()
-        notes = [k for k, v in self.items.items() if v.kind == "note"]
-        for k in notes[:-MAX_NOTE_CARDS]:
-            self.items.pop(k, None)
+        if it.kind == "note":
+            for other in self.items.values():  # the stack stays up as long as its newest note
+                if other.kind == "note" and other.stack == it.stack:
+                    other.expires = it.expires
+        groups = stacks(list(self.items.values()))
+        for _key, notes in groups[MAX_NOTE_CARDS:]:  # the oldest stacks go
+            for n in notes:
+                self.items.pop(n.key, None)
+        for _key, notes in groups[:MAX_NOTE_CARDS]:
+            for n in notes[MAX_IN_STACK:]:
+                self.items.pop(n.key, None)
         self.changed = True
 
     def _drop(self, key: str) -> None:
@@ -278,7 +304,24 @@ class NotificationCenter:
                     self._list(it)
 
     # -- clicks on the cards ----------------------------------------------------------------------
+    def members(self, key: str) -> list[Item]:
+        """The notes on a stack's card, newest first."""
+        return next((notes for k, notes in stacks(list(self.items.values())) if k == key), [])
+
     def press(self, key: str, action: str) -> None:
+        if key.startswith("app:") and key not in self.items:  # a stack's card: every note on it
+            notes = self.members(key)
+            if action == "open" and notes:
+                self.press(notes[0].key, "open")  # opens the app once
+                notes = notes[1:]
+            for n in notes:
+                self.press(n.key, "open-quiet" if action == "open" else action)
+            return
+        if action == "open-quiet":  # (the rest of an opened stack: gone, nothing opened again)
+            if key in self.items and self.items[key].kind == "note":
+                self._drop(key)
+            self._unlist(key)
+            return
         it = self.items.get(key)
         if action == "open":  # a card, or its copy in Windows' list (which Windows takes out itself)
             app_id = (it.app_id if it is not None else "") or self._listed.get(key, "")
@@ -367,6 +410,8 @@ def _system_sound() -> None:
 # -- drawing the cards (dark, like the pill; owner's mockup B) -------------------------------------------
 CARD_BG = (28, 28, 31, 245)
 CARD_EDGE = (64, 64, 70)
+SHELF_BG = ((40, 40, 44, 240), (34, 34, 38, 230))  # the notes under a stack's top one, nearest first
+SHELF = 7  # px at 100 % each one shows under the card
 GREEN, RED = (48, 209, 88), (255, 69, 58)
 CARD_W, CARD_GAP, CARD_MARGIN = 356, 10, 16  # at 100 %: width, space between cards, from the screen's edge
 
@@ -390,11 +435,11 @@ def _duration(seconds: float) -> str:
 def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
                      now_wall: Optional[float] = None,
                      icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
-                     ) -> list[tuple[str, pygame.Surface, list]]:
-    """Each card on its own, top down for the top-right corner (calls first, then the newest note):
-    (key, picture, hit rectangles ((x, y, w, h), "action:key") in the card's pixels). The corner window
-    animates them one by one (cardwin.Stack). ``icon(app_id, px)``: the app's icon, else a coloured
-    letter tile."""
+                     ) -> list[tuple[str, pygame.Surface, list, str]]:
+    """Each card on its own, top down for the top-right corner (calls first, then the newest stack):
+    (key, picture, hit rectangles ((x, y, w, h), "action:key") in the card's pixels, what's on top: a new
+    note on a stack changes it). The corner window animates them one by one (cardwin.Stack).
+    ``icon(app_id, px)``: the app's icon, else a coloured letter tile."""
     if not items:
         return []
     now_wall = time.time() if now_wall is None else now_wall
@@ -404,10 +449,9 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
 
     w = p(CARD_W)
     pad = p(14)
-    out: list[tuple[str, pygame.Surface, list]] = []
-    calls = [it for it in items if it.kind in ("ringing", "call")]
-    notes = [it for it in items if it.kind == "note"]
-    for it in calls + notes[::-1]:
+    out: list[tuple[str, pygame.Surface, list, str]] = []
+    calls = [(it.key, it, 1) for it in items if it.kind in ("ringing", "call")]
+    for key, it, count in calls + [(k, notes[0], len(notes)) for k, notes in stacks(items)]:
         hits: list = []
         if it.kind == "note":
             fs, small = p(14), p(12)
@@ -416,9 +460,18 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
             lines = style.wrap(it.text, fs, tw) if it.text else []
             if len(lines) > 3:
                 lines = lines[:2] + [_ellipsize(lines[2] + " " + lines[3], fs, tw)]
-            h = pad + small + p(4) + fs + p(4) + len(lines) * (fs + p(5)) + pad
+            more = f"{count - 1} more from {it.app}" if count > 1 else ""
+            h = pad + small + p(4) + fs + p(4) + len(lines) * (fs + p(5)) + (small + p(6) if more else 0) + pad
             h = max(h, isz + 2 * pad)
-            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            layers = min(2, count - 1)  # the edges of the notes under the top one
+            s = pygame.Surface((w, h + layers * SHELF * ui), pygame.SRCALPHA)
+            s.set_clip(pygame.Rect(0, h - 1, w, s.get_height()))  # only below the card (it's a little see-through)
+            for i in range(layers, 0, -1):
+                inset, sh = p(12) * i, p(30)
+                shelf = pygame.Rect(inset, h + round(i * SHELF * ui) - sh, w - 2 * inset, sh)
+                s.blit(style.round_rect(shelf.w, shelf.h, p(14), SHELF_BG[i - 1]), shelf.topleft)
+                s.blit(style.round_rect(shelf.w, shelf.h, p(14), CARD_EDGE, 1), shelf.topleft)
+            s.set_clip(None)
             s.blit(style.round_rect(w, h, p(18), CARD_BG), (0, 0))
             s.blit(style.round_rect(w, h, p(18), CARD_EDGE, 1), (0, 0))
             pic = None
@@ -435,8 +488,8 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
             x = pad * 2 + isz
             head = style.text(_ellipsize(it.app.upper(), small, tw - p(40)), small, style.ON_DARK_MUTED)
             s.blit(head, (x, pad))
-            close_key = f"close:{it.key}"
-            if hover is not None and hover.endswith(":" + it.key):  # the ×, on hover
+            close_key = f"close:{key}"
+            if hover is not None and hover.endswith(":" + key):  # the ×, on hover
                 cr = pygame.Rect(w - pad - p(22), pad - p(4), p(22), p(22))
                 if hover == close_key:
                     s.blit(style.circle(cr.w, (255, 255, 255, 40)), cr.topleft)
@@ -450,7 +503,9 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
             for ln in lines:
                 s.blit(style.text(ln, fs, style.ON_DARK_SOFT), (x, y))
                 y += fs + p(5)
-            hits.append(((0, 0, w, h), f"open:{it.key}"))
+            if more:
+                s.blit(style.text(_ellipsize(more, small, tw), small, style.ON_DARK_MUTED), (x, y + p(2)))
+            hits.append(((0, 0, w, h), f"open:{key}"))
             hits.append(((w - pad - p(26), 0, pad + p(26), pad + p(22)), close_key))
         elif it.kind == "ringing":
             av, bh = p(52), p(44)
@@ -489,7 +544,7 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
             s.blit(_button(bw, bh, "Hang Up", RED, hover == key, p(13)), (bx, (h - bh) // 2))
             hits.append(((0, 0, bx, h), f"open:{it.key}"))
             hits.append(((bx, (h - bh) // 2, bw, bh), key))
-        out.append((it.key, s, hits))
+        out.append((key, s, hits, it.key))
     return out
 
 
@@ -502,11 +557,11 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
     if not cards:
         return None, []
     gap = max(1, round(CARD_GAP * ui))
-    total = sum(s.get_height() for _k, s, _h in cards) + gap * (len(cards) - 1)
+    total = sum(c[1].get_height() for c in cards) + gap * (len(cards) - 1)
     out = pygame.Surface((cards[0][1].get_width(), total), pygame.SRCALPHA)
     all_hits: list = []
     y = 0
-    for _key, s, hits in cards:
+    for _key, s, hits, _top in cards:
         out.blit(s, (0, y))
         all_hits += [((hx, hy + y, hw, hh), name) for (hx, hy, hw, hh), name in hits]
         y += s.get_height() + gap

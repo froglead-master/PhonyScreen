@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import threading
 import time
 from ctypes import wintypes as wt
@@ -131,6 +132,8 @@ SWIPE_SPEED = 700.0  # px/s to the right at the release: a flick goes too (once 
 SWIPE_MIN_PX = 16
 SPEED_WINDOW = 0.08  # s of pointer samples the release speed is taken over
 DRAG_FADE = 0.45  # how much a card fades on its way to the edge while dragged
+NUDGE = 0.07  # of the slide: a stack's card steps out this far and back when a note joins it
+NUDGE_SECONDS = 0.34
 Hits = list[tuple[tuple[int, int, int, int], str]]
 
 
@@ -155,6 +158,8 @@ class _Card:
     out_x0: float = 0.0  # where it started sliding out from (a swipe lets go mid-way)
     back_t0: Optional[float] = None  # springing back since (a swipe that didn't go)
     back_from: float = 0.0
+    top: str = ""  # what's on top of it (a stack's newest note)
+    nudge_t0: Optional[float] = None  # a note joined its stack: out a little and back, smooth at both ends
 
     def _drag_alpha(self, x: float) -> float:
         return 1.0 - DRAG_FADE * min(1.0, max(0.0, x / max(1.0, self.slide)))
@@ -174,6 +179,8 @@ class _Card:
             return self.out_x0 + (self.slide - self.out_x0) * k, (1.0 - k) * self._drag_alpha(self.out_x0)
         if self.drag is not None:
             return self.drag, self._drag_alpha(self.drag)
+        if self.nudge_t0 is not None and now - self.nudge_t0 < NUDGE_SECONDS:
+            return NUDGE * self.slide * math.sin(math.pi * (now - self.nudge_t0) / NUDGE_SECONDS) ** 2, 1.0
         if self.back_t0 is not None:
             dt, dur = now - self.back_t0, morphplan.duration_for(abs(self.back_from))
             if dt < dur:
@@ -191,6 +198,8 @@ class _Card:
             return now - self.out_t0 < LEAVE_SECONDS
         if self.drag is not None:  # frames follow the pointer at the screen's pace
             return True
+        if self.nudge_t0 is not None and now - self.nudge_t0 < NUDGE_SECONDS:
+            return True
         if self.back_t0 is not None and now - self.back_t0 < morphplan.duration_for(abs(self.back_from)):
             return True
         if self.in_t0 is not None and now - self.in_t0 < morphplan.duration_for(self.slide):
@@ -207,20 +216,23 @@ class Stack:
     leaving: list = field(default_factory=list)
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
 
-    def set(self, cards: list[tuple[str, Any, Hits]], gap: int, slide: float, now: float,
-            animate: bool = True) -> None:
+    def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True) -> None:
+        """``cards``: (key, picture, hits[, what's on top]) top down."""
         old = {c.key: c for c in self.cards}
-        self.swiped &= {key for key, _s, _h in cards}
+        self.swiped &= {card[0] for card in cards}
         cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
         new: list[_Card] = []
         y = 0.0
-        for key, surf, hits in cards:
+        for key, surf, hits, *rest in cards:
+            top = rest[0] if rest else key
             c = old.pop(key, None)
             if c is None:  # new (or back while it was leaving): comes in from the edge
                 self.leaving = [d for d in self.leaving if d.key != key]
-                c = _Card(key, surf, hits, y, y, now, in_t0=now if animate else None, slide=slide)
+                c = _Card(key, surf, hits, y, y, now, in_t0=now if animate else None, slide=slide, top=top)
             else:
-                c.surf, c.hits, c.slide = surf, hits, slide
+                if top != c.top and animate and c.drag is None and not c.busy(now):  # a new note on the stack
+                    c.nudge_t0 = now
+                c.surf, c.hits, c.slide, c.top = surf, hits, slide, top
                 if abs(c.y_to - y) > 0.5:
                     if animate:
                         c.y_from, c.y_t0 = c.y(now), now
@@ -267,7 +279,7 @@ class Stack:
         c = self.card(key)
         if c is not None:
             c.drag = dx if dx >= 0 else -((-dx) ** 0.7)
-            c.back_t0 = None
+            c.back_t0 = c.nudge_t0 = None
 
     def release(self, key: str, now: float, speed: float) -> bool:
         """The swipe let go at ``speed`` px/s (rightwards positive): True if the card goes (it's out of
@@ -349,12 +361,12 @@ class CardWindow:
             u.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
         self._thread.join(timeout=2.0)
 
-    def show_cards(self, cards: list[tuple[str, pygame.Surface, Hits]], x: int, y: int, slide_room: int,
+    def show_cards(self, cards: list[tuple], x: int, y: int, slide_room: int,
                    gap: int, animate: bool = True) -> None:
-        """The cards top down (key, picture, hits in the card's pixels) with the top-left corner of the
+        """The cards top down (key, picture, hits in the card's pixels[, what's on top]) with the top-left corner of the
         top one at (x, y) on screen; ``slide_room`` px right of the cards stay in the window for sliding
         (up to the work area's edge). An empty list slides the last ones out, then hides the window."""
-        prepared = [(key, premultiply(s), hits) for key, s, hits in cards]
+        prepared = [(key, premultiply(s), hits, *rest) for key, s, hits, *rest in cards]
         width = (prepared[0][1].get_width() if prepared else 0) + slide_room
         with self._lock:
             self._cards = (prepared, x, y, width, slide_room, gap, animate)
