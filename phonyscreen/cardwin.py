@@ -6,6 +6,13 @@ draws the cards (pygame, the same fonts as the rest of the app) and hands over a
 picture with where it goes and its hit rectangles; this thread shows it (UpdateLayeredWindow) and
 reports mouse moves and clicks: ``on_event(kind, target)`` with kind "hover" / "click" and target the
 hit's name (or None), called on this thread.
+
+Cards slide (owner 2026-12-12: "a slide in and slide out"): each card comes in from the screen's right
+edge on the resize morph's spring (``morphplan.spring``) while it fades in, goes back out to the edge
+(faster, fading) when it's closed, clicked or expires, and the cards under it glide to their new places.
+The window thread hands over each card's picture (``show_cards``); ``Stack`` works out where every card
+is at a given moment, and this thread draws the frames, paced by DwmFlush, so the phone window's loop
+never runs for an animation. Windows' "Animation effects" off -> cards appear and go at once.
 """
 
 from __future__ import annotations
@@ -13,15 +20,23 @@ from __future__ import annotations
 import ctypes
 import logging
 import threading
+import time
 from ctypes import wintypes as wt
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+
+import pygame
+
+from phonyscreen import morphplan
 
 logger = logging.getLogger(__name__)
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 WM_CLOSE, WM_MOUSEMOVE, WM_LBUTTONUP, WM_MOUSELEAVE, WM_MOUSEACTIVATE, WM_SETCURSOR = 0x10, 0x200, 0x202, 0x2A3, 0x21, 0x20
+WM_QUIT = 0x12
 WM_APP_SHOW, WM_APP_HIDE = 0x8000 + 21, 0x8000 + 22
+PM_REMOVE = 1
 MA_NOACTIVATE = 3
 WS_POPUP = 0x80000000
 WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_NOACTIVATE = 0x80000, 0x80, 0x8, 0x08000000
@@ -69,6 +84,8 @@ def _dlls() -> tuple[Any, Any, Any]:
     u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
     u.PostQuitMessage.argtypes = [ctypes.c_int]
     u.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
+    u.PeekMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
+    u.PeekMessageW.restype = wt.BOOL
     u.TranslateMessage.argtypes = [ctypes.POINTER(wt.MSG)]
     u.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]
     u.DispatchMessageW.restype = LRESULT
@@ -98,6 +115,134 @@ def hit_at(hits: list[tuple[tuple[int, int, int, int], str]], x: int, y: int) ->
     return None
 
 
+LEAVE_SECONDS = 0.24  # out to the edge: quicker than coming in, speeding up as it goes
+Hits = list[tuple[tuple[int, int, int, int], str]]
+
+
+def _ease_in(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x
+
+
+@dataclass
+class _Card:
+    key: str
+    surf: Any  # premultiplied picture
+    hits: Hits
+    y_to: float
+    y_from: float
+    y_t0: float
+    y_dur: float = 0.0
+    in_t0: Optional[float] = None  # sliding in since
+    out_t0: Optional[float] = None  # sliding out since
+    slide: float = 0.0
+
+    @property
+    def h(self) -> int:
+        return self.surf.get_height()
+
+    def y(self, now: float) -> float:
+        if self.y_dur <= 0 or now - self.y_t0 >= self.y_dur:
+            return self.y_to
+        return self.y_from + (self.y_to - self.y_from) * float(morphplan.spring(now - self.y_t0, self.y_dur))
+
+    def x_alpha(self, now: float) -> tuple[float, float]:
+        if self.out_t0 is not None:
+            k = _ease_in((now - self.out_t0) / LEAVE_SECONDS)
+            return self.slide * k, 1.0 - k
+        if self.in_t0 is not None:
+            dt = now - self.in_t0
+            dur = morphplan.duration_for(self.slide)
+            if dt < dur:
+                return self.slide * (1.0 - float(morphplan.spring(dt, dur))), min(1.0, float(morphplan.settle(dt)) * 1.15)
+        return 0.0, 1.0
+
+    def busy(self, now: float) -> bool:
+        if self.out_t0 is not None:
+            return now - self.out_t0 < LEAVE_SECONDS
+        if self.in_t0 is not None and now - self.in_t0 < morphplan.duration_for(self.slide):
+            return True
+        return self.y_dur > 0 and now - self.y_t0 < self.y_dur
+
+
+@dataclass
+class Stack:
+    """Where each card is at a moment: cards that rest, slide in, glide to a new place or slide out.
+    Pure arithmetic (tested without a window); ``CardWindow`` draws what ``frame`` says."""
+
+    cards: list = field(default_factory=list)  # _Card, top down
+    leaving: list = field(default_factory=list)
+
+    def set(self, cards: list[tuple[str, Any, Hits]], gap: int, slide: float, now: float,
+            animate: bool = True) -> None:
+        old = {c.key: c for c in self.cards}
+        new: list[_Card] = []
+        y = 0.0
+        for key, surf, hits in cards:
+            c = old.pop(key, None)
+            if c is None:  # new (or back while it was leaving): comes in from the edge
+                self.leaving = [d for d in self.leaving if d.key != key]
+                c = _Card(key, surf, hits, y, y, now, in_t0=now if animate else None, slide=slide)
+            else:
+                c.surf, c.hits, c.slide = surf, hits, slide
+                if abs(c.y_to - y) > 0.5:
+                    if animate:
+                        c.y_from, c.y_t0 = c.y(now), now
+                        c.y_dur = morphplan.duration_for(abs(c.y_from - y))
+                    else:
+                        c.y_dur = 0.0
+                    c.y_to = y
+            new.append(c)
+            y += surf.get_height() + gap
+        for c in old.values():  # gone: slides out from where it is
+            if animate:
+                c.y_to, c.y_dur = c.y(now), 0.0
+                c.out_t0, c.slide = now, slide
+                self.leaving.append(c)
+        self.cards = new
+        self.leaving = [c for c in self.leaving if c.busy(now)]
+
+    def busy(self, now: float) -> bool:
+        return any(c.busy(now) for c in self.cards + self.leaving)
+
+    def frame(self, now: float) -> list[tuple[Any, float, float, float]]:
+        """(picture, x, y, opacity) to draw in this order (leaving cards under the others)."""
+        self.leaving = [c for c in self.leaving if c.busy(now)]
+        out = []
+        for c in self.leaving + self.cards:
+            x, a = c.x_alpha(now)
+            if a > 0.004:
+                out.append((c.surf, x, c.y(now), a))
+        return out
+
+    def hits(self) -> Hits:
+        """Hit rectangles of the cards as they rest (a card that's leaving takes no clicks)."""
+        out: Hits = []
+        for c in self.cards:
+            out += [((hx, hy + round(c.y_to), hw, hh), name) for (hx, hy, hw, hh), name in c.hits]
+        return out
+
+
+def compose(items: list[tuple[Any, float, float, float]], width: int) -> Optional[pygame.Surface]:
+    """The frame: premultiplied cards over a clear picture ``width`` wide (what slides past it is cut off)."""
+    if not items:
+        return None
+    height = max(1, max(round(y) + s.get_height() for s, _x, y, _a in items))
+    out = pygame.Surface((width, height), pygame.SRCALPHA, 32)
+    for surf, x, y, a in items:
+        if a < 0.996:
+            surf = surf.copy()
+            v = max(0, min(255, round(a * 255)))
+            surf.fill((v, v, v, v), special_flags=pygame.BLEND_RGBA_MULT)
+        out.blit(surf, (round(x), round(y)), special_flags=pygame.BLEND_PREMULTIPLIED)
+    return out
+
+
+def premultiply(surf: pygame.Surface) -> pygame.Surface:
+    s = surf if surf.get_bitsize() == 32 and surf.get_flags() & pygame.SRCALPHA else surf.convert_alpha()
+    return s.premul_alpha()
+
+
 class CardWindow:
     def __init__(self, on_event: Callable[[str, Optional[str]], None]) -> None:
         self.on_event = on_event
@@ -107,6 +252,10 @@ class CardWindow:
         self._lock = threading.Lock()
         self._frame: Optional[tuple[bytes, int, int, int, int]] = None  # bgra, w, h, x, y
         self._hits: list[tuple[tuple[int, int, int, int], str]] = []
+        self._stack = Stack()
+        self._place: tuple[int, int, int] = (0, 0, 1)  # x, y, width of the window (card + the slide room)
+        self._cards: Optional[tuple] = None  # the newest show_cards, for this thread to take
+        self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
         self._tracking = False
         self._thread = threading.Thread(target=self._run, daemon=True, name="cards")
@@ -123,18 +272,47 @@ class CardWindow:
             u.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
         self._thread.join(timeout=2.0)
 
-    def show(self, premul_bgra: bytes, w: int, h: int, x: int, y: int,
-             hits: list[tuple[tuple[int, int, int, int], str]]) -> None:
-        """A new picture (premultiplied BGRA, top row first) at (x, y) on screen, with its hit rectangles."""
+    def show_cards(self, cards: list[tuple[str, pygame.Surface, Hits]], x: int, y: int, slide_room: int,
+                   gap: int, animate: bool = True) -> None:
+        """The cards top down (key, picture, hits in the card's pixels) with the top-left corner of the
+        top one at (x, y) on screen; ``slide_room`` px right of the cards stay in the window for sliding
+        (up to the work area's edge). An empty list slides the last ones out, then hides the window."""
+        prepared = [(key, premultiply(s), hits) for key, s, hits in cards]
+        width = (prepared[0][1].get_width() if prepared else 0) + slide_room
         with self._lock:
-            self._frame = (premul_bgra, w, h, x, y)
-            self._hits = list(hits)
+            self._cards = (prepared, x, y, width, slide_room, gap, animate)
         self._post(WM_APP_SHOW)
+
+    def _take_cards(self, now: float) -> None:
+        with self._lock:
+            pending, self._cards = self._cards, None
+        if pending is None:
+            return
+        cards, x, y, width, _slide_room, gap, animate = pending
+        if cards:
+            if self._stack.cards and (x, y, width) != self._place:
+                self._stack = Stack()  # another monitor or scaling: the cards just show there
+            self._place = (x, y, width)
+        self._stack.set(cards, gap, self._place[2], now, animate)
+        with self._lock:
+            self._hits = self._stack.hits()
+
+    def _render(self, now: float) -> None:
+        """The stack at ``now`` as the frame to show (None: nothing left)."""
+        x, y, width = self._place
+        surf = compose(self._stack.frame(now), width)
+        frame = None
+        if surf is not None:
+            frame = (pygame.image.tobytes(surf, "BGRA"), surf.get_width(), surf.get_height(), x, y)
+        with self._lock:
+            self._frame = frame
 
     def hide(self) -> None:
         with self._lock:
             self._frame = None
             self._hits = []
+            self._cards = None
+            self._stack = Stack()
         self._post(WM_APP_HIDE)
 
     def _post(self, msg: int) -> None:
@@ -214,7 +392,13 @@ class CardWindow:
                 if msg == WM_LBUTTONUP:
                     self.on_event("click", target(lparam))
                     return 0
-                if msg in (WM_APP_SHOW, WM_APP_HIDE):
+                if msg == WM_APP_SHOW:
+                    now = time.perf_counter()
+                    self._take_cards(now)
+                    self._render(now)
+                    paint(hwnd)
+                    return 0
+                if msg == WM_APP_HIDE:
                     paint(hwnd)
                     return 0
                 if msg == WM_CLOSE:
@@ -240,10 +424,45 @@ class CardWindow:
         if not self.ok:
             logger.warning("cards: couldn't create the window (%d)", ctypes.get_last_error())
             return
+        try:
+            dwm = ctypes.WinDLL("dwmapi")
+            dwm.DwmFlush.restype = ctypes.c_long
+        except OSError:
+            dwm = None
         msg = wt.MSG()
-        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            u.TranslateMessage(ctypes.byref(msg))
-            u.DispatchMessageW(ctypes.byref(msg))
+        running = True
+        animating = False
+        while running:
+            if not self._stack.busy(time.perf_counter()):
+                if animating:  # the last frame: where everything rests (or nothing, and the window hides)
+                    animating = False
+                    self._render(time.perf_counter())
+                    if self.hwnd:
+                        paint(self.hwnd)
+                    continue
+                if u.GetMessageW(ctypes.byref(msg), None, 0, 0) <= 0:
+                    break
+                u.TranslateMessage(ctypes.byref(msg))
+                u.DispatchMessageW(ctypes.byref(msg))
+                continue
+            while u.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):  # an animation: a frame a refresh
+                if msg.message == WM_QUIT:
+                    running = False
+                    break
+                u.TranslateMessage(ctypes.byref(msg))
+                u.DispatchMessageW(ctypes.byref(msg))
+            if not running or not self.hwnd:
+                break
+            animating = True
+            try:
+                self._render(time.perf_counter())
+                paint(self.hwnd)
+                self.frames += 1
+            except Exception:  # noqa: BLE001
+                logger.exception("cards: animation frame failed")
+                self._stack = Stack()
+            if dwm is None or dwm.DwmFlush() != 0:
+                time.sleep(1 / 60)
         g.DeleteDC(mem_dc)
         u.ReleaseDC(None, screen_dc)
         self.hwnd = None

@@ -575,11 +575,6 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
         except subprocess.TimeoutExpired:
             return None
 
-    def admin() -> tuple[bool, str]:
-        if USE_SERVICE:
-            return True, "Not needed: the PhonyScreen Tunnel service makes the link"
-        return is_admin(), "Granted: needed for the link to the iPhone"
-
     def apple() -> tuple[bool, str]:
         res = pmd3("usbmux", "list", timeout=30)
         ok = res is not None and res.returncode == 0
@@ -623,9 +618,6 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
         remember_usb_phone(cfg, d)
         return True, "On"
 
-    def firewall() -> tuple[bool, str]:
-        return True, "Allowed"  # main() adds the rule before any command runs
-
     def notify() -> tuple[bool, str]:  # v0.4: paired over Bluetooth and sharing notifications (optional step)
         if sys.platform != "win32":
             return True, ""
@@ -636,8 +628,18 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
             return True, name
         return False, ancs.SETUP_STATUS.get(status, "Waiting for the iPhone.")
 
-    return {"admin": admin, "apple": apple, "phone": phone, "trust": trust, "devmode": devmode, "image": image,
-            "wifi": wifi, "firewall": firewall, "notify": notify}
+    # no administrator / firewall steps (2026-12-12): main() settled both before the window opened
+    return {"apple": apple, "phone": phone, "trust": trust, "devmode": devmode, "image": image, "wifi": wifi,
+            "notify": notify}
+
+
+ZIP_ADMIN_NOTE = ("This copy asks Windows for administrator rights each time it starts: the link to the iPhone "
+                  "needs them. Installed with PhonyScreen-Setup.exe, it doesn't ask.")
+
+
+def setup_notes() -> list[str]:
+    """Said on setup's All set page: a copy without the Tunnel service asks for admin at every start."""
+    return [] if USE_SERVICE or sys.platform != "win32" else [ZIP_ADMIN_NOTE]
 
 
 def setup_warnings() -> dict[str, Callable[[], str]]:
@@ -666,7 +668,7 @@ def cmd_setup() -> int:
     from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
-    if not SetupWindow(SetupFlow(setup_checks(cfg), warnings=setup_warnings())).run():
+    if not SetupWindow(SetupFlow(setup_checks(cfg), warnings=setup_warnings(), notes=setup_notes())).run():
         logger.info("setup closed before it was finished")
         return 1
     create_shortcuts()

@@ -5,6 +5,7 @@ truncated 64-bit handle once caused access violations). Off Windows, sensible de
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 from typing import Optional
 
@@ -71,6 +72,13 @@ MONITOR_DEFAULTTONEAREST = 2
 MDT_RAW_DPI = 2
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 _dpi_mode: Optional[str] = None
+
+
+def sdl_click_through() -> None:
+    """Before pygame.init(): the click that brings a PhonyScreen window forward also does what it clicked
+    (owner 2026-12-12: in mini mode beside another app, the X needed two clicks, the first only picked
+    the window; the same for every button). SDL on Windows drops that click unless this hint is on."""
+    os.environ.setdefault("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1")
 
 
 def make_dpi_aware() -> str:

@@ -1,6 +1,11 @@
 """First-run setup as a checklist window (owner's pick "Setup B"): every step is listed at the left
 and ticks itself off as soon as PhonyScreen sees it done; the right side explains the current step.
 
+Only steps that can wait for something are listed (owner 2026-12-12: "Administrator rights" ticked itself
+off on the installed 0.5.0, which said nothing). Administrator rights are settled before the window opens
+(the Tunnel service, or Windows' prompt for a zip copy) and the firewall rule is made by the installer /
+the launcher, so neither is a step; the All set page says what a zip copy does (``SetupFlow.notes``).
+
 The flow (``SetupFlow``) runs the checks on a thread of its own; the checks are passed in, so the
 flow can be tested without a phone (launcher.py passes the real ones). A check returns
 ``(done, detail)``; raising ``SetupError`` stops setup with that message (e.g. iOS too old).
@@ -53,13 +58,10 @@ class Step:
 
 def default_steps() -> list[Step]:
     return [
-        Step("admin", "Administrator rights", "Administrator rights",
-             ["PhonyScreen creates a private network link to the iPhone, and Windows allows that only with "
-              "administrator rights. Windows asks each time PhonyScreen starts."], guide="administrator-rights"),
         Step("apple", "Apple Devices app", "Install Apple Devices",
-             ["It provides the iPhone's USB driver. It's free in the Microsoft Store.",
-              "Install it, then come back here."], action=("store", "Open Microsoft Store"),
-             guide="apple-devices-app"),
+             ["The free Apple Devices app gives Windows the iPhone's USB driver: get it in the Microsoft Store.",
+              "Install it and open it once, then come back here: this step ticks off by itself."],
+             action=("store", "Open Microsoft Store"), guide="apple-devices-app"),
         Step("phone", "iPhone connected", "Connect your iPhone",
              ["Connect the iPhone with a USB cable and unlock it.",
               "The cable is only needed for this setup: afterwards PhonyScreen also connects over Wi-Fi."],
@@ -76,13 +78,14 @@ def default_steps() -> list[Step]:
                   "place; PhonyScreen then stops working until it's on again.",
              art=("devmode",), guide="developer-mode"),
         Step("image", "Developer disk image", "Preparing the iPhone",
-             ["PhonyScreen downloads Apple's developer disk image and mounts it on the iPhone. This takes up to "
-              "a minute. After every iPhone restart it happens again by itself."], guide="developer-disk-image"),
+             ["Nothing to do here but keep the iPhone unlocked and the cable in.",
+              "PhonyScreen downloads Apple's developer disk image and adds it to the iPhone: it lets the iPhone "
+              "share its screen. This takes up to a minute. After every iPhone restart PhonyScreen does it "
+              "again by itself."], guide="developer-disk-image"),
         Step("wifi", "Wi-Fi access", "Wi-Fi access",
-             ["Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on."],
-             guide="wi-fi-access"),
-        Step("firewall", "Windows Firewall", "Windows Firewall",
-             ["Lets the iPhone's picture through Windows Firewall."], guide="windows-firewall"),
+             ["Nothing to do here: PhonyScreen asks the iPhone to accept connections over Wi-Fi.",
+              "From now on the cable is optional: PhonyScreen finds the iPhone on your Wi-Fi when the PC and "
+              "the iPhone are on the same network."], guide="wi-fi-access"),
         # v0.4: over Bluetooth, separate from the cable / Wi-Fi link; optional (Skip)
         Step("notify", "Notifications and calls", "Notifications and calls",
              ["Optional: the iPhone's notifications and calls on this PC, also while PhonyScreen is hidden.",
@@ -101,6 +104,7 @@ class SetupFlow:
     checks: dict[str, Callable[[], tuple[bool, str]]]
     steps: list[Step] = field(default_factory=default_steps)
     warnings: dict[str, Callable[[], str]] = field(default_factory=dict)  # step key -> a warning, or ""
+    notes: list[str] = field(default_factory=list)  # said on the All set page (e.g. a zip copy asks for admin)
     status: str = ""
     error: Optional[str] = None
     finished: bool = False
@@ -317,6 +321,7 @@ class SetupWindow:
     def run(self) -> bool:
         """Show the window until setup is finished and the user starts PhonyScreen (True) or closes it (False)."""
         winwindow.make_dpi_aware()  # sharp at 125 / 150 % (the launcher does it first; this is for direct use)
+        winwindow.sdl_click_through()  # "Check again" works on the first click after another window
         pygame.init()
         pygame.mixer.quit()  # (pygame.init opens the sound device for its mixer, which we never use: audio.py plays through SDL itself)
         style.reset()
@@ -443,9 +448,10 @@ class SetupWindow:
             else:
                 style.blit_center(s, style.round_rect(d, d, d / 2, style.RING, 1.5), c)
             title_color = style.TEXT if st.state in ("now", "fail") else (style.DONE_TEXT if st.state == "done" else style.MUTED)
-            s.blit(style.text(st.title, fs, title_color), (row.x + p(40), row.y + p(7)))
+            room = row.w - p(48)  # never past the column (owner 2026-12-12: a detail ran into the page)
+            s.blit(style.text(style.ellipsize(st.title, fs, room), fs, title_color), (row.x + p(40), row.y + p(7)))
             if st.detail:
-                s.blit(style.text(st.detail, small, style.MUTED), (row.x + p(40), row.y + p(26)))
+                s.blit(style.text(style.ellipsize(st.detail, small, room), small, style.MUTED), (row.x + p(40), row.y + p(26)))
             y += p(52)
         # window buttons
         for i, name in enumerate(("close", "minimize")):
@@ -464,6 +470,7 @@ class SetupWindow:
                     "Keep the iPhone unlocked the first time so the picture can start."]
             if any(st.state == "skipped" and st.key == "notify" for st in self.flow.steps):
                 body.append("Notifications and calls: Settings › Notifications whenever you want them.")
+            body += self.flow.notes
             warnings = [st.warning for st in self.flow.steps if st.warning and st.state == "done"]
             self._text_block(s, "All set", body, "", x0, ty, cw, warnings)
             self._button(s, "start", "Start PhonyScreen", x0, h - p(74), primary=True)

@@ -66,7 +66,7 @@ def test_main_window_redraws_at_a_new_scaling(monkeypatch, tmp_path):
 def test_setup_window_follows_the_scaling(monkeypatch):
     scale = {"ui": 1.25}
     monkeypatch.setattr(winwindow, "ui_scale", lambda hwnd: scale["ui"])
-    flow = setupwin.SetupFlow({"admin": lambda: (False, "")})
+    flow = setupwin.SetupFlow({"apple": lambda: (False, "")})
     flow.poll = 0.2
     win = setupwin.SetupWindow(flow)
     sizes, errors = [], []

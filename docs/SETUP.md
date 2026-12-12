@@ -9,20 +9,23 @@ Before you start: Windows 10 or 11, an iPhone on **iOS 27 or later**, a USB cabl
 connection, and an internet connection (for the developer disk image). Nothing is installed on the
 iPhone.
 
-**Where to put PhonyScreen:** unzip the download and move the `PhonyScreen` folder into
-`C:\Program Files` before the first start (Windows asks for permission). PhonyScreen runs with
-administrator rights, and only administrators can change files there, so no other program can swap
-it. Settings › Window › **Start when you log in** only works from there. Setup makes the Start menu
-and desktop shortcuts for the place PhonyScreen is in, so move it first. It also runs from any other
-folder.
+**Installing:** run `PhonyScreen-Setup.exe` from the [latest release](https://github.com/froglead-master/PhonyScreen/releases/latest)
+(`PhonyScreen-Setup-arm64.exe` on a Windows on Arm PC). It installs PhonyScreen into Program Files
+with a Start-menu shortcut and an uninstaller, and the checklist opens when it starts the first time.
+The zip download runs from any folder without installing, for trying it out (see
+[Administrator rights](#administrator-rights) for the difference).
 
-If Windows SmartScreen says "Windows protected your PC" when you start PhonyScreen, click
-**More info → Run anyway**: PhonyScreen isn't code-signed. The source code is in this repository.
+If Windows SmartScreen says "Windows protected your PC" when you start the setup or PhonyScreen,
+click **More info → Run anyway**: PhonyScreen isn't code-signed. The source code is in this repository.
+
+The checklist has six steps and an optional seventh; the steps marked "nothing to do" below tick off
+by themselves while the cable is in.
 
 ## Administrator rights
 
-PhonyScreen creates a private network link to the iPhone (the same kind Apple's developer tools
-use), and Windows allows that only with administrator rights.
+Not a step in the checklist (until 0.5.0 it was, and ticked off by itself): it's settled before the
+checklist opens. PhonyScreen creates a private network link to the iPhone (the same kind Apple's
+developer tools use), and Windows allows that only with administrator rights.
 
 - **Installed with `PhonyScreen-Setup.exe`:** nothing to do. The setup adds a small Windows service,
   **PhonyScreen Tunnel**, that makes this one link; PhonyScreen itself runs without administrator
@@ -80,7 +83,8 @@ it's on again.
 
 ## Developer disk image
 
-PhonyScreen downloads Apple's developer disk image and mounts it on the iPhone. This takes up to a
+Nothing to do but keep the iPhone unlocked and the cable in. PhonyScreen downloads Apple's developer
+disk image and adds it to the iPhone: it's what lets the iPhone share its screen. This takes up to a
 minute. After every iPhone restart it happens again by itself when PhonyScreen connects.
 
 - **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
@@ -88,8 +92,8 @@ minute. After every iPhone restart it happens again by itself when PhonyScreen c
 
 ## Wi-Fi access
 
-Lets PhonyScreen find the iPhone on your Wi-Fi, so the cable is optional from now on. Nothing to do
-here while the cable is in.
+Nothing to do while the cable is in: PhonyScreen asks the iPhone to accept connections over Wi-Fi, so
+the cable is optional from now on.
 
 - **Later, PhonyScreen doesn't find the iPhone on Wi-Fi:** the PC and the iPhone must be on the same
   network, and the iPhone awake (an asleep iPhone doesn't answer on Wi-Fi: wake it). Plugging the
@@ -97,7 +101,9 @@ here while the cable is in.
 
 ## Windows Firewall
 
-Lets the iPhone's picture through Windows Firewall. PhonyScreen adds the rule itself.
+Not a step in the checklist (until 0.5.0 it was, and always ticked off by itself). The iPhone's picture
+comes in through Windows Firewall, and PhonyScreen's rule lets it through: the setup adds it, and a
+zip copy adds it each time it starts.
 
 - **You dismissed a Windows Firewall prompt:** that creates rules that block PhonyScreen; PhonyScreen
   removes them each time it starts. If the picture still doesn't come, restart PhonyScreen.

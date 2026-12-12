@@ -368,15 +368,11 @@ def _system_sound() -> None:
 CARD_BG = (28, 28, 31, 245)
 CARD_EDGE = (64, 64, 70)
 GREEN, RED = (48, 209, 88), (255, 69, 58)
+CARD_W, CARD_GAP, CARD_MARGIN = 356, 10, 16  # at 100 %: width, space between cards, from the screen's edge
 
 
 def _ellipsize(s: str, size: int, max_w: int, weight: str = "regular") -> str:
-    f = style.font(size, weight)
-    if f.size(s)[0] <= max_w:
-        return s
-    while s and f.size(s + "…")[0] > max_w:
-        s = s[:-1]
-    return s.rstrip() + "…"
+    return style.ellipsize(s, size, max_w, weight)
 
 
 def _button(w: int, h: int, label: str, color: tuple, hover: bool, size: int) -> pygame.Surface:
@@ -391,24 +387,24 @@ def _duration(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
-def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
-                 now_wall: Optional[float] = None,
-                 icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
-                 ) -> tuple[Optional[pygame.Surface], list]:
-    """The cards stacked top down for the top-right corner (calls first, then the newest note): the picture
-    and its hit rectangles ((x, y, w, h), "action:key"). ``icon(app_id, px)``: the app's icon, else a
-    coloured letter tile."""
+def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
+                     now_wall: Optional[float] = None,
+                     icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
+                     ) -> list[tuple[str, pygame.Surface, list]]:
+    """Each card on its own, top down for the top-right corner (calls first, then the newest note):
+    (key, picture, hit rectangles ((x, y, w, h), "action:key") in the card's pixels). The corner window
+    animates them one by one (cardwin.Stack). ``icon(app_id, px)``: the app's icon, else a coloured
+    letter tile."""
     if not items:
-        return None, []
+        return []
     now_wall = time.time() if now_wall is None else now_wall
 
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
-    w = p(356)
-    gap = p(10)
+    w = p(CARD_W)
     pad = p(14)
-    surfaces: list[tuple[pygame.Surface, list]] = []
+    out: list[tuple[str, pygame.Surface, list]] = []
     calls = [it for it in items if it.kind in ("ringing", "call")]
     notes = [it for it in items if it.kind == "note"]
     for it in calls + notes[::-1]:
@@ -417,9 +413,9 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
             fs, small = p(14), p(12)
             isz = p(38)
             tw = w - 3 * pad - isz
-            lines = style.wrap(it.text, fs, tw)[:3] if it.text else []
-            if len(style.wrap(it.text, fs, tw)) > 3 and lines:
-                lines[-1] = _ellipsize(lines[-1] + " …", fs, tw)
+            lines = style.wrap(it.text, fs, tw) if it.text else []
+            if len(lines) > 3:
+                lines = lines[:2] + [_ellipsize(lines[2] + " " + lines[3], fs, tw)]
             h = pad + small + p(4) + fs + p(4) + len(lines) * (fs + p(5)) + pad
             h = max(h, isz + 2 * pad)
             s = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -493,12 +489,24 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
             s.blit(_button(bw, bh, "Hang Up", RED, hover == key, p(13)), (bx, (h - bh) // 2))
             hits.append(((0, 0, bx, h), f"open:{it.key}"))
             hits.append(((bx, (h - bh) // 2, bw, bh), key))
-        surfaces.append((s, hits))
-    total = sum(s.get_height() for s, _ in surfaces) + gap * (len(surfaces) - 1)
-    out = pygame.Surface((w, total), pygame.SRCALPHA)
+        out.append((it.key, s, hits))
+    return out
+
+
+def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
+                 now_wall: Optional[float] = None,
+                 icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
+                 ) -> tuple[Optional[pygame.Surface], list]:
+    """The cards stacked in one picture, with their hit rectangles (as they rest, after any animation)."""
+    cards = render_card_list(items, ui, hover, now_wall, icon)
+    if not cards:
+        return None, []
+    gap = max(1, round(CARD_GAP * ui))
+    total = sum(s.get_height() for _k, s, _h in cards) + gap * (len(cards) - 1)
+    out = pygame.Surface((cards[0][1].get_width(), total), pygame.SRCALPHA)
     all_hits: list = []
     y = 0
-    for s, hits in surfaces:
+    for _key, s, hits in cards:
         out.blit(s, (0, y))
         all_hits += [((hx, hy + y, hw, hh), name) for (hx, hy, hw, hh), name in hits]
         y += s.get_height() + gap
@@ -514,5 +522,5 @@ def premultiplied_bgra(surf: pygame.Surface) -> bytes:
 def card_position(size: tuple[int, int], work: tuple[int, int, int, int], ui: float) -> tuple[int, int]:
     """Top right of the work area, like macOS (owner 2026-12-10): Windows' own pop-ups come up bottom right,
     where the cards would overlap them. Below the title-bar buttons of a maximized window (``CARD_TOP``)."""
-    m = round(16 * ui)
+    m = round(CARD_MARGIN * ui)
     return work[2] - size[0] - m, work[1] + round(CARD_TOP * ui)

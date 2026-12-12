@@ -106,32 +106,159 @@ def font(size: int, weight: str = "regular") -> pygame.font.Font:
 def reset() -> None:
     """Forget loaded fonts (they die with pygame.quit(); a later window in the same process needs new ones)."""
     font.cache_clear()
+    emoji_font.cache_clear()
+    _has_glyph.cache_clear()
     toast.cache_clear()
+
+
+# -- emoji (2026-12-12: the owner's notification cards showed a box for a WhatsApp reaction's heart) ----------
+# Segoe UI has no emoji: they come from Windows' Segoe UI Emoji (colour, drawn by SDL_ttf), run by run.
+_EMOJI_FILE = "seguiemj.ttf"
+_VS_TEXT, _VS_EMOJI, _ZWJ, _KEYCAP = "\ufe0e", "\ufe0f", "\u200d", "\u20e3"
+_MISSING = "\U0010fffd"  # a private-use character no font here has: what a missing glyph looks like
+
+
+def _joins(c: str) -> bool:
+    """Characters that belong to the emoji before them: joiner, variation selectors, keycap, skin tones, tags."""
+    o = ord(c)
+    return c in (_ZWJ, _VS_TEXT, _VS_EMOJI, _KEYCAP) or 0x1F3FB <= o <= 0x1F3FF or 0xE0020 <= o <= 0xE007F
+
+
+@lru_cache(maxsize=None)
+def emoji_font(size: int) -> "pygame.font.Font | None":
+    path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", _EMOJI_FILE)
+    return pygame.font.Font(path, size) if os.path.exists(path) else None
+
+
+def _shape(f: pygame.font.Font, c: str) -> bytes:
+    try:
+        img = f.render(c, False, (255, 255, 255))
+    except pygame.error:
+        return b""
+    return pygame.image.tobytes(img, "P") if img.get_bitsize() == 8 else pygame.image.tobytes(img, "RGBA")
+
+
+@lru_cache(maxsize=4096)
+def _has_glyph(which: str, c: str) -> bool:
+    f = emoji_font(20) if which == "emoji" else font(20)
+    if f is None:
+        return False
+    return _shape(f, c) != _shape(f, _MISSING)
+
+
+@lru_cache(maxsize=1024)
+def runs(s: str) -> tuple[tuple[str, bool], ...]:
+    """``s`` cut into (text, is_emoji) runs. A character goes to the emoji font when it asks for emoji
+    presentation (U+FE0F after it), is a pictograph of U+1F000 and up, or Segoe UI lacks it; joiners, skin
+    tones and the like go with the emoji before them. Text runs lose stray variation selectors and joiners
+    (Segoe UI draws them as boxes)."""
+    if not s or max(s) < "\u2000":
+        return ((s, False),)
+    out: list[list] = []
+    for i, c in enumerate(s):
+        if _joins(c):
+            if out and out[-1][1]:
+                out[-1][0] += c
+            continue
+        nxt = s[i + 1] if i + 1 < len(s) else ""
+        o = ord(c)
+        if nxt == _VS_TEXT or o < 0x2000 and nxt not in (_VS_EMOJI, _KEYCAP):
+            emoji = False
+        elif nxt in (_VS_EMOJI, _KEYCAP) or o >= 0x1F000:
+            emoji = _has_glyph("emoji", c)
+        else:
+            emoji = not _has_glyph("text", c) and _has_glyph("emoji", c)
+        if out and out[-1][1] == emoji:
+            out[-1][0] += c
+        else:
+            out.append([c, emoji])
+    return tuple((t, e) for t, e in out if t) or (("", False),)
+
+
+def _run_font(size: int, weight: str, emoji: bool) -> pygame.font.Font:
+    return (emoji_font(size) if emoji else None) or font(size, weight)
+
+
+def measure(s: str, size: int, weight: str = "regular") -> int:
+    """The width ``text`` draws ``s`` at, emoji included."""
+    return sum(_run_font(size, weight, e).size(t)[0] for t, e in runs(s) if t)
 
 
 def text(s: str, size: int, color: tuple, weight: str = "regular") -> pygame.Surface:
     f = font(size, weight)
+    parts = runs(s)
+    if len(parts) == 1 and not parts[0][1]:
+        return _plain(f, parts[0][0], color)
+    imgs = []
+    for t, emoji in parts:
+        rf = _run_font(size, weight, emoji)
+        imgs.append((_plain(rf, t, color), f.get_ascent() - rf.get_ascent() if emoji else 0))
+    out = pygame.Surface((max(1, sum(i.get_width() for i, _ in imgs)), f.get_height()), pygame.SRCALPHA)
+    x = 0
+    for img, dy in imgs:
+        out.blit(img, (x, dy))
+        x += img.get_width()
+    return out
+
+
+def _plain(f: pygame.font.Font, s: str, color: tuple) -> pygame.Surface:
     try:
-        return f.render(s, True, color)
+        img = f.render(s, True, color)
+        if img.get_width() > 0:
+            return img
     except pygame.error:  # "Text has zero width": only invisible characters (2026-12-11, WhatsApp's name)
-        return pygame.Surface((1, f.get_height()), pygame.SRCALPHA)
+        pass
+    return pygame.Surface((1, f.get_height()), pygame.SRCALPHA)
+
+
+def _cut(word: str, size: int, max_w: int, weight: str) -> int:
+    """How many characters of ``word`` fit in ``max_w`` (at least one; never before a joiner); after a
+    / - . ? & = _ in its second half when there is one, so a link breaks where a reader expects."""
+    lo, hi = 1, len(word)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if measure(word[:mid], size, weight) <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    while lo > 1 and lo < len(word) and _joins(word[lo]):
+        lo -= 1
+    soft = max((word.rfind(ch, 0, lo) for ch in "/-.?&=_"), default=-1) + 1
+    return soft if soft > lo // 2 else lo
 
 
 def wrap(s: str, size: int, max_w: int, weight: str = "regular") -> list[str]:
-    f = font(size, weight)
+    """Lines no wider than ``max_w``: broken at spaces, and a word too long for a line (a link) inside the
+    word (2026-12-12: a LinkedIn link ran out of its notification card); never at or between no-break spaces."""
     lines: list[str] = []
     for paragraph in s.split("\n"):
         line = ""
-        for word in (w for w in paragraph.split(" ") if w):  # not at no-break spaces ("Win + Shift")
+        for word in (w for w in paragraph.split(" ") if w):  # not at no-break spaces ("Win + Shift")
             trial = f"{line} {word}".strip()
-            if f.size(trial)[0] <= max_w or not line:
+            if measure(trial, size, weight) <= max_w:
                 line = trial
-            else:
+                continue
+            if line:
                 lines.append(line)
-                line = word
+            while len(word) > 1 and "\u00a0" not in word and measure(word, size, weight) > max_w:  # (kept together)
+                n = _cut(word, size, max_w, weight)
+                lines.append(word[:n])
+                word = word[n:]
+            line = word
         if line:
             lines.append(line)
     return lines
+
+
+def ellipsize(s: str, size: int, max_w: int, weight: str = "regular") -> str:
+    """``s`` cut with "…" to fit ``max_w`` (never inside an emoji's joiners)."""
+    if measure(s, size, weight) <= max_w:
+        return s
+    while s and measure(s + "…", size, weight) > max_w:
+        s = s[:-1]
+        while s and _joins(s[-1]):
+            s = s[:-1]
+    return s.rstrip() + "…"
 
 
 # -- antialiased shapes --------------------------------------------------------------------------
