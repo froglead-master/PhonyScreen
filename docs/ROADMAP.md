@@ -650,7 +650,106 @@ Release notes written with the owner's OK.
   - Ideas: a 120 fps picture (the phone sends at most ~58 fps while scrolling, like Xcode's mirroring; the
     stream request has no frame-rate option: research); a less visible re-paste when typing Turkish letters.
 
-## 7. Agent mode: AI agents drive the phone, supervised 💤
+## 7. v0.6: friction pass ⏳
+
+Added 2026-12-12 from the owner's UX review against Apple's iPhone Mirroring (macOS 27). The review's item numbers
+(R1-R23) are kept in brackets. Small changes that fix the defaults most likely to surprise a new user; none needs
+the `viewer.py` split.
+
+- [ ] **Shortcut keys remapped to Ctrl + numbers** [R11, R20] (owner 2026-12-12: the F keys grew "all over the
+  place" as keys were added; the map below is Claude's proposal, to confirm before building). Today: F1 Home, F2
+  Lock, F3 stats (developer), F4 App Switcher, F5 / F6 / F7 PhonyScreen's screenshot / record / mini mode, F8
+  Spotlight, F9 Siri, F10 the iPhone's own screenshot, F11 / F12 volume: phone and PC actions interleaved, App
+  Switcher away from Home, a developer toggle in the middle, nothing for Control Center, and F keys need Fn on many
+  laptops. Proposed: one order, the same for numbers and F keys (Ctrl + N = F N), Apple's 1-4 kept as Apple has them:
+
+  | Ctrl + | F key | Action | Today |
+  | --- | --- | --- | --- |
+  | 1 | F1 | Home | F1 |
+  | 2 | F2 | App Switcher | F4 |
+  | 3 | F3 | Spotlight (the iPhone's search) | F8 |
+  | 4 | F4 | Control Center | none |
+  | 5 | F5 | Notification Center | none |
+  | 6 | F6 | Siri | F9 |
+  | 7 | F7 | Lock / wake | F2 |
+  | 8 | F8 | Screenshot (PhonyScreen's) | F5 |
+  | 9 | F9 | Record | F6 |
+  | 0 | F10 | Mini mode | F7 |
+  | | F11, F12 | iPhone volume down, up | same |
+
+  1-5 go to a place on the phone, 6-7 are the phone's own buttons, 8-0 are PhonyScreen's tools. Unchanged: Ctrl +
+  Space (app search), Esc, Win + Shift + I, media keys, Ctrl + wheel. Dropped as keys: F3 stats (the switch stays in
+  About › Developer) and F10 (Ctrl + Shift + 3 already reaches the phone as Cmd + Shift + 3: check the Shift goes
+  through first). Setting "Shortcut keys": Ctrl + numbers and F keys (default) / F keys only (Ctrl + numbers then go
+  to the iPhone as Cmd + numbers). Numbers matched by the key's position (scancode): on AZERTY the digits need Shift,
+  and AltGr + digits on Turkish Q (# $ { [ ] }) must stay characters (the AltGr check already makes them not Ctrl).
+  Control Center / Notification Center: the iPad's Globe + C / Globe + N if iOS takes them over HID, else a swipe
+  down from the top right / top left (phone test). Also in "⋯", in the pill's tooltips and on the Shortcuts page; a
+  one-time note for existing users that the keys changed. To check on the phone: does Cmd + 1-9 do anything in apps
+  people use?
+- [ ] **Right-click = long press at the pointer** [R10]: opens context menus and Home Screen quick actions, like
+  Apple's Control-click (a touchpad's two-finger click too). Home keeps Ctrl + 1 / F1, the pill and the swipe from
+  below. Middle-click Lock becomes a setting, off by default. Phone test: quick actions open every time.
+- [ ] **The "Couldn't connect" screen gets actions** [R4]: Try again now, Open setup, Get help. Every known failure
+  in one sentence with the next step (wake the iPhone, join the same Wi-Fi, plug in the cable); never an exception
+  name (`connect_problem` falls back to `str(e)` today).
+- [ ] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
+  Wi-Fi · 80 %" (the battery is already read).
+- [ ] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
+  options when PhonyScreen hides in the tray or quits. Lock is a toggle: press it only while the phone reports its
+  screen on (`backlightState`), or it wakes a sleeping phone.
+- [ ] **Card position setting** [R16] (owner: agreed): top right (default, the owner's choice) or bottom right. Next to
+  the Phone Link note, a button that opens Windows' Mobile devices page; the call card says the call's sound stays on
+  the iPhone.
+- [ ] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
+  iPhone is muted (today they do nothing), with a small level indicator.
+- [ ] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
+  restart, nothing installed on the iPhone; Developer Mode has to stay on for PhonyScreen to work (not "can be
+  switched off later"). "Step 2 of 6" in the checklist.
+- [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
+  "Gestures and keys" in "⋯".
+- [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
+  Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
+
+## 8. Split `viewer.py` 💤
+
+Moved out of agent mode on 2026-12-12: the window work in v0.7 touches the same file. Decided by the owner on
+2026-12-11: so new code lands in its own module instead of growing the largest file (~4,860 lines; 83 commits
+touched it, the next file 31). Pure moves, no logic changes: stream (`LeanMirror` / `LeanDecoder`), overlays, input
+gestures, settings glue; `viewer.py` keeps the window loop and wiring, and names other code imports from it stay
+importable there. A proposed split goes to the owner first, then one PR per move, smallest first. The window's frame
+rate is checked on the owner's PC before the next move (no added work on the per-frame path).
+
+## 9. v0.7: window and privacy 💤
+
+- [ ] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
+  animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill
+  fades out (with a slight upward drift and shrink) about 2 s after the pointer leaves it, and fades back in as the
+  pointer comes near the top of the phone; a tap on the top strip brings it back on a touchscreen. Never hidden while
+  "⋯", Settings or Photos is open, during a drag, or while the phone is locked. Moving the window and opening Settings
+  work as now once it's back; the tray menu gets Settings too. Spring motion from `morphplan` on the GPU path
+  (`gpuanim`), the window shape following it; Windows' Animation effects off -> it simply appears and disappears.
+  Edge gestures keep the frame as now.
+- [ ] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
+  wallpaper. The window shape (SetWindowRgn) gives no shadow of its own: a click-through shadow window under it, moved
+  with it; checked on dark and light wallpapers. Built with the pill fade (both change the window's outline).
+- [ ] **Settings regrouped, with a Privacy page** [R19, R15]: General (size, theme, start at login, on top), Input
+  (touch speeds and keys), Sound, Notifications, Tray and mini mode, Privacy (shared clipboard, notification text,
+  pause while hidden, lock when the session ends, Windows Hello, pause when idle), About (connection details, a
+  folded Developer section).
+- [ ] **Windows Hello to show the phone** [R13, first level only] (owner 2026-12-12: offered, never forced). When
+  PhonyScreen opens or comes back from the tray, Windows asks for the fingerprint, face or PIN before the iPhone's
+  screen shows. An optional step in setup (like Notifications: a Skip button) and a switch on the Privacy page. The
+  iPhone passcode is still typed on the keypad: storing it under Hello was turned down (it is the phone's master key).
+- [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
+  first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner. First
+  a phone test: does the iPhone auto-lock during a session with no input?
+- [ ] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
+  card with "Open Files and paste" doing the steps, and up front that the iPhone names the file itself.
+- [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
+  or three named steps instead of one status line.
+
+## 10. Agent mode: AI agents drive the phone, supervised 💤
 
 Decided with the owner on 2026-12-09, after an evaluation of the code (no code yet). Starts only
 once everything above is done. A local MCP server lets AI agents (Claude Code, Claude Desktop, any
@@ -663,13 +762,6 @@ docs say so. Nothing is designed to hide from apps or from the user that an agen
 There is no indicator on the phone (undocumented Apple service, no iOS app): everything the user
 sees and controls is on Windows.
 
-- [ ] **Before any agent code: split `viewer.py`** (owner, 2026-12-11), so agent mode's code lands in its own module
-  instead of growing the largest file (~4,860 lines; 83 commits touched it, the next file 31). Pure
-  moves, no logic changes: stream (`LeanMirror` / `LeanDecoder`), overlays, input gestures, settings
-  glue; `viewer.py` keeps the window loop and wiring, and names other code imports from it stay
-  importable there. A proposed split goes to the owner first, then one PR per move, smallest first.
-  The window's frame rate is checked on the owner's PC before the next move (no added work on the
-  per-frame path). The phone spike below touches no code and can run alongside.
 - [ ] **Phone spike first**, one session. Questions to answer:
   - Do the developer services' app-state notifications name the foreground app, and do they work
     over PhonyScreen's own tunnel?
@@ -704,14 +796,25 @@ sees and controls is on Windows.
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 8. froglead.com download page 💤
+## 11. Accessibility and languages 💤
+
+Added 2026-12-12 from the UX review. The interface is drawn by the app, so Windows' accessibility layer sees one
+opaque window, and all text is English, written inline.
+
+- [ ] **Keyboard access** [R20]: move between the phone, the pill and Settings without a mouse (arrows, Enter, Esc;
+  the key that enters this mode to be picked: F6 and Ctrl + numbers are taken, Alt alone as in Windows' menu bars is
+  a candidate). Then a UI Automation provider so Narrator reads the pill, Settings, setup and the cards; Windows'
+  contrast themes and text size.
+- [ ] **Text in a string catalogue, Turkish first** [R21], once the Settings texts are settled (v0.7).
+
+## 12. froglead.com download page 💤
 
 Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
 
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
 
-## 9. Later, separate project: iOS companion app 💤
+## 13. Later, separate project: iOS companion app 💤
 
 A paid iOS app, **separate program, no GPL code inside it**, talking to PhonyScreen over a
 simple documented protocol.
@@ -725,6 +828,13 @@ simple documented protocol.
 ---
 
 ## Ideas, not planned
+
+- **From the UX review (2026-12-12), set aside by the owner**: code signing [R1] ("not needed currently"; SignPath
+  Foundation is free for open source, Azure Artifact Signing ~$10 a month) and a winget package with it [R3];
+  resizing from the window and Ctrl +/- [R8] (owner: not keen; the grip and the keys were removed on 2026-12-01 /
+  02); the iPhone passcode stored under Windows Hello [R13, second level] (turned down: the phone's master key on
+  the PC); more than one iPhone per PC (no need seen yet). Open questions to try on the phone: protected video in
+  the mirror (Apple's plays it since macOS 27).
 
 - **Dim the phone's screen while connected** (dropped from v0.4 on 2026-12-11). The plan was: one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
@@ -803,3 +913,10 @@ simple documented protocol.
   update to the x64 build; the owner will install the Arm64 setup by hand after trying the update.
 - 2026-12-11: the polish pass's last two items ticked (owner): Optimizations (the start-up move goes with
   agent mode's split of `viewer.py`) and Smaller download (a slim FFmpeg build left for later).
+- 2026-12-12: after the owner's UX review against Apple's iPhone Mirroring, two milestones added before agent mode:
+  v0.6 (friction: shortcut keys remapped to Ctrl + numbers, right-click as a long press, actions on the failure
+  screen, tray state, locking the iPhone when the session ends, card position, setup wording) and v0.7 (window and
+  privacy: the pill that fades, a shadow, Settings regrouped with a Privacy page, Windows Hello to show the phone,
+  pause when idle). Splitting `viewer.py` became its own milestone 8 between them; agent mode is now 10,
+  accessibility and languages 11, the download page 12, the iOS companion app 13. Signing, resizing from the window
+  and a stored passcode went to the ideas.
