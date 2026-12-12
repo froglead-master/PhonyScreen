@@ -657,7 +657,7 @@ Added 2026-12-12 from the owner's UX review against Apple's iPhone Mirroring (ma
 the `viewer.py` split.
 
 - [ ] **Shortcut keys remapped to Ctrl + numbers** [R11, R20] (owner 2026-12-12: the F keys grew "all over the
-  place" as keys were added; the map below is Claude's proposal, to confirm before building). Today: F1 Home, F2
+  place" as keys were added; the map below, Claude's proposal, approved by the owner the same day). Today: F1 Home, F2
   Lock, F3 stats (developer), F4 App Switcher, F5 / F6 / F7 PhonyScreen's screenshot / record / mini mode, F8
   Spotlight, F9 Siri, F10 the iPhone's own screenshot, F11 / F12 volume: phone and PC actions interleaved, App
   Switcher away from Home, a developer toggle in the middle, nothing for Control Center, and F keys need Fn on many
@@ -697,7 +697,14 @@ the `viewer.py` split.
   Wi-Fi · 80 %" (the battery is already read).
 - [ ] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
   options when PhonyScreen hides in the tray or quits. Lock is a toggle: press it only while the phone reports its
-  screen on (`backlightState`), or it wakes a sleeping phone.
+  screen on (`backlightState`), or it wakes a sleeping phone. Phone test 2026-12-12 (below, at Pause when idle):
+  the video stream keeps the iPhone awake, so today a session ends with the phone unlocked until someone locks it,
+  for every user; a PhonyScreen hidden in the tray without "Pause while hidden" keeps it awake for good. Suggested
+  defaults: on when Windows locks and when PhonyScreen quits, off when it hides (the phone may still be in use).
+- [ ] **Check: a still screen restarts the stream** (seen in the 2026-12-12 phone test, through the test driver over
+  Wi-Fi): on the Home Screen with nothing moving the phone sent no video, and the watchdog restarted the stream every
+  15-45 s ("no video for 6.0s"), each restart a "viewed remotely" banner. Check in the real window; if so, tell a
+  still screen (the phone reports its screen on) from a dead stream before restarting.
 - [ ] **Card position setting** [R16] (owner: agreed): top right (default, the owner's choice) or bottom right. Next to
   the Phone Link note, a button that opens Windows' Mobile devices page; the call card says the call's sound stays on
   the iPhone.
@@ -742,8 +749,14 @@ rate is checked on the owner's PC before the next move (no added work on the per
   screen shows. An optional step in setup (like Notifications: a Skip button) and a switch on the Privacy page. The
   iPhone passcode is still typed on the keypad: storing it under Hello was turned down (it is the phone's master key).
 - [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
-  first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner. First
-  a phone test: does the iPhone auto-lock during a session with no input?
+  first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner.
+  Phone test 2026-12-12 (owner's iPhone, Wi-Fi, iOS 27; Auto-Lock set to 1 minute for the test, then back to the
+  owner's Never): **the video stream keeps the iPhone awake.** Streaming, 3 min on the Home Screen with no input (also
+  with the watchdog's restarts switched off): never dimmed. Streams paused, connection kept: dimmed (`activeDimmed`,
+  the step before the lock) 21 s later and again 56 s after the owner last touched it; resuming the stream lit the
+  screen at once. So pausing hands the phone back to its own Auto-Lock: the pause is what lets it lock, and with
+  Auto-Lock at Never (the owner's phone) only a Lock press does (R12). Suggestion: after the idle time, pause and,
+  as an option, press Lock.
 - [ ] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
   card with "Open Files and paste" doing the steps, and up front that the iPhone names the file itself.
 - [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
@@ -920,3 +933,7 @@ simple documented protocol.
   pause when idle). Splitting `viewer.py` became its own milestone 8 between them; agent mode is now 10,
   accessibility and languages 11, the download page 12, the iOS companion app 13. Signing, resizing from the window
   and a stored passcode went to the ideas.
+- 2026-12-12: the owner approved the Ctrl + numbers shortcut map. Phone test of the review's open question: the video
+  stream keeps the iPhone awake (Auto-Lock only works while the stream is paused), noted at R12 and R14; a still
+  screen restarting the stream every 15-45 s added to v0.6 as a check. The protected-video test (Netflix) is still to
+  do.
