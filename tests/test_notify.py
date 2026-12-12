@@ -377,6 +377,73 @@ def test_cards_without_animation_jump():
     assert st.frame(0.0) == [] and not st.busy(0.0)
 
 
+class _Card(_Pic):
+    def get_width(self):
+        return 300
+
+
+def _swipe_stack():
+    st = cardwin.Stack()
+    note, call = _Card(100), _Card(80)
+    st.set([("call", call, [((0, 0, 300, 80), "open:call"), ((10, 40, 100, 30), "hangup:call")]),
+            ("n1", note, [((0, 0, 300, 100), "open:n1"), ((270, 0, 30, 30), "close:n1")])], 10, 316, now=0.0,
+           animate=False)
+    return st, note
+
+
+def test_only_notes_can_be_swiped():
+    st, _note = _swipe_stack()
+    assert st.swipeable_at(50, 20) is None  # the call keeps its buttons
+    assert st.swipeable_at(50, 120) == "n1"
+    assert st.swipeable_at(50, 300) is None and st.swipeable_at(400, 120) is None
+
+
+def test_a_swipe_past_a_third_goes_and_a_short_one_springs_back():
+    st, note = _swipe_stack()
+    st.drag("n1", 60)
+    assert st.busy(0.0)  # frames follow the pointer
+    x, _y, a = [(x, y, a) for p, x, y, a in st.frame(0.0) if p is note][0]
+    assert x == 60 and 0.5 < a < 1.0  # under the pointer, fading a little
+    assert not st.release("n1", 0.0, speed=100.0)  # 60 of 300 px, slow: back it goes
+    xs = [[x for p, x, _y, _a in st.frame(t) if p is note][0] for t in (0.05, 0.1, 1.0)]
+    assert 0 < xs[1] < xs[0] < 60 and xs[2] == 0
+    st.drag("n1", 120)
+    assert st.release("n1", 1.0, speed=0.0)  # 120 of 300 px: gone
+    assert st.card("n1") is None and st.hits() == [((0, 0, 300, 80), "open:call"), ((10, 40, 100, 30), "hangup:call")]
+    x_out = [x for p, x, _y, _a in st.frame(1.1) if p is note][0]
+    assert 120 < x_out < 316  # slides on from where it was let go
+    assert st.frame(2.0) == [(st.cards[0].surf, 0.0, 0.0, 1.0)]
+
+
+def test_a_flick_goes_and_a_leftward_drag_resists():
+    st, note = _swipe_stack()
+    st.drag("n1", 30)
+    assert st.release("n1", 0.0, speed=1200.0)  # short but quick
+    st, note = _swipe_stack()
+    st.drag("n1", -100)
+    assert -100 < st.card("n1").drag < -10
+    assert not st.release("n1", 0.0, speed=-900.0)
+
+
+def test_a_swiped_card_isnt_brought_back_by_a_late_redraw():
+    st, note = _swipe_stack()
+    st.drag("n1", 200)
+    assert st.release("n1", 0.0, speed=0.0)
+    cards = [("call", st.cards[0].surf, []), ("n1", note, [((270, 0, 30, 30), "close:n1")])]
+    st.set(cards, 10, 316, now=0.01)  # the window hadn't heard of the swipe yet
+    assert st.card("n1") is None
+    st.set(cards[:1], 10, 316, now=0.02)  # now it has
+    st.set(cards, 10, 316, now=0.03)  # the same key later is a new notification again
+    assert st.card("n1") is not None
+
+
+def test_a_cut_off_swipe_springs_back():
+    st, note = _swipe_stack()
+    st.drag("n1", 200)
+    st.cancel("n1", 0.0)
+    assert st.card("n1") is not None and [x for p, x, _y, _a in st.frame(1.0) if p is note] == [0.0]
+
+
 def test_compose_cuts_what_slides_past_the_edge(pg):
     card = pygame.Surface((50, 20), pygame.SRCALPHA)
     card.fill((200, 0, 0, 255))
