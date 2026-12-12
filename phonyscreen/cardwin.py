@@ -134,6 +134,7 @@ SPEED_WINDOW = 0.08  # s of pointer samples the release speed is taken over
 DRAG_FADE = 0.45  # how much a card fades on its way to the edge while dragged
 NUDGE = 0.07  # of the slide: a stack's card steps out this far and back when a note joins it
 NUDGE_SECONDS = 0.34
+FOLD_FADE = 0.16  # s: an unfolding card appears / a folding one goes within this, moving from / to its stack
 Hits = list[tuple[tuple[int, int, int, int], str]]
 
 
@@ -160,6 +161,9 @@ class _Card:
     back_from: float = 0.0
     top: str = ""  # what's on top of it (a stack's newest note)
     nudge_t0: Optional[float] = None  # a note joined its stack: out a little and back, smooth at both ends
+    origin: str = ""  # the stack's card it unfolded from (and folds back into)
+    fade_t0: Optional[float] = None  # unfolding since (fades in while it moves out from behind its stack)
+    fold_t0: Optional[float] = None  # folding back since (fades out while it moves behind its stack)
 
     def _drag_alpha(self, x: float) -> float:
         return 1.0 - DRAG_FADE * min(1.0, max(0.0, x / max(1.0, self.slide)))
@@ -174,6 +178,10 @@ class _Card:
         return self.y_from + (self.y_to - self.y_from) * float(morphplan.spring(now - self.y_t0, self.y_dur))
 
     def x_alpha(self, now: float) -> tuple[float, float]:
+        if self.fold_t0 is not None:
+            return 0.0, max(0.0, 1.0 - (now - self.fold_t0) / FOLD_FADE)
+        if self.fade_t0 is not None and now - self.fade_t0 < FOLD_FADE * 2:
+            return 0.0, min(1.0, (now - self.fade_t0) / FOLD_FADE)
         if self.out_t0 is not None:
             k = _ease_in((now - self.out_t0) / LEAVE_SECONDS)
             return self.out_x0 + (self.slide - self.out_x0) * k, (1.0 - k) * self._drag_alpha(self.out_x0)
@@ -194,8 +202,12 @@ class _Card:
         return 0.0, 1.0
 
     def busy(self, now: float) -> bool:
+        if self.fold_t0 is not None:
+            return now - self.fold_t0 < max(FOLD_FADE, self.y_dur)
         if self.out_t0 is not None:
             return now - self.out_t0 < LEAVE_SECONDS
+        if self.fade_t0 is not None and now - self.fade_t0 < FOLD_FADE:
+            return True
         if self.drag is not None:  # frames follow the pointer at the screen's pace
             return True
         if self.nudge_t0 is not None and now - self.nudge_t0 < NUDGE_SECONDS:
@@ -217,18 +229,26 @@ class Stack:
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
 
     def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True) -> None:
-        """``cards``: (key, picture, hits[, what's on top]) top down."""
+        """``cards``: (key, picture, hits[, what's on top[, the card it unfolds from]]) top down."""
         old = {c.key: c for c in self.cards}
+        before = dict(old)
         self.swiped &= {card[0] for card in cards}
         cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
         new: list[_Card] = []
         y = 0.0
         for key, surf, hits, *rest in cards:
             top = rest[0] if rest else key
+            origin = rest[1] if len(rest) > 1 else ""
             c = old.pop(key, None)
-            if c is None:  # new (or back while it was leaving): comes in from the edge
+            if c is None and animate and origin in before:  # unfolds from behind its stack's card
                 self.leaving = [d for d in self.leaving if d.key != key]
-                c = _Card(key, surf, hits, y, y, now, in_t0=now if animate else None, slide=slide, top=top)
+                y0 = before[origin].y(now)
+                c = _Card(key, surf, hits, y, y0, now, y_dur=morphplan.duration_for(abs(y - y0)), slide=slide,
+                          top=top, origin=origin, fade_t0=now)
+            elif c is None:  # new (or back while it was leaving): comes in from the edge
+                self.leaving = [d for d in self.leaving if d.key != key]
+                c = _Card(key, surf, hits, y, y, now, in_t0=now if animate else None, slide=slide, top=top,
+                          origin=origin)
             else:
                 if top != c.top and animate and c.drag is None and not c.busy(now):  # a new note on the stack
                     c.nudge_t0 = now
@@ -242,7 +262,15 @@ class Stack:
                     c.y_to = y
             new.append(c)
             y += surf.get_height() + gap
-        for c in old.values():  # gone: slides out from where it is
+        stay = {c.key: c for c in new}
+        for c in old.values():  # gone: slides out from where it is (folds back if its whole stack folded)
+            target = stay.get(c.origin) if c.origin else None
+            if animate and target is not None and not any(n.origin == c.origin for n in new):
+                c.y_from, c.y_t0, c.y_to = c.y(now), now, target.y_to
+                c.y_dur = morphplan.duration_for(abs(c.y_to - c.y_from))
+                c.fold_t0, c.drag = now, None
+                self.leaving.append(c)
+                continue
             if animate:
                 c.out_x0 = c.x_alpha(now)[0]
                 c.y_to, c.y_dur = c.y(now), 0.0
@@ -258,18 +286,23 @@ class Stack:
         """(picture, x, y, opacity) to draw in this order (leaving cards under the others)."""
         self.leaving = [c for c in self.leaving if c.busy(now)]
         out = []
-        for c in self.leaving + self.cards:
+        for c in self.leaving + self.cards[::-1]:  # upper cards over lower ones (an unfolding card is behind)
             x, a = c.x_alpha(now)
             if a > 0.004:
                 out.append((c.surf, x, c.y(now), a))
         return out
 
     def swipeable_at(self, x: int, y: int) -> Optional[str]:
-        """The key of the note resting under (x, y), if it can be swiped (it has an x: calls don't)."""
+        """The key of the card resting under (x, y), if it can be swiped (it has an x: calls don't)."""
         for c in self.cards:
             if c.y_to <= y < c.y_to + c.h and 0 <= x < c.surf.get_width():
-                return c.key if any(name == f"close:{c.key}" for _r, name in c.hits) else None
+                return c.key if self.close_target(c.key) else None
         return None
+
+    def close_target(self, key: str) -> Optional[str]:
+        """What a swipe of this card does: its x's action ("close:..."), None for a card without one."""
+        c = self.card(key)
+        return next((name for _r, name in c.hits if name.startswith("close:")), None) if c is not None else None
 
     def card(self, key: str) -> Optional[_Card]:
         return next((c for c in self.cards if c.key == key), None)
@@ -507,8 +540,9 @@ class CardWindow:
                         dt = time.perf_counter() - t0
                         speed = (x - x0) / dt if dt > 0.005 else 0.0
                         self._stack.drag(pr["key"], x - pr["x"])
-                        if self._stack.release(pr["key"], time.perf_counter(), speed):
-                            self.on_event("click", f"close:{pr['key']}")  # as its x
+                        close = self._stack.close_target(pr["key"])
+                        if self._stack.release(pr["key"], time.perf_counter(), speed) and close:
+                            self.on_event("click", close)  # as its x
                         with self._lock:
                             self._hits = self._stack.hits()
                         return 0

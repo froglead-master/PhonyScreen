@@ -10,7 +10,9 @@ leaves it there.
 
 Stacks (owner 2026-12-12): notes from one app share one card, the newest on top with "N more" and the
 edges of the others under it; the card keeps its key (``Item.stack``), so a new note from the same app
-nudges it instead of sliding in a second card. Open / × / a swipe act on the whole stack.
+nudges it instead of sliding in a second card. The first click on a stack unfolds it (owner, same day):
+a slim header (the app, Show less, Clear) and every note as its own card, which then open / close one by
+one; Show less folds them back. × or a swipe on a folded stack clears all of it.
 
 Calls: an incoming call (ANCS category 1) shows the caller with Answer / Decline; once answered, iOS sends an
 ongoing call (category 12) whose negative action hangs up. The call itself stays on the iPhone (or its
@@ -37,6 +39,7 @@ logger = logging.getLogger(__name__)
 NOTE_SECONDS = 7.0  # a card stays this long (longer while the pointer is on the cards)
 MAX_NOTE_CARDS = 3  # stacks (apps) on screen at once
 MAX_IN_STACK = 50  # notes a stack remembers (its count)
+MAX_UNFOLDED = 6  # notes shown when a stack is unfolded (the header counts them all)
 # below a maximized window's title bar: its minimize / maximize / close buttons (32 px tall at 100 %; browser
 # tab rows and Explorer's ~40) stay visible and clickable under the cards (owner 2026-12-10)
 CARD_TOP = 64
@@ -152,6 +155,7 @@ class NotificationCenter:
         self._missed: dict[tuple[str, str], float] = {}
         self._tests = 0
         self.counts: dict[str, int] = {}
+        self.unfolded: set[str] = set()  # stacks the user opened up (each note its own card)
 
     # -- the copy in Windows' notification list ---------------------------------------------------
     def toaster(self) -> Any:
@@ -309,6 +313,16 @@ class NotificationCenter:
         return next((notes for k, notes in stacks(list(self.items.values())) if k == key), [])
 
     def press(self, key: str, action: str) -> None:
+        if action in ("open", "collapse") and key.startswith("app:") and key not in self.items:
+            notes = self.members(key)
+            if action == "collapse" or (len(notes) > 1 and key not in self.unfolded):
+                # the first click unfolds a stack; Show less folds it again (nothing opens either way)
+                (self.unfolded.discard if action == "collapse" else self.unfolded.add)(key)
+                until = time.monotonic() + NOTE_SECONDS
+                for n in notes:
+                    n.expires = max(n.expires or 0.0, until)
+                self.changed = True
+                return
         if key.startswith("app:") and key not in self.items:  # a stack's card: every note on it
             notes = self.members(key)
             if action == "open" and notes:
@@ -372,6 +386,8 @@ class NotificationCenter:
             if sec != getattr(self, "_last_sec", None):
                 self._last_sec = sec
                 self.changed = True
+        if self.unfolded:
+            self.unfolded &= {k for k, notes in stacks(list(self.items.values())) if len(notes) > 1}
         changed, self.changed = self.changed, False
         return changed
 
@@ -434,11 +450,13 @@ def _duration(seconds: float) -> str:
 
 def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
                      now_wall: Optional[float] = None,
-                     icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
-                     ) -> list[tuple[str, pygame.Surface, list, str]]:
+                     icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None,
+                     unfolded: Any = ()) -> list[tuple[str, pygame.Surface, list, str, str]]:
     """Each card on its own, top down for the top-right corner (calls first, then the newest stack):
     (key, picture, hit rectangles ((x, y, w, h), "action:key") in the card's pixels, what's on top: a new
-    note on a stack changes it). The corner window animates them one by one (cardwin.Stack).
+    note on a stack changes it, the card it unfolds from / folds into or ""). The corner window animates
+    them one by one (cardwin.Stack). A stack in ``unfolded``: its header, then each note (the newest keeps
+    the stack's card).
     ``icon(app_id, px)``: the app's icon, else a coloured letter tile."""
     if not items:
         return []
@@ -449,10 +467,37 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
 
     w = p(CARD_W)
     pad = p(14)
-    out: list[tuple[str, pygame.Surface, list, str]] = []
-    calls = [(it.key, it, 1) for it in items if it.kind in ("ringing", "call")]
-    for key, it, count in calls + [(k, notes[0], len(notes)) for k, notes in stacks(items)]:
+    out: list[tuple[str, pygame.Surface, list, str, str]] = []
+    # (card key, the key its clicks act on, item, notes on it, unfolds from, header)
+    entries = [(it.key, it.key, it, 1, "", False) for it in items if it.kind in ("ringing", "call")]
+    for k, notes in stacks(items):
+        if k in unfolded and len(notes) > 1:
+            entries.append((f"head:{k}", k, notes[0], len(notes), k, True))
+            entries += [(k if i == 0 else n.key, n.key, n, 1, "" if i == 0 else k, False)
+                        for i, n in enumerate(notes[:MAX_UNFOLDED])]
+        else:
+            entries.append((k, k, notes[0], len(notes), "", False))
+    for card_key, key, it, count, origin, head in entries:
         hits: list = []
+        if head:  # an unfolded stack's header: the app, Show less, Clear
+            h, small = p(36), p(12)
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            s.blit(style.round_rect(w, h, h / 2, CARD_BG), (0, 0))
+            s.blit(style.round_rect(w, h, h / 2, CARD_EDGE, 1), (0, 0))
+            cr = pygame.Rect(w - p(6) - p(26), (h - p(26)) // 2, p(26), p(26))
+            lbl = style.text("Show less", small, style.ON_DARK_SOFT, "semibold")
+            lr = pygame.Rect(0, (h - p(24)) // 2, lbl.get_width() + p(20), p(24))
+            lr.right = cr.left - p(6)
+            for r, name in ((lr, f"collapse:{key}"), (cr, f"close:{key}")):
+                fill = (255, 255, 255, 46 if hover == name else 24)
+                s.blit(style.round_rect(r.w, r.h, r.h / 2, fill), r.topleft)
+                hits.append(((r.x, r.y, r.w, r.h), name))
+            style.blit_center(s, lbl, lr.center)
+            style.blit_center(s, style.icon("close", p(12), style.ON_DARK_SOFT), cr.center)
+            title = _ellipsize(f"{it.app.upper()} · {count}", small, lr.left - p(16) - pad)
+            s.blit(style.text(title, small, style.ON_DARK_MUTED, "semibold"), (pad + p(2), (h - small) // 2 - p(2)))
+            out.append((card_key, s, hits, it.key, origin))
+            continue
         if it.kind == "note":
             fs, small = p(14), p(12)
             isz = p(38)
@@ -544,7 +589,7 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
             s.blit(_button(bw, bh, "Hang Up", RED, hover == key, p(13)), (bx, (h - bh) // 2))
             hits.append(((0, 0, bx, h), f"open:{it.key}"))
             hits.append(((bx, (h - bh) // 2, bw, bh), key))
-        out.append((key, s, hits, it.key))
+        out.append((card_key, s, hits, it.key, origin))
     return out
 
 
@@ -561,7 +606,7 @@ def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
     out = pygame.Surface((cards[0][1].get_width(), total), pygame.SRCALPHA)
     all_hits: list = []
     y = 0
-    for _key, s, hits, _top in cards:
+    for _key, s, hits, *_rest in cards:
         out.blit(s, (0, y))
         all_hits += [((hx, hy + y, hw, hh), name) for (hx, hy, hw, hh), name in hits]
         y += s.get_height() + gap
