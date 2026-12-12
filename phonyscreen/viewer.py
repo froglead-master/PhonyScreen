@@ -52,7 +52,7 @@ from pymobiledevice3.tunneld.api import get_tunneld_devices
 from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import inputdevices
+from phonyscreen import inputdevices, shortcuts
 from phonyscreen import panel as setpanel
 from phonyscreen import appsearch, dragout, photopanel, photos, qrscan
 from phonyscreen import gesturelab as lab
@@ -142,10 +142,18 @@ def _chord(*keysyms: int) -> list[tuple[Any, ...]]:
     return [("key", True, k) for k in keysyms] + [("key", False, k) for k in reversed(keysyms)]
 
 
+# What the phone gets for PhonyScreen's shortcut keys (shortcuts.py: Ctrl + 1 .. 0 = F1 .. F10)
+SHORTCUT_EVENTS: dict[str, list[tuple[Any, ...]]] = {
+    "home": [("button", vs._BTN_HOME)],
+    "switcher": [("app_switcher",)],
+    "spotlight": _chord(CMD_KEYSYM, 0x20),  # Cmd+Space, as on a hardware keyboard
+    "control_center": [("swipe_down", 0.9)],  # down from the top right
+    "notification_center": [("swipe_down", 0.2)],  # down from the top left
+    "siri": [("button", vs._BTN_SIRI, 0, SIRI_HOLD)],
+    "lock": [("button", vs._BTN_LOCK)],
+}
+# Keys outside that map (F11 / F12 and the media keys)
 PHONE_SHORTCUTS: dict[int, tuple[str, list[tuple[Any, ...]]]] = {
-    pygame.K_F8: ("Spotlight", _chord(CMD_KEYSYM, 0x20)),  # Cmd+Space, as on a hardware keyboard
-    pygame.K_F9: ("Siri", [("button", vs._BTN_SIRI, 0, SIRI_HOLD)]),
-    pygame.K_F10: ("iPhone screenshot", _chord(CMD_KEYSYM, SHIFT_KEYSYM, ord("3"))),  # Cmd+Shift+3
     pygame.K_F11: ("volume down", [("button", vs._BTN_VOL_DOWN)]),
     pygame.K_F12: ("volume up", [("button", vs._BTN_VOL_UP)]),
     K_MEDIA_PLAY: ("play / pause", [("button", BTN_PLAY_PAUSE)]),
@@ -688,7 +696,7 @@ class LeanMirror(vs.VncStreamServer):
     def post_input(self, *event: Any) -> None:
         if lab.REC is not None:
             lab.on_post(event)
-        if self.streams_paused and event[0] in ("touch", "key", "type_text", "swipe_up"):
+        if self.streams_paused and event[0] in ("touch", "key", "type_text", "swipe_up", "swipe_down"):
             return  # no stream: the phone takes no touches or keys (and the window says why)
         self.last_input_t = time.perf_counter()  # still_screen: input the phone never answered with a picture
         loop = self._loop
@@ -740,6 +748,9 @@ class LeanMirror(vs.VncStreamServer):
                 elif ev[0] == "swipe_up":
                     self._typed_word.forget()
                     await self._swipe_up_from_bottom(ev[1])
+                elif ev[0] == "swipe_down":
+                    self._typed_word.forget()
+                    await self._swipe_down_from_top(ev[1])
                 elif ev[0] == "app_switcher":
                     self._typed_word.forget()
                     if len(ev) > 1 and ev[1]:
@@ -852,6 +863,21 @@ class LeanMirror(vs.VncStreamServer):
             await asyncio.sleep(TOUCH_INTERVAL)
         await self._handle_pointer(self.client, 0, x, y)
         await asyncio.sleep(0.5)  # let the passcode field appear before digits arrive
+
+    async def _swipe_down_from_top(self, x_frac: float) -> None:
+        """A finger-paced swipe down from the top edge at ``x_frac`` of the width: Control Center from the top
+        right, Notification Center from the top left (Ctrl + 4 / 5). The virtual keyboard has no Globe key for
+        the iPad's Globe + C / N. In the phone's own portrait coordinates: in a landscape app the top edge is
+        elsewhere and this may do nothing."""
+        w, h = self._fb_width, self._fb_height
+        if w <= 0 or h <= 0:
+            return
+        x, steps = round((w - 1) * x_frac), 12
+        for i in range(steps + 1):
+            y = round((h * 0.4) * i / steps)
+            await self._handle_pointer(self.client, 1, x, y)
+            await asyncio.sleep(TOUCH_INTERVAL)
+        await self._handle_pointer(self.client, 0, x, y)
 
     async def _open_app_switcher(self) -> None:
         """Home pressed twice quickly: iOS opens the App Switcher, as with a physical Home button."""
@@ -1958,6 +1984,8 @@ DEFAULT_SETTINGS = {
     "clipboard": True, "on_top": False, "stats": False,
     # Settings > Shortcuts shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
     "shortcut_inputs": None,
+    # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
+    "shortcut_keys": shortcuts.DEFAULT_MODE,
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
@@ -2710,7 +2738,7 @@ def main(
         "--rsd", nargs=2, metavar=("HOST", "PORT"),
         help="use this tunnel instead of tunneld (the --rsd HOST PORT printed by `lockdown start-tunnel`)",
     )
-    parser.add_argument("--stats", action="store_true", help="show the stats overlay at start (F3 toggles)")
+    parser.add_argument("--stats", action="store_true", help="show the stats overlay at start (Settings > About > Show stats)")
     parser.add_argument("--userspace", action="store_true",
                         help="connect over pymobiledevice3's in-process tunnel (no admin rights; for development)")
     parser.add_argument("--userspace-wifi", metavar="IP", help=argparse.SUPPRESS)  # dev: in-process tunnel over Wi-Fi
@@ -2722,6 +2750,11 @@ def main(
     winwindow.make_dpi_aware()  # real pixels, not Windows-scaled blur (usually done by the launcher already)
 
     cfg = load_config()
+    # the shortcut keys changed in v0.6 (shortcuts.py): say so once to someone who used the old ones
+    keys_note = not cfg.get("keys_note_shown")
+    if keys_note and not cfg.get("udid"):  # a first run: nothing to unlearn
+        update_config(keys_note_shown=True)
+        keys_note = False
     mini = bool(cfg.get("mini")) and not args.height  # closed in mini mode: open in it again
     normal_pos = saved_position(cfg.get("window_pos"))  # where the full-size window goes
     mini_pos = saved_position(cfg.get("mini_pos"))  # where mini mode goes (None: bottom-right corner)
@@ -3638,7 +3671,7 @@ def main(
                                            "starting": "Starting the setup…", "error": upd.move_message,
                                            }.get(upd.move_phase, "Into Program Files and the Start menu."),
                     "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
-                    "inputs_found": inputs_found()}
+                    "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"]}
 
         inputs_cache: list = []
 
@@ -3841,7 +3874,7 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] in ("shortcut_inputs", "photos_format", "notify_front"):  # a click, not a drag: saved now
+                    if act[1] in ("shortcut_inputs", "shortcut_keys", "photos_format", "notify_front"):  # a click: saved now
                         update_config(settings=settings)
                 elif act[0] == "toggle" and act[1].startswith("notify_app:"):
                     entry = center.apps.setdefault(act[1].partition(":")[2], {})
@@ -4195,6 +4228,21 @@ def main(
                 toggle_recording()
             elif hit == "apps":
                 open_apps()
+            elif hit in ("control_center", "notification_center"):
+                run_shortcut(hit)
+
+        def run_shortcut(act: str) -> None:
+            """Ctrl + 1 .. 0 / F1 .. F10 (shortcuts.py), and the "⋯" menu's Control Center / Notification Center."""
+            if act == "screenshot":
+                take_screenshot()
+            elif act == "record":
+                toggle_recording()
+            elif act == "mini":
+                set_mini(not mini)
+            elif mirror is not None and act in SHORTCUT_EVENTS:
+                logger.info("shortcut -> %s", act)
+                for e in SHORTCUT_EVENTS[act]:
+                    mirror.post_input(*e)
 
         def restart_args() -> list[str]:
             return [a for a in sys.argv[1:] if a != "setup"]
@@ -4500,7 +4548,7 @@ def main(
                 )
                 ctrl = bool(ev.mod & pygame.KMOD_CTRL) and not altgr
                 if ev.key == pygame.K_SPACE and ctrl and not ev.mod & (pygame.KMOD_ALT | pygame.KMOD_SHIFT):
-                    if apps_on:  # Ctrl+Space: the app search box (was Cmd+Space, iPhone search: F8 still does that)
+                    if apps_on:  # Ctrl+Space: the app search box (was Cmd+Space, iPhone search: Ctrl+3 / F3 does that)
                         close_apps()
                     else:
                         open_apps()
@@ -4539,24 +4587,9 @@ def main(
                         keypad_on, redraw = False, True
                 elif mirror is None:
                     continue
-                elif ev.key == pygame.K_F1:
-                    mirror.post_input("button", vs._BTN_HOME)
-                elif ev.key == pygame.K_F2:
-                    mirror.post_input("button", vs._BTN_LOCK)
-                elif ev.key == pygame.K_F4 and not ev.mod & pygame.KMOD_ALT:  # Alt+F4 stays "close"
-                    mirror.post_input("app_switcher")
-                elif ev.key == pygame.K_F3:
-                    show_stats = settings["stats"] = not show_stats
-                    update_config(settings=settings)
-                    redraw = True
-                elif ev.key == pygame.K_F5:
-                    take_screenshot()
-                    redraw = True
-                elif ev.key == pygame.K_F6:
-                    toggle_recording()
-                    redraw = True
-                elif ev.key == pygame.K_F7:
-                    set_mini(not mini)
+                elif (act := shortcuts.action_for(ev.key, getattr(ev, "scancode", 0), ev.mod,
+                                                  settings["shortcut_keys"], altgr)) is not None:
+                    run_shortcut(act)
                     redraw = True
                 elif ev.key in PHONE_SHORTCUTS and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT):
                     what, events = PHONE_SHORTCUTS[ev.key]
@@ -4701,6 +4734,7 @@ def main(
 
         bar.recording = mirror is not None and mirror.recorder is not None
         bar.mini = mini
+        bar.keys = settings["shortcut_keys"]
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
         bar.landscape = rot_shown in (90, 270)
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
@@ -4768,6 +4802,9 @@ def main(
         else:  # no video yet: app name and progress, or why it couldn't connect
             draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle)
         got_picture = got_picture or picture is not None
+        if keys_note and got_picture and toast is None:
+            toast, keys_note = ("Shortcut keys changed: see Settings › Shortcuts", now + 6.0), False
+            update_config(keys_note_shown=True)
         if reconnecting and picture is not None:
             draw_reconnecting(view, y0, disp[0], disp[1], status, now)
         elif camera_on:

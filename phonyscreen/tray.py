@@ -253,7 +253,7 @@ class Tray:
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING | MF_DEFAULT, CMD_SHOW,
                            ("Hide PhonyScreen" if shown else "Show PhonyScreen") + f"\t{HOTKEY_TEXT}")
-        user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if mini else 0), CMD_MINI, "Mini mode\tF7")
+        user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if mini else 0), CMD_MINI, "Mini mode")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "Quit PhonyScreen")
         pt = wt.POINT()

@@ -25,7 +25,8 @@ def test_slim_pill_and_no_panel():
     assert lay.bar.centerx == lay.frame.centerx and lay.y0 == chrome.origin_y(1.5, mini=True)
     locked = chrome.bar_rects(lay, chrome.BarState(mini=True, locked=True))
     assert locked["~"].w >= round(chrome.MINI_DRAG * 1.5) - 2  # still room to drag it by with the keypad button
-    assert ("mini", "Mini mode  ·  F7", "mini") in chrome.menu_items(chrome.BarState())
+    assert ("mini", "Mini mode  ·  Ctrl+0", "mini") in chrome.menu_items(chrome.BarState())
+    assert ("mini", "Mini mode  ·  F10", "mini") in chrome.menu_items(chrome.BarState(keys="fkeys"))
 
 
 def test_mini_height():
@@ -46,14 +47,14 @@ def test_mini_size_setting_in_window_page():
     assert viewer.load_settings({})["mini_size"] == sizing.MINI_SHARE
 
 
-def test_f7_toggles_mini_mode(monkeypatch, tmp_path):
+def test_f10_toggles_mini_mode(monkeypatch, tmp_path):
     got = {"on_top": [], "saved": []}
 
     def script(mirror):
         monkeypatch.setattr(viewer, "set_always_on_top", lambda on: got["on_top"].append(on))
         got["full"] = mirror.target_height
         for want in ("mini", "full"):
-            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F7, mod=0, unicode="", scancode=0))
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F10, mod=0, unicode="", scancode=0))
             time.sleep(0.5)
             got[want + "_after"] = mirror.target_height
             got[want + "_on_top"] = got["on_top"][-1] if got["on_top"] else None

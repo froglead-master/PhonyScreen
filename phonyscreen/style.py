@@ -484,6 +484,20 @@ def _icon_apps(s, u):  # four app squares
                          border_radius=round(2.2 * u))
 
 
+def _icon_control_center(s, u):  # two switches, as on iOS's Control Center glyph
+    _stroke(s, _rrect_pts(3, 4.5, 18, 6.5, 3.25), 1.6, u, closed=True)
+    pygame.draw.circle(s, _WHITE, (17.6 * u, 7.75 * u), 2.2 * u)
+    _stroke(s, _rrect_pts(3, 13, 18, 6.5, 3.25), 1.6, u, closed=True)
+    pygame.draw.circle(s, _WHITE, (6.4 * u, 16.25 * u), 2.2 * u)
+
+
+def _icon_notification_center(s, u):  # a notification with one more under it
+    _stroke(s, _rrect_pts(3, 4, 18, 11, 2.6), 1.6, u, closed=True)
+    _stroke(s, [(7, 8), (17, 8)], 1.5, u)
+    _stroke(s, [(7, 11.2), (13.5, 11.2)], 1.5, u)
+    _stroke(s, [(5.5, 18.5), (18.5, 18.5)], 1.6, u)
+
+
 def _icon_folder(s, u):
     _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
 
@@ -720,6 +734,7 @@ _ICONS = {
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
     "photos": _icon_photos, "play": _icon_play, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
+    "control_center": _icon_control_center, "notification_center": _icon_notification_center,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,
     "m_home": _m_home, "m_hold": _m_hold, "m_back": _m_back,
     "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,

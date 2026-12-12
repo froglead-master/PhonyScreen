@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **New shortcut keys**: Ctrl + 1 Home, 2 App Switcher, 3 Spotlight, 4 Control Center (as in Apple's iPhone Mirroring), 5 Notification Center, 6 Siri, 7 Lock, 8 screenshot, 9 record, 0 mini mode. F1 to F10 do the same in the same order; Settings › Shortcuts can keep Ctrl + numbers for the iPhone instead. The iPhone's own screenshot is Ctrl + Shift + 3
+- **Control Center and Notification Center** in the ··· menu
 - **Fewer "viewed remotely" banners on the iPhone**: when nothing on the iPhone's screen moves, PhonyScreen keeps the picture instead of restarting the video every 15-45 seconds
 
 ## 0.5.1 (2026-12-12)

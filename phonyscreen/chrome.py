@@ -5,7 +5,7 @@ orientations ("Bar A").
 - Always on the pill: Home, App Switcher, settings, "⋯", minimize, close. The passcode keypad
   button shows only while the phone is locked. (No resize grip, owner 2026-12-01: sizes are the
   presets in Settings, sharp sizes included.)
-- "⋯" menu: Screenshot, Record / Stop recording, Rotate.
+- "⋯" menu: Screenshot, Record / Stop recording, Rotate, Mini mode, Open an app, Control Center, Notification Center.
 - Empty pill space moves the window.
 - The settings panel (panel.py) opens to the right of the phone; the phone stays usable.
 - Mini mode (v0.2, owner's pick "small, fully usable", 2026-12-09): a small phone, always on top, with a
@@ -22,7 +22,7 @@ from typing import Optional
 
 import pygame
 
-from phonyscreen import style
+from phonyscreen import shortcuts, style
 
 
 def dark(name: str) -> tuple:
@@ -45,11 +45,18 @@ MINI_BUTTON = 24
 MINI_DRAG = 28
 
 TIPS = {
-    "home": "Home  ·  F1", "switcher": "App Switcher  ·  F4", "keypad": "Passcode keypad", "settings": "Settings",
+    "home": "Home", "switcher": "App Switcher", "keypad": "Passcode keypad", "settings": "Settings",
     "photos": "iPhone photos",
-    "more": "Screenshot, record, rotate, mini mode", "minimize": "Minimize", "close": "Close",
-    "expand": "Back to full size  ·  F7",
+    "more": "Screenshot, record, Control Center, mini mode", "minimize": "Minimize", "close": "Close",
+    "expand": "Back to full size",
 }
+TIP_KEYS = {"home": "home", "switcher": "switcher", "expand": "mini"}  # pill item -> its shortcut (shortcuts.py)
+
+
+def with_key(text: str, action: str, keys: str) -> str:
+    """ "Home" -> "Home  ·  Ctrl+1" ("F1" with F keys only)."""
+    key = shortcuts.short_key(action, keys)
+    return f"{text}  ·  {key}" if key else text
 
 
 @dataclass
@@ -120,6 +127,7 @@ class BarState:
     update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
     mini: bool = False  # mini mode: the slim pill
+    keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
 
 
@@ -208,6 +216,8 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     if not st.hover or st.menu_on:
         return
     text = "Settings  ·  Update available" if st.hover == "settings" and st.update else TIPS.get(st.hover)
+    if text and st.hover in TIP_KEYS:
+        text = with_key(text, TIP_KEYS[st.hover], st.keys)
     rect = bar_rects(lay, st).get(st.hover)
     if not text or rect is None:
         return
@@ -218,12 +228,16 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
 # -- the "⋯" menu --------------------------------------------------------------------------------
 def menu_items(st: BarState) -> list[tuple[str, str, str]]:
     """(key, label, icon)."""
+    k = st.keys
     return [
-        ("screenshot", "Screenshot  ·  F5", "screenshot"),
-        ("record", "Stop recording  ·  F6" if st.recording else "Record screen  ·  F6", "stop" if st.recording else "record"),
+        ("screenshot", with_key("Screenshot", "screenshot", k), "screenshot"),
+        ("record", with_key("Stop recording" if st.recording else "Record screen", "record", k),
+         "stop" if st.recording else "record"),
         ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
-        ("mini", "Mini mode  ·  F7", "mini"),
+        ("mini", with_key("Mini mode", "mini", k), "mini"),
         ("apps", "Open an app  ·  Ctrl+Space", "apps"),
+        ("control_center", with_key("Control Center", "control_center", k), "control_center"),
+        ("notification_center", with_key("Notification Center", "notification_center", k), "notification_center"),
     ]
 
 

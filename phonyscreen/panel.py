@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 import pygame
 
-from phonyscreen import style
+from phonyscreen import shortcuts, style
 
 NAV_W = 132
 # the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
@@ -39,13 +39,13 @@ ACTIONS = (
         (M, "Wheel", ("g_mouse", "m_wheel")),
         (P, "Two fingers", ("g_pad", "p_scroll")),
         (T, "Swipe", ("g_phone", "t_scroll")))),
-    ("Home", ("g_phone", "m_home"), "F1", (
+    ("Home", ("g_phone", "m_home"), "home", (
         (M, "Drag up from below the screen", ("g_phone", "c_home")),
         (M, "Right-click", ("g_mouse", "m_rbutton")),
         (P, "Two fingers up at the bottom", ("g_pad", "p_up")),
         (P, "Click with two fingers", ("g_pad", "p_click2")),  # Windows makes it a right-click
         (T, "Swipe up from the bottom edge", ("g_phone", "t_home")))),
-    ("App Switcher", ("g_phone", "m_hold"), "F4", (
+    ("App Switcher", ("g_phone", "m_hold"), "switcher", (
         (M, "Drag up from below, hold, let go", ("g_phone", "c_hold")),
         (P, "Two fingers up at the bottom, rest, lift", ("g_pad", "p_rest")),
         (T, "Swipe up from the bottom, hold, let go", ("g_phone", "t_hold")))),
@@ -57,20 +57,30 @@ ACTIONS = (
         (M, "Ctrl + wheel", ("g_mouse", "m_wheel")),
         (P, "Pinch", ("g_pad", "p_pinch")),
         (T, "Pinch", ("g_phone", "t_pinch")))),
-    ("Lock / wake", ("g_phone", "m_lock"), "F2", (
+    ("Lock / wake", ("g_phone", "m_lock"), "lock", (
         (M, "Middle-click", ("g_mouse", "m_mbutton")),)),
     ("Copy, paste", ("g_phone", "m_copy"), "Ctrl + C, Ctrl + V", ()),
 )
-KEYS = (  # the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action)
+# the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action): a shortcuts.py action, or
+# (keys, words) as they are
+KEYS = (
+    "spotlight", "control_center", "notification_center", "siri", "screenshot", "record", "mini",
     ("Ctrl + Space", "Open an iPhone app"),
-    ("F5, F6", "Screenshot, record"),
-    ("F7", "Mini mode"),
-    ("F8", "Spotlight search"),
-    ("F9", "Siri"),
-    ("F10", "iPhone's own screenshot"),
+    ("Ctrl + Shift + 3", "iPhone's own screenshot"),
     ("F11, F12", "iPhone volume down, up"),
     ("Media keys", "Play / pause, next, previous"),
 )
+KEY_WORDS = {"spotlight": "Spotlight search", "screenshot": "Screenshot", "record": "Record the screen"}
+
+
+def action_keys(key: str, mode: str) -> str:
+    """An action's keys as shown: a shortcuts.py action ("home" -> "Ctrl + 1, F1"), or the text as it is."""
+    return shortcuts.key_text(key, mode) if key in shortcuts.NAMES else key
+
+
+def more_keys(mode: str) -> list[tuple[str, str]]:
+    """(keys, words) for the "More keys" list."""
+    return [(action_keys(k, mode), KEY_WORDS.get(k, shortcuts.NAMES[k])) if isinstance(k, str) else k for k in KEYS]
 
 
 @dataclass
@@ -204,16 +214,20 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         ]
     if page == "Shortcuts":
         shown = shortcut_inputs(info.get("shortcut_inputs"), info.get("inputs_found"))
+        mode = info.get("shortcut_keys") or shortcuts.DEFAULT_MODE
         rows = [Row("filters", key="shortcut_inputs", options=tuple((i, n, i in shown) for i, n in INPUTS))]
         for title, picture, key, hows in ACTIONS:
             tiles = tuple((icon, how, *pic) for icon, how, pic in hows if icon in shown)
             if not tiles and not key:
                 continue  # nothing to show for the inputs picked
-            rows.append(Row("action", label=title, value=key, icons=picture))
+            rows.append(Row("action", label=title, value=action_keys(key, mode), icons=picture))
             if tiles:
                 rows.append(Row("tiles", key=title, options=tiles))
         rows.append(Row("header", label="More keys", icons=("dev_keyboard",)))
-        rows += [Row("key", label=a, value=b) for a, b in KEYS]
+        rows += [Row("key", label=a, value=b) for a, b in more_keys(mode)]
+        rows.append(Row("seg", "shortcut_keys", "Shortcut keys",
+                        options=(("both", "Ctrl + numbers", True), ("fkeys", "F keys only", True))))
+        rows.append(Row("note", hint="F keys always work." if mode != "fkeys" else "Ctrl + numbers go to the iPhone."))
         return rows
     if page == "Sound":
         return [
@@ -227,7 +241,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("note", hint="Auto follows Windows' light or dark mode."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
             Row("header", label="Mini mode"),
-            Row("slider", "mini_size", "Size", "F7 or the ··· menu turns it on.", 0.25, 0.60, 0.05),
+            Row("slider", "mini_size", "Size",
+                f"{shortcuts.short_key('mini', info.get('shortcut_keys') or shortcuts.DEFAULT_MODE)} or the ··· menu"
+                " turns it on.", 0.25, 0.60, 0.05),
             Row("toggle", "mini_snap", "Snap to a corner"),
             Row("header", label="Tray and startup"),
             Row("toggle", "close_to_tray", "Close button hides it in the tray", "Win + Shift + I shows it again."),
@@ -281,7 +297,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                  Row("header", label="Developer"),
                  Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone."),
                  Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
-                 Row("toggle", "stats", "Show stats", "Frame rate and delay (F3)."),
+                 Row("toggle", "stats", "Show stats", "Frame rate and delay."),
                  Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
         return rows
     return [Row("info", label=k, value=v) for k, v in info.get("connection", [])]

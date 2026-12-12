@@ -57,7 +57,7 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 
 ## Using it
 
-Click, drag and type on the phone as on its own screen. Two fingers on the touchpad scroll like a finger, a swipe up from the frame below the screen goes Home (hold a moment before letting go for the App Switcher), and the bar above the phone has Home, App Switcher, photos, settings and **⋯** for the rest. **F1** = Home · **F4** = App Switcher · **F5** = screenshot · **F7** = mini mode · **Ctrl+Space** = open an app.
+Click, drag and type on the phone as on its own screen. Two fingers on the touchpad scroll like a finger, a swipe up from the frame below the screen goes Home (hold a moment before letting go for the App Switcher), and the bar above the phone has Home, App Switcher, photos, settings and **⋯** for the rest. **Ctrl+1** = Home · **Ctrl+2** = App Switcher · **Ctrl+3** = Spotlight · **Ctrl+4** = Control Center (as in Apple's iPhone Mirroring; F1 to F10 work too) · **Ctrl+Space** = open an app.
 
 All the gestures, keys and settings: **[docs/USING.md](docs/USING.md)**.
 
