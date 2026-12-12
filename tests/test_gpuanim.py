@@ -216,3 +216,29 @@ def test_into_the_tray_calls_arrived_once_on_a_real_device():
     frames, secs = ga.tray_scene("scale", picture(60, 120), (10, 10, 70, 130), (200, 300, 224, 324), "bottom",
                                  False, 0.12, lambda: None)
     assert 0.2 <= secs <= 0.45  # out of the tray: the spring's own length
+
+
+# -- the overlay window: never over a whole monitor (Windows' automatic Do Not Disturb, 2026-12-12) ---------------
+def test_overlay_covers_only_the_motion(monkeypatch):
+    monkeypatch.setattr(ga, "virtual_screen", lambda: (0, 0, 2304, 1536))
+    mon = [(0, 0, 2304, 1536)]
+    window, icon = (900, 200, 1500, 1300), (2100, 1490, 2136, 1526)  # the phone, the tray icon on the taskbar
+    b = ga.overlay_rect([window, icon], 10, mon)
+    assert b == (890, 190, 2146, 1536)  # around both, cut at the screen's edge
+    assert b[0] > 0 and b[1] > 0  # not the whole monitor
+
+
+def test_overlay_never_covers_a_whole_monitor(monkeypatch):
+    monkeypatch.setattr(ga, "virtual_screen", lambda: (0, 0, 3840, 1080))
+    mons = [(0, 0, 1920, 1080), (1920, 0, 3840, 1080)]
+    b = ga.overlay_rect([(0, 0, 3840, 1080)], 0, mons)  # all of it: each monitor loses a row
+    for m in mons:
+        assert not (b[0] <= m[0] and b[1] <= m[1] and b[2] >= m[2] and b[3] >= m[3])
+    assert ga.overlay_rect([(100, 100, 400, 400)], 0, mons) == (100, 100, 400, 400)
+
+
+def test_not_full_monitor_trims_one_pixel():
+    m = (0, 0, 1920, 1080)
+    assert ga.not_full_monitor((0, 0, 1920, 1080), [m]) == (0, 1, 1920, 1080)
+    assert ga.not_full_monitor((0, -50, 1920, 1080), [m]) == (0, -50, 1920, 1079)
+    assert ga.not_full_monitor((0, 5, 1920, 1080), [m]) == (0, 5, 1920, 1080)  # doesn't cover it: as it is

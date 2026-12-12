@@ -410,6 +410,17 @@ if sys.platform == "win32":
     _U.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     _U.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
     _U.GetSystemMetrics.argtypes = [ctypes.c_int]
+
+    class _MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    _MONITORENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                                          wintypes.LPARAM)
+    _U.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), _MONITORENUMPROC, wintypes.LPARAM]
+    _U.EnumDisplayMonitors.restype = wintypes.BOOL
+    _U.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+    _U.GetMonitorInfoW.restype = wintypes.BOOL
     _K = ctypes.WinDLL("kernel32")
     _K.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
     _K.GetModuleHandleW.restype = wintypes.HMODULE
@@ -417,6 +428,59 @@ if sys.platform == "win32":
 
 # LAYERED TRANSPARENT (click-through) TOOLWINDOW TOPMOST NOACTIVATE NOREDIRECTIONBITMAP
 OVERLAY_EX = 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000 | 0x00200000
+
+
+def monitors() -> list[tuple[Rect, Rect]]:
+    """(the monitor, its work area) for every monitor, in screen pixels."""
+    out: list[tuple[Rect, Rect]] = []
+
+    def each(mon: Any, _dc: Any, _rect: Any, _data: Any) -> bool:
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if _U.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            m, w = mi.rcMonitor, mi.rcWork
+            out.append(((m.left, m.top, m.right, m.bottom), (w.left, w.top, w.right, w.bottom)))
+        return True
+
+    with contextlib.suppress(Exception):
+        _U.EnumDisplayMonitors(None, None, _MONITORENUMPROC(each), 0)
+    return out
+
+
+def around(rects: list[Rect], pad: float) -> Rect:
+    """The smallest rectangle holding ``rects``, ``pad`` pixels bigger on every side."""
+    p = int(math.ceil(pad))
+    return (min(r[0] for r in rects) - p, min(r[1] for r in rects) - p,
+            max(r[2] for r in rects) + p, max(r[3] for r in rects) + p)
+
+
+def not_full_monitor(b: Rect, mons: list[Rect]) -> Rect:
+    """``b`` a pixel smaller where it would cover a whole monitor. Windows takes a topmost window over a whole
+    monitor for a full-screen app and turns on Do Not Disturb while it is there (owner 2026-12-12: the bell turned
+    to its muted look during the tray animation, whose window covered the whole screen)."""
+    x0, y0, x1, y1 = b
+    for m in mons:
+        if x0 <= m[0] and y0 <= m[1] and x1 >= m[2] and y1 >= m[3]:
+            if y0 >= m[1]:
+                y0 = m[1] + 1
+            elif y1 <= m[3]:
+                y1 = m[3] - 1
+            elif x0 >= m[0]:
+                x0 = m[0] + 1
+            else:
+                x1 = m[2] - 1
+    return x0, y0, x1, y1
+
+
+def overlay_rect(rects: list[Rect], pad: float, mons: Optional[list[Rect]] = None) -> Rect:
+    """Where an animation's window goes: around ``rects`` (what it shows at any moment), inside the virtual screen,
+    never over a whole monitor."""
+    vx0, vy0, vx1, vy1 = virtual_screen()
+    x0, y0, x1, y1 = around(rects, pad)
+    b = (max(x0, vx0), max(y0, vy0), min(x1, vx1), min(y1, vy1))
+    if b[2] <= b[0] or b[3] <= b[1]:
+        b = (vx0, vy0, vx1, vy1)
+    return not_full_monitor(b, [m for m, _ in monitors()] if mons is None else mons)
 
 
 def virtual_screen() -> Rect:
@@ -431,16 +495,17 @@ def vsync() -> bool:
 
 
 class Scene:
-    """An overlay window over the whole virtual screen and what DirectComposition shows in it.
-    Coordinates given to the scene are screen pixels; ``origin`` is subtracted here."""
+    """An overlay window over ``bounds`` (screen pixels: where the motion happens; overlay_rect) and what
+    DirectComposition shows in it. Coordinates given to the scene are screen pixels; ``origin`` is subtracted here.
+    Until 2026-12-12 it covered the whole virtual screen, which Windows took for a full-screen app."""
 
-    def __init__(self, comp: Compositor) -> None:
+    def __init__(self, comp: Compositor, bounds: Optional[Rect] = None) -> None:
         self.comp, self.dc = comp, comp.dc
         self._objs: list[int] = []
         self.hwnd = None
-        vx0, vy0, vx1, vy1 = virtual_screen()
-        self.origin = (vx0, vy0)
-        self.hwnd = _U.CreateWindowExW(OVERLAY_EX, "STATIC", None, 0x80000000, vx0, vy0, vx1 - vx0, vy1 - vy0,
+        x0, y0, x1, y1 = bounds if bounds is not None else overlay_rect([virtual_screen()], 0)
+        self.origin = (x0, y0)
+        self.hwnd = _U.CreateWindowExW(OVERLAY_EX, "STATIC", None, 0x80000000, x0, y0, x1 - x0, y1 - y0,
                                        None, None, _K.GetModuleHandleW(None), None)
         if not self.hwnd:
             raise GpuError("couldn't create the animation window")
@@ -607,7 +672,12 @@ class MorphScene:
     part moves on its own on a spring; without them the whole picture scales and cross-fades."""
 
     def __init__(self, old: Any, window: Rect, parts: Optional[dict] = None) -> None:
-        self.scene = Scene(compositor())
+        # the new size isn't known yet: the window and the work area of its monitor (the new one stays inside it,
+        # viewer.fit_on_monitor), with room for the spring's overshoot
+        work = [w for m, w in monitors() if m[0] <= (window[0] + window[2]) // 2 < m[2]
+                and m[1] <= (window[1] + window[3]) // 2 < m[3]]
+        pad = 0.04 * max(window[2] - window[0], window[3] - window[1])
+        self.scene = Scene(compositor(), overlay_rect([window] + work[:1], pad))
         try:
             self.start, self.old_pic, self.old_parts = window, old, parts
             self.old_size = old.get_size()
@@ -714,7 +784,8 @@ def tray_scene(effect: str, src: Any, window: Rect, icon: Rect, side: str, forwa
         x0, y0, w, h = scale_at(window, icon, np.array([1.0]))[:, 0]  # (in the icon)
         duration = morphplan.duration_for(math.hypot(window[0] - x0, window[1] - y0)
                                           + max(window[2] - window[0] - w, window[3] - window[1] - h) / 2)
-    sc = Scene(compositor())
+    pad = 0.04 * max(window[2] - window[0], window[3] - window[1]) + 8  # Scale's spring overshoots a little
+    sc = Scene(compositor(), overlay_rect([window, icon], pad))
     try:
         ox, oy = sc.origin
         still = None
