@@ -715,6 +715,13 @@ the `viewer.py` split.
   switched off later"). "Step 2 of 6" in the checklist.
 - [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
   "Gestures and keys" in "⋯".
+- [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
+  while a title played, the mirrored picture was black except Netflix's own controls and rating badge (100 % black
+  pixels once the controls hid), and the sound came through the whole time (the iPhone's speaker muted, sound
+  heard in the stream every frame). The phone blanks DRM video in the stream itself; nothing to fix on our side.
+  Proposed: when the phone reports its screen on, its sound plays and the picture stays all black for a few
+  seconds, a small note over the picture ("This app protects its video: watch it on the iPhone"), so it doesn't
+  look broken. README / USING.md: a line in the limits.
 - [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
 
@@ -846,8 +853,8 @@ simple documented protocol.
   Foundation is free for open source, Azure Artifact Signing ~$10 a month) and a winget package with it [R3];
   resizing from the window and Ctrl +/- [R8] (owner: not keen; the grip and the keys were removed on 2026-12-01 /
   02); the iPhone passcode stored under Windows Hello [R13, second level] (turned down: the phone's master key on
-  the PC); more than one iPhone per PC (no need seen yet). Open questions to try on the phone: protected video in
-  the mirror (Apple's plays it since macOS 27).
+  the PC); more than one iPhone per PC (no need seen yet). Protected video (Apple's mirroring plays it since macOS
+  27): tried 2026-12-12, see "Protected video shows black" in v0.6.
 
 - **Dim the phone's screen while connected** (dropped from v0.4 on 2026-12-11). The plan was: one shortcut the owner makes once ("PhonyScreen
   Brightness", or imported from an iCloud link in setup) run with `payloadURL` =
@@ -937,3 +944,5 @@ simple documented protocol.
   stream keeps the iPhone awake (Auto-Lock only works while the stream is paused), noted at R12 and R14; a still
   screen restarting the stream every 15-45 s added to v0.6 as a check. The protected-video test (Netflix) is still to
   do.
+- 2026-12-12: protected-video phone test (Netflix): the picture is black, the sound plays on the PC. A note for
+  that case added to v0.6.
