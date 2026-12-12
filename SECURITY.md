@@ -49,6 +49,8 @@ and timings.
 - **Wi-Fi connections**: PhonyScreen turns on the phone's Wi-Fi connections for paired computers, so the
   pairing record works on your network too.
 - **While connected**, the tunnel to the phone is a network adapter on the PC: other programs on this PC can
-  reach the phone's developer services through it, as with Apple's own tools.
+  reach the phone's developer services through it, as with Apple's own tools. PhonyScreen itself opens no
+  port on the PC for it (until 0.5.0 the USB tunnel ran pymobiledevice3's tunneld, a local web server that
+  web pages could reach too).
 - PhonyScreen **isn't code-signed** (Windows SmartScreen asks once); download it only from this repository's
   Releases page.

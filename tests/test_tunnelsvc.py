@@ -16,20 +16,32 @@ FAKE_WIFI = ("import sys, time\nprint('fd00::1 54321', flush=True)\n"
              "for i in range(300):\n    print('tick', i, file=sys.stderr, flush=True); time.sleep(0.1)\n")
 
 
+UDID = "00008150-001A2B3C4D5E6F70"
+
+
 def test_only_two_requests_with_fixed_arguments():
-    assert tunnelsvc.helper_args({"op": "usb"}) == ["remote", "tunneld", "--no-wifi", "--no-mobdev2"]
+    assert tunnelsvc.helper_args({"op": "usb"}) == ["lockdown", "start-tunnel", "--script-mode"]
+    assert tunnelsvc.helper_args({"op": "usb", "udid": UDID}) == [
+        "lockdown", "start-tunnel", "--udid", UDID, "--script-mode"]
+    assert tunnelsvc.helper_args({"op": "usb", "udid": "a" * 40})[3] == "a" * 40
     assert tunnelsvc.helper_args({"op": "wifi", "ip": "192.168.50.115"}) == [
         "lockdown", "start-tunnel", "--mobdev2-host", "192.168.50.115", "--script-mode"]
     assert tunnelsvc.helper_args({"op": "wifi", "ip": "fe80::1"})[3] == "fe80::1"
     for bad in ({"op": "wifi", "ip": "8.8.8.8"}, {"op": "wifi", "ip": "127.0.0.1"},
                 {"op": "wifi", "ip": "192.168.1.2 --rsd x"}, {"op": "wifi", "ip": "0.0.0.0"},
-                {"op": "wifi", "ip": "224.0.0.1"}, {"op": "wifi"}, {"op": "run", "cmd": "calc"}, ["usb"], None):
+                {"op": "wifi", "ip": "224.0.0.1"}, {"op": "wifi"}, {"op": "run", "cmd": "calc"}, ["usb"], None,
+                {"op": "usb", "udid": UDID + " --rsd x"}, {"op": "usb", "udid": "--mobdev2-host"},
+                {"op": "usb", "udid": "-" * 25}, {"op": "usb", "udid": UDID + "\n"}, {"op": "usb", "udid": 5}):
         with pytest.raises(ValueError):
             tunnelsvc.helper_args(bad)
 
 
 def test_the_launcher_hands_only_tunnel_helpers_to_the_service():
-    assert tunnelsvc.op_for(["remote", "tunneld", "--no-wifi", "--no-mobdev2"]) == {"op": "usb"}
+    assert tunnelsvc.op_for(launcher.usb_tunnel_args(UDID)) == {"op": "usb", "udid": UDID}
+    assert tunnelsvc.op_for(launcher.usb_tunnel_args(None)) == {"op": "usb"}
+    for udid in (UDID, None):  # what the service runs is exactly what the launcher asked for
+        assert tunnelsvc.helper_args(tunnelsvc.op_for(launcher.usb_tunnel_args(udid))) == launcher.usb_tunnel_args(udid)
+    assert tunnelsvc.op_for(["remote", "tunneld", "--no-wifi", "--no-mobdev2"]) is None  # never again (GHSA-5f6h-vhx8-crr5)
     assert tunnelsvc.op_for(["lockdown", "start-tunnel", "--mobdev2-host", "10.0.0.5", "--script-mode"]) == {
         "op": "wifi", "ip": "10.0.0.5"}
     assert tunnelsvc.op_for(["mounter", "auto-mount"]) is None  # no admin needed: the window runs it
@@ -53,7 +65,7 @@ def server():
     name = f"{tunnelsvc.PIPE_NAME}.test{time.monotonic_ns()}"
 
     def command(args):
-        if args[0] == "lockdown":
+        if "--mobdev2-host" in args:
             return [sys.executable, "-c", FAKE_WIFI]
         return [sys.executable, "-c", "print('usb up')"]
 
@@ -117,7 +129,7 @@ def test_a_new_launch_never_closes_the_service_or_its_helper():
 
     exe = r"C:\Program Files\PhonyScreen\PhonyScreen.exe"
     procs = [{"pid": 10, "ppid": 1, "name": "PhonyScreen.exe", "cmd": f'"{exe}" tunnel-service'},
-             {"pid": 11, "ppid": 10, "name": "PhonyScreen.exe", "cmd": f'"{exe}" pmd3 remote tunneld --no-wifi --no-mobdev2'},
+             {"pid": 11, "ppid": 10, "name": "PhonyScreen.exe", "cmd": f'"{exe}" pmd3 lockdown start-tunnel --udid {UDID} --script-mode'},
              {"pid": 20, "ppid": 1, "name": "PhonyScreen.exe", "cmd": f'"{exe}"'}]  # the new window
     viewers, helpers = instances.classify(procs, 20, {1, 10, 11, 20}, (exe.lower(),))
     assert viewers == [] and helpers == []
