@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Callable, Optional
 
 from phonyscreen import __version__
@@ -97,10 +98,11 @@ def show_error_box(msg: str) -> None:
 
 
 def pmd3_cmd(*args: str) -> list[str]:
-    """Command line that runs pymobiledevice3, both from source and from the frozen .exe."""
+    """Command line that runs pymobiledevice3, both from source and from the frozen .exe. Both go through
+    ``main``'s ``pmd3`` passthrough, so the helpers check the phone's certificate too (lockdowntls.py)."""
     if getattr(sys, "frozen", False):
         return [sys.executable, "pmd3", *args]
-    return [sys.executable, "-m", "pymobiledevice3", *args]
+    return [sys.executable, str(Path(__file__).resolve().parent.parent / "phonyscreen.py"), "pmd3", *args]
 
 
 def run_pmd3(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
@@ -699,6 +701,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import viewer
         from phonyscreen.audio import AacEldDecoder, sdl_library
 
+        from phonyscreen import lockdowntls
+
+        lockdowntls.install()  # the phone's certificate check patches this build's pymobiledevice3
         sdl_library()  # the sound output (audio.SdlOutput: SDL2.dll's audio through ctypes; Arm64 build)
 
         av.codec.CodecContext.create("hevc", "r")
@@ -753,6 +758,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen.devdrive import main as devdrive_main
 
         return devdrive_main(argv[1:])
+    from phonyscreen import lockdowntls
+
+    lockdowntls.install()  # over the network, only the paired iPhone (its certificate) is talked to
     if argv[:1] == ["pmd3"]:  # pymobiledevice3 passthrough (the .exe calls itself this way)
         from pymobiledevice3.__main__ import main as pmd3_main
 
