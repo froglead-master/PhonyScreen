@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- Nothing yet
+- Security: over USB, PhonyScreen no longer runs a local web server (pymobiledevice3's tunneld) that other programs and web pages could use to reach the iPhone or drop its connection
 
 ## 0.5.0 (2026-12-11)
 

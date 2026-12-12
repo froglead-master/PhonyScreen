@@ -76,7 +76,7 @@ jobs:
           if ($code -ne 0 -or -not $text.Trim()) { throw "pymobiledevice3 passthrough failed or printed nothing through the pipe ($code)" }
           $code, $text = Run-Exe @("selftest"); Write-Host $text
           if ($code -ne 0 -or $text -notmatch "selftest ok") { throw "selftest failed (viewer, PyAV or pygame missing from the build)" }
-          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"), @("pmd3", "remote", "tunneld", "--help"))) {
+          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"))) {
             $code, $text = Run-Exe $cmd
             if ($code -ne 0) { throw "$($cmd -join ' ') failed to load ($code)" }
           }
@@ -178,7 +178,7 @@ jobs:
           if ($code -ne 0 -or -not $text.Trim()) { throw "pymobiledevice3 passthrough failed ($code)" }
           $code, $text = Run-Exe @("selftest"); Write-Host $text
           if ($code -ne 0 -or $text -notmatch "selftest ok") { throw "selftest failed" }
-          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"), @("pmd3", "remote", "tunneld", "--help"))) {
+          foreach ($cmd in @(@("pmd3", "mounter", "--help"), @("pmd3", "lockdown", "start-tunnel", "--help"))) {
             $code, $text = Run-Exe $cmd
             if ($code -ne 0) { throw "$($cmd -join ' ') failed to load ($code)" }
           }
