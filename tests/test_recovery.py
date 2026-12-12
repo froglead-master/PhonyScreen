@@ -408,6 +408,7 @@ def test_window_shows_reconnecting_and_maps_the_new_connection(tmp_path, monkeyp
 # -- an earlier instance, leftover tunnels ------------------------------------------------------------
 ROOT = r"C:\FrogleadApps\PhonyScreen"
 PY = ROOT + r"\.venv\Scripts\python.exe"
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this checkout
 
 
 def proc(pid, ppid, cmd, name="python.exe"):
@@ -434,6 +435,35 @@ def test_classify_finds_earlier_viewers_and_orphaned_helpers():
     viewers, helpers = instances.classify(procs, 60, live, (ROOT,))
     assert sorted(p["pid"] for p in viewers) == [10, 11]
     assert sorted(p["pid"] for p in helpers) == [12, 20]
+
+
+def test_classify_source_helpers_through_the_passthrough():
+    """From source the helpers run as ``phonyscreen.py pmd3 ...`` (so they get lockdowntls): still helpers,
+    never taken for viewers."""
+    script = ROOT + r"\phonyscreen.py"
+    procs = [
+        proc(10, 1, f'"{PY}" phonyscreen.py -v'),
+        proc(12, 10, f'"{PY}" {script} pmd3 lockdown start-tunnel --udid 00008150-001A2B3C4D5E6F70 --script-mode'),
+        proc(13, 12, f'"{PY}" {script} pmd3 lockdown start-tunnel --udid 00008150-001A2B3C4D5E6F70 --script-mode'),
+        proc(20, 999, f'"{PY}" {script} pmd3 lockdown start-tunnel --mobdev2-host 192.168.50.115 --script-mode'),
+        proc(30, 1, f'"{PY}" {script} pmd3 usbmux list'),  # not a tunnel helper, not a viewer
+    ]
+    live = {p["pid"] for p in procs} | {1}
+    viewers, helpers = instances.classify(procs, 60, live, (ROOT,))
+    assert [p["pid"] for p in viewers] == [10]
+    assert sorted(p["pid"] for p in helpers) == [12, 13, 20]
+
+
+def test_pmd3_helpers_go_through_the_passthrough():
+    cmd = launcher.pmd3_cmd("lockdown", "start-tunnel", "--script-mode")
+    assert cmd[1].endswith("phonyscreen.py") and cmd[2:] == ["pmd3", "lockdown", "start-tunnel", "--script-mode"]
+    out = subprocess.run(launcher.pmd3_cmd("version"), capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-500:]
+    # the passthrough checks the phone's certificate (lockdowntls) before pymobiledevice3 runs
+    code = ("from phonyscreen import launcher\ntry:\n    launcher.main(['pmd3', 'version'])\nexcept SystemExit:\n    pass\n"
+            "import pymobiledevice3.lockdown as ld\nprint(ld.create_ssl_context.__module__, ld.LockdownClient.validate_pairing.__module__)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=ROOT_DIR)
+    assert out.stdout.split()[-2:] == ["phonyscreen.lockdowntls"] * 2, out.stderr[-500:]
 
 
 def test_classify_frozen_exe():
