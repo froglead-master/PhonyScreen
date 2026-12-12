@@ -3124,7 +3124,7 @@ def main(
                 return
             box["cards_win"] = win
         ui_c = winwindow.ui_scale(hwnd) if hwnd else 1.0
-        cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface)
+        cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface, unfolded=center.unfolded)
         if not cards:
             win.hide()
             return
