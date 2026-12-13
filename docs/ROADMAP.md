@@ -937,6 +937,29 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     opens where it was, which may be Recents or Browse, where nothing pastes; the blue one is the next step.
 - [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
   or three named steps instead of one status line.
+  - Measured 2026-12-13 from the owner's own log (79 starts, 2026-12-01 .. 12-13, the admin helper and since 0.4
+    the tunnel service; times from the process start). Wi-Fi, iPhone awake, recent versions: window up ~1.5 s,
+    iPhone found ~3.5 s, tunnel up ~8.5 s (**4-6 s for the tunnel**: a new pymobiledevice3 helper process each
+    time, its start-up plus the handshake), disk image checked ~10.5 s (**~2 s**, even when it's mounted), sound
+    ~12 s, picture ~13 s (the old log had no exact line for it: 0-2 s after the sound). USB (few samples): ~12-18 s,
+    the disk image check before the tunnel (~2-5 s), the tunnel ~3-6 s. An asleep iPhone: 20-65 s, waiting for it
+    to answer on Wi-Fi ("Unlock it"). Cold (after an iPhone restart: the disk image is really mounted): not in the
+    log apart from setup.
+  - Measured with the new log line (owner, 2026-12-13, run from source in an admin terminal, so the window
+    comes up later than the installed copy's ~1.5 s): Wi-Fi 17.9 s (window 6.2, found 9.6, connected 15.7,
+    picture 17.9), USB 12.6 s (window 3.9, found 6.0, connected 11.3, picture 12.6). Inside them: the Wi-Fi tunnel
+    2.8-2.9 s, the disk image check 1.8-2.4 s, the instance check 1.0-1.5 s (once 9.3 s), connected to picture
+    1.3-2.2 s.
+  - Built (branch `time-to-picture`, `phonyscreen/starttime.py`): the connecting screen shows three steps
+    (Finding your iPhone, Connecting, Starting the picture: done ones ticked, the current one spinning) instead of
+    the status line; under them only a message that asks something ("Unlock it (or plug it in with USB)"). One log
+    line per start: "time to picture: 12.9 s over Wi-Fi (window 1.5 s, found 3.4 s, connected 10.6 s, picture
+    12.9 s)", counted from the process start, so real starts measure themselves from now on.
+  - Targets (to be met by the follow-ups, owner's OK first): Wi-Fi with the iPhone awake **8 s** (from ~13), USB
+    **6 s** (from ~12-18), after an iPhone restart at most 10 s more. Where the time can come from: the disk image
+    check skipped while the iPhone hasn't restarted since it was mounted (~2 s); the tunnel helper started as soon
+    as the window opens, or kept warm by the Tunnel service (~2-4 s); the video started without waiting for the
+    first battery and screen reads (to check).
 
 ## 10. Agent mode: AI agents drive the phone, supervised 💤
 

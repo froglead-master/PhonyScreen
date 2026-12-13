@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Connecting shows its steps**: Finding your iPhone, Connecting, Starting the picture, ticked off as they're done, instead of one changing line; only a message that asks something of you (unlock the iPhone) shows under them. The log notes how long each start took to the first picture
 - **Guided file drop**: while you drag files over the window it says "Drop to send to iPhone", and up front that the iPhone names a document by its type. After the drop a card offers **Open Files** (opens the Files app on the iPhone) and **Paste**, so you don't need to know Ctrl+V. The drag hint needs the installed copy
 - **Pause when not used** (Settings › Privacy; 15 minutes by default): with no click, key or touch in PhonyScreen for that long, the iPhone's picture and sound pause and the connection stays, so the iPhone can lock itself again (the picture keeps it awake). A click brings them back and isn't sent to the iPhone. Not while the iPhone's sound plays or a recording runs. Optionally, Lock the iPhone › When not used
 - **Windows Hello to show the iPhone** (Settings › Privacy, or the last setup step; off by default): when PhonyScreen opens or comes back from the tray, Windows asks for your face, fingerprint or PIN before the iPhone's screen shows. Not again within 5 minutes of a yes, always again after Windows was locked or slept
