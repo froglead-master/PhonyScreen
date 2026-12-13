@@ -497,6 +497,12 @@ def _icon_play(s, u):  # a video's corner mark
     pygame.draw.polygon(s, _WHITE, [(8 * u, 6 * u), (8 * u, 18 * u), (18 * u, 12 * u)])
 
 
+def _icon_drop(s, u):  # an arrow into a tray (files dragged over the window)
+    _stroke(s, [(12, 3.5), (12, 14.5)], 1.9, u)
+    _stroke(s, [(7.5, 10.5), (12, 15), (16.5, 10.5)], 1.9, u)
+    _stroke(s, [(4, 14), (4, 19.5), (20, 19.5), (20, 14)], 1.9, u)
+
+
 def _icon_pause(s, u):  # two rounded bars (Pause when idle's view)
     for x in (7, 14):
         pts = _rrect_pts(x, 5.5, 3.2, 13, 1.2)
@@ -794,7 +800,7 @@ _ICONS = {
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
-    "photos": _icon_photos, "play": _icon_play, "pause": _icon_pause, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
+    "photos": _icon_photos, "play": _icon_play, "pause": _icon_pause, "drop": _icon_drop, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
     "control_center": _icon_control_center, "notification_center": _icon_notification_center,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,
     "m_home": _m_home, "m_hold": _m_hold, "m_press": _m_press, "m_back": _m_back,

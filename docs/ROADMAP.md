@@ -927,6 +927,14 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     it isn't sent; moving the pointer doesn't resume. Showing it from the tray and a Windows Hello yes resume it.
 - [ ] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
   card with "Open Files and paste" doing the steps, and up front that the iPhone names the file itself.
+  - Built 2026-12-13 (branch `guided-file-drop`, `phonyscreen/dropin.py`): SDL 2 only hears of a file once it's
+    dropped, so an OLE drop target of our own (IDropTarget in ctypes COM on its own STA thread) shows the hint:
+    "Drop to send to iPhone" and what a drop does ("The iPhone names it by its type, not “report.pdf”"; pictures
+    "Then paste it in any app"; folders refused, with the reason). Only without admin rights (the installed copy):
+    Explorer can't reach an elevated window's drop target and it would take the working WM_DROPFILES drop away.
+    After the drop reached the phone, a card instead of the toast: **Open Files** (CoreDevice launches Files) and
+    **Paste** (Cmd+V, not Ctrl+V's path, which would send Windows' clipboard first) as two buttons, not one: Files
+    opens where it was, which may be Recents or Browse, where nothing pastes; the blue one is the next step.
 - [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
   or three named steps instead of one status line.
 

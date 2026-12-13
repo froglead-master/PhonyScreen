@@ -130,6 +130,18 @@ def what(drops: list[Dropped]) -> str:
     return f"{len(drops)} files"
 
 
+def card(drops: list[Dropped]) -> tuple[str, list[str]]:
+    """After a drop (v0.7 R17): the card's kind ("files": Open Files and Paste; "paste": Paste) and its lines."""
+    if {d.kind for d in drops} <= {"text", "picture"}:
+        return "paste", ["Paste it where you want it."]
+    lines = ["Paste it in Files, in a folder."]
+    unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
+    if unknown:
+        ext = os.path.splitext(unknown[0].name)[1]
+        lines.append("Then rename “content”" + (f" to end in {ext}." if ext and len(ext) <= 8 else "."))
+    return "files", lines
+
+
 def done_message(drops: list[Dropped]) -> str:
     kinds = {d.kind for d in drops}
     # short: a note wider than the phone's picture wraps (the owner's first drop: "Ctrl+V" alone on a line)

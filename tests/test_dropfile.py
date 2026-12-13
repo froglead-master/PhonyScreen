@@ -121,17 +121,18 @@ def test_send_drop_sets_the_phone_clipboard_and_reports():
 
     asyncio.run(main())
     assert mon.sets == [dropfile.items([pdf, pic])]
-    assert m.drop_result == (1, dropfile.done_message([pdf, pic]))
+    assert m.drop_result == (1, dropfile.done_message([pdf, pic]), dropfile.card([pdf, pic]))
     assert m._clip_known is None and len(m._pushed_images) == 1  # the picture isn't read back as a phone copy
     asyncio.run(m._send_drop([dropfile.Dropped("text", "n.txt", text="hi")]))
-    assert m.drop_result == (2, dropfile.done_message([dropfile.Dropped("text", "n.txt", text="hi")]))
+    note = [dropfile.Dropped("text", "n.txt", text="hi")]
+    assert m.drop_result == (2, dropfile.done_message(note), dropfile.card(note))
     assert m._clip_known == "hi"
 
 
 def test_send_drop_failure_is_told():
     m = _mirror(Monitor(fail=True))
     asyncio.run(m._send_drop([dropfile.Dropped("file", "a.pdf", "com.adobe.pdf", b"%PDF")]))
-    assert m.drop_result == (1, "Couldn't send a.pdf to the iPhone")
+    assert m.drop_result == (1, "Couldn't send a.pdf to the iPhone", None)  # (no card: a toast)
 
 
 def test_drop_on_the_window_reaches_the_mirror(monkeypatch, tmp_path):

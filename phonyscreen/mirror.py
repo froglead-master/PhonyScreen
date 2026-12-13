@@ -468,7 +468,7 @@ class LeanMirror(vs.VncStreamServer):
         self._clip_known: Optional[str] = None
         self._put_back: tuple[Optional[str], float] = (None, 0.0)  # (text, when) we restored after typing
         self._clip_restore_task: Optional[asyncio.Task[None]] = None
-        self.drop_result: Optional[tuple[int, str]] = None  # (sequence, message) of the last file drop
+        self.drop_result: Optional[tuple] = None  # (sequence, message, card or None) of the last file drop
         self._drop_task: Optional[asyncio.Task[None]] = None
         # Connection health. ``lost`` is set (and run() returns) once the tunnel or the phone stops
         # answering; the backend then builds a new tunnel and a new LeanMirror.
@@ -973,13 +973,14 @@ class LeanMirror(vs.VncStreamServer):
             logger.info("dropped %s -> phone clipboard (%s as %s, %.1f s)", "file" if len(drops) == 1 else f"{len(drops)} files",
                         dropfile.size_text(total), ", ".join(sorted({d.uti or "text" for d in drops})),
                         time.perf_counter() - t0)
-            msg = dropfile.done_message(drops)
+            msg, card = dropfile.done_message(drops), dropfile.card(drops)
         except Exception as e:  # noqa: BLE001 - told to the user
             if is_link_error(e):
                 self.note_link_error("file drop", e)
             logger.warning("dropped file not sent (%s): %s", dropfile.size_text(total), describe(e) or type(e).__name__)
-            msg = f"Couldn't send {name} to the iPhone"
-        self.drop_result = ((self.drop_result[0] if self.drop_result else 0) + 1, msg)
+            msg, card = f"Couldn't send {name} to the iPhone", None
+        # (sequence, message, the card after it (v0.7 R17) or None when it failed)
+        self.drop_result = ((self.drop_result[0] if self.drop_result else 0) + 1, msg, card)
 
     def pull_phone_clipboard(self, delay: float = 0.0) -> None:
         """Ask for a fresh look at the phone's clipboard (thread-safe), e.g. when PhonyScreen loses

@@ -53,7 +53,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_hello, draw_keypad, draw_paused, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -72,6 +72,9 @@ OPEN_WAIT = 120.0  # a clicked notification waits this long for the iPhone to be
 TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit
 SESSION_EVENT = pygame.USEREVENT + 3  # Windows locked / unlocked (session.py): event.change = "lock" / "unlock"
 HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.kind = "verify" / "available", event.result
+DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
+DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
+FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
@@ -221,6 +224,21 @@ def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
     screen.blit(cached_overlay(("bezel", w, h, b, round(screen_radius(w, h), 1)), w + 2 * b, h + 2 * b, build), (0, y0))
 
 
+def running_as_admin() -> bool:
+    """This process has administrator rights (a zip copy; the installed copy runs without them)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        shell32 = ctypes.WinDLL("shell32")
+        shell32.IsUserAnAdmin.restype = ctypes.c_int
+        shell32.IsUserAnAdmin.argtypes = []
+        return bool(shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001 - as admin: keep the drop that works there
+        return True
+
+
 def frame_is_dark(data: bytes) -> bool:
     sample = data[:: max(1, len(data) // 600)]
     return (sum(sample) / max(1, len(sample))) < DARK_LEVEL
@@ -291,6 +309,10 @@ def main(
         keys_note = False
     tips_on = not cfg.get("tips_shown")  # the first session's tips (v0.6 R22), until "Got it" or ×
     tips_hits: dict[str, pygame.Rect] = {}
+    # files dragged over the window and the card after a drop (v0.7 R17): "hint" = dropin.Hint while over it,
+    # "card" = {"kind", "lines", "opened", "until"} after a drop reached the phone
+    drop_state: dict[str, Any] = {"hint": None, "card": None}
+    drop_card_hits: dict[str, pygame.Rect] = {}
     mini = bool(cfg.get("mini")) and not args.height  # closed in mini mode: open in it again
     normal_pos = saved_position(cfg.get("window_pos"))  # where the full-size window goes
     mini_pos = saved_position(cfg.get("mini_pos"))  # where mini mode goes (None: bottom-right corner)
@@ -363,6 +385,19 @@ def main(
     set_always_on_top(on_top_now())
     with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
+    # files dragged over the window: "Drop to send to iPhone" (v0.7 R17; dropin.py). Not as admin: Explorer can't
+    # reach an elevated window's OLE drop target, and registering one would take away the WM_DROPFILES drop
+    drop_target = None
+    if hwnd and sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_DROP_TARGET") and not running_as_admin():
+        from phonyscreen import dropin
+
+        def drop_event(kind: str, value: Any) -> None:
+            with contextlib.suppress(Exception):
+                pygame.event.post(pygame.event.Event(DROP_EVENT, kind=kind, value=value))
+
+        drop_target = dropin.DropTargetThread(hwnd, drop_event)
+        if not drop_target.start():
+            drop_target = None
     minimizer = minimize.Minimizer(str(settings.get("tray_effect", "off")))
     waiter = winwindow.EventWaiter()  # the loop's wait for events (optimizations, 2026-12-11)
     minimizer.attach(hwnd)  # Windows' own minimize animation
@@ -1621,6 +1656,53 @@ def main(
             screen.blit(card, (x, y))
             tips_hits.update({k: r.move(x, y) for k, r in hits.items()})
 
+        def drop_card_press(pos: tuple[int, int]) -> bool:
+            """The card after a drop (v0.7 R17): Open Files, Paste (Cmd+V on the phone), ×."""
+            hit = next((k for k, r in drop_card_hits.items() if r.collidepoint(pos)), None)
+            card = drop_state.get("card")
+            if hit is None or card is None:
+                return False
+            if hit == "files":
+                logger.info("file drop: opening Files")
+                card["opened"], card["until"] = True, time.perf_counter() + DROP_CARD_SECONDS
+                fut = appsearch.open_on_phone(photo_provider, FILES_APP)
+
+                def done(f: Any) -> None:
+                    if f.exception() is not None:
+                        logger.info("file drop: Files didn't open (%s)", describe(f.exception()) or "?")
+                        box["toast"] = "Couldn't open Files on the iPhone"
+                        with contextlib.suppress(Exception):
+                            pygame.event.post(pygame.event.Event(NEWFRAME))
+
+                fut.add_done_callback(done)
+            elif hit == "paste" and mirror is not None:
+                logger.info("file drop: pasting on the phone")
+                for e in (("key", True, CMD_KEYSYM), ("key", True, pygame.K_v), ("key", False, pygame.K_v),
+                          ("key", False, CMD_KEYSYM)):  # (not Ctrl+V's path: that sends Windows' clipboard first)
+                    mirror.post_input(*e)
+                drop_state["card"] = None
+            elif hit == "close":
+                drop_state["card"] = None
+            drop_card_hits.clear()
+            return True
+
+        def draw_drop_card() -> None:
+            """After a drop, near the bottom of the phone, until used, closed or DROP_CARD_SECONDS."""
+            mouse = pygame.mouse.get_pos()
+            hover = next((k for k, r in drop_card_hits.items() if r.collidepoint(mouse)), None)
+            drop_card_hits.clear()
+            card = drop_state.get("card")
+            if card is not None and time.perf_counter() > card["until"]:
+                drop_state["card"] = card = None
+            if card is None or hello_gate.covered or apps_on or menu_on or keypad_on:
+                return
+            w = lay.screen.w - px_ui(24)
+            surf, hits = drop_card(w, ui, card["kind"], card["lines"], card["opened"], hover)
+            x = lay.screen.x + px_ui(12)
+            y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))  # above the home bar
+            screen.blit(surf, (x, y))
+            drop_card_hits.update({k: r.move(x, y) for k, r in hits.items()})
+
         def old_copy_press(pos: tuple[int, int]) -> bool:
             hit = next((k for k, r in old_hits.items() if r.collidepoint(pos)), None)
             folder = box.get("old_copy")
@@ -2117,6 +2199,17 @@ def main(
                     if change != "lock":
                         logger.info("Windows %s", "switched user" if change == "disconnect" else "going to sleep")
                     hello_gate.away()
+            elif ev.type == DROP_EVENT:  # files dragged over the window (dropin.py, v0.7 R17)
+                kind = getattr(ev, "kind", "")
+                drop_state["hint"] = getattr(ev, "value", None) if kind == "enter" else None
+                if kind == "drop" and getattr(ev, "value", None):
+                    idle_resume("a file dropped")
+                    if hello_gate.covered:
+                        toast = ("Show the iPhone first", now + 2.5)
+                    else:
+                        drop_state["card"] = None
+                        send_dropped(list(ev.value))
+                redraw = True
             elif ev.type == HELLO_EVENT:
                 kind, res = getattr(ev, "kind", ""), getattr(ev, "result", "")
                 if kind == "verify":
@@ -2196,6 +2289,8 @@ def main(
             elif ev.type == pygame.MOUSEBUTTONDOWN and apps_on and (ev.button != 1 or app_press(ev.pos)):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and tips_press(ev.pos):
+                redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and drop_card_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
                 redraw = True
@@ -2363,6 +2458,9 @@ def main(
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
+                    redraw = True
+                    continue
+                if ev.type == pygame.FINGERDOWN and drop_card_press((wx, wy)):
                     redraw = True
                     continue
                 if mirror is None:
@@ -2616,7 +2714,14 @@ def main(
             if box["dropping"] is not mirror:  # the connection went away under it
                 box["dropping"], toast, redraw = None, ("Couldn't send it: the connection dropped", now + 4.0), True
             elif res is not None and res[0] != box.get("drop_seq"):
-                box["dropping"], toast, redraw = None, (res[1], now + 5.0), True
+                box["dropping"], redraw = None, True
+                card = res[2] if len(res) > 2 else None
+                if card is not None:  # on the phone: the card says what to do and does it (v0.7 R17)
+                    toast = None
+                    drop_state["card"] = {"kind": card[0], "lines": list(card[1]), "opened": False,
+                                          "until": now + DROP_CARD_SECONDS}
+                else:
+                    toast = (res[1], now + 5.0)
         if "clip_seqno" in box:
             last_clip_seqno = box.pop("clip_seqno")
         done_drag = box.pop("drag_done", None)
@@ -2637,6 +2742,8 @@ def main(
                     os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
+        if drop_state["card"] is not None and now > drop_state["card"]["until"]:
+            redraw = True  # (draw_drop_card puts it away)
         if vol_hud is not None:  # the volume pill shows, then fades
             redraw = True
             if now > vol_hud[1]:
@@ -2823,6 +2930,10 @@ def main(
                                lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         draw_old_copy_card()
         draw_tips()
+        draw_drop_card()
+        hint = drop_state.get("hint")
+        if hint is not None:  # over everything on the phone while files are dragged over the window
+            draw_drag_hint(view, y0, disp[0], disp[1], hint.title, hint.sub, hint.ok, ui)
         if apps_on:
             st_ = "Unlock the iPhone first" if idle else ("Not connected to the iPhone" if photo_provider() is None else "")
             want = asearch.draw(screen, lay.screen, ui, app_list, recent_apps, st_)
@@ -2899,6 +3010,8 @@ def main(
     if session_watch is not None:
         session_watch.stop()
     hello_asker.stop()  # a Windows Hello dialog still up goes with the window
+    if drop_target is not None:
+        drop_target.stop()
     with contextlib.suppress(Exception):
         center.clear()  # a ringing call's notification shouldn't outlive PhonyScreen
     if box.get("cards_win") is not None:
