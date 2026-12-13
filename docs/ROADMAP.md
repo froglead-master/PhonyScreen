@@ -858,7 +858,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
 
 ## 9. v0.7: window and privacy 🔨
 
-- [ ] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
+- [x] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
   animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill
   fades out (with a slight upward drift and shrink) about 2 s after the pointer leaves it, and fades back in as the
   pointer comes near the top of the phone. On a touchscreen a tap on the frame above the screen brings it back, never
@@ -872,7 +872,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     phone", the tray menu's Settings. Phone-tested over Wi-Fi with a test script (Settings app, scrolling): 4 of 4
     fade cycles, "⋯" kept it, the real pointer brought it back and let it go; a fade costs the window thread ~9 ms
     (median) and leaves the picture's frame timing in its normal spread. Not yet tried by the owner (the feel).
-- [ ] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
+- [x] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
   wallpaper. The window shape (SetWindowRgn) gives no shadow of its own: a click-through shadow window under it, moved
   with it; checked on dark and light wallpapers. Built with the pill fade (both change the window's outline).
   - Built 2026-12-13 (branch `window-shadow`): `phonyscreen/shadow.py`. The shadow window is *owned* by ours, so
@@ -883,7 +883,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     or theme changes: ~10-25 ms at the owner's size (73 ms the first time, cold caches). Checked as pictures over
     dark, mid and light backgrounds and in the real window over a white backdrop; not yet on the phone or by the
     owner.
-- [ ] **Settings regrouped, with a Privacy page** [R19, R15]: General (size, theme, start at login, on top), Input
+- [x] **Settings regrouped, with a Privacy page** [R19, R15]: General (size, theme, start at login, on top), Input
   (touch speeds and keys), Sound, Notifications, Tray and mini mode, Privacy (shared clipboard, notification text,
   pause while hidden, lock when the session ends, Windows Hello, pause when idle), About (connection details, a
   folded Developer section).
@@ -891,7 +891,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     on top of the gestures and keys; General also has the bar's auto-hide, screenshots, photos and QR codes;
     Notifications' message text moved to Privacy; Developer folds (closed by default). Windows Hello and pause when
     idle join Privacy with their own items. A test checks every setting is on exactly one page.
-- [ ] **Windows Hello to show the phone** [R13, first level only] (owner 2026-12-12: offered, never forced). When
+- [x] **Windows Hello to show the phone** [R13, first level only] (owner 2026-12-12: offered, never forced). When
   PhonyScreen opens or comes back from the tray, Windows asks for the fingerprint, face or PIN before the iPhone's
   screen shows. An optional step in setup (like Notifications: a Skip button) and a switch on the Privacy page. The
   iPhone passcode is still typed on the keypad: storing it under Hello was turned down (it is the phone's master key).
@@ -909,7 +909,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     (2026-12-13, phone over Wi-Fi): the prompt at start, no prompt back from the tray within 5 minutes, a Cancel
     keeping the phone hidden, a click on it asking (no touch sent), Win + L then back from the tray asking. With
     the camera covered Windows' dialog gave up by itself (reported as a Cancel): the phone stayed hidden.
-- [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
+- [x] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
   first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner.
   Phone test 2026-12-12 (owner's iPhone, Wi-Fi, iOS 27; Auto-Lock set to 1 minute for the test, then back to the
   owner's Never): **the video stream keeps the iPhone awake.** Streaming, 3 min on the Home Screen with no input (also
@@ -925,7 +925,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     `LeanMirror.idle_paused` (one more reason in `streams_paused`, the tray pause's path), "Paused" over the
     blurred last picture, the tray icon as paused. A click, key, wheel or touch resumes; on the phone (or a key)
     it isn't sent; moving the pointer doesn't resume. Showing it from the tray and a Windows Hello yes resume it.
-- [ ] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
+- [x] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
   card with "Open Files and paste" doing the steps, and up front that the iPhone names the file itself.
   - Built 2026-12-13 (branch `guided-file-drop`, `phonyscreen/dropin.py`): SDL 2 only hears of a file once it's
     dropped, so an OLE drop target of our own (IDropTarget in ctypes COM on its own STA thread) shows the hint:
@@ -935,7 +935,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     After the drop reached the phone, a card instead of the toast: **Open Files** (CoreDevice launches Files) and
     **Paste** (Cmd+V, not Ctrl+V's path, which would send Windows' clipboard first) as two buttons, not one: Files
     opens where it was, which may be Recents or Browse, where nothing pastes; the blue one is the next step.
-- [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
+- [x] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two
   or three named steps instead of one status line.
   - Measured 2026-12-13 from the owner's own log (79 starts, 2026-12-01 .. 12-13, the admin helper and since 0.4
     the tunnel service; times from the process start). Wi-Fi, iPhone awake, recent versions: window up ~1.5 s,
@@ -971,6 +971,17 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     thread's steps show once the window draws. Left: Python's start and imports before the launcher logs
     (~0.8 s) and the window (~3 s from source), the tunnel itself (Wi-Fi ~3 s, USB ~2 s), connected to picture
     (1.4-2 s). The installed copy skips the firewall step anyway (the installer makes the rule).
+  - Round 2 (branch `faster-start-2`): a tunnel helper loaded ahead of time (`standby.py`: `pmd3-wait` loads
+    pymobiledevice3, then waits for its command line; the window's own on admin runs, the Tunnel service's own when
+    it starts, and the window starts the service as the search begins), the USB list asked of usbmuxd in-process
+    (~0.2 s instead of ~1.1 s), the disk image counted as mounted when the tunnel lists the display service (no
+    ask), an earlier PhonyScreen closed while the iPhone is found. The firewall rule is no longer deleted and added
+    again at every start, only when it's missing (one Wi-Fi tunnel dropped 1.3 s after that ran beside it).
+    Measured by the owner (2026-12-14, source, admin terminal, iPhone asleep with always-on display): **Wi-Fi
+    5.3-5.4 s** (window 1.5, found 1.8, connected 3.6), **USB 4.7 s** (window 1.6, found 1.8, connected 3.4):
+    both targets met. One more Wi-Fi run took 26 s: the tunnel dropped 2 s in (the firewall change above, or the
+    asleep iPhone) and the iPhone didn't answer on Wi-Fi until it was woken. The installed copy (through the
+    Tunnel service) to be measured on the next release.
 
 ## 10. Agent mode: AI agents drive the phone, supervised 💤
 

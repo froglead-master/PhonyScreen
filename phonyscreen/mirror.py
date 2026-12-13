@@ -1662,11 +1662,24 @@ async def disk_image_mounted(rsd: Any) -> bool:
         return bool(await mounter.is_image_mounted(image_type_for_device(rsd)))
 
 
+DISPLAY_SERVICE = "com.apple.coredevice.displayservice"  # the video; the developer disk image brings it
+
+
+def listed_services(rsd: Any) -> set[str]:
+    """The services the phone listed when the tunnel's RSD connected (empty when unknown)."""
+    with contextlib.suppress(Exception):
+        return set((getattr(rsd, "peer_info", None) or {}).get("Services") or {})
+    return set()
+
+
 async def ensure_disk_image(rsd: Any, addr: tuple[str, int], link: Any) -> Any:
     """The developer disk image before the video (v0.7 R6, time to picture): asked in-process first; the
     launcher's mount helper (a process of its own, ~2 s even when it only finds the image mounted) runs only
     when it isn't there, or when the phone couldn't be asked. After a mount the RSD is opened again: the services
     the image brings weren't in its list. Returns the RSD to use."""
+    if DISPLAY_SERVICE in listed_services(rsd):  # only the mounted image brings it: nothing to ask
+        logger.info("developer disk image: mounted (its services are listed)")
+        return rsd
     t0 = time.perf_counter()
     try:
         mounted: Optional[bool] = await asyncio.wait_for(disk_image_mounted(rsd), 10.0)

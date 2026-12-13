@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Faster starts**: about 6 seconds less from opening PhonyScreen to the iPhone's picture over Wi-Fi (11 s instead of 18 in a measured run), 3 less over USB. Connecting starts while the window loads, and the developer disk image is checked in a fraction of a second instead of about 2
+- **Faster starts**: connecting starts while the window loads, the connection's helper is loaded before it's needed, and the iPhone on USB and the developer disk image are checked in a fraction of a second instead of about a second and two. From opening PhonyScreen to the iPhone's picture in measured runs: about 5 seconds over Wi-Fi and USB, from 18 and 13
 - **Connecting shows its steps**: Finding your iPhone, Connecting, Starting the picture, ticked off as they're done, instead of one changing line; only a message that asks something of you (unlock the iPhone) shows under them. The log notes how long each start took to the first picture
 - **Guided file drop**: while you drag files over the window it says "Drop to send to iPhone", and up front that the iPhone names a document by its type. After the drop a card offers **Open Files** (opens the Files app on the iPhone) and **Paste**, so you don't need to know Ctrl+V. The drag hint needs the installed copy
 - **Pause when not used** (Settings › Privacy; 15 minutes by default): with no click, key or touch in PhonyScreen for that long, the iPhone's picture and sound pause and the connection stays, so the iPhone can lock itself again (the picture keeps it awake). A click brings them back and isn't sent to the iPhone. Not while the iPhone's sound plays or a recording runs. Optionally, Lock the iPhone › When not used

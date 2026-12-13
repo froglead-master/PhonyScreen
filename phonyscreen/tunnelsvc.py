@@ -249,17 +249,20 @@ class PipeConnection:
 
 
 def run_helper(conn: PipeConnection, args: list[str], command: Callable[[list[str]], list[str]],
-               job: Optional[Any] = None) -> int:
-    """Start the helper, stream its output to the client until it ends or the client goes; returns its code."""
-    try:
-        proc = subprocess.Popen(command(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                                creationflags=0x08000000 if sys.platform == "win32" else 0)
-    except OSError as e:
-        conn.send({"error": f"couldn't start the tunnel helper: {e}"})
-        return -1
-    if job is not None:
-        job.add(proc)
+               job: Optional[Any] = None, standby: Optional[Any] = None) -> int:
+    """Start the helper (``standby``'s waiting one when there is one: already loaded), stream its output to the
+    client until it ends or the client goes; returns its code."""
+    proc = standby.take(args) if standby is not None else None
+    if proc is None:
+        try:
+            proc = subprocess.Popen(command(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                    creationflags=0x08000000 if sys.platform == "win32" else 0)
+        except OSError as e:
+            conn.send({"error": f"couldn't start the tunnel helper: {e}"})
+            return -1
+        if job is not None:
+            job.add(proc)
     logger.info("helper %d started: %s", proc.pid, " ".join(args[:2]))
     conn.send({"pid": proc.pid})
     lines: queue.Queue = queue.Queue()
@@ -310,8 +313,16 @@ class PipeServer:
     ``idle`` seconds after the last client went (None: never)."""
 
     def __init__(self, command: Callable[[list[str]], list[str]], name: str = PIPE_NAME, sddl: str = PIPE_SDDL,
-                 idle: Optional[float] = IDLE_SECONDS, job: Optional[Any] = None) -> None:
+                 idle: Optional[float] = IDLE_SECONDS, job: Optional[Any] = None,
+                 wait_command: Optional[Callable[[], list[str]]] = None) -> None:
         self.command, self.name, self.sddl, self.idle, self.job = command, name, sddl, idle, job
+        # a helper loaded ahead of time (standby.py): the window starts the service as it starts looking for the
+        # iPhone, so its tunnel request finds one ready (v0.7 R6, ~2 s less to "Tunnel up")
+        self.standby: Optional[Any] = None
+        if wait_command is not None:
+            from phonyscreen.standby import Standby
+
+            self.standby = Standby(wait_command, job)
         self.active = 0
         self.lock = threading.Lock()
         self.last_client = time.monotonic()
@@ -345,7 +356,7 @@ class PipeServer:
                 logger.warning("refused a request: %s", e)
                 conn.send({"error": f"refused: {e}"})
                 return
-            run_helper(conn, args, self.command, self.job)
+            run_helper(conn, args, self.command, self.job, self.standby)
         except Exception:  # noqa: BLE001 - one client's trouble never ends the service
             logger.exception("a client failed")
         finally:
@@ -355,10 +366,19 @@ class PipeServer:
                 self.last_client = time.monotonic()
 
     def serve(self) -> None:
-        import ctypes
-
         w = _win()
         first = True
+        if self.standby is not None:
+            self.standby.warm()
+        try:
+            self._serve(w, first)
+        finally:
+            if self.standby is not None:
+                self.standby.close()
+
+    def _serve(self, w: Any, first: bool) -> None:
+        import ctypes
+
         while not self.stop.is_set():
             h = self._create(first)
             first = False
@@ -656,7 +676,8 @@ def remove() -> None:
 
 
 # -- the service process ------------------------------------------------------------------------------------
-def run_as_service(command: Callable[[list[str]], list[str]]) -> int:
+def run_as_service(command: Callable[[list[str]], list[str]],
+                   wait_command: Optional[Callable[[], list[str]]] = None) -> int:
     """``PhonyScreen.exe tunnel-service``: hand this process to the Service Control Manager."""
     import ctypes
 
@@ -685,7 +706,7 @@ def run_as_service(command: Callable[[list[str]], list[str]]) -> int:
         try:
             from phonyscreen.instances import KillOnCloseJob
 
-            server = state["server"] = PipeServer(command, job=KillOnCloseJob())
+            server = state["server"] = PipeServer(command, job=KillOnCloseJob(), wait_command=wait_command)
             server.serve()
         except Exception:  # noqa: BLE001
             logger.exception("the tunnel service failed")
@@ -705,7 +726,8 @@ def run_as_service(command: Callable[[list[str]], list[str]]) -> int:
     return 0
 
 
-def main(argv: list[str], command: Callable[[list[str]], list[str]]) -> int:
+def main(argv: list[str], command: Callable[[list[str]], list[str]],
+         wait_command: Optional[Callable[[], list[str]]] = None) -> int:
     """``PhonyScreen.exe tunnel-service [install | remove]``."""
     if argv[:1] == ["install"]:
         install()
@@ -713,7 +735,7 @@ def main(argv: list[str], command: Callable[[list[str]], list[str]]) -> int:
     if argv[:1] == ["remove"]:
         remove()
         return 0
-    return run_as_service(command)
+    return run_as_service(command, wait_command)
 
 
 __all__ = ["ServiceHelper", "TunnelServiceError", "helper_args", "install", "installed", "op_for", "remove",
