@@ -836,8 +836,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
 - [x] **1. `placement.py`** (~110 lines): window position, mini mode's corners, drag, shape, keep on top, the
   screen's corner radius. Done 2026-12-13; frame rate: `main` 45.1 shown / 56.0 decoded fps, 7.4 ms median (90 %:
   13.9), the move 44.8 / 57.5 fps, 7.1 ms (13.3).
-- [ ] **2. `overlays.py`** (~380): everything drawn over the phone's picture (locked, reconnecting, Couldn't connect,
-  keypad, camera, protected video, tips, the volume pill).
+- [x] **2. `overlays.py`** (370 lines): everything drawn over the phone's picture (locked, reconnecting, Couldn't
+  connect, keypad, camera, protected video, tips, the volume pill), `cached_overlay`, the app icon. Done 2026-12-13;
+  frame rate: move 1 47.4 shown / 57.8 decoded fps, 6.9 ms median (90 %: 12.1); the move 44.0 / 57.0, 7.3 ms (14.0),
+  again 47.6 / 56.7, 7.1 ms (13.5): runs of the same code spread 44-48 shown fps.
 - [ ] **3. `inputs.py`** (~500): typing (`TypedText`, `TypedWord`), the gestures (scroll, pinch, fingers, touchpad,
   bezel drag, bottom-frame swipe) and the picture geometry they use.
 - [ ] **4. `mirror.py`** (~1,850): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and

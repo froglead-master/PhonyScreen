@@ -8,11 +8,11 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import style, viewer
+from phonyscreen import overlays, style, viewer
 from tests.test_lab_smoke import H, PAD_W, W
 from tests.test_overlays import run_window
 
-T = viewer.PROTECTED_SECONDS
+T = overlays.PROTECTED_SECONDS
 
 
 def watch(*frames):
@@ -89,7 +89,7 @@ def _frame(mirror, value, seq):
 
 
 def _run(monkeypatch, tmp_path, sound):
-    monkeypatch.setattr(viewer, "PROTECTED_SECONDS", 0.5)
+    monkeypatch.setattr(overlays, "PROTECTED_SECONDS", 0.5)  # BlackWithSound lives there
     drawn = []
     real = viewer.draw_protected
     monkeypatch.setattr(viewer, "draw_protected", lambda *a: (drawn.append(time.perf_counter()), real(*a)))

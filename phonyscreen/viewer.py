@@ -25,7 +25,6 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
-import math
 import logging
 import os
 import queue
@@ -35,7 +34,6 @@ import threading
 import time
 import unicodedata
 from collections import deque
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -50,10 +48,14 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
+from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, inputdevices, shortcuts
+from phonyscreen.overlays import (  # moved out of this file; still importable from here
+    SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
+    draw_connecting, draw_keypad, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
     saved_position, screen_radius, set_always_on_top, start_window_drag, window_position)
@@ -138,7 +140,6 @@ SHIFT_KEYSYM = 0xFFE1
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
 VOLUME_BUTTONS = (vs._BTN_VOL_UP, vs._BTN_VOL_DOWN)
 SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
-VOLUME_STEPS = 16  # PhonyScreen's own volume: as many steps as the iPhone's
 VOLUME_HUD_SECONDS = 1.6  # the level pill over the picture after a volume key (the last 0.3 s it fades)
 # right-click = touch and hold (R10): the finger stays down at least this long, so a quick click opens the menu;
 # iOS opens context menus and Home Screen quick actions after ~0.5 s and starts editing the Home Screen ~1 s later
@@ -2066,7 +2067,6 @@ DEFAULT_SETTINGS = {
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
     "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
 }
-KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 
 
 _ORIGIN_Y = chrome.origin_y(1.0)  # top of the phone frame in the window: below the pill bar (x Windows' scaling)
@@ -2271,26 +2271,6 @@ def frame_is_black(data: bytes) -> bool:
 
 
 PASSCODE_IDLE = 8.0  # seconds after which iOS has probably left the passcode screen
-KEYPAD_HEADER = 80  # hint line + "Show passcode screen" button above the digits
-
-
-def keypad_layout(w: int, h: int) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
-    """Number pad over the lower part of the phone picture (w x h), in picture coordinates."""
-    panel = pygame.Rect(int(w * 0.08), int(h * 0.32), int(w * 0.84), int(h * 0.60))
-    head = KEYPAD_HEADER
-    cols, rows = 3, 4
-    cw, rh = panel.width / cols, (panel.height - head) / rows
-    size = int(min(cw, rh) * 0.78)
-    keys: dict[str, pygame.Rect] = {}
-    for i, label in enumerate(KEYPAD_KEYS):
-        if not label:
-            continue
-        cx = panel.left + cw * (i % cols + 0.5)
-        cy = panel.top + head + rh * (i // cols + 0.5)
-        keys[label] = pygame.Rect(int(cx - size / 2), int(cy - size / 2), size, size)
-    bw = int(panel.width * 0.8)
-    keys["show"] = pygame.Rect(panel.centerx - bw // 2, panel.top + 36, bw, 34)
-    return panel, keys
 
 
 SCROLL_MIN, SCROLL_MAX = 0.10, 0.50  # what 0% and 100% on the Scroll speed row mean
@@ -2315,27 +2295,6 @@ def load_settings(saved: Optional[dict]) -> dict:
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
-
-
-_OVERLAYS: dict[tuple, pygame.Surface] = {}
-
-
-def cached_overlay(key: tuple, w: int, h: int, build: Callable[[pygame.Surface], None]) -> pygame.Surface:
-    """A transparent w x h surface drawn by ``build`` once per ``key`` (overlays are redrawn every
-    video frame; building them takes a few ms, blitting a ready one almost nothing)."""
-    surf = _OVERLAYS.get(key)
-    if surf is None:
-        if len(_OVERLAYS) > 32:
-            _OVERLAYS.clear()
-        surf = pygame.Surface((max(1, w), max(1, h)), pygame.SRCALPHA)
-        build(surf)
-        _OVERLAYS[key] = surf
-    return surf
-
-
-def text_size(h: int) -> int:
-    """Body text size for a phone picture h px tall."""
-    return max(14, h // 62)
 
 
 def phone_pt_per_px(mirror: Any, disp: tuple[int, int]) -> float:
@@ -2558,310 +2517,6 @@ class PadBridge:
         """Wheel events now come from the touchpad (fingers on it, or Windows still coasting after
         they lifted): the raw contacts already drive the phone, so ignore them."""
         return self.gesture.active or t - self.last_down < PAD_WHEEL_QUIET
-
-
-KEYPAD_LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"}
-
-
-def draw_keypad(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
-    screen.blit(cached_overlay(("keypad", w, h), w, h, lambda s: _build_keypad(s, w, h)), (0, y0))
-
-
-def _build_keypad(s: pygame.Surface, w: int, h: int) -> None:
-    panel, keys = keypad_layout(w, h)
-    ts = text_size(h)
-    s.fill((0, 0, 0, 150))
-    style.blit_center(s, style.text("Enter Passcode", ts + 4, style.ON_DARK, "semibold"), (panel.centerx, panel.top + 16))
-    for label, r in keys.items():
-        if label == "show":  # iOS may time the passcode screen out; this brings it back
-            s.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 46)), r.topleft)
-            style.blit_center(s, style.text("Show passcode screen", ts, style.ON_DARK, "semibold"), r.center)
-        elif label == "del":
-            style.blit_center(s, style.icon("backspace", int(r.width * 0.42), style.ON_DARK), r.center)
-        else:
-            style.blit_center(s, style.circle(r.width, (255, 255, 255, 46)), r.center)
-            letters = KEYPAD_LETTERS.get(label)
-            digit = style.text(label, int(r.width * 0.40), style.ON_DARK)
-            if letters:
-                style.blit_center(s, digit, (r.centerx, r.centery - r.height * 0.09))
-                style.blit_center(s, style.text(letters, max(9, int(r.width * 0.115)), style.ON_DARK, "semibold"),
-                                  (r.centerx, r.centery + r.height * 0.24))
-            else:
-                style.blit_center(s, digit, r.center)
-    style.blit_center(s, style.text("You can also type it on your keyboard", max(12, ts - 1), (200, 200, 208)),
-                      (panel.centerx, min(h - 30, panel.bottom + 20)))
-
-
-def privacy_blur(picture: pygame.Surface) -> pygame.Surface:
-    """A heavily blurred, darkened copy: colours only, nothing readable (no messages on show)."""
-    w, h = picture.get_size()
-    tiny = pygame.transform.smoothscale(picture, (max(2, w // 96), max(2, h // 96)))  # ~6 x 13 colour blocks
-    soft = pygame.transform.smoothscale(tiny, (max(2, w // 24), max(2, h // 24)))  # spread them out
-    out = pygame.transform.smoothscale(soft, (w, h))
-    shade = pygame.Surface((w, h), pygame.SRCALPHA)
-    shade.fill((0, 0, 0, 120))
-    out.blit(shade, (0, 0))
-    return out
-
-
-def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str) -> None:
-    screen.blit(cached_overlay(("locked", w, h, title), w, h, lambda s: _build_locked(s, w, h, title)), (0, y0))
-
-
-# Protected video (DRM): the phone blanks it in the stream, the sound still comes (Netflix, 2026-12-12)
-PROTECTED_SECONDS = 4.0  # all black this long while the sound plays -> the note (longer than a fade to black)
-SOUND_RECENT = 1.0  # sound heard within this long counts as playing
-PROTECTED_TEXT = "If this is a protected video, watch it on the iPhone"
-
-
-class BlackWithSound:
-    """Notices the picture going fully black while the iPhone's sound keeps playing: a protected video
-    (the phone blanks DRM video in the stream itself). Only a picture that was not black just before, and
-    went black while the sound played, counts: a podcast or music app with a dark screen still has text,
-    a stream that starts black never had a picture, and a fade to black is over before PROTECTED_SECONDS."""
-
-    def __init__(self) -> None:
-        self.reset()
-
-    def reset(self) -> None:
-        self.lit = False  # the last frame had a picture
-        self.black_t: Optional[float] = None  # when the picture went black
-        self.armed = False  # it went black right after a picture, with sound playing
-
-    def frame(self, black: bool, sound: bool, now: float) -> None:
-        if not black:
-            self.lit, self.black_t, self.armed = True, None, False
-        elif self.black_t is None:
-            self.black_t, self.armed = now, self.lit and sound
-            self.lit = False
-
-    def showing(self, sound: bool, screen_active: bool, now: float) -> bool:
-        return (screen_active and sound and self.armed and self.black_t is not None
-                and now - self.black_t >= PROTECTED_SECONDS)
-
-
-def draw_protected(screen: pygame.Surface, y0: int, w: int, h: int, ui: float) -> None:
-    """A quiet note in the middle of the black picture: it's not PhonyScreen that's broken."""
-    def build(s: pygame.Surface) -> None:
-        fs = max(12, round(13 * ui))
-        pad = max(1, round(14 * ui))
-        room = max(60, w - 2 * pad - round(48 * ui))
-        head, _sep, tail = PROTECTED_TEXT.partition(", ")  # broken after the comma, not before "the iPhone"
-        lines = [ln for part in (head + _sep.strip(), tail) if part for ln in style.wrap(part, fs, room)]
-        imgs = [style.text(t, fs, style.ON_DARK_SOFT) for t in lines]
-        icon = max(1, round(22 * ui))
-        gap = max(1, round(8 * ui))
-        bw = max(i.get_width() for i in imgs) + 2 * pad
-        bh = pad + icon + gap + sum(i.get_height() for i in imgs) + pad
-        box = pygame.Rect(0, 0, bw, bh)
-        box.center = (w // 2, h // 2)
-        s.blit(style.round_rect(bw, bh, max(1, round(16 * ui)), (28, 28, 31, 235)), box.topleft)
-        s.blit(style.round_rect(bw, bh, max(1, round(16 * ui)), (255, 255, 255, 30), 1), box.topleft)
-        style.blit_center(s, style.icon("speaker", icon, style.ON_DARK_MUTED), (box.centerx, box.top + pad + icon // 2))
-        y = box.top + pad + icon + gap
-        for img in imgs:
-            style.blit_center(s, img, (box.centerx, y + img.get_height() // 2))
-            y += img.get_height()
-
-    screen.blit(cached_overlay(("protected", w, h, ui), w, h, build), (0, y0))
-
-
-CAMERA_TITLE = "iPhone camera is on"
-CAMERA_TEXT = "The mirror comes back when the camera closes."
-
-
-# The first session's tips (v0.6 R22): what a new user can't guess, each with the Shortcuts page's picture
-TIPS = ((("g_phone", "c_home"), "Home: drag up from below the screen"),
-        (("g_mouse", "m_rbutton"), "Touch and hold: right-click"),
-        (("dev_keyboard", ""), "Open an app: Ctrl + Space"))
-
-
-def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
-    """The tips card (dark, over the phone's picture) and its buttons in the card's own pixels."""
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, gs, row = p(14), p(30), p(38)
-    head = style.text("Quick tips", fs + 1, style.ON_DARK, "semibold")
-    more = style.text("More: ··· › Gestures and keys", small, style.ON_DARK_MUTED)
-    bh = p(30)
-    h = pad + head.get_height() + p(8) + row * len(TIPS) + p(6) + bh + pad
-    s = pygame.Surface((width, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
-    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
-    hits: dict[str, pygame.Rect] = {}
-    s.blit(head, (pad, pad))
-    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
-    if hover == "close":
-        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
-    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
-    hits["close"] = close
-    y = pad + head.get_height() + p(8)
-    for (frame, motion), words in TIPS:
-        s.blit(style.icon(frame, gs, style.ON_DARK_MUTED), (pad, y + (row - gs) // 2))
-        if motion:
-            s.blit(style.icon(motion, gs, style.ACCENT), (pad, y + (row - gs) // 2))
-        text = style.text(style.ellipsize(words, fs, width - 3 * pad - gs), fs, style.ON_DARK_SOFT)
-        s.blit(text, (pad + gs + p(12), y + (row - text.get_height()) // 2))
-        y += row
-    y += p(6)
-    label = style.text("Got it", small, style.ON_ACCENT, "semibold")
-    ok = pygame.Rect(0, y, label.get_width() + p(28), bh)
-    ok.right = width - pad
-    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "ok" else style.ACCENT), ok.topleft)
-    style.blit_center(s, label, ok.center)
-    hits["ok"] = ok
-    if more.get_width() <= ok.left - pad - p(8):
-        s.blit(more, (pad, ok.centery - more.get_height() // 2))
-    return s, hits
-
-
-def volume_step(level: float, direction: int) -> float:
-    """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
-    steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
-    return max(0, min(VOLUME_STEPS, steps)) / VOLUME_STEPS
-
-
-def volume_hud(level: float, ui: float, alpha: float = 1.0) -> pygame.Surface:
-    """The level pill (v0.6 R18): a speaker (struck through at 0) and a bar, dark like the iPhone's own."""
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    w, h = p(176), p(36)
-    s = pygame.Surface((w, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 235)), (0, 0))
-    s.blit(style.round_rect(w, h, h / 2, (255, 255, 255, 30), 1), (0, 0))
-    name = "speaker_off" if level <= 0 else "speaker_low" if level < 0.5 else "speaker"
-    style.blit_center(s, style.icon(name, p(20), style.ON_DARK), (p(24), h // 2))
-    cy = h // 2
-    bar = pygame.Rect(p(46), cy - p(3), w - p(46) - p(16), p(6))
-    s.blit(style.round_rect(bar.w, bar.h, bar.h / 2, (255, 255, 255, 60)), bar.topleft)
-    fill = round(bar.w * max(0.0, min(1.0, level)))
-    if fill >= bar.h:
-        s.blit(style.round_rect(fill, bar.h, bar.h / 2, (255, 255, 255, 235)), bar.topleft)
-    if alpha < 0.999:
-        v = max(0, min(255, round(alpha * 255)))
-        s.fill((255, 255, 255, v), special_flags=pygame.BLEND_RGBA_MULT)
-    return s
-
-
-def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
-    """Over the blurred last picture while the phone's camera is on (streams paused: docs/FINDINGS.md #22)."""
-    screen.blit(cached_overlay(("camera", w, h), w, h,
-                               lambda s: _build_locked(s, w, h, CAMERA_TITLE, CAMERA_TEXT, icon="camera")), (0, y0))
-
-
-def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
-    """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
-    title = "Reconnecting to your iPhone"
-    sub = status if status and status != "Reconnecting..." else "The connection was lost"
-    screen.blit(cached_overlay(("reconnecting", w, h, sub), w, h,
-                               lambda s: _build_locked(s, w, h, title, sub, icon=None)), (0, y0))
-    d = max(76, min(w, h) // 4)
-    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.ON_DARK), (w // 2, y0 + int(h * 0.44)))
-
-
-def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Click to wake",
-                  icon: Optional[str] = "") -> None:
-    cx, cy = w // 2, int(h * 0.44)
-    d = max(76, min(w, h) // 4)
-    style.blit_center(s, style.circle(d, (255, 255, 255, 38)), (cx, cy))  # frosted disc
-    style.blit_center(s, style.round_rect(d, d, d / 2, (255, 255, 255, 90), 1.5), (cx, cy))
-    if icon == "":
-        icon = "phone" if title.startswith("Waiting") else "lock"
-    if icon:
-        style.blit_center(s, style.icon(icon, int(d * 0.46), style.ON_DARK), (cx, cy))
-    head = style.text(title, max(20, h // 36), style.ON_DARK, "semibold")
-    y = cy + d // 2 + 22
-    style.blit_center(s, head, (cx, y + head.get_height() // 2))
-    y += head.get_height() + 6
-    ts = text_size(h) + 1
-    for line in style.wrap(sub, ts, w - 56):
-        img = style.text(line, ts, (222, 222, 230))
-        style.blit_center(s, img, (cx, y + img.get_height() // 2))
-        y += img.get_height() + 2
-
-
-def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float,
-                    body: bool = True, problem: Optional[connectproblem.Problem] = None,
-                    retry_in: Optional[float] = None, ui: float = 1.0,
-                    mouse: tuple[int, int] = (-1, -1)) -> dict[str, pygame.Rect]:
-    """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
-    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``)."""
-    hits: dict[str, pygame.Rect] = {}
-    screen.blit(style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16)), (0, y0))
-    if not body:
-        return hits
-    cx, cy = w // 2, y0 + int(h * (0.28 if failed else 0.36))
-    size = max(64, w // 6) if not failed else max(48, w // 8)
-    style.blit_center(screen, app_icon(size), (cx, cy))
-    name = style.text("PhonyScreen", max(22, h // 32), style.ON_DARK, "semibold")
-    y = cy + size // 2 + 16
-    screen.blit(name, (cx - name.get_width() // 2, y))
-    y += name.get_height() + (22 if failed else 30)
-    ts = text_size(h)
-    if not failed:
-        style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
-        y += 40
-        for line in style.wrap(status, ts, w - 72):
-            img = style.text(line, ts, style.ON_DARK_MUTED)
-            screen.blit(img, (cx - img.get_width() // 2, y))
-            y += img.get_height() + 2
-        return hits
-    problem = problem or connectproblem.UNKNOWN
-    style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
-    y += 42
-    head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
-    screen.blit(head, (cx - head.get_width() // 2, y))
-    y += head.get_height() + 6
-    for line in style.wrap(problem.text, ts, w - 64):
-        img = style.text(line, ts, style.ON_DARK_SOFT)
-        screen.blit(img, (cx - img.get_width() // 2, y))
-        y += img.get_height() + 2
-    y += 8
-    if retry_in is not None:
-        note = f"Trying again in {max(1, math.ceil(retry_in))} s"
-    else:  # a try is under way: its progress
-        note = status if status and not status.startswith("Couldn't connect") else "Trying again…"
-    for line in style.wrap(note, ts - 1, w - 64):
-        img = style.text(line, ts - 1, style.ON_DARK_MUTED)
-        screen.blit(img, (cx - img.get_width() // 2, y))
-        y += img.get_height() + 2
-    # the buttons: the way out first (filled), the others beside / under it
-    fs = max(12, round(text_size(h) * 0.95))
-    bh = max(30, round(34 * ui))
-    gap = max(8, round(10 * ui))
-    keys = ["setup", "retry"] if problem.setup else ["retry", "setup"]
-    if retry_in is None:
-        keys.remove("retry")  # trying right now
-    keys.append("help")
-    labels = {"retry": "Try again", "setup": "Open setup", "help": "Get help"}
-    imgs = {k: style.text(labels[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
-            for i, k in enumerate(keys)}
-    rects = {k: pygame.Rect(0, 0, img.get_width() + round(32 * ui), bh) for k, img in imgs.items()}
-    y += 3 * gap
-    first, rest = keys[0], keys[1:]
-    rects[first].midtop = (cx, y)
-    row = sum(rects[k].w for k in rest) + gap * (len(rest) - 1)
-    if row <= w - 48:  # the others side by side under the first
-        x = cx - row // 2
-        for k in rest:
-            rects[k].topleft = (x, y + bh + gap)
-            x += rects[k].w + gap
-    else:
-        for i, k in enumerate(rest):
-            rects[k].midtop = (cx, y + (i + 1) * (bh + gap))
-    for i, k in enumerate(keys):
-        r = rects[k]
-        hover = r.collidepoint(mouse)
-        if i == 0:
-            screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
-        else:
-            screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
-        style.blit_center(screen, imgs[k], r.center)
-        hits[k] = r
-    return hits
 
 
 def main(
@@ -5242,13 +4897,6 @@ def main(
     pygame.quit()
     style.reset()  # its fonts died with pygame.quit(): nothing later in this process may draw with them
     return 0
-
-
-@lru_cache(maxsize=8)
-def app_icon(size: int) -> pygame.Surface:
-    """The app icon (drawn by phonyscreen/appicon.py, like the exe's .ico) as a pygame surface."""
-    img = appicon.render(size)
-    return pygame.image.frombytes(img.tobytes(), img.size, "RGBA")
 
 
 if __name__ == "__main__":
