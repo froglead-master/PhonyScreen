@@ -623,6 +623,7 @@ class LeanMirror(vs.VncStreamServer):
         self.mute_phone_wanted = True  # mute the phone's own speaker while its sound plays here
         self._phone_muted = False
         self._sound_t = -1e9  # when the phone's sound was last audible in the stream
+        self.audible_t = -1e9  # the same, only from real sound (the protected-video note; _sound_t is also set by hand)
         self._mute_press_t = -1e9  # last Mute key press
         self._mute_hid: Optional[hs.IndigoHIDService] = None  # button connection for Mute presses
         self._mute_hid_t = -1e9  # when it was last used
@@ -969,7 +970,7 @@ class LeanMirror(vs.VncStreamServer):
             try:
                 pcm = decoder.decode(data[off:])
                 if frame_is_sound(pcm):
-                    self._sound_t = time.perf_counter()
+                    self._sound_t = self.audible_t = time.perf_counter()
                 player.push(pcm)
                 rec = self.recorder
                 if rec is not None:
@@ -2711,6 +2712,64 @@ def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str) -> 
     screen.blit(cached_overlay(("locked", w, h, title), w, h, lambda s: _build_locked(s, w, h, title)), (0, y0))
 
 
+# Protected video (DRM): the phone blanks it in the stream, the sound still comes (Netflix, 2026-12-12)
+PROTECTED_SECONDS = 4.0  # all black this long while the sound plays -> the note (longer than a fade to black)
+SOUND_RECENT = 1.0  # sound heard within this long counts as playing
+PROTECTED_TEXT = "If this is a protected video, watch it on the iPhone"
+
+
+class BlackWithSound:
+    """Notices the picture going fully black while the iPhone's sound keeps playing: a protected video
+    (the phone blanks DRM video in the stream itself). Only a picture that was not black just before, and
+    went black while the sound played, counts: a podcast or music app with a dark screen still has text,
+    a stream that starts black never had a picture, and a fade to black is over before PROTECTED_SECONDS."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.lit = False  # the last frame had a picture
+        self.black_t: Optional[float] = None  # when the picture went black
+        self.armed = False  # it went black right after a picture, with sound playing
+
+    def frame(self, black: bool, sound: bool, now: float) -> None:
+        if not black:
+            self.lit, self.black_t, self.armed = True, None, False
+        elif self.black_t is None:
+            self.black_t, self.armed = now, self.lit and sound
+            self.lit = False
+
+    def showing(self, sound: bool, screen_active: bool, now: float) -> bool:
+        return (screen_active and sound and self.armed and self.black_t is not None
+                and now - self.black_t >= PROTECTED_SECONDS)
+
+
+def draw_protected(screen: pygame.Surface, y0: int, w: int, h: int, ui: float) -> None:
+    """A quiet note in the middle of the black picture: it's not PhonyScreen that's broken."""
+    def build(s: pygame.Surface) -> None:
+        fs = max(12, round(13 * ui))
+        pad = max(1, round(14 * ui))
+        room = max(60, w - 2 * pad - round(48 * ui))
+        head, _sep, tail = PROTECTED_TEXT.partition(", ")  # broken after the comma, not before "the iPhone"
+        lines = [ln for part in (head + _sep.strip(), tail) if part for ln in style.wrap(part, fs, room)]
+        imgs = [style.text(t, fs, style.ON_DARK_SOFT) for t in lines]
+        icon = max(1, round(22 * ui))
+        gap = max(1, round(8 * ui))
+        bw = max(i.get_width() for i in imgs) + 2 * pad
+        bh = pad + icon + gap + sum(i.get_height() for i in imgs) + pad
+        box = pygame.Rect(0, 0, bw, bh)
+        box.center = (w // 2, h // 2)
+        s.blit(style.round_rect(bw, bh, max(1, round(16 * ui)), (28, 28, 31, 235)), box.topleft)
+        s.blit(style.round_rect(bw, bh, max(1, round(16 * ui)), (255, 255, 255, 30), 1), box.topleft)
+        style.blit_center(s, style.icon("speaker", icon, style.ON_DARK_MUTED), (box.centerx, box.top + pad + icon // 2))
+        y = box.top + pad + icon + gap
+        for img in imgs:
+            style.blit_center(s, img, (box.centerx, y + img.get_height() // 2))
+            y += img.get_height()
+
+    screen.blit(cached_overlay(("protected", w, h, ui), w, h, build), (0, y0))
+
+
 CAMERA_TITLE = "iPhone camera is on"
 CAMERA_TEXT = "The mirror comes back when the camera closes."
 
@@ -3598,6 +3657,8 @@ def main(
     remap = False  # a new connection: give it the picture size for touch mapping
     passcode_swipe_t = 0.0  # when we last swiped up to the passcode screen
     black_since: Optional[float] = None  # when the stream started sending only black frames
+    black_sound = BlackWithSound()  # a protected video: black picture, sound playing
+    protected = False  # its note shows
     blur_cache: dict[str, Any] = {}
     stream_stopped = False  # no video for a while (wake() restarts it)
     screen_off = False  # the phone says its screen is off (or only the always-on lock screen shows)
@@ -5074,14 +5135,22 @@ def main(
         camera_on = mirror is not None and mirror.camera_paused
         if camera_on:
             status = ""
-        if not (redraw or status or reconnecting or (idle, camera_on) != box.get("_idle_drawn")):
+        sounding = mirror is not None and now - getattr(mirror, "audible_t", -1e9) < SOUND_RECENT
+        was_protected, protected = protected, (
+            mirror is not None and not idle and not camera_on and not reconnecting
+            and black_sound.showing(sounding, str(getattr(mirror, "backlight", None) or "").startswith("active"), now))
+        if protected != was_protected:
+            logger.info("picture black while the sound plays: %s", "maybe a protected video, note shown"
+                        if protected else "note gone")
+        if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
-        box["_idle_drawn"] = (idle, camera_on)
+        box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
             mirror.newframe_pending.clear()
         slot = None
         if mirror is not shown_mirror:  # connected again: a new LeanMirror, frames counted from 0
             shown_mirror, last_seq, remap = mirror, -1, mirror is not None
+            black_sound.reset()
         if mirror is not None:
             with mirror.slot_lock:
                 slot = mirror.slot
@@ -5095,7 +5164,12 @@ def main(
                     qr.offer(getattr(mirror, "last_av_frame", None), (g[2], g[3]), last_seq, now)
             if not frame_is_dark(slot[0]):
                 bright = slot
-            if frame_is_black(slot[0]):
+            black = frame_is_black(slot[0])
+            black_sound.frame(black, sounding, now)
+            if protected and not black:  # the picture is back: no note on it
+                protected = False
+                logger.info("picture black while the sound plays: note gone")
+            if black:
                 black_since = black_since or now
             else:
                 black_since = None
@@ -5143,6 +5217,8 @@ def main(
         elif idle and not keypad_on:
             title = "Waiting for your iPhone" if stream_stopped and not screen_off else "iPhone is locked"
             draw_locked(view, y0, disp[0], disp[1], title)
+        elif protected and picture is not None and not keypad_on:
+            draw_protected(view, y0, disp[0], disp[1], ui)
         if keypad_on and picture is not None:
             draw_keypad(view, y0, disp[0], disp[1])
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it

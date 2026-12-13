@@ -98,6 +98,7 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 - Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
 - To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
 - A volume button pressed on the iPhone itself while its sound plays on the PC un-mutes the iPhone without PhonyScreen noticing, so its speaker can then play along with the PC.
+- Protected videos (Netflix and other streaming apps) are black in the mirror: the iPhone blanks them itself. Their sound still plays.
 - While the iPhone's camera is on, the mirror is paused (see above): you can't see or control the Camera app from the PC.
 - The shared clipboard handles text and pictures. Files go one way, PC to iPhone, by dropping them on the window, and arrive without their name.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.
