@@ -14,9 +14,8 @@ SCRIPT = textwrap.dedent(r"""
     sys.path.insert(0, sys.argv[1])
     from phonyscreen import audio
     p = audio.AudioPlayer()
-    import pygame
-    pygame.init()
-    pygame.mixer.quit()  # as the window does (it shuts SDL's audio down; SdlOutput starts it again)
+    from phonyscreen import style
+    style.init_pygame()  # as the window does: pygame's mixer never starts, SdlOutput starts SDL's audio itself
     taken, lock = bytearray(), threading.Lock()
     pull = p.buffer.pull
 
@@ -27,7 +26,11 @@ SCRIPT = textwrap.dedent(r"""
         return out
 
     p.buffer.pull = spy
-    assert p.start() and p.backend == "SDL", p.backend
+    started = []
+    opener = threading.Thread(target=lambda: started.append(p.start()))  # as the mirror does (start_player)
+    opener.start()
+    opener.join()
+    assert started == [True] and p.backend == "SDL", p.backend
     tone = bytes(range(256)) * 15  # 3840 bytes = 20 ms of s16 stereo
     for _ in range(10):
         p.push(tone)  # 200 ms, more than START_BUFFER_MS
@@ -61,8 +64,8 @@ STRESS = textwrap.dedent(r"""
     faulthandler.dump_traceback_later(float(sys.argv[3]), exit=True)  # a deadlock holds the GIL: only C code can say where
     from phonyscreen import audio
     import pygame
-    pygame.init()
-    pygame.mixer.quit()
+    from phonyscreen import style
+    style.init_pygame()
     tone = bytes(range(256)) * 15
     random.seed(1)
     for i in range(int(sys.argv[2])):

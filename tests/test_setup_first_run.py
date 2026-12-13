@@ -146,4 +146,4 @@ def test_the_first_click_on_an_inactive_window_counts(monkeypatch):
     winwindow.sdl_click_through()
     assert os.environ["SDL_MOUSE_FOCUS_CLICKTHROUGH"] == "1"
     src = (ROOT / "phonyscreen" / "viewer.py").read_text(encoding="utf-8")
-    assert src.index("winwindow.sdl_click_through()") < src.index("    pygame.init()")  # before SDL reads it
+    assert src.index("winwindow.sdl_click_through()") < src.index("    style.init_pygame()")  # before SDL reads it
