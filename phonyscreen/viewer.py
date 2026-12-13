@@ -2013,6 +2013,7 @@ DEFAULT_SETTINGS = {
     # iPhone notifications and calls over Bluetooth (v0.4; notify.py, Settings > Notifications)
     "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
     "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
+    "notify_corner": "top",  # the cards: top right (owner 2026-12-10) or bottom right (v0.6 R16)
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
     "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
 }
@@ -3264,10 +3265,11 @@ def main(
         if not cards:
             win.hide()
             return
-        x, y = notifymod.card_position(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c)
+        x, y, area_h = notifymod.card_area(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c,
+                                           settings["notify_corner"])
         # slide room: to the work area's right edge, so a card never slides onto the next monitor
         win.show_cards(cards, x, y, round(notifymod.CARD_MARGIN * ui_c), max(1, round(notifymod.CARD_GAP * ui_c)),
-                       animate=minimize.animations_enabled())
+                       animate=minimize.animations_enabled(), area_h=area_h)
 
     def notify_pump() -> None:
         while True:
@@ -3959,8 +3961,11 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front"):  # a click: saved now
+                    if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
+                                  "notify_corner"):  # a click: saved now
                         update_config(settings=settings)
+                    if act[1] == "notify_corner":
+                        update_cards()  # the cards on screen move there
                 elif act[0] == "toggle" and act[1].startswith("notify_app:"):
                     entry = center.apps.setdefault(act[1].partition(":")[2], {})
                     entry["muted"] = not entry.get("muted")
@@ -3991,6 +3996,9 @@ def main(
                 elif act[0] == "button" and act[1] == "notify_bluetooth":
                     with contextlib.suppress(Exception):
                         os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]
+                elif act[0] == "button" and act[1] == "notify_mobile_devices":  # where Phone Link's are turned off
+                    with contextlib.suppress(Exception):
+                        os.startfile("ms-settings:mobile-devices")  # type: ignore[attr-defined]
                 elif act[0] == "button" and act[1] == "notify_test":
                     center.test_note()
                     update_cards()

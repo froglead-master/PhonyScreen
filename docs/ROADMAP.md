@@ -744,9 +744,14 @@ the `viewer.py` split.
     rule stays for an asleep phone, a phone that doesn't report its screen, no reports, and input unanswered by a
     picture for `STALL_SECONDS`. A keyframe request (PLI) was no usable probe: answered 3 of 5. Phone-tested in a
     real window over Wi-Fi: no video for up to 11 s on Settings, reports never older than 0.6 s, 0 restarts.
-- [ ] **Card position setting** [R16] (owner: agreed): top right (default, the owner's choice) or bottom right. Next to
+- [x] **Card position setting** [R16] (owner: agreed): top right (default, the owner's choice) or bottom right. Next to
   the Phone Link note, a button that opens Windows' Mobile devices page; the call card says the call's sound stays on
   the iPhone.
+  - Done 2026-12-13: Settings › Notifications › Cards = Top right / Bottom right. Bottom right: the stack sits at
+    the bottom of an area down to the work area's bottom margin, a new card pushes the others up (they glide), and
+    each frame is cut to the cards so the window isn't a tall clear strip. "Open Mobile devices"
+    (ms-settings:mobile-devices) under the Phone Link note; the ringing card says "Incoming call · sound stays on
+    the iPhone". Checked: the stack's motion, cropped frames, and the real card window clicked in the bottom corner.
 - [ ] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
   iPhone is muted (today they do nothing), with a small level indicator.
 - [x] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
