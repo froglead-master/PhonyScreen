@@ -825,7 +825,7 @@ the `viewer.py` split.
     banner at the close (sound playing; the close without sound earlier that day showed none). Nothing for
     USING.md; if the icon comes back, note what was on screen.
 
-## 8. Split `viewer.py` ⏳
+## 8. Split `viewer.py` ✅
 
 Moved out of agent mode on 2026-12-12: the window work in v0.7 touches the same file. Decided by the owner on
 2026-12-11: so new code lands in its own module instead of growing the largest file (~4,860 lines; 83 commits
@@ -850,8 +850,11 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   48.1 shown / 57.6 decoded fps, 7.3 ms median (90 %: 13.5); the move 45.4 / 55.3, 7.4 ms (14.8), inside the
   44-48 spread of repeated runs. The test driver still read a moved name through `viewer` (`phone_origin_y`):
   `tests/test_viewer_split.py` now checks every `viewer.X` used in code elsewhere still exists.
-- [ ] **4. `mirror.py`** (~1,850): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
-  constants). `viewer.py` then keeps the window loop, settings and wiring (~2,700 lines).
+- [x] **4. `mirror.py`** (1,813 lines): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
+  constants, `DEV`, `NEWFRAME`). `viewer.py` keeps the window loop, settings and wiring: 2,627 lines (from 5,359).
+  Done 2026-12-13; frame rate: move 3 47.6 shown / 56.7 decoded fps, 5.9 ms median (90 %: 8.6); the move 45.1 /
+  56.3, 5.9 ms (8.9). Reconnect after cutting the in-process tunnel: a new connection in 3.5 s and pictures in 4.0 s
+  before, 2.9 s and 3.4 s after. Tests patch a moved constant in `mirror` now (`run_backend` still on `viewer`).
 
 ## 9. v0.7: window and privacy 💤
 
@@ -1078,3 +1081,5 @@ simple documented protocol.
   the last v0.6 item (owner).
 - 2026-12-13: v0.6 done: the last item (the mirroring icon with sound playing) showed no icon, so it was dropped.
   Next: the `viewer.py` split, then v0.7, after the owner's OK.
+- 2026-12-13: `viewer.py` split done in four moves (placement, overlays, inputs, mirror; 5,359 -> 2,627 lines), each
+  checked for frame rate on the phone. Next: v0.7, after the owner's OK.

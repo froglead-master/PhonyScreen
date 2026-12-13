@@ -7,6 +7,8 @@ import types
 
 import pytest
 
+from pymobiledevice3.exceptions import CoreDeviceError
+
 from phonyscreen import audio, viewer
 
 
@@ -37,7 +39,7 @@ class Refusing:
         pass
 
     async def start_audio_stream(self, **kw):
-        raise viewer.CoreDeviceError("A phone or VoIP call is currently in progress")
+        raise CoreDeviceError("A phone or VoIP call is currently in progress")
 
     async def close(self):
         Refusing.closed.append(True)
@@ -62,7 +64,7 @@ def test_a_refused_sound_closes_the_audio_output(monkeypatch):
     monkeypatch.setattr(viewer.vs, "open_media_receiver", lambda svc, sizes: (transport, "fd00::2"))
     mirror = types.SimpleNamespace(_rsd=None, _sender_ip="fd00::1", _shared_session_id="s", _audio_tasks=[],
                                    player=None, pc_level=1.0)
-    with pytest.raises(viewer.CoreDeviceError):
+    with pytest.raises(CoreDeviceError):
         asyncio.run(viewer.LeanMirror._start_lean_audio(mirror))
     assert FakePlayer.made and FakePlayer.made[0].closed  # not left playing for the garbage collector
     assert transport.closed and Refusing.closed == [True]

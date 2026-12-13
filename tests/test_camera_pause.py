@@ -10,6 +10,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import mirror
 from phonyscreen import inputs
 from phonyscreen import viewer  # noqa: E402
 from tests.test_lab_smoke import H, W  # noqa: E402
@@ -22,12 +23,12 @@ OPEN = dict(CLOSED, BackCameraActive=True, BackCameraStreaming=True, BackSuperWi
 
 
 def test_camera_streaming_flags():
-    assert viewer.camera_streaming(CLOSED) is False
-    assert viewer.camera_streaming(OPEN) is True
-    assert viewer.camera_streaming(dict(CLOSED, FrontCameraStreaming=True)) is True  # selfie / video call
-    assert viewer.camera_streaming(dict(CLOSED, FrontIRCameraStreaming=True)) is False  # Face ID unlocking
-    assert viewer.camera_streaming({"IOPowerManagement": {}}) is None
-    assert viewer.camera_streaming(None) is None
+    assert mirror.camera_streaming(CLOSED) is False
+    assert mirror.camera_streaming(OPEN) is True
+    assert mirror.camera_streaming(dict(CLOSED, FrontCameraStreaming=True)) is True  # selfie / video call
+    assert mirror.camera_streaming(dict(CLOSED, FrontIRCameraStreaming=True)) is False  # Face ID unlocking
+    assert mirror.camera_streaming({"IOPowerManagement": {}}) is None
+    assert mirror.camera_streaming(None) is None
 
 
 def test_find_camera_driver_in_the_plane():
@@ -35,8 +36,8 @@ def test_find_camera_driver_in_the_plane():
         {"className": "AppleARMIODevice", "name": "isp", "children": [
             {"className": "RTBuddy", "children": [{"className": "AppleH16CamIn", "children": [
                 {"className": "AppleH16CamInUserClient"}]}]}]}]}
-    assert viewer.find_camera_driver(plane) == "AppleH16CamIn"
-    assert viewer.find_camera_driver({"className": "x", "children": []}) is None
+    assert mirror.find_camera_driver(plane) == "AppleH16CamIn"
+    assert mirror.find_camera_driver({"className": "x", "children": []}) is None
 
 
 class FakeDiag:
@@ -66,7 +67,7 @@ def test_camera_loop_pauses_at_once_and_resumes_after_two_off_reads(monkeypatch)
     import pymobiledevice3.services.diagnostics as diagnostics
 
     monkeypatch.setattr(diagnostics, "DiagnosticsService", FakeDiag)
-    monkeypatch.setattr(viewer, "CAMERA_POLL", 0.0)
+    monkeypatch.setattr(mirror, "CAMERA_POLL", 0.0)
     m = viewer.LeanMirror.__new__(viewer.LeanMirror)
     m._rsd, m.lost, m.camera_paused = None, None, False
     calls = []
@@ -148,7 +149,7 @@ def test_resume_when_the_camera_cant_be_read(monkeypatch):
 
     m._resume_after_camera = resume
     asyncio.run(m._camera_loop())
-    assert len(calls) == 1 and calls[0] >= viewer.CAMERA_BLIND
+    assert len(calls) == 1 and calls[0] >= mirror.CAMERA_BLIND
 
 
 @pytest.fixture(autouse=True)

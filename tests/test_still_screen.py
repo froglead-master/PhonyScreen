@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from phonyscreen import mirror
 from phonyscreen import viewer
 
 
@@ -32,9 +33,9 @@ def bare_mirror(**attrs):
 
 @pytest.fixture
 def fast(monkeypatch):
-    monkeypatch.setattr(viewer, "STALL_SECONDS", 0.3)
-    monkeypatch.setattr(viewer, "RESTART_BACKOFF", 0.1)
-    monkeypatch.setattr(viewer, "RTCP_ALIVE", 0.5)
+    monkeypatch.setattr(mirror, "STALL_SECONDS", 0.3)
+    monkeypatch.setattr(mirror, "RESTART_BACKOFF", 0.1)
+    monkeypatch.setattr(mirror, "RTCP_ALIVE", 0.5)
 
 
 async def watch(m, seconds, reports=True):
@@ -88,7 +89,7 @@ def test_unanswered_input_restarts(fast):
 
 
 def test_answered_input_does_not_count(monkeypatch):
-    monkeypatch.setattr(viewer, "STALL_SECONDS", 0.3)
+    monkeypatch.setattr(mirror, "STALL_SECONDS", 0.3)
     now = time.perf_counter()
     m = bare_mirror(last_input_t=now - 20.0, last_feed_t=now - 10.0, phone_rtcp_t=now)
     assert m.still_screen(now)  # the input before the last video was answered
