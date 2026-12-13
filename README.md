@@ -10,7 +10,7 @@
 No app on the iPhone, over USB or Wi-Fi; its notifications and calls come too, over Bluetooth.<br>
 Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27, via [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
 
-> **Status: early preview (v0.6).** What changed in each version: [CHANGELOG.md](CHANGELOG.md). Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
+> **Status: early preview (v0.7).** What changed in each version: [CHANGELOG.md](CHANGELOG.md). Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 
@@ -27,7 +27,7 @@ Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27,
 
 - Live screen at up to 60 fps, decoded in software (about 12–18 ms added on the Windows side in testing)
 - Tap, swipe and type from Windows; Home, App Switcher and Lock buttons
-- USB or Wi-Fi (Wi-Fi finds the phone on your network by itself)
+- USB or Wi-Fi (Wi-Fi finds the phone on your network by itself); the picture shows within a few seconds of starting it
 - Phone sound plays on the PC's speakers. While it plays, PhonyScreen mutes the iPhone's own speaker; a few seconds after the sound stops (and when you close PhonyScreen) the iPhone gets its speaker back. Phone calls aren't part of the mirrored sound, so you hear callers on the iPhone itself
 - Shared clipboard: copy text or a picture on the phone, paste it in Windows, and the other way round
 - Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
@@ -42,6 +42,7 @@ Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27,
 - A tray icon, **Win + Shift + I** to show or hide PhonyScreen from anywhere, and an option to start with Windows
 - Keys for Spotlight, Siri, the iPhone's volume and screenshot; your keyboard's media keys control what plays on the iPhone
 - Light and dark theme (follows Windows)
+- Privacy options: Windows Hello before the iPhone's screen shows, a pause when PhonyScreen isn't used for a while, and locking the iPhone when Windows locks or PhonyScreen quits
 - The iPhone's own keyboard and camera keep working while it's connected (the mirror pauses while the camera is on)
 - Updates from inside the app, signed and checked before anything is installed
 - Video restarts on its own if the stream stops
