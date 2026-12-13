@@ -8,6 +8,9 @@ os.environ.setdefault("PHONYSCREEN_NO_TRAY", "1")
 os.environ.setdefault("PHONYSCREEN_NO_ANCS", "1")
 # Nor a watch on Windows locking (test_lock_session.py drives it)
 os.environ.setdefault("PHONYSCREEN_NO_SESSION", "1")
+# SDL's dummy sound driver (plays nothing, runs at the real pace). GitHub's runners have no sound device:
+# there each pygame.init() spent ~8 s looking for one, two thirds of the whole run (2026-12-13).
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 # Window animations in software (test_gpuanim.py turns the GPU path on where it needs it)
 os.environ.setdefault("PHONYSCREEN_NO_GPU_ANIM", "1")
 # Nor the window's shadow window (test_shadow.py makes one where it needs it)

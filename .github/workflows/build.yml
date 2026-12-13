@@ -33,36 +33,11 @@ jobs:
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
-      - name: Diagnose pygame.init time (temporary)
-        run: |
-          @'
-          import os, subprocess, sys
-          code = """
-          import os, time
-          os.environ['SDL_VIDEODRIVER'] = 'dummy'
-          import pygame
-          for name, fn in (('display', pygame.display.init), ('font', pygame.font.init), ('joystick', pygame.joystick.init), ('mixer', pygame.mixer.init)):
-              t = time.perf_counter()
-              try:
-                  fn(); ok = 'ok'
-              except Exception as e:
-                  ok = repr(e)
-              print(f'  {name}: {time.perf_counter() - t:.2f} s {ok}')
-          pygame.quit()
-          t = time.perf_counter(); r = pygame.init(); print(f'  pygame.init: {time.perf_counter() - t:.2f} s {r} mixer={pygame.mixer.get_init()}')
-          t = time.perf_counter(); r = pygame.init(); print(f'  again (no quit): {time.perf_counter() - t:.2f} s {r}')
-          """
-          for extra in ({}, {'SDL_AUDIODRIVER': 'dummy'}):
-              print('env', extra)
-              r = subprocess.run([sys.executable, '-c', code.replace('\n          ', '\n')], env=dict(os.environ, **extra), capture_output=True, text=True)
-              print(r.stdout, r.stderr)
-          '@ | python -
-
       - name: Tests
         # a hung test fails the build instead of blocking it for hours (a window-loop test also ends itself after
-        # 60 s: tests/windowloop.py). 25: the whole suite took 14:46-15:00 on the runners by 2026-12-13 (2:40 on
-        # the owner's PC) and ran into the old 15.
-        timeout-minutes: 25
+        # 60 s: tests/windowloop.py). It took ~16 min on the runners until 2026-12-13: with no sound device there,
+        # each pygame.init() waited 8 s for one (tests/conftest.py now picks SDL's dummy sound driver).
+        timeout-minutes: 15
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
@@ -168,33 +143,8 @@ jobs:
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
-      - name: Diagnose pygame.init time (temporary)
-        run: |
-          @'
-          import os, subprocess, sys
-          code = """
-          import os, time
-          os.environ['SDL_VIDEODRIVER'] = 'dummy'
-          import pygame
-          for name, fn in (('display', pygame.display.init), ('font', pygame.font.init), ('joystick', pygame.joystick.init), ('mixer', pygame.mixer.init)):
-              t = time.perf_counter()
-              try:
-                  fn(); ok = 'ok'
-              except Exception as e:
-                  ok = repr(e)
-              print(f'  {name}: {time.perf_counter() - t:.2f} s {ok}')
-          pygame.quit()
-          t = time.perf_counter(); r = pygame.init(); print(f'  pygame.init: {time.perf_counter() - t:.2f} s {r} mixer={pygame.mixer.get_init()}')
-          t = time.perf_counter(); r = pygame.init(); print(f'  again (no quit): {time.perf_counter() - t:.2f} s {r}')
-          """
-          for extra in ({}, {'SDL_AUDIODRIVER': 'dummy'}):
-              print('env', extra)
-              r = subprocess.run([sys.executable, '-c', code.replace('\n          ', '\n')], env=dict(os.environ, **extra), capture_output=True, text=True)
-              print(r.stdout, r.stderr)
-          '@ | python -
-
       - name: Tests
-        timeout-minutes: 25  # (see the x64 job)
+        timeout-minutes: 15  # (see the x64 job)
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
