@@ -26,9 +26,11 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
+import math
 import logging
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -52,7 +54,7 @@ from pymobiledevice3.tunneld.api import get_tunneld_devices
 from phonyscreen import appicon, capture, chrome, dropfile, logsetup, minimize, models, phoneclip, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import inputdevices, shortcuts
+from phonyscreen import connectproblem, inputdevices, shortcuts
 from phonyscreen import panel as setpanel
 from phonyscreen import appsearch, dragout, photopanel, photos, qrscan
 from phonyscreen import gesturelab as lab
@@ -197,13 +199,16 @@ def is_link_error(e: BaseException) -> bool:
 
 
 def connect_problem(e: BaseException) -> str:
-    """A connect failure in words for the window."""
-    name = type(e).__name__
-    if name in ("NoDeviceConnectedError", "DeviceNotFoundError"):
-        return "the iPhone isn't on USB right now"
-    if isinstance(e, asyncio.TimeoutError) or getattr(e, "winerror", None) == 121:
-        return "the iPhone didn't answer"
-    return str(e) or name
+    """A connect failure in words for the window: one sentence and the next step (connectproblem.py)."""
+    return connectproblem.explain(e).text
+
+
+def setup_command() -> list[str]:
+    """This PhonyScreen with ``setup``: its setup window, then the connection (launcher.cmd_setup)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "setup"]
+    return [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "phonyscreen.py"),
+            "setup"]
 
 
 def describe(e: BaseException) -> str:
@@ -1861,8 +1866,12 @@ def run_backend(
 
     async def pause(seconds: float) -> None:
         end = time.perf_counter() + seconds
-        while time.perf_counter() < end and not box.get("quit"):
-            await asyncio.sleep(0.2)
+        box["retry_at"] = end  # the window counts down; its Try again sets "retry_now"
+        try:
+            while time.perf_counter() < end and not box.get("quit") and not box.pop("retry_now", False):
+                await asyncio.sleep(0.1)
+        finally:
+            box.pop("retry_at", None)
 
     # Carried across connections, and across a restart of the event loop below:
     # "muted" = the phone's speaker is muted by us (Mute is a toggle on the phone; None = not known
@@ -1886,7 +1895,7 @@ def run_backend(
                                exc_info=not isinstance(e, (RuntimeError, OSError, asyncio.TimeoutError,
                                                            PyMobileDevice3Exception)))
                 box["error"] = e
-                set_status(f"Couldn't connect: {connect_problem(e)}. Trying again in {delay:.0f} s...")
+                set_status(f"Couldn't connect: {connect_problem(e)}")
                 await release()
                 await pause(delay)
                 continue
@@ -2693,33 +2702,85 @@ def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Cli
         y += img.get_height() + 2
 
 
-def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float, body: bool = True) -> None:
-    """Shown until the first video frame: app icon and name, then progress (spinner) or the error."""
+def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float,
+                    body: bool = True, problem: Optional[connectproblem.Problem] = None,
+                    retry_in: Optional[float] = None, ui: float = 1.0,
+                    mouse: tuple[int, int] = (-1, -1)) -> dict[str, pygame.Rect]:
+    """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
+    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``)."""
+    hits: dict[str, pygame.Rect] = {}
     screen.blit(style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16)), (0, y0))
     if not body:
-        return
-    cx, cy = w // 2, y0 + int(h * 0.36)
-    size = max(64, w // 6)
+        return hits
+    cx, cy = w // 2, y0 + int(h * (0.28 if failed else 0.36))
+    size = max(64, w // 6) if not failed else max(48, w // 8)
     style.blit_center(screen, app_icon(size), (cx, cy))
     name = style.text("PhonyScreen", max(22, h // 32), style.ON_DARK, "semibold")
     y = cy + size // 2 + 16
     screen.blit(name, (cx - name.get_width() // 2, y))
-    y += name.get_height() + 30
+    y += name.get_height() + (22 if failed else 30)
     ts = text_size(h)
-    if failed:
-        style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
-        y += 42
-        head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
-        screen.blit(head, (cx - head.get_width() // 2, y))
-        y += head.get_height() + 6
-        status = status.removeprefix("Couldn't connect: ")
-    else:
+    if not failed:
         style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
         y += 40
-    for line in style.wrap(status, ts, w - 72):
-        img = style.text(line, ts, style.ON_DARK_MUTED)
+        for line in style.wrap(status, ts, w - 72):
+            img = style.text(line, ts, style.ON_DARK_MUTED)
+            screen.blit(img, (cx - img.get_width() // 2, y))
+            y += img.get_height() + 2
+        return hits
+    problem = problem or connectproblem.UNKNOWN
+    style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
+    y += 42
+    head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
+    screen.blit(head, (cx - head.get_width() // 2, y))
+    y += head.get_height() + 6
+    for line in style.wrap(problem.text, ts, w - 64):
+        img = style.text(line, ts, style.ON_DARK_SOFT)
         screen.blit(img, (cx - img.get_width() // 2, y))
         y += img.get_height() + 2
+    y += 8
+    if retry_in is not None:
+        note = f"Trying again in {max(1, math.ceil(retry_in))} s"
+    else:  # a try is under way: its progress
+        note = status if status and not status.startswith("Couldn't connect") else "Trying again…"
+    for line in style.wrap(note, ts - 1, w - 64):
+        img = style.text(line, ts - 1, style.ON_DARK_MUTED)
+        screen.blit(img, (cx - img.get_width() // 2, y))
+        y += img.get_height() + 2
+    # the buttons: the way out first (filled), the others beside / under it
+    fs = max(12, round(text_size(h) * 0.95))
+    bh = max(30, round(34 * ui))
+    gap = max(8, round(10 * ui))
+    keys = ["setup", "retry"] if problem.setup else ["retry", "setup"]
+    if retry_in is None:
+        keys.remove("retry")  # trying right now
+    keys.append("help")
+    labels = {"retry": "Try again", "setup": "Open setup", "help": "Get help"}
+    imgs = {k: style.text(labels[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
+            for i, k in enumerate(keys)}
+    rects = {k: pygame.Rect(0, 0, img.get_width() + round(32 * ui), bh) for k, img in imgs.items()}
+    y += 3 * gap
+    first, rest = keys[0], keys[1:]
+    rects[first].midtop = (cx, y)
+    row = sum(rects[k].w for k in rest) + gap * (len(rest) - 1)
+    if row <= w - 48:  # the others side by side under the first
+        x = cx - row // 2
+        for k in rest:
+            rects[k].topleft = (x, y + bh + gap)
+            x += rects[k].w + gap
+    else:
+        for i, k in enumerate(rest):
+            rects[k].midtop = (cx, y + (i + 1) * (bh + gap))
+    for i, k in enumerate(keys):
+        r = rects[k]
+        hover = r.collidepoint(mouse)
+        if i == 0:
+            screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+        else:
+            screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
+        style.blit_center(screen, imgs[k], r.center)
+        hits[k] = r
+    return hits
 
 
 def main(
@@ -2861,6 +2922,7 @@ def main(
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # the left mouse button holds a finger on the phone
+    fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
     mouse_home = tc.HomeSwipe()
     keypad_on = False
     keypad_last = 0.0
@@ -4244,6 +4306,24 @@ def main(
                 for e in SHORTCUT_EVENTS[act]:
                     mirror.post_input(*e)
 
+        def connect_failure_action(what: str) -> None:
+            """The "Couldn't connect" screen's buttons (R4)."""
+            logger.info("couldn't connect: %s", what)
+            if what == "retry":
+                box["retry_now"] = True
+            elif what == "help":
+                import webbrowser
+
+                with contextlib.suppress(Exception):
+                    webbrowser.open(connectproblem.guide_url(connectproblem.explain(box.get("error"))))
+            elif what == "setup":  # the setup window, then PhonyScreen connects: a new start in its place
+                try:
+                    subprocess.Popen(setup_command(), close_fds=True)
+                except OSError:
+                    logger.exception("couldn't start setup")
+                    return
+                pygame.event.post(pygame.event.Event(pygame.QUIT))
+
         def restart_args() -> list[str]:
             return [a for a in sys.argv[1:] if a != "setup"]
 
@@ -4332,6 +4412,10 @@ def main(
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and qr_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
+                redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not menu_on and (
+                    fail := next((k for k, r in fail_hits.items() if r.collidepoint(ev.pos)), None)):
+                connect_failure_action(fail)
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
                 if menu_on:
@@ -4792,6 +4876,7 @@ def main(
                 adopt_disp(new_disp, rot)
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
+        fail_hits.clear()
         if picture is not None and (idle or reconnecting or camera_on):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
@@ -4800,7 +4885,13 @@ def main(
         elif picture is not None:
             view.blit(picture, (0, y0))
         else:  # no video yet: app name and progress, or why it couldn't connect
-            draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle)
+            ox, oy = view.get_abs_offset()
+            mx, my = pygame.mouse.get_pos()
+            retry_at = box.get("retry_at")
+            hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
+                                   problem=connectproblem.explain(box.get("error")) if "error" in box else None,
+                                   retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy))
+            fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
         got_picture = got_picture or picture is not None
         if keys_note and got_picture and toast is None:
             toast, keys_note = ("Shortcut keys changed: see Settings › Shortcuts", now + 6.0), False

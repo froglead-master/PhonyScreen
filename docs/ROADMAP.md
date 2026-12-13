@@ -698,9 +698,16 @@ the `viewer.py` split.
 - [ ] **Right-click = long press at the pointer** [R10]: opens context menus and Home Screen quick actions, like
   Apple's Control-click (a touchpad's two-finger click too). Home keeps Ctrl + 1 / F1, the pill and the swipe from
   below. Middle-click Lock becomes a setting, off by default. Phone test: quick actions open every time.
-- [ ] **The "Couldn't connect" screen gets actions** [R4]: Try again now, Open setup, Get help. Every known failure
+- [x] **The "Couldn't connect" screen gets actions** [R4]: Try again now, Open setup, Get help. Every known failure
   in one sentence with the next step (wake the iPhone, join the same Wi-Fi, plug in the cable); never an exception
   name (`connect_problem` falls back to `str(e)` today).
+  - Done 2026-12-13: `connectproblem.py` (11 kinds of failure: from pymobiledevice3's errors, the launcher's own
+    messages and network errors; else "Something went wrong while connecting"), a countdown to the next try, and
+    the buttons: Try again (only while waiting), Open setup (first where setup is the fix: Developer Mode, trust,
+    disk image; starts `PhonyScreen setup` and closes this window), Get help (docs/SETUP.md at that step). The
+    owner's log since 2026-11-23 had three kinds: not on Wi-Fi (8), a network timeout (4), not on USB (2). Checked
+    in the real window against an address with no iPhone: pymobiledevice3 says "No device is answering at IP" with
+    its no-phone-on-USB error, so that text counts as Wi-Fi.
 - [ ] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
   Wi-Fi · 80 %" (the battery is already read).
 - [ ] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
