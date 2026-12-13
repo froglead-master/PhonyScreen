@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from phonyscreen import __version__
 from phonyscreen.config import load_config, save_config
@@ -186,6 +186,37 @@ def ensure_firewall_rule() -> None:
     if res.returncode != 0:
         say(f"Couldn't add a Windows Firewall rule ({res.stdout.strip() or res.stderr.strip()}); "
             "if video doesn't appear, allow PhonyScreen in Windows Firewall.")
+
+
+_firewall: Optional[threading.Thread] = None
+
+
+def start_firewall_rule() -> None:
+    """``ensure_firewall_rule`` on a thread (v0.7 R6, time to picture: PowerShell and three netsh runs took ~2.5 s
+    at every admin start, before connecting began). Video needs the rule only once the tunnel is up:
+    ``firewall_rule_ready`` waits for it there."""
+    global _firewall
+
+    def work() -> None:
+        t = time.monotonic()
+        try:
+            ensure_firewall_rule()
+        except Exception:
+            logger.exception("firewall rule failed")
+        logger.info("firewall rule checked (%.1f s)", time.monotonic() - t)
+
+    _firewall = threading.Thread(target=work, daemon=True, name="firewall")
+    _firewall.start()
+
+
+def firewall_rule_ready(timeout: float = 30.0) -> None:
+    """Wait for ``start_firewall_rule``'s thread, if one runs (before video can come in)."""
+    thread = _firewall
+    if thread is None or not thread.is_alive():
+        return
+    t = time.monotonic()
+    thread.join(timeout)
+    logger.info("waited %.1f s for the firewall rule", time.monotonic() - t)
 
 
 def usb_devices() -> list[dict]:
@@ -472,13 +503,59 @@ class Tunnels:
         if "lost the heartbeat" in line:
             self._dead = "the iPhone stopped answering on Wi-Fi"
 
-    def _mount(self, *rsd_args: str) -> None:
-        if self._skip_mount:  # a reconnect after a working connection: still mounted (saves ~5 s)
+    def mount(self, addr: tuple[str, int], needed: bool = False) -> bool:
+        """The developer disk image over the tunnel (the backend calls it: v0.7 R6). ``needed``: the phone said
+        it isn't mounted. Otherwise (the phone couldn't be asked) not after a connection that had video. True if
+        the mount helper ran."""
+        if self._skip_mount and not needed:  # a reconnect after a working connection: still mounted (saves ~5 s)
             logger.info("developer disk image: mounted for the last connection, not mounting again")
-            return
-        mount_developer_image(*rsd_args)
+            return False
+        mount_developer_image("--rsd", addr[0], str(addr[1]))
+        return True
+
+    def start_early(self) -> None:
+        """The first ``open`` (an earlier PhonyScreen closed, the iPhone found, the tunnel up) on a thread of its
+        own now, while Python loads the window (v0.7 R6, time to picture: ~1.5 s of window plus ~1 s of instance
+        check off the start); the backend's first ``open`` takes its result over."""
+        self._early_msgs: list[str] = []
+        self._early_sink: Optional[Callable[[str], None]] = None
+        self._early_result: Optional[tuple[str, Any]] = None
+        self._early_done = threading.Event()
+
+        def forward(msg: str) -> None:
+            self._early_msgs.append(msg)
+            sink = self._early_sink
+            if sink is not None:
+                sink(msg)
+
+        def work() -> None:
+            try:
+                self._early_result = ("ok", self._open_now(forward))
+            except BaseException as e:  # noqa: BLE001 - handed to the backend's open, which raises it there
+                self._early_result = ("error", e)
+            finally:
+                self._early_done.set()
+
+        self._early_thread = threading.Thread(target=work, daemon=True, name="connect-early")
+        self._early_thread.start()
 
     def open(self, set_status: Callable[[str], None]) -> tuple[str, int]:
+        thread = getattr(self, "_early_thread", None)
+        if thread is not None:  # started early: show its progress here from now on, and take its result
+            self._early_thread = None
+            self._early_sink = set_status
+            if self._early_msgs:
+                set_status(self._early_msgs[-1])
+            self._early_done.wait()
+            global _status_cb
+            _status_cb = set_status
+            kind, value = self._early_result or ("error", RuntimeError("the early connect didn't finish"))
+            if kind == "error":
+                raise value
+            return value
+        return self._open_now(set_status)
+
+    def _open_now(self, set_status: Callable[[str], None]) -> tuple[str, int]:
         global _status_cb
         _status_cb = set_status
         if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
@@ -490,6 +567,7 @@ class Tunnels:
         self._skip_mount, self.mount_ok = self.mount_ok, False
         say("Looking for your iPhone..." if self.opens == 1 else "Looking for your iPhone again...")
         addr = self._open()
+        firewall_rule_ready()  # the phone's video comes in as soon as the stream starts
         logger.info("connection %d: %s tunnel %s port %d", self.opens, self.mode, addr[0], addr[1])
         return addr
 
@@ -530,7 +608,7 @@ class Tunnels:
                     return self._open_usb(devs[0])
         if self.force_usb:
             raise RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
-        from phonyscreen.discovery import find_phone
+        from phonyscreen.discovery import answers, find_phone
 
         # An asleep/locked iPhone often stops answering on Wi-Fi, so keep trying for a while
         # (it answers again once the screen is on) instead of failing on the first attempt.
@@ -545,7 +623,13 @@ class Tunnels:
                 devs = usb_devices()
                 if devs:  # plugged in meanwhile: use the cable
                     return self._open_usb(devs[0])
-            found = find_phone(cfg.get("udid"), self.wifi_ip or cfg.get("wifi_ip"))
+            last_ip = self.wifi_ip or cfg.get("wifi_ip")
+            if attempt == 1 and last_ip and cfg.get("udid") and answers(last_ip):
+                # the saved address answers: straight to the tunnel, which only works with our pairing (v0.7 R6:
+                # a separate lockdown session to check the UDID first took ~0.5 s); if it fails, the next try scans
+                found: Optional[tuple[str, str]] = (last_ip, cfg["udid"])
+            else:
+                found = find_phone(cfg.get("udid"), last_ip)
             if found is not None:
                 ip, udid = found
                 if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
@@ -559,8 +643,7 @@ class Tunnels:
                 else:
                     self.procs.append(p)
                     self.mode = self.last_mode = "wifi"
-                    self._mount("--rsd", host, port)
-                    return host, int(port)
+                    return host, int(port)  # (the disk image: the backend asks the phone, mount())
             if time.time() > deadline:
                 raise RuntimeError(
                     "Couldn't reach your iPhone over Wi-Fi. Unlock it and check it's on the same Wi-Fi "
@@ -571,7 +654,6 @@ class Tunnels:
 
     def _open_usb(self, device: dict) -> tuple[str, int]:
         remember_usb_phone(self.cfg, device)
-        self._mount()
         udid = device.get("UniqueDeviceID") or device.get("Identifier")
         p, host, port = start_usb_tunnel(udid, self.job, on_line=self._on_usb_line)
         self.procs.append(p)
@@ -751,6 +833,7 @@ def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str])
         cfg["wifi_ip"] = wifi_ip
         save_config(cfg)
     tunnels = Tunnels(cfg, force_usb, wifi_ip)
+    tunnels.start_early()  # connecting starts while the window loads (v0.7 R6)
 
     from phonyscreen import viewer
 
@@ -867,10 +950,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     global CONSOLE_HIDDEN
     CONSOLE_HIDDEN = hide_own_console() or no_console()
     if admin:  # the installer made the rule for the installed copy
-        ensure_firewall_rule()
+        start_firewall_rule()  # beside the connecting: Tunnels waits for it once the tunnel is up
     try:
         first_run = args.command == "connect" and not load_config().get("udid") and not args.wifi
         if args.command == "setup" or first_run:
+            firewall_rule_ready()
             return cmd_setup()
         if args.command == "gesturelab":  # dev: connect as usual and record a gesture session
             viewer_args = ["--lab", *viewer_args]

@@ -960,6 +960,17 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     check skipped while the iPhone hasn't restarted since it was mounted (~2 s); the tunnel helper started as soon
     as the window opens, or kept warm by the Tunnel service (~2-4 s); the video started without waiting for the
     first battery and screen reads (to check).
+  - Faster starts, first round (branch `faster-start`): the disk image asked in-process (MobileImageMounter's
+    `is_image_mounted` over the tunnel, 0.2-0.4 s instead of a ~2 s helper process; the helper mounts only when
+    it's really missing); connecting (instance check, finding the iPhone, the tunnel) starts on a thread while
+    Python loads the window; a saved Wi-Fi address that answers goes straight to the tunnel (no separate UDID
+    check); the firewall rule (PowerShell + three netsh runs, ~2.5 s at every admin start) made beside the
+    connecting and waited for once the tunnel is up. Measured by the owner (2026-12-14, source, admin terminal,
+    before the firewall change): Wi-Fi **10.4-11.0 s** (from 17.9; window 3.9, found 5.4, connected 8.4), USB
+    **9.6 s** (from 12.6; window 4.7, found 6.2, connected 8.2). "found" can't come before "window": the early
+    thread's steps show once the window draws. Left: Python's start and imports before the launcher logs
+    (~0.8 s) and the window (~3 s from source), the tunnel itself (Wi-Fi ~3 s, USB ~2 s), connected to picture
+    (1.4-2 s). The installed copy skips the firewall step anyway (the installer makes the rule).
 
 ## 10. Agent mode: AI agents drive the phone, supervised 💤
 

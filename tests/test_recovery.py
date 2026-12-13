@@ -427,6 +427,8 @@ def test_classify_finds_earlier_viewers_and_orphaned_helpers():
         proc(40, 1, f'"{PY}" phonyscreen.py setup'),  # setup: not a viewer
         proc(41, 1, f'"{PY}" phonyscreen.py devdrive x.py --userspace'),
         proc(50, 1, r'"C:\other\python.exe" -m pymobiledevice3 lockdown start-tunnel'),  # not ours
+        proc(51, 1, f'"{PY}" -m pytest -q -p no:cacheprovider'),  # a test run from the folder: not a viewer
+        proc(52, 1, f'"{PY}" -m pyflakes phonyscreen tests'),
         proc(60, 61, f'"{PY}" phonyscreen.py'),  # this process (60), its launcher (61) and the non-elevated copy
         proc(61, 62, f'"{PY}" phonyscreen.py'),
         proc(62, 1, f'"{PY}" phonyscreen.py'),
@@ -699,16 +701,18 @@ def test_reconnect_waits_for_usb_and_skips_the_mount(monkeypatch):
     to Wi-Fi (10 s tunnel + 4 s mount). Now it waits for USB a moment and doesn't mount again."""
     phone = {"UniqueDeviceID": "x"}
     t, calls = fake_tunnels(monkeypatch, [[phone], [], [], [phone]])
-    t.open(lambda s: None)
-    assert calls["mount"] == 1
+    addr = t.open(lambda s: None)
+    assert calls["mount"] == 0  # (since v0.7 R6 the backend asks the phone first, then calls mount)
+    assert t.mount(addr) and calls["mount"] == 1  # the phone couldn't be asked: mounted
     t.mark_ok()  # video came
     t.close()
     t.open(lambda s: None)  # usbmux: not there, not there, back
     assert calls["wifi"] == 0 and calls["tunnel"] == 2 and t.mode == "usb"
-    assert calls["mount"] == 1  # still mounted from the working connection
+    assert not t.mount(addr) and calls["mount"] == 1  # still mounted from the working connection
+    assert t.mount(addr, needed=True) and calls["mount"] == 2  # the phone says it isn't: always
     t.close()  # this one never got video: mount next time
     t.open(lambda s: None)
-    assert calls["mount"] == 2
+    assert t.mount(addr) and calls["mount"] == 3
 
 
 # -- the log -----------------------------------------------------------------------------------------

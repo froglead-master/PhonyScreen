@@ -30,6 +30,8 @@ NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "ana
                 "--apply-update",  # the update helper (updater.py) waits for the new version: never close it
                 "close",  # the uninstaller's "close the running PhonyScreen" (launcher.cmd_close)
                 "tunnel-service",  # v0.4: the PhonyScreen Tunnel service (tunnelsvc.py): never close it
+                # a test or lint run from the project folder (2026-12-13: a launch from source ended pytest's run)
+                "pytest", "pyflakes",
                 "--install-setup")  # v0.4: an update's elevated step (updater.elevated_setup_main)
 CLOSE_WAIT = 10.0  # seconds an earlier instance gets to close by itself
 
