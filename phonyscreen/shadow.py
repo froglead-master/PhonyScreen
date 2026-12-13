@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import time
 from typing import Any, Optional
 
@@ -51,6 +52,31 @@ def parts(lay: Any, screen_radius: float) -> list[tuple[str, tuple[int, int, int
     if lay.panel is not None:
         p = lay.panel
         out.append(("panel", (p.x, p.y, p.w, p.h), chrome.px(44, lay.ui) / 2))
+    return out
+
+
+def rounded(w: int, h: int, r: float, color: tuple, width: float = 0.0) -> pygame.Surface:
+    """``style.round_rect``'s picture, made from its corners: it draws at 4x and shrinks, which for a window-sized
+    shape is millions of pixels (seconds on CI's runners). Only the corners need that: a small rounded square's
+    corners go to the four corners, its middle row and column are stretched along the straight sides."""
+    r = max(0.0, min(r, w / 2, h / 2))
+    c = int(math.ceil(r + width)) + 1
+    n = 2 * c + 2
+    if w <= n or h <= n:
+        return style.round_rect(w, h, r, color, width)
+    sq = style.round_rect(n, n, r, color, width)
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    copy = pygame.BLEND_RGBA_MAX  # (onto nothing: an exact copy, not blended with black)
+    for (dx, dy), (sx, sy) in (((0, 0), (0, 0)), ((w - c, 0), (n - c, 0)), ((0, h - c), (0, n - c)),
+                               ((w - c, h - c), (n - c, n - c))):
+        out.blit(sq, (dx, dy), (sx, sy, c, c), special_flags=copy)
+    top, bottom = sq.subsurface((c, 0, 1, c)), sq.subsurface((c, n - c, 1, c))
+    left, right = sq.subsurface((0, c, c, 1)), sq.subsurface((n - c, c, c, 1))
+    out.blit(pygame.transform.scale(top, (w - 2 * c, c)), (c, 0), special_flags=copy)
+    out.blit(pygame.transform.scale(bottom, (w - 2 * c, c)), (c, h - c), special_flags=copy)
+    out.blit(pygame.transform.scale(left, (c, h - 2 * c)), (0, c), special_flags=copy)
+    out.blit(pygame.transform.scale(right, (c, h - 2 * c)), (w - c, c), special_flags=copy)
+    out.fill(sq.get_at((c, c)), (c, c, w - 2 * c, h - 2 * c))
     return out
 
 
@@ -89,13 +115,13 @@ def render(shapes: list[tuple[str, tuple[int, int, int, int], float]], size: tup
     out = pygame.transform.smoothscale(small, (sw * k, sh * k)).subsurface((0, 0, w, h)).copy()
     # 3. the shapes cut out: never over the phone's picture or the panel (soft at the curves, like the hairline)
     for _kind, (x, y, pw, ph), r in casting:
-        out.blit(style.round_rect(pw, ph, r, (0, 0, 0)), (x + m, y + m), special_flags=pygame.BLEND_RGBA_SUB)
+        out.blit(rounded(pw, ph, r, (0, 0, 0)), (x + m, y + m), special_flags=pygame.BLEND_RGBA_SUB)
     # 4. the hairlines, centred on the window's (jagged) edge
     ew = max(1.0, EDGE_W * ui)
     for kind, (x, y, pw, ph), r in casting:
         color = EDGE_PHONE if kind == "phone" else EDGE_PANEL.get(theme, EDGE_PANEL["dark"])
         half = ew / 2
-        ring = style.round_rect(round(pw + ew), round(ph + ew), r + half, color, ew)
+        ring = rounded(round(pw + ew), round(ph + ew), r + half, color, ew)
         out.blit(ring, (round(x + m - half), round(y + m - half)))
     return out.premul_alpha()
 
