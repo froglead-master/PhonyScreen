@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 import pygame
 
-from phonyscreen import shortcuts, style
+from phonyscreen import idlepause, shortcuts, style
 
 NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # Regrouped in v0.7 (R19, R15): Touch and Shortcuts are Input (the two sliders on top: on Touch the gesture lists
@@ -298,10 +298,14 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             # found the old text wrong (2026-12-10)
             Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
             Row("toggle", "hello", "Windows Hello to show the iPhone", info.get("hello_hint", "") or HELLO_HINT),
+            Row("seg", "idle_pause", "Pause when not used",  # v0.7 R14 (idlepause.py)
+                options=tuple((k, label, True) for k, label in idlepause.CHOICES)),
+            Row("note", hint="Not while sound plays. A click resumes."),
             Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
             Row("toggle", "lock_on_windows_lock", "When Windows locks"),
             Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
             Row("toggle", "lock_on_hide", "When hidden in the tray"),
+            Row("toggle", "lock_on_idle", "When not used", "As it pauses."),
             Row("note", hint="Mirroring keeps the iPhone awake."),
         ]
     if page == "Notifications":  # v0.4: iPhone notifications and calls over Bluetooth (notify.py)

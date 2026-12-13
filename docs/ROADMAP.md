@@ -905,7 +905,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     (a window started behind others waits); after a No a click on the phone asks. `GRACE` 5 minutes; Windows
     lock, sleep and user switch (session.py) end it. Hello removed or blocked by a policy: the phone shows with a
     note (never hidden for good). The switch can't be turned off from behind the cover. Windows asked through
-    `UserConsentVerifier` for our window in plain ctypes COM (no new package). Not yet tried by the owner.
+    `UserConsentVerifier` for our window in plain ctypes COM (no new package). Tried by the owner on their PC
+    (2026-12-13, phone over Wi-Fi): the prompt at start, no prompt back from the tray within 5 minutes, a Cancel
+    keeping the phone hidden, a click on it asking (no touch sent), Win + L then back from the tray asking. With
+    the camera covered Windows' dialog gave up by itself (reported as a Cancel): the phone stayed hidden.
 - [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
   first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner.
   Phone test 2026-12-12 (owner's iPhone, Wi-Fi, iOS 27; Auto-Lock set to 1 minute for the test, then back to the
@@ -915,6 +918,13 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   screen at once. So pausing hands the phone back to its own Auto-Lock: the pause is what lets it lock, and with
   Auto-Lock at Never (the owner's phone) only a Lock press does (R12). Suggestion: after the idle time, pause and,
   as an option, press Lock.
+  - Built 2026-12-13 (branch `pause-when-idle`, `phonyscreen/idlepause.py`): setting `idle_pause` (Privacy, "Pause
+    when not used": Off / 5 min / 15 min (default) / 1 hour), `lock_on_idle` (Lock the iPhone › When not used,
+    off). Input = a key, a click, the wheel, a touch or the pointer moving in the window; not while the phone's
+    sound plays, a recording runs, the camera or the tray's pause holds, or it isn't connected. Paused =
+    `LeanMirror.idle_paused` (one more reason in `streams_paused`, the tray pause's path), "Paused" over the
+    blurred last picture, the tray icon as paused. A click, key, wheel or touch resumes; on the phone (or a key)
+    it isn't sent; moving the pointer doesn't resume. Showing it from the tray and a Windows Hello yes resume it.
 - [ ] **Guided file drop** [R17]: "Drop to send to iPhone" while a file is dragged over the window; after the drop a
   card with "Open Files and paste" doing the steps, and up front that the iPhone names the file itself.
 - [ ] **Time to picture** [R6]: measure cold and warm starts over USB and Wi-Fi first, then set targets and show two

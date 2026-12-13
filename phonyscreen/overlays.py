@@ -262,6 +262,16 @@ def draw_hello(screen: pygame.Surface, y0: int, w: int, h: int, asking: bool, no
                                lambda s: _build_locked(s, w, h, HELLO_TITLE, sub, icon="lock")), (0, y0))
 
 
+PAUSED_TITLE = "Paused"
+PAUSED_TEXT = "Not used for a while. Click to resume."
+
+
+def draw_paused(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
+    """Over the blurred last picture after a while with no input (Pause when idle, v0.7 R14)."""
+    screen.blit(cached_overlay(("paused", w, h), w, h,
+                               lambda s: _build_locked(s, w, h, PAUSED_TITLE, PAUSED_TEXT, icon="pause")), (0, y0))
+
+
 def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
     """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
     title = "Reconnecting to your iPhone"
