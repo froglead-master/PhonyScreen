@@ -661,7 +661,7 @@ def fake_tunnels(monkeypatch, usb_answers):
         calls["udid"], calls["on_line"] = udid, on_line
         return Helper(), "fd5f::1", "56517"
 
-    def wifi_find(udid, ip):
+    def wifi_find(udid, ip, knocked=False):
         calls["wifi"] += 1
         raise RuntimeError("wifi not expected")
 
