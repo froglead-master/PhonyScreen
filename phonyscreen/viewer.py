@@ -42,7 +42,7 @@ from pymobiledevice3.remote.core_device import vnc_server as vs
 from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import connectproblem, inputdevices, pillfade, shortcuts
+from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -53,7 +53,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_hello, draw_keypad, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    draw_connecting, draw_hello, draw_keypad, draw_paused, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -75,6 +75,10 @@ HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.k
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
+# what counts as using PhonyScreen (Pause when idle, v0.7 R14)
+IDLE_INPUT = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
+              pygame.MOUSEMOTION, pygame.MOUSEWHEEL, pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP,
+              pygame.DROPFILE)
 # A click on the tray icon gives the taskbar the foreground before we hear of it: the window counts as in front if
 # it had the focus this long before the click
 TRAY_CLICK_FOCUS = 1.5
@@ -183,6 +187,8 @@ DEFAULT_SETTINGS = {
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "pill_autohide": False,  # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py)
     "hello": False,  # Windows Hello before the iPhone's screen shows: at start and back from the tray (v0.7 R13)
+    # no input this many minutes ("off" = never): picture and sound stop, a click resumes (v0.7 R14; idlepause.py)
+    "idle_pause": idlepause.DEFAULT, "lock_on_idle": False,
     # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
     "tray_pause": False,
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
@@ -682,6 +688,8 @@ def main(
     from phonyscreen import hello as hellomod
 
     hello_gate = hellomod.Gate(bool(settings["hello"]), time.monotonic())
+    idle_timer = idlepause.IdleTimer(time.perf_counter())  # Pause when idle (v0.7 R14)
+    idle_swallow = {"until": 0.0}  # the text of the key that resumed it isn't typed on the phone
     hello_state = {"availability": ""}  # Windows' answer, looked up once (Settings › Privacy says so)
 
     def hello_post(kind: str, result: str) -> None:
@@ -1026,7 +1034,7 @@ def main(
         nonlocal stream_stopped, screen_off
         if m is None or "error" in box:
             return False
-        if m.camera_paused or getattr(m, "tray_paused", False):  # no video on purpose
+        if m.camera_paused or getattr(m, "tray_paused", False) or getattr(m, "idle_paused", False):  # on purpose
             stream_stopped = screen_off = False
             return False
         now = time.perf_counter()
@@ -1090,7 +1098,8 @@ def main(
             m = mirror
             mode = getattr(prepare, "mode", None) or ("wifi" if args.userspace_wifi else "usb" if args.userspace else None)
             paused = ("camera in use" if getattr(m, "camera_paused", False) else
-                      "paused" if getattr(m, "tray_paused", False) else "") if m is not None else ""
+                      "paused" if getattr(m, "tray_paused", False) or getattr(m, "idle_paused", False) else ""
+                      ) if m is not None else ""
             backlight = getattr(m, "backlight", None) or ""
             return traymod.state_and_tip(
                 connected=m is not None and not m.status, asleep=bool(backlight) and not backlight.startswith("active"),
@@ -1529,7 +1538,7 @@ def main(
                     if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
                         mirror.set_pc_level(float(act[2]))
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
-                                  "notify_corner"):  # a click: saved now
+                                  "notify_corner", "idle_pause"):  # a click: saved now
                         update_config(settings=settings)
                     if act[1] == "notify_corner":
                         update_cards()  # the cards on screen move there
@@ -1833,6 +1842,7 @@ def main(
             if not window_hidden:  # on screen already (behind other windows) or minimized: to the front, and the tray
                 winwindow.show_window(hwnd)  # animation only from the tray (owner 2026-12-10: it played on every
                 return  # tray click while the window was on screen)
+            idle_resume("shown again")
             hello_gate.returning(time.monotonic())
             if hello_gate.covered:  # covered before the tray animation takes the window's picture
                 keypad_on = False
@@ -2050,12 +2060,49 @@ def main(
                 return True
             return False
 
+        def idle_resume(why: str) -> None:
+            if idle_timer.resume(time.perf_counter()):
+                logger.info("mirror resumes: %s", why)
+                box["idle_redraw"] = True
+
+        def idle_blocks(ev: Any) -> bool:
+            """Input marks PhonyScreen as used (Pause when idle, v0.7 R14). While paused, a click, a key, the
+            wheel or a touch resumes, and on the phone (or a key) it is used up, not sent: the first click only
+            brings the picture back. True = used up."""
+            t, now_ = ev.type, time.perf_counter()
+            if t == pygame.TEXTINPUT and now_ < idle_swallow["until"]:
+                return True  # the character of the key that resumed it
+            if t in (pygame.FINGERMOTION, pygame.FINGERUP) and ev.finger_id in idle_swallow.setdefault("fingers", set()):
+                if t == pygame.FINGERUP:
+                    idle_swallow["fingers"].discard(ev.finger_id)
+                return True  # the rest of the touch that resumed it
+            if not idle_timer.paused:
+                idle_timer.used(now_)
+                return False
+            if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP, pygame.KEYUP, pygame.FINGERMOTION, pygame.FINGERUP):
+                return False  # (moving the pointer doesn't resume it: a click does)
+            idle_resume("used again")
+            if t in (pygame.KEYDOWN, pygame.TEXTINPUT):
+                idle_swallow["until"] = now_ + 0.3
+                return True
+            if t == pygame.MOUSEWHEEL:
+                return in_phone(pygame.mouse.get_pos())
+            if t == pygame.MOUSEBUTTONDOWN and not getattr(ev, "touch", False):
+                return in_phone(ev.pos)
+            if t == pygame.FINGERDOWN and in_phone((int(ev.x * win_size[0]), int(ev.y * win_size[1]))):
+                idle_swallow["fingers"].add(ev.finger_id)
+                return True
+            return False
+
         if lab.REC is not None:
             lab.REC.paused = keypad_on  # never record passcode taps
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
             if hello_gate.covered and hello_blocks(ev):
+                redraw = True
+                continue
+            if ev.type in IDLE_INPUT and idle_blocks(ev):
                 redraw = True
                 continue
             if ev.type == pygame.QUIT:  # Alt+F4, a new launch taking over (WM_CLOSE), an update: always quits
@@ -2073,6 +2120,8 @@ def main(
             elif ev.type == HELLO_EVENT:
                 kind, res = getattr(ev, "kind", ""), getattr(ev, "result", "")
                 if kind == "verify":
+                    if res == "verified":
+                        idle_resume("Windows Hello")  # (the click that asked was the user's)
                     said = hello_gate.result(res, time.monotonic())
                     if said:
                         toast = (said, now + 5.0)
@@ -2496,6 +2545,23 @@ def main(
                 and winwindow.is_on_screen(hwnd)):
             hello_ask()  # covered and in front: Windows asks by itself (once; after a No, a click asks again)
             redraw = True
+        # Pause when idle (v0.7 R14): not while the phone's sound plays, a recording runs or another pause holds
+        idle_after = idlepause.seconds(settings["idle_pause"])
+        if idle_timer.paused and idle_after <= 0:
+            idle_resume("Pause when idle turned off")
+        idle_keep = (mirror is None or mirror.recorder is not None or "error" in box
+                     or now - getattr(mirror, "audible_t", -1e9) < SOUND_RECENT
+                     or getattr(mirror, "camera_paused", False) or bool(window_hidden and settings["tray_pause"]))
+        if idle_timer.tick(now, idle_after, idle_keep):
+            logger.info("not used for %.4g min: mirror paused (a click resumes it)", idle_after / 60)
+            if settings["lock_on_idle"] and mirror is not None:  # before the streams stop (it needs the screen state)
+                mirror.request_lock("not used for a while")
+            redraw = True
+        if box.pop("idle_redraw", False):
+            redraw = True
+        if (mirror is not None and hasattr(mirror, "set_idle_paused")
+                and getattr(mirror, "idle_paused", False) != idle_timer.paused):
+            mirror.set_idle_paused(idle_timer.paused)
         if mirror is not None:
             for e in scroll.tick(now) + pinch.tick(now) + wheel.tick(now):
                 mirror.post_input(*e)
@@ -2581,7 +2647,7 @@ def main(
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.photos_on = photos_on
         qr.tick(time.monotonic())
-        if idle or keypad_on or not settings["qr_codes"] or mirror is None or hello_gate.covered:
+        if idle or keypad_on or not settings["qr_codes"] or mirror is None or hello_gate.covered or idle_timer.paused:
             qr.clear()
         if qr.found is None or qr.found.text != qr_dismissed:
             qr_dismissed = None if qr.found is None else qr_dismissed
@@ -2680,9 +2746,10 @@ def main(
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         fail_hits.clear()
         hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
+        resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
             draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
-        elif picture is not None and (idle or reconnecting or camera_on):
+        elif picture is not None and (idle or reconnecting or camera_on or resting):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
                 blur_cache.update(key=key, surf=privacy_blur(picture))
@@ -2705,6 +2772,8 @@ def main(
             pass
         elif reconnecting and picture is not None:
             draw_reconnecting(view, y0, disp[0], disp[1], status, now)
+        elif resting:
+            draw_paused(view, y0, disp[0], disp[1])
         elif camera_on:
             draw_camera_on(view, y0, disp[0], disp[1])
         elif idle and not keypad_on:

@@ -398,6 +398,7 @@ class LeanMirror(vs.VncStreamServer):
     restart_t = 0.0  # when the stream was last restarted (any reason)
     camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
     tray_paused = False  # hidden in the tray with "Pause while hidden" on: streams stopped until it is shown
+    idle_paused = False  # nothing used PhonyScreen for a while (v0.7 R14): streams stopped until a click
     lock_on_stop = False  # press Lock as the session ends (the window sets it on a quit: "Lock the iPhone when PhonyScreen quits")
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
     phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
@@ -1309,9 +1310,9 @@ class LeanMirror(vs.VncStreamServer):
 
     @property
     def streams_paused(self) -> bool:
-        """No video or sound from the phone on purpose: its camera is on, or PhonyScreen is hidden in
-        the tray. The connection stays (tunnel, buttons, clipboard, battery)."""
-        return self.camera_paused or self.tray_paused
+        """No video or sound from the phone on purpose: its camera is on, PhonyScreen is hidden in the
+        tray, or nothing used it for a while. The connection stays (tunnel, buttons, clipboard, battery)."""
+        return self.camera_paused or self.tray_paused or self.idle_paused
 
     async def _pause_for_camera(self) -> None:
         logger.info("the phone's camera is on: mirror paused (any stream from the phone blanks its camera)")
@@ -1369,6 +1370,18 @@ class LeanMirror(vs.VncStreamServer):
             return
         self.tray_paused = on
         await self._apply_pause("hidden in the tray" if on else "shown again")
+
+    def set_idle_paused(self, on: bool) -> None:
+        """Nothing used PhonyScreen for a while / a click (thread-safe; v0.7 R14): like the tray's pause."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(lambda: self._spawn(self._set_idle_paused(on)))
+
+    async def _set_idle_paused(self, on: bool) -> None:
+        if on == self.idle_paused:
+            return
+        self.idle_paused = on
+        await self._apply_pause("not used for a while" if on else "used again")
 
     async def _apply_pause(self, why: str) -> None:
         """Stop or start the streams to match ``streams_paused``. One at a time: a quick hide and show,
