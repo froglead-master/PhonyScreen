@@ -685,9 +685,17 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None) -
             return True, name
         return False, ancs.SETUP_STATUS.get(status, "Waiting for the iPhone.")
 
+    def hello() -> tuple[bool, str]:  # v0.7 R13 (optional): the step's button asks Windows Hello and saves it
+        from phonyscreen import hello as hellomod
+        from phonyscreen.config import load_config
+
+        if (load_config().get("settings") or {}).get("hello"):
+            return True, "On"
+        return False, hellomod.setup_note["text"] or hellomod.SETUP_WAITING
+
     # no administrator / firewall steps (2026-12-12): main() settled both before the window opened
     return {"apple": apple, "phone": phone, "trust": trust, "devmode": devmode, "image": image, "wifi": wifi,
-            "notify": notify}
+            "notify": notify, "hello": hello}
 
 
 ZIP_ADMIN_NOTE = ("This copy asks Windows for administrator rights each time it starts: the link to the iPhone "

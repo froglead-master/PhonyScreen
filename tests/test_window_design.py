@@ -268,7 +268,7 @@ def test_setup_flow_ticks_steps_off_as_they_get_done():
     checks = {k: (lambda: (True, "ok")) for k in ("apple", "phone", "trust", "image", "wifi")}
     checks["devmode"] = devmode
     flow = SetupFlow(checks, poll=0.01)
-    assert [s.key for s in flow.steps] == ["apple", "phone", "trust", "devmode", "image", "wifi", "notify"]
+    assert [s.key for s in flow.steps] == ["apple", "phone", "trust", "devmode", "image", "wifi", "notify", "hello"]
     flow.start()
     for _ in range(300):
         if flow.finished:
@@ -435,7 +435,7 @@ def test_settings_pages_regrouped_and_long_switch_labels_wrap():
     assert all(len(pages) == 1 for pages in seen.values()), seen
     assert set(viewer.DEFAULT_SETTINGS) - set(seen) == {"size"}  # (a free size from older versions: no row)
     assert {k for k, (p,) in seen.items() if p == "Privacy"} == {
-        "clipboard", "notify_text", "tray_pause", "lock_on_windows_lock", "lock_on_quit", "lock_on_hide"}
+        "clipboard", "notify_text", "tray_pause", "hello", "lock_on_windows_lock", "lock_on_quit", "lock_on_hide"}
     assert seen["stats"] == ["About"]  # a developer thing (owner 2026-12-10), folded away
     assert {"on_top", "theme", "autostart", "size_mode"} <= {k for k, (p,) in seen.items() if p == "General"}
     for old, new in panel.OLD_PAGES.items():  # a page name from before v0.7 opens its new page

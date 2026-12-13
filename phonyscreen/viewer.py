@@ -53,7 +53,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_keypad, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    draw_connecting, draw_hello, draw_keypad, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -71,6 +71,10 @@ HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 OPEN_WAIT = 120.0  # a clicked notification waits this long for the iPhone to be unlocked, then its app opens
 TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit
 SESSION_EVENT = pygame.USEREVENT + 3  # Windows locked / unlocked (session.py): event.change = "lock" / "unlock"
+HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.kind = "verify" / "available", event.result
+# pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
+HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
+                    "notification_center")
 # A click on the tray icon gives the taskbar the foreground before we hear of it: the window counts as in front if
 # it had the focus this long before the click
 TRAY_CLICK_FOCUS = 1.5
@@ -178,6 +182,7 @@ DEFAULT_SETTINGS = {
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Tray and mini mode)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "pill_autohide": False,  # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py)
+    "hello": False,  # Windows Hello before the iPhone's screen shows: at start and back from the tray (v0.7 R13)
     # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
     "tray_pause": False,
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
@@ -673,6 +678,31 @@ def main(
                 session_watch = None
     window_hidden = False  # hidden in the tray
     focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
+    # Windows Hello before the phone's picture shows (v0.7 R13): the gate's timing, Windows asked on a thread
+    from phonyscreen import hello as hellomod
+
+    hello_gate = hellomod.Gate(bool(settings["hello"]), time.monotonic())
+    hello_state = {"availability": ""}  # Windows' answer, looked up once (Settings › Privacy says so)
+
+    def hello_post(kind: str, result: str) -> None:
+        with contextlib.suppress(Exception):
+            pygame.event.post(pygame.event.Event(HELLO_EVENT, kind=kind, result=result))
+
+    hello_asker = hellomod.Asker(lambda res: hello_post("verify", res))
+
+    def hello_availability(then_enable: bool = False) -> None:
+        def work() -> None:
+            try:
+                res = hellomod.availability()
+            except Exception as e:  # noqa: BLE001 - as unavailable, said in the log
+                logger.info("Windows Hello availability: %s", e)
+                res = "error"
+            hello_post("enable" if then_enable else "available", res)
+
+        threading.Thread(target=work, daemon=True, name="hello-check").start()
+
+    if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_HELLO_CHECK"):
+        hello_availability()
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_TRAY"):
         with contextlib.suppress(Exception):
             from phonyscreen import tray as traymod
@@ -1290,6 +1320,7 @@ def main(
                                            "starting": "Starting the setup…", "error": upd.move_message,
                                            }.get(upd.move_phase, "Into Program Files and the Start menu."),
                     "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
+                    "hello_hint": setpanel.hello_hint(hello_state["availability"], bool(settings["hello"])),
                     "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"],
                     "right_click": settings["right_click"], "middle_click_lock": bool(settings["middle_click_lock"])}
 
@@ -1509,6 +1540,15 @@ def main(
                 elif act[0] == "toggle" and act[1] == "autostart":
                     if not autostart_state["busy"]:
                         autostart_toggle()
+                elif act[0] == "toggle" and act[1] == "hello":  # v0.7 R13
+                    if not settings["hello"]:
+                        hello_availability(then_enable=True)  # on once Windows says it can ask (HELLO_EVENT)
+                    elif hello_gate.covered:
+                        hello_ask()  # never off from behind the cover: show the phone first
+                    else:
+                        settings["hello"] = False
+                        hello_gate.set_enabled(False, time.monotonic())
+                        update_config(settings=settings)
                 elif act[0] == "toggle":
                     key = act[1]
                     settings[key] = not settings[key]
@@ -1564,7 +1604,7 @@ def main(
             hover = next((k for k, r in tips_hits.items() if r.collidepoint(mouse)), None)  # as last drawn
             tips_hits.clear()
             if (not tips_on or not got_picture or mini or keypad_on or idle or apps_on or menu_on
-                    or box.get("old_copy") is not None or box.get("offer_install")):
+                    or hello_gate.covered or box.get("old_copy") is not None or box.get("offer_install")):
                 return
             w = lay.screen.w - px_ui(24)
             card, hits = tips_card(w, ui, hover)
@@ -1772,11 +1812,36 @@ def main(
                 with contextlib.suppress(Exception):
                     update_config(tray_hint_shown=True)
 
+        def paint_hello_cover() -> None:
+            """The cover over the phone's screen now, in the window's picture (drawn and shown)."""
+            if mirror is None and not got_picture:
+                return  # nothing shown yet: the connecting screen stays
+            view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
+            view_.fill((0, 0, 0), pygame.Rect(0, y0, disp[0], disp[1]))
+            draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+            draw_bezel(screen, y0, disp[0], disp[1], bz)
+            pygame.display.flip()
+
+        def hello_ask() -> None:
+            """Windows' Hello dialog for our window (the answer comes as HELLO_EVENT)."""
+            if hello_gate.can_ask():
+                hello_gate.begin()
+                hello_asker.ask(hwnd)
+
         def show_from_tray() -> None:
-            nonlocal window_hidden
+            nonlocal window_hidden, photos_on, keypad_on
             if not window_hidden:  # on screen already (behind other windows) or minimized: to the front, and the tray
                 winwindow.show_window(hwnd)  # animation only from the tray (owner 2026-12-10: it played on every
                 return  # tray click while the window was on screen)
+            hello_gate.returning(time.monotonic())
+            if hello_gate.covered:  # covered before the tray animation takes the window's picture
+                keypad_on = False
+                if apps_on:
+                    close_apps()
+                if photos_on:  # (the phone's photos are the phone's too)
+                    photos_on = False
+                    relayout()
+                paint_hello_cover()
             minimizer.show(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
                            lambda: winwindow.show_window(hwnd))
             win_shadow.show()
@@ -1835,6 +1900,9 @@ def main(
 
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, photos_on
+            if hello_gate.covered and hit in HELLO_PHONE_HITS:  # the phone is hidden: Windows Hello first
+                hello_ask()
+                return
             if hit == "close":
                 if settings["close_to_tray"] and tray is not None and tray.ok:
                     hide_to_tray()
@@ -1877,6 +1945,9 @@ def main(
         def menu_action(hit: Optional[str]) -> None:
             nonlocal menu_on, rot_flip, settings_on, photos_on
             menu_on = False
+            if hello_gate.covered and hit in HELLO_PHONE_HITS:
+                hello_ask()
+                return
             if hit == "gestures":  # Settings > Input (v0.6 R22; Shortcuts until v0.7)
                 settings_on, photos_on = True, False
                 spanel.page, spanel.scroll = "Input", 0.0
@@ -1899,6 +1970,9 @@ def main(
 
         def run_shortcut(act: str) -> None:
             """Ctrl + 1 .. 0 / F1 .. F10 (shortcuts.py), and the "⋯" menu's Control Center / Notification Center."""
+            if hello_gate.covered and act != "mini":
+                hello_ask()
+                return
             if act == "screenshot":
                 take_screenshot()
             elif act == "record":
@@ -1954,18 +2028,66 @@ def main(
                 return True
             return False
 
+        def hello_blocks(ev: Any) -> bool:
+            """While Windows Hello covers the phone (v0.7 R13) nothing reaches it: keys, the wheel over it, a
+            press or a touch on it, a dropped file. A click or a tap on it asks. True = the event is used up."""
+            t = ev.type
+            if t in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, getattr(pygame, "TEXTEDITING", -1),
+                     pygame.DROPBEGIN, pygame.DROPFILE, pygame.FINGERMOTION, pygame.FINGERUP):
+                return True  # (covering starts with no key or finger down: at start and back from the tray)
+            if t == pygame.DROPCOMPLETE:
+                box["toast"] = "Show the iPhone first"
+                return True
+            if t == pygame.MOUSEWHEEL:
+                mpos = pygame.mouse.get_pos()
+                return in_phone(mpos) and not (lay.panel is not None and lay.panel.collidepoint(mpos))
+            if t in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN) and not getattr(ev, "touch", False):
+                pos = ev.pos if t == pygame.MOUSEBUTTONDOWN else (int(ev.x * win_size[0]), int(ev.y * win_size[1]))
+                if not in_phone(pos) or menu_on or any(r.collidepoint(pos) for r in fail_hits.values()):
+                    return False  # the pill, the panel, the "⋯" menu, the "Couldn't connect" screen's buttons
+                if t == pygame.FINGERDOWN or ev.button == 1:
+                    hello_ask()
+                return True
+            return False
+
         if lab.REC is not None:
             lab.REC.paused = keypad_on  # never record passcode taps
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
+            if hello_gate.covered and hello_blocks(ev):
+                redraw = True
+                continue
             if ev.type == pygame.QUIT:  # Alt+F4, a new launch taking over (WM_CLOSE), an update: always quits
                 running = False
             elif ev.type == SESSION_EVENT:
-                if getattr(ev, "change", "") == "lock":
+                change = getattr(ev, "change", "")
+                if change == "lock":
                     logger.info("Windows locked")
                     if settings["lock_on_windows_lock"] and mirror is not None:
                         mirror.request_lock("Windows locked")
+                if change in ("lock", "disconnect", "suspend"):  # Windows Hello asks at the next return, whenever
+                    if change != "lock":
+                        logger.info("Windows %s", "switched user" if change == "disconnect" else "going to sleep")
+                    hello_gate.away()
+            elif ev.type == HELLO_EVENT:
+                kind, res = getattr(ev, "kind", ""), getattr(ev, "result", "")
+                if kind == "verify":
+                    said = hello_gate.result(res, time.monotonic())
+                    if said:
+                        toast = (said, now + 5.0)
+                elif kind == "available":
+                    hello_state["availability"] = res
+                    logger.info("Windows Hello: %s", res)
+                elif kind == "enable":  # the Privacy switch turned on: only where Windows can ask
+                    hello_state["availability"] = res
+                    if res == "available":
+                        settings["hello"] = True
+                        hello_gate.set_enabled(True, time.monotonic())
+                        update_config(settings=settings)
+                    else:
+                        toast = ("Set up Windows Hello in Windows' sign-in options first", now + 5.0)
+                redraw = True
             elif ev.type == TRAY_EVENT:
                 action = getattr(ev, "action", "")
                 if action == "quit":
@@ -2370,6 +2492,10 @@ def main(
                 if keysym and mirror is not None:
                     mirror.post_input("key", False, keysym)
 
+        if (hello_gate.should_auto() and focus["on"] and not window_hidden and not minimizer.morphing
+                and winwindow.is_on_screen(hwnd)):
+            hello_ask()  # covered and in front: Windows asks by itself (once; after a No, a click asks again)
+            redraw = True
         if mirror is not None:
             for e in scroll.tick(now) + pinch.tick(now) + wheel.tick(now):
                 mirror.post_input(*e)
@@ -2407,7 +2533,8 @@ def main(
                 ok = bool(formats) and winclip.set_formats(formats, pygame.display.get_wm_info().get("window"))
                 last_clip_seqno = winclip.sequence_number()
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
-        geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down))
+        geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down
+                                                   or hello_gate.covered))  # (the touchpad's own fingers too)
         if geom["hwnd"] is None:
             with contextlib.suppress(Exception):
                 geom["hwnd"] = pygame.display.get_wm_info()["window"]
@@ -2454,7 +2581,7 @@ def main(
         bar.keypad_on, bar.settings_on, bar.menu_on = keypad_on, settings_on, menu_on
         bar.photos_on = photos_on
         qr.tick(time.monotonic())
-        if idle or keypad_on or not settings["qr_codes"] or mirror is None:
+        if idle or keypad_on or not settings["qr_codes"] or mirror is None or hello_gate.covered:
             qr.clear()
         if qr.found is None or qr.found.text != qr_dismissed:
             qr_dismissed = None if qr.found is None else qr_dismissed
@@ -2495,6 +2622,7 @@ def main(
                 pc = winwindow.pointer_client(hwnd)
                 near = pill_tap or (pc is not None and pc[2] and pillfade.near_zone(lay).collidepoint(pc[0], pc[1]))
                 hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
+                        or hello_gate.covered
                         or not got_picture or "error" in box or touch_down or bool(fingers.down_ids) or bool(system.active)
                         or spanel.dragging is not None or any(pygame.mouse.get_pressed()))
                 pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near)
@@ -2551,7 +2679,10 @@ def main(
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         fail_hits.clear()
-        if picture is not None and (idle or reconnecting or camera_on):
+        hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
+        if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
+            draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+        elif picture is not None and (idle or reconnecting or camera_on):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
                 blur_cache.update(key=key, surf=privacy_blur(picture))
@@ -2570,7 +2701,9 @@ def main(
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
             toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
             update_config(keys_note_shown=True)
-        if reconnecting and picture is not None:
+        if hello_cover:
+            pass
+        elif reconnecting and picture is not None:
             draw_reconnecting(view, y0, disp[0], disp[1], status, now)
         elif camera_on:
             draw_camera_on(view, y0, disp[0], disp[1])
@@ -2579,7 +2712,7 @@ def main(
             draw_locked(view, y0, disp[0], disp[1], title)
         elif protected and picture is not None and not keypad_on:
             draw_protected(view, y0, disp[0], disp[1], ui)
-        if keypad_on and picture is not None:
+        if keypad_on and picture is not None and not hello_cover:
             draw_keypad(view, y0, disp[0], disp[1])
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
         if lay.disp != disp or lay.bz != bz:
@@ -2592,7 +2725,8 @@ def main(
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(spanel.open_folds)),
                     tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
-                    info["update_notes"], info["autostart_hint"], info["install_app_status"], info["notify_status"],
+                    info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
+                    info["notify_status"],
                     info["notify_apps"], info["notify_phone_link"])
             if panel_cache.get("key") != pkey:
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
@@ -2695,6 +2829,7 @@ def main(
         tray.stop()
     if session_watch is not None:
         session_watch.stop()
+    hello_asker.stop()  # a Windows Hello dialog still up goes with the window
     with contextlib.suppress(Exception):
         center.clear()  # a ringing call's notification shouldn't outlive PhonyScreen
     if box.get("cards_win") is not None:

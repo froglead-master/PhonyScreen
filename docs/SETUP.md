@@ -19,7 +19,7 @@ The zip download runs from any folder without installing, for trying it out (see
 If Windows SmartScreen says "Windows protected your PC" when you start the setup or PhonyScreen,
 click **More info → Run anyway**: PhonyScreen isn't code-signed. The source code is in this repository.
 
-The checklist has six steps and an optional seventh; the steps marked "nothing to do" below tick off
+The checklist has six steps and two optional ones at the end; the steps marked "nothing to do" below tick off
 by themselves while the cable is in.
 
 ## Administrator rights
@@ -139,6 +139,22 @@ picture isn't running. **Skip** leaves it out; Settings › Notifications has th
   **Notifications** and **Calls** in Windows' **Settings › Bluetooth & devices › Mobile devices**, on the
   iPhone's page. Don't remove the iPhone there: that may also remove the Bluetooth pairing PhonyScreen uses.
 - Answer / Decline answer or end the call on the iPhone; the call's sound stays on the iPhone (or its AirPods).
+
+## Windows Hello
+
+Optional: Windows asks for your face, fingerprint or PIN before the iPhone's screen shows, when
+PhonyScreen opens and when it comes back from the tray. Until then the phone's picture is covered and
+nothing you type or click reaches it; the connection, the sound and notifications keep going. After a
+yes it doesn't ask again for 5 minutes, and it always asks again after Windows was locked, went to
+sleep or switched user. **Use Windows Hello** asks once and turns it on; **Skip** leaves it out, and
+Settings › Privacy has the same switch.
+
+The iPhone's own passcode isn't stored: you still type it on the iPhone or on PhonyScreen's keypad.
+
+- **"Windows Hello isn't set up on this PC":** set up a PIN, face or fingerprint in Windows'
+  **Settings › Accounts › Sign-in options** (the checklist opens that page), then click **Use Windows
+  Hello** again.
+- If Windows Hello is removed later, PhonyScreen shows the iPhone without it and says so.
 
 ## Still stuck?
 

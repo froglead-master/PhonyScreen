@@ -99,6 +99,13 @@ def default_steps() -> list[Step]:
                   "Share System Notifications.",
              action=("bluetooth", "Open Bluetooth settings"), art=("share",), guide="notifications-and-calls",
              optional=True),
+        # v0.7 R13: optional (Skip); the button asks Windows Hello once and turns it on (hello.setup_turn_on)
+        Step("hello", "Windows Hello", "Windows Hello",
+             ["Optional: Windows asks for your face, fingerprint or PIN before the iPhone's screen shows, when "
+              "PhonyScreen opens or comes back from the tray.",
+              "After a yes, not again for 5 minutes. Always again after Windows was locked."],
+             note="The iPhone's own passcode is still typed on the iPhone or PhonyScreen's keypad.",
+             action=("hello", "Use Windows Hello"), guide="windows-hello", optional=True),
     ]
 
 
@@ -330,6 +337,7 @@ class SetupWindow:
         self.ui = 1.0
         self.hwnd: Optional[int] = None
         self._art: dict[tuple[str, float], pygame.Surface] = {}
+        self._hello_busy = False  # Windows Hello's dialog is up (the Windows Hello step)
 
     def p(self, v: float) -> int:
         return max(1, round(v * self.ui))
@@ -382,6 +390,8 @@ class SetupWindow:
                             _open(STORE_URL)
                         elif hit == "bluetooth":
                             _open(BLUETOOTH_URL)
+                        elif hit == "hello":
+                            self._hello()
                         elif hit == "skip":
                             self.flow.skip()
                         elif hit is None and ev.pos[1] < self.p(60):
@@ -397,6 +407,29 @@ class SetupWindow:
         finally:
             self.flow.stop()
             pygame.quit()
+
+    def _hello(self) -> None:
+        """The Windows Hello step's button: Windows asks once (on a thread); a yes turns the setting on."""
+        if self._hello_busy:
+            return
+        self._hello_busy = True
+        self.flow.set_status("Confirm it's you in Windows Hello…")
+
+        def save() -> None:
+            from phonyscreen.config import load_config, update_config
+
+            update_config(settings={**(load_config().get("settings") or {}), "hello": True})
+
+        def work() -> None:
+            from phonyscreen import hello
+
+            try:
+                hello.setup_turn_on(self.hwnd, save)
+            finally:
+                self._hello_busy = False
+                self.flow.check_again()
+
+        threading.Thread(target=work, daemon=True, name="setup-hello").start()
 
     @staticmethod
     def _theme_setting() -> object:
@@ -498,6 +531,8 @@ class SetupWindow:
                     "Keep the iPhone unlocked the first time so the picture can start."]
             if any(st.state == "skipped" and st.key == "notify" for st in self.flow.steps):
                 body.append("Notifications and calls: Settings › Notifications whenever you want them.")
+            if any(st.state == "skipped" and st.key == "hello" for st in self.flow.steps):
+                body.append("Windows Hello: Settings › Privacy whenever you want it.")
             body += self.flow.notes
             warnings = [st.warning for st in self.flow.steps if st.warning and st.state == "done"]
             self._text_block(s, "All set", body, "", x0, ty, cw, warnings)

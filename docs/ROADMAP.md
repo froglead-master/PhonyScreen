@@ -898,6 +898,14 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   Grace period (review 2026-12-13): a click on a notification card brings the window forward, so without one Hello
   would ask on every notification acted on. No new prompt within a few minutes of the last one, and always one
   after Windows itself was locked, slept or switched user.
+  - Built 2026-12-13 (branch `windows-hello`, `phonyscreen/hello.py`): setting `hello` (Privacy, off), setup's
+    last step (optional, "Use Windows Hello" asks once and turns it on). Covered = no picture at all (not
+    blurred), nothing sent to the phone (keys, wheel, touches, touchpad, drops, the pill's phone buttons); the
+    sound, notifications and Settings keep working. Windows asks by itself once the covered window is in front
+    (a window started behind others waits); after a No a click on the phone asks. `GRACE` 5 minutes; Windows
+    lock, sleep and user switch (session.py) end it. Hello removed or blocked by a policy: the phone shows with a
+    note (never hidden for good). The switch can't be turned off from behind the cover. Windows asked through
+    `UserConsentVerifier` for our window in plain ctypes COM (no new package). Not yet tried by the owner.
 - [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
   first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner.
   Phone test 2026-12-12 (owner's iPhone, Wi-Fi, iOS 27; Auto-Lock set to 1 minute for the test, then back to the

@@ -4,10 +4,11 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Windows Hello to show the iPhone** (Settings › Privacy, or the last setup step; off by default): when PhonyScreen opens or comes back from the tray, Windows asks for your face, fingerprint or PIN before the iPhone's screen shows. Not again within 5 minutes of a yes, always again after Windows was locked or slept
 - **Settings regrouped**: General, Input (scroll and zoom speed with all the gestures and keys), Sound, Notifications, Tray and mini mode, a new **Privacy** page (shared clipboard, message text in notifications, pause while hidden, when to lock the iPhone) and About (now with the connection's details; the developer switches folded away)
 - **No 8-second wait on a PC with no sound output** (no speakers or headphones, or the output turned off): the window opened 8 seconds late, and the iPhone's picture froze for 8 seconds each time mirroring started
 - **A soft shadow and a thin light edge around the window**, so the dark phone keeps its outline on a dark wallpaper and stands off a light one; the window's rounded edges are smoother too
-- **The bar above the phone can fade away** (Settings › Window › Hide the bar above the phone, off by default): it goes two seconds after the pointer leaves the top of the phone and comes back as the pointer gets near, also in mini mode. **Settings** is now in the tray icon's menu too
+- **The bar above the phone can fade away** (Settings › General › Hide the bar above the phone, off by default): it goes two seconds after the pointer leaves the top of the phone and comes back as the pointer gets near, also in mini mode. **Settings** is now in the tray icon's menu too
 
 ## 0.6.0 (2026-12-13)
 

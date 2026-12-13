@@ -249,6 +249,19 @@ def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
                                lambda s: _build_locked(s, w, h, CAMERA_TITLE, CAMERA_TEXT, icon="camera")), (0, y0))
 
 
+HELLO_TITLE = "iPhone hidden"
+HELLO_CLICK = "Click to show it with Windows Hello"
+HELLO_ASKING = "Confirm it's you in Windows Hello"
+
+
+def draw_hello(screen: pygame.Surface, y0: int, w: int, h: int, asking: bool, note: str = "") -> None:
+    """Instead of the picture until Windows Hello says it's the user (v0.7 R13; hello.py): no picture,
+    not even blurred."""
+    sub = HELLO_ASKING if asking else (note or HELLO_CLICK)
+    screen.blit(cached_overlay(("hello", w, h, sub), w, h,
+                               lambda s: _build_locked(s, w, h, HELLO_TITLE, sub, icon="lock")), (0, y0))
+
+
 def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
     """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
     title = "Reconnecting to your iPhone"
