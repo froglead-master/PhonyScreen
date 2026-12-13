@@ -10,7 +10,7 @@
 No app on the iPhone, over USB or Wi-Fi; its notifications and calls come too, over Bluetooth.<br>
 Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27, via [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
 
-> **Status: early preview (v0.5).** What changed in each version: [CHANGELOG.md](CHANGELOG.md). Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
+> **Status: early preview (v0.6).** What changed in each version: [CHANGELOG.md](CHANGELOG.md). Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 

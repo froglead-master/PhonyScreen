@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+## 0.6.0 (2026-12-13)
+
 - **Setup: a "Before you start" page** (what you need, about five minutes, one iPhone restart) and "Step 2 of 7" over each step
 - **Setup no longer gets stuck at "Developer disk image"** after the iPhone restarts for Developer Mode: it waits for the iPhone to come back and be unlocked, and starts over by itself if the iPhone restarts mid-way (no unplugging the cable)
 - **"Couldn't connect" says why and what to do**: one sentence for each known problem (iPhone locked, not on the same Wi-Fi, not plugged in, Developer Mode off, not trusted any more...), a countdown to the next try, and Try again, Open setup and Get help buttons
