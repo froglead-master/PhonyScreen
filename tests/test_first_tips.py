@@ -6,7 +6,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import chrome, style, viewer
+from phonyscreen import chrome, overlays, style, viewer
 from tests.test_lab_smoke import H, W
 from tests.test_overlays import run_window
 
@@ -20,9 +20,9 @@ def test_the_card_has_three_tips_and_two_ways_out():
         pygame.quit()
         style.reset()
     assert set(hits) == {"ok", "close"} and all(card.get_rect().contains(r) for r in hits.values())
-    assert [w for _p, w in viewer.TIPS] == ["Home: drag up from below the screen", "Touch and hold: right-click",
+    assert [w for _p, w in overlays.TIPS] == ["Home: drag up from below the screen", "Touch and hold: right-click",
                                            "Open an app: Ctrl + Space"]
-    for (frame, motion), _w in viewer.TIPS:
+    for (frame, motion), _w in overlays.TIPS:
         assert frame in style._ICONS and (not motion or motion in style._ICONS)
 
 
