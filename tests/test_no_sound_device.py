@@ -7,6 +7,8 @@ import os
 import threading
 import time
 
+import pytest
+
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
@@ -22,9 +24,12 @@ class SlowPlayer:
     def __init__(self, open_s=0.3, ok=True):
         self.open_s, self.ok = open_s, ok
         self.opened = threading.Event()
+        self.go = None  # an Event: the open waits for it
         self.closed = 0
 
     def start(self):
+        if self.go is not None:
+            self.go.wait(5)
         time.sleep(self.open_s)
         self.opened.set()
         return self.ok
@@ -59,10 +64,8 @@ def test_a_cancel_while_it_opens_closes_the_player_once_open():
         task = asyncio.create_task(mirror.start_player(player))
         await asyncio.sleep(0.05)
         task.cancel()
-        try:
+        with pytest.raises(asyncio.CancelledError):
             await task
-        except asyncio.CancelledError:
-            pass
         assert player.closed == 0  # still opening: closed by its thread once open
         await asyncio.to_thread(player.opened.wait, 5)
         await asyncio.to_thread(wait_until, lambda: player.closed, 5, "the late close")
@@ -74,14 +77,19 @@ def test_a_cancel_while_it_opens_closes_the_player_once_open():
 def test_a_cancel_after_it_opened_but_before_the_answer_closes_it():
     async def main():
         player = SlowPlayer(open_s=0.0)
+        player.go = threading.Event()
         task = asyncio.create_task(mirror.start_player(player))
-        await asyncio.sleep(0)  # the task is waiting for its thread
-        player.opened.wait(5)  # opened, and the loop hasn't taken the answer yet (this blocks it)
+        await asyncio.sleep(0.05)  # the task waits for its thread, the thread for go
+        player.go.set()
+        player.opened.wait(5)
+        # The open has returned (its thread had all of this time to hand the answer over), and this blocks
+        # the loop, so the task can't take the answer yet. (A cancel right after the open often came too late:
+        # the task had the answer already; 2026-12-13, CI's Arm64 runner.)
+        time.sleep(0.2)
+        assert not task.done()
         task.cancel()
-        try:
+        with pytest.raises(asyncio.CancelledError):
             await task
-        except asyncio.CancelledError:
-            pass
         return player
 
     assert asyncio.run(main()).closed == 1
