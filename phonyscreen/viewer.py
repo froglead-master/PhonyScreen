@@ -42,7 +42,7 @@ from pymobiledevice3.remote.core_device import vnc_server as vs
 from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts
+from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -724,6 +724,7 @@ def main(
 
     hello_gate = hellomod.Gate(bool(settings["hello"]), time.monotonic())
     idle_timer = idlepause.IdleTimer(time.perf_counter())  # Pause when idle (v0.7 R14)
+    start_line = starttime.Timeline(starttime.process_start())  # time to picture (v0.7 R6)
     idle_swallow = {"until": 0.0}  # the text of the key that resumed it isn't typed on the phone
     hello_state = {"availability": ""}  # Windows' answer, looked up once (Settings › Privacy says so)
 
@@ -2869,8 +2870,12 @@ def main(
             retry_at = box.get("retry_at")
             hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
-                                   retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy))
+                                   retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
+                                   step=start_line.see(status, time.time()))
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
+        if picture is not None and not got_picture:  # time to picture (v0.7 R6): one log line per start
+            start_line.picture(time.time(), str(getattr(prepare, "mode", None)
+                                                or ("wifi" if args.userspace_wifi else "usb" if args.userspace else "")))
         got_picture = got_picture or picture is not None
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
             toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
@@ -2976,6 +2981,7 @@ def main(
             win_shadow.show()
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True
+            start_line.mark("window", time.time())
             if os.environ.get(updater.MARKER_ENV):  # started by the update helper: it writes "done" in a moment
                 upd_result_at = time.perf_counter() + 2.0
             updater.mark_started()

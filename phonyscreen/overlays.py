@@ -9,7 +9,7 @@ from typing import Callable, Optional
 
 import pygame
 
-from phonyscreen import appicon, connectproblem, style
+from phonyscreen import appicon, connectproblem, starttime, style
 
 
 VOLUME_STEPS = 16  # PhonyScreen's own volume: as many steps as the iPhone's
@@ -383,10 +383,39 @@ def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Cli
         y += img.get_height() + 2
 
 
+def draw_start_steps(screen: pygame.Surface, cx: int, y: int, w: int, step: int, detail: str, t: float,
+                     ts: int) -> int:
+    """The connecting screen's steps (v0.7 R6): done ones ticked, the current one with a spinner, the rest
+    dim; under them only what the user has to do (``detail``). Returns the y under it."""
+    row = ts + max(14, ts // 2 + 8)
+    labels = [style.text(name, ts, style.ON_DARK if i == step else style.ON_DARK_MUTED,
+                         "semibold" if i == step else "regular") for i, name in enumerate(starttime.STEPS)]
+    mark = ts + 4
+    width = mark + 10 + max(img.get_width() for img in labels)
+    x = cx - width // 2
+    for i, img in enumerate(labels):
+        c = (x + mark // 2, y + row // 2)
+        if i < step:
+            style.blit_center(screen, style.circle(mark, style.GREEN), c)
+            style.blit_center(screen, style.icon("check", max(8, mark - 6), style.ON_ACCENT), c)
+        elif i == step:
+            style.blit_center(screen, style.spinner(mark, int(t * 12) % 12, style.ON_DARK), c)
+        else:
+            style.blit_center(screen, style.round_rect(mark, mark, mark / 2, (255, 255, 255, 70), 1.5), c)
+        screen.blit(img, (x + mark + 10, y + (row - img.get_height()) // 2))
+        y += row
+    y += 8
+    for line in style.wrap(detail, ts - 1, w - 64) if detail else ():
+        img = style.text(line, ts - 1, style.ON_DARK_SOFT)
+        screen.blit(img, (cx - img.get_width() // 2, y))
+        y += img.get_height() + 2
+    return y
+
+
 def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float,
                     body: bool = True, problem: Optional[connectproblem.Problem] = None,
                     retry_in: Optional[float] = None, ui: float = 1.0,
-                    mouse: tuple[int, int] = (-1, -1)) -> dict[str, pygame.Rect]:
+                    mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None) -> dict[str, pygame.Rect]:
     """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
     connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``)."""
     hits: dict[str, pygame.Rect] = {}
@@ -401,6 +430,9 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
     screen.blit(name, (cx - name.get_width() // 2, y))
     y += name.get_height() + (22 if failed else 30)
     ts = text_size(h)
+    if not failed and step is not None:  # three named steps (v0.7 R6, starttime.py)
+        draw_start_steps(screen, cx, y, w, step, starttime.detail(status), t, ts)
+        return hits
     if not failed:
         style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
         y += 40
