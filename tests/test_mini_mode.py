@@ -39,10 +39,10 @@ def test_mini_height():
     assert sizing.mini_height(1488, 1400, 1.5, 0.9) == 893  # clamped to MINI_SHARES (60 %)
 
 
-def test_mini_size_setting_in_window_page():
+def test_mini_size_setting_on_its_page():
     from phonyscreen import panel
 
-    row = next(r for r in panel.page_rows("Window", {}) if r.key == "mini_size")
+    row = next(r for r in panel.page_rows("Tray and mini mode", {}) if r.key == "mini_size")
     assert (row.kind, row.lo, row.hi, row.step) == ("slider", 0.25, 0.60, 0.05)
     assert viewer.load_settings({})["mini_size"] == sizing.MINI_SHARE
 
@@ -127,6 +127,6 @@ def test_corners():
 def test_snap_setting():
     from phonyscreen import panel
 
-    row = next(r for r in panel.page_rows("Window", {}) if r.key == "mini_snap")
+    row = next(r for r in panel.page_rows("Tray and mini mode", {}) if r.key == "mini_snap")
     assert row.kind == "toggle"
     assert viewer.load_settings({})["mini_snap"] is True

@@ -38,7 +38,7 @@ def test_lock_only_while_the_screen_is_on(light, locks):
 def test_defaults_and_settings_rows():
     d = viewer.DEFAULT_SETTINGS
     assert d["lock_on_windows_lock"] is True and d["lock_on_quit"] is True and d["lock_on_hide"] is False
-    keys = [r.key for r in panel.page_rows("General", {}) if r.kind == "toggle"]
+    keys = [r.key for r in panel.page_rows("Privacy", {}) if r.kind == "toggle"]  # (General until v0.7)
     assert {"lock_on_windows_lock", "lock_on_quit", "lock_on_hide"} <= set(keys)
 
 

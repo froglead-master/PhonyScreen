@@ -887,6 +887,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   (touch speeds and keys), Sound, Notifications, Tray and mini mode, Privacy (shared clipboard, notification text,
   pause while hidden, lock when the session ends, Windows Hello, pause when idle), About (connection details, a
   folded Developer section).
+  - Built 2026-12-13 (branch `settings-privacy`): the pages above, in that order; Input = the two speed sliders
+    on top of the gestures and keys; General also has the bar's auto-hide, screenshots, photos and QR codes;
+    Notifications' message text moved to Privacy; Developer folds (closed by default). Windows Hello and pause when
+    idle join Privacy with their own items. A test checks every setting is on exactly one page.
 - [ ] **Windows Hello to show the phone** [R13, first level only] (owner 2026-12-12: offered, never forced). When
   PhonyScreen opens or comes back from the tray, Windows asks for the fingerprint, face or PIN before the iPhone's
   screen shows. An optional step in setup (like Notifications: a Skip button) and a switch on the Privacy page. The

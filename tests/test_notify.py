@@ -581,9 +581,10 @@ def test_settings_page_and_developer_tests():
         assert status in ancs.SETUP_STATUS and status in notify.STATUS_TEXT
     assert "notify" in launcher.setup_checks({}) and "notify" in launcher.setup_warnings()
     assert "notify_list" in [r.key for r in rows]
-    about = panel.page_rows("About", {"version": "0.4.0"})
+    about = panel.page_rows("About", {"version": "0.4.0", "open_folds": {"developer"}})  # (Developer is folded)
     keys = [r.key for r in about]
     assert "notify_style" not in keys and "notify_test" in keys and "notify_test_call" in keys
+    assert "notify_text" in [r.key for r in panel.page_rows("Privacy", {})]  # message text: on Privacy (v0.7)
 
 
 def test_cards_sit_top_right_newest_note_first(pg):

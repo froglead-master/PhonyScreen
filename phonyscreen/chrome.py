@@ -238,7 +238,7 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
         ("apps", "Open an app  ·  Ctrl+Space", "apps"),
         ("control_center", with_key("Control Center", "control_center", k), "control_center"),
         ("notification_center", with_key("Notification Center", "notification_center", k), "notification_center"),
-        ("gestures", "Gestures and keys", "dev_keyboard"),  # Settings > Shortcuts (v0.6 R22)
+        ("gestures", "Gestures and keys", "dev_keyboard"),  # Settings > Input (v0.6 R22)
     ]
 
 

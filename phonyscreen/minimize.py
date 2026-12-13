@@ -471,7 +471,7 @@ class Minimizer:
             self.native = enable_windows_animation(hwnd)
 
     def set_effect(self, effect: str) -> None:
-        """Settings > Window > Tray animation."""
+        """Settings > Tray and mini mode > Animation into the tray."""
         self.effect = effect if effect in EFFECTS else "off"
 
     def minimize(self, hwnd: Optional[int]) -> None:

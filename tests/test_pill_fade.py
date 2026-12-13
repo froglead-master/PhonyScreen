@@ -156,8 +156,8 @@ def test_zones():
     assert len(chrome.shape_rects(lay, 40.0)) == 2 and len(chrome.shape_rects(lay, 40.0, bar=False)) == 1
 
 
-def test_setting_on_the_window_page():
-    rows = panel.page_rows("Window", {})
+def test_setting_on_the_general_page():
+    rows = panel.page_rows("General", {})
     keys = [r.key for r in rows]
     assert "pill_autohide" in keys and keys.index("pill_autohide") == keys.index("on_top") + 1
     assert viewer.DEFAULT_SETTINGS["pill_autohide"] is False  # off by default at first

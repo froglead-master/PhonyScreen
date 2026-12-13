@@ -32,7 +32,7 @@ EDGE_MARGIN = 12  # keep this far from the monitor's edges
 
 
 MINI_SHARE = 0.40  # mini mode: the phone is 40 % of the monitor's height by default (a third felt small to the owner)
-MINI_SHARES = (0.25, 0.60)  # the range of Settings > Window > Mini mode size
+MINI_SHARES = (0.25, 0.60)  # the range of Settings > Tray and mini mode > Size
 MINI_MIN = 300  # ... but at least this tall (x Windows' scaling): the slim pill's buttons must fit
 
 

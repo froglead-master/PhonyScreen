@@ -1,4 +1,4 @@
-"""Start PhonyScreen when the user logs in to Windows (Settings > Window; off by default).
+"""Start PhonyScreen when the user logs in to Windows (Settings > General; off by default).
 
 The tunnel needs admin rights, so a plain Startup shortcut would show Windows' admin prompt at every
 login. Instead a scheduled task runs PhonyScreen at logon with the highest rights, no prompt. That means
