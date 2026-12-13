@@ -1,0 +1,95 @@
+"""Why PhonyScreen couldn't connect, in one sentence with the next step (R4, v0.6).
+
+The "Couldn't connect" screen shows ``explain(e).text`` and opens ``guide_url(problem)`` for Get help:
+the section of docs/SETUP.md about that step. Never an exception's name or text: the log has those.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from typing import Optional
+
+GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
+
+
+@dataclass(frozen=True)
+class Problem:
+    text: str  # one or two short sentences: what happened and what to do
+    guide: str = "still-stuck"  # docs/SETUP.md section (GitHub's anchor of its heading)
+    setup: bool = False  # the setup window is the way out (pairing, Developer Mode): "Open setup" comes first
+
+
+NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected")
+NO_WIFI = Problem("Your iPhone didn't answer on Wi-Fi. Unlock it and check it's on the same Wi-Fi as this PC, "
+                  "or plug it in with USB.", "wi-fi-access")
+LOCKED = Problem("Your iPhone is locked. Unlock it to connect.", "trust-this-computer")
+TRUST_PENDING = Problem("Your iPhone asks whether to trust this PC. Tap Trust on it.", "trust-this-computer")
+NOT_TRUSTED = Problem("Your iPhone doesn't trust this PC any more. Open setup to pair them again.",
+                      "trust-this-computer", setup=True)
+DEV_MODE = Problem("Developer Mode is off on your iPhone. Open setup to turn it on again.", "developer-mode",
+                   setup=True)
+DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB and open setup.",
+                     "developer-disk-image", setup=True)
+USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and tap Trust if it asks.",
+                     "trust-this-computer")
+NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.")
+SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.")
+OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.")
+UNKNOWN = Problem("Something went wrong while connecting. Try again, or open the guide.")
+
+# by class name (pymobiledevice3's exceptions, without importing them here)
+_BY_CLASS = {
+    "NoDeviceConnectedError": NOT_ON_USB, "DeviceNotFoundError": NOT_ON_USB,
+    "PasswordRequiredError": LOCKED,
+    "PairingDialogResponsePendingError": TRUST_PENDING,
+    "UserDeniedPairingError": NOT_TRUSTED, "InvalidHostIDError": NOT_TRUSTED, "NotPairedError": NOT_TRUSTED,
+    "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
+    "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
+    "TunnelServiceError": SERVICE,
+}
+# by the start of our own messages (launcher.py)
+_BY_TEXT = (
+    ("another PhonyScreen is still running", OTHER_COPY),
+    ("No iPhone found on USB", NOT_ON_USB),
+    ("Couldn't reach your iPhone over Wi-Fi", NO_WIFI),
+    ("the USB tunnel failed", USB_TUNNEL),
+    ("no tunnel after", NO_ANSWER),
+)
+_NETWORK_WINERRORS = {121, 10050, 10051, 10053, 10054, 10060, 10061, 10065}  # timeouts, refused, unreachable
+
+
+def _chain(e: BaseException) -> list[BaseException]:
+    out: list[BaseException] = []
+    while e is not None and e not in out and len(out) < 8:
+        out.append(e)
+        e = e.__cause__ or e.__context__  # type: ignore[assignment]
+    return out
+
+
+def explain(e: Optional[BaseException]) -> Problem:
+    """The failure as the window says it."""
+    if e is None:
+        return UNKNOWN
+    chain = _chain(e)
+    for x in chain:
+        for cls in type(x).__mro__:
+            if cls.__name__ in _BY_CLASS:
+                found = _BY_CLASS[cls.__name__]
+                if found is NOT_ON_USB and "answering at" in str(x):  # pymobiledevice3 over Wi-Fi: "No device
+                    return NO_WIFI  # is answering at IP" is the same error as no phone on USB
+                return found
+    text = str(e)
+    for start, problem in _BY_TEXT:
+        if text.startswith(start):
+            return problem
+    for x in chain:
+        if isinstance(x, (asyncio.TimeoutError, TimeoutError, ConnectionError, EOFError)):
+            return NO_ANSWER
+        if getattr(x, "winerror", None) in _NETWORK_WINERRORS or type(x).__name__ == "ConnectionTerminatedError":
+            return NO_ANSWER
+    return UNKNOWN
+
+
+def guide_url(problem: Problem) -> str:
+    return f"{GUIDE_URL}#{problem.guide}" if problem.guide else GUIDE_URL

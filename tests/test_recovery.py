@@ -17,7 +17,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
-from phonyscreen import config, instances, launcher, logsetup, viewer  # noqa: E402
+from phonyscreen import config, connectproblem, instances, launcher, logsetup, viewer  # noqa: E402
 from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
@@ -288,7 +288,7 @@ def test_backend_reconnects_after_a_lost_connection(monkeypatch):
     assert all(r.closed for r in rsds)
     assert ("reconnecting", "the phone stopped answering (no answer within 5 s)") in seen
     assert any(k == "error" for k, _ in seen)
-    assert any(k == "status" and v.startswith("Couldn't connect: no tunnel after 60 s. Trying again") for k, v in seen)
+    assert ("status", "Couldn't connect: " + connectproblem.NO_ANSWER.text) in seen  # never the exception's text
     assert "reconnecting" not in box and "error" not in box
 
 
