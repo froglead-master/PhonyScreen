@@ -105,6 +105,11 @@ def pmd3_cmd(*args: str) -> list[str]:
     return [sys.executable, str(Path(__file__).resolve().parent.parent / "phonyscreen.py"), "pmd3", *args]
 
 
+def pmd3_wait_cmd() -> list[str]:
+    """A helper that loads pymobiledevice3, then waits for its command line on stdin (standby.py)."""
+    return pmd3_cmd()[:-1] + ["pmd3-wait"]
+
+
 def run_pmd3(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         pmd3_cmd(*args), capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
@@ -227,6 +232,25 @@ def usb_devices() -> list[dict]:
     except Exception:
         return []
     return [d for d in devices if d.get("ConnectionType") == "USB"]
+
+
+def usb_phones(timeout: float = 5.0) -> list[dict]:
+    """iPhones on the cable, asked of usbmuxd in-process (v0.7 R6, time to picture: ``usb_devices`` starts a
+    pymobiledevice3 process and opens a lockdown session per device, ~1.1 s at every start). Only their UDIDs
+    (``UniqueDeviceID``); the setup's checks need the details: ``usb_devices``."""
+    import asyncio
+
+    async def ask() -> list:
+        from pymobiledevice3 import usbmux
+
+        return await asyncio.wait_for(usbmux.list_devices(), timeout)
+
+    try:
+        devices = asyncio.run(ask())
+    except Exception as e:  # noqa: BLE001 - no usbmuxd (Apple's driver not there): no phone on USB
+        logger.debug("usbmux: %s", e)
+        return []
+    return [{"UniqueDeviceID": d.serial, "ConnectionType": "USB"} for d in devices if d.is_usb]
 
 
 def remember_usb_phone(cfg: dict, device: dict) -> None:
@@ -395,6 +419,9 @@ def _pump_output(proc: subprocess.Popen, stream, name: str, lines: Optional[queu
     return t
 
 
+STANDBY: Optional[Any] = None  # standby.Standby: a tunnel helper started ahead of time (Tunnels.start_early)
+
+
 def _helper(args: list[str], job: Optional[object], split_stderr: bool) -> subprocess.Popen:
     if USE_SERVICE:
         from phonyscreen import tunnelsvc
@@ -402,6 +429,10 @@ def _helper(args: list[str], job: Optional[object], split_stderr: bool) -> subpr
         request = tunnelsvc.op_for(args)
         if request is not None:  # the service runs it (as SYSTEM); its stdout / stderr come over the pipe
             return tunnelsvc.ServiceHelper(request)  # type: ignore[return-value]
+    if STANDBY is not None and split_stderr:
+        proc = STANDBY.take(args)  # loaded already: ~2 s less to "Tunnel up"
+        if proc is not None:
+            return proc
     proc = subprocess.Popen(
         pmd3_cmd(*args),
         stdout=subprocess.PIPE,
@@ -482,6 +513,8 @@ class Tunnels:
         self.mode: Optional[str] = None  # "usb" / "wifi" once open
         self.last_mode: Optional[str] = None  # how the previous connection went (kept after close)
         self.took_over = False
+        self._takeover: Optional[threading.Thread] = None  # _take_over running beside the search
+        self._takeover_error: Optional[BaseException] = None
         self.opens = 0
         self._dead: Optional[str] = None  # set from the helper's own output ("Disconnected from tunnel")
         self.mount_ok = False  # the last connection had video: the disk image is mounted (until a reboot)
@@ -529,6 +562,7 @@ class Tunnels:
                 sink(msg)
 
         def work() -> None:
+            self._warm_helper()
             try:
                 self._early_result = ("ok", self._open_now(forward))
             except BaseException as e:  # noqa: BLE001 - handed to the backend's open, which raises it there
@@ -538,6 +572,25 @@ class Tunnels:
 
         self._early_thread = threading.Thread(target=work, daemon=True, name="connect-early")
         self._early_thread.start()
+
+    def _warm_helper(self) -> None:
+        """A tunnel helper loading while the iPhone is found (standby.py, ~2 s less to "Tunnel up"): the Tunnel
+        service's when it makes the tunnel (it starts one when it starts), else our own."""
+        global STANDBY
+        if os.environ.get("PHONYSCREEN_NO_STANDBY") == "1" or os.environ.get("PHONYSCREEN_TEST_NO_PHONE") == "1":
+            return
+        try:
+            if USE_SERVICE:
+                from phonyscreen import tunnelsvc
+
+                tunnelsvc.start_service()
+            elif sys.platform == "win32" and is_admin():
+                from phonyscreen.standby import Standby
+
+                STANDBY = Standby(pmd3_wait_cmd, self.job)
+                STANDBY.warm()
+        except Exception as e:  # noqa: BLE001 - the tunnel starts its helper as before
+            logger.info("no tunnel helper ahead of time: %s", e)
 
     def open(self, set_status: Callable[[str], None]) -> tuple[str, int]:
         thread = getattr(self, "_early_thread", None)
@@ -558,18 +611,43 @@ class Tunnels:
     def _open_now(self, set_status: Callable[[str], None]) -> tuple[str, int]:
         global _status_cb
         _status_cb = set_status
-        if not self.took_over:  # once per launch: an earlier PhonyScreen or its tunnel may still run
-            self._take_over()
+        if not self.took_over and self._takeover is None:
+            # once per launch: an earlier PhonyScreen or its tunnel may still run. It closes while the iPhone is
+            # found (v0.7 R6: ~1 s); no tunnel starts before it's gone (_before_tunnel)
+            self._takeover = threading.Thread(target=self._take_over_quietly, daemon=True, name="take-over")
+            self._takeover.start()
         if os.environ.get("PHONYSCREEN_TEST_NO_PHONE") == "1":  # tests (update end-to-end run): leave phones alone
+            self._before_tunnel()
             raise RuntimeError("test run: not looking for an iPhone (PHONYSCREEN_TEST_NO_PHONE)")
         self.opens += 1
         self._dead = None
         self._skip_mount, self.mount_ok = self.mount_ok, False
         say("Looking for your iPhone..." if self.opens == 1 else "Looking for your iPhone again...")
-        addr = self._open()
+        try:
+            addr = self._open()
+        except Exception:
+            if self._takeover is not None and not self._takeover.is_alive():
+                self._before_tunnel()  # an earlier PhonyScreen that didn't close says more than "not found"
+            raise
         firewall_rule_ready()  # the phone's video comes in as soon as the stream starts
         logger.info("connection %d: %s tunnel %s port %d", self.opens, self.mode, addr[0], addr[1])
         return addr
+
+    def _take_over_quietly(self) -> None:
+        try:
+            self._take_over()
+        except BaseException as e:  # noqa: BLE001 - raised by _before_tunnel
+            self._takeover_error = e
+
+    def _before_tunnel(self) -> None:
+        """Wait for the earlier PhonyScreen to be gone (``_take_over`` on its thread); raises what it raised."""
+        thread = self._takeover
+        if thread is not None:
+            thread.join()
+            self._takeover = None
+        error, self._takeover_error = self._takeover_error, None
+        if error is not None:
+            raise error
 
     def _take_over(self) -> None:
         """Close an earlier PhonyScreen, then make sure it's gone before opening a tunnel: two of them
@@ -593,7 +671,7 @@ class Tunnels:
 
     def _open(self) -> tuple[str, int]:
         cfg = self.cfg
-        devs = usb_devices()
+        devs = usb_phones()
         if devs and not self.wifi_ip:
             return self._open_usb(devs[0])
         if self.last_mode == "usb" and not self.wifi_ip:
@@ -603,7 +681,7 @@ class Tunnels:
             deadline = time.time() + USB_RETURN_SECONDS
             while time.time() < deadline:
                 time.sleep(1)
-                devs = usb_devices()
+                devs = usb_phones()
                 if devs:
                     return self._open_usb(devs[0])
         if self.force_usb:
@@ -620,7 +698,7 @@ class Tunnels:
             say("Finding your iPhone on Wi-Fi..." if attempt == 1 else
                 "Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...")
             if attempt > 1:
-                devs = usb_devices()
+                devs = usb_phones()
                 if devs:  # plugged in meanwhile: use the cable
                     return self._open_usb(devs[0])
             last_ip = self.wifi_ip or cfg.get("wifi_ip")
@@ -635,6 +713,7 @@ class Tunnels:
                 if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
                     cfg.update(wifi_ip=ip, udid=udid)
                     save_config(cfg)
+                self._before_tunnel()
                 try:
                     p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line)
                 except RuntimeError as e:
@@ -655,6 +734,7 @@ class Tunnels:
     def _open_usb(self, device: dict) -> tuple[str, int]:
         remember_usb_phone(self.cfg, device)
         udid = device.get("UniqueDeviceID") or device.get("Identifier")
+        self._before_tunnel()
         p, host, port = start_usb_tunnel(udid, self.job, on_line=self._on_usb_line)
         self.procs.append(p)
         self.mode = self.last_mode = "usb"
@@ -900,7 +980,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         _ls.setup(verbose=False, role="tunnel-service")
         if argv[1:2] == ["install"]:
             ensure_firewall_rule()  # the installer runs it as admin: the window then needs no rights for it
-        return tunnelsvc.main(argv[1:], lambda args: pmd3_cmd(*args))
+        return tunnelsvc.main(argv[1:], lambda args: pmd3_cmd(*args), pmd3_wait_cmd)
     if argv[:1] == ["close"]:  # the uninstaller: close a running PhonyScreen first
         from phonyscreen import logsetup as _ls
 
@@ -917,6 +997,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         from pymobiledevice3.__main__ import main as pmd3_main
 
         sys.argv = ["pymobiledevice3", *argv[1:]]
+        return int(pmd3_main() or 0)
+    if argv[:1] == ["pmd3-wait"]:  # a tunnel helper started ahead of time (standby.py): load, then wait
+        from pymobiledevice3.__main__ import main as pmd3_main
+
+        from phonyscreen.standby import read_command
+
+        command = read_command(sys.stdin)
+        if command is None:  # closed unused
+            return 0
+        sys.argv = ["pymobiledevice3", *command]
         return int(pmd3_main() or 0)
 
     from phonyscreen import logsetup, winwindow

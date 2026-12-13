@@ -666,6 +666,7 @@ def fake_tunnels(monkeypatch, usb_answers):
         raise RuntimeError("wifi not expected")
 
     monkeypatch.setattr(launcher, "usb_devices", usb)
+    monkeypatch.setattr(launcher, "usb_phones", usb)
     monkeypatch.setattr(launcher, "remember_usb_phone", lambda cfg, d: None)
     monkeypatch.setattr(launcher, "mount_developer_image", lambda *a: calls.__setitem__("mount", calls["mount"] + 1))
     monkeypatch.setattr(launcher, "start_usb_tunnel", usb_tunnel)

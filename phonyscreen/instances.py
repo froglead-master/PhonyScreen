@@ -148,7 +148,8 @@ def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...
         if p["pid"] in mine:
             continue
         words = p["cmd"].lower().replace('"', " ").split()
-        is_helper = any(w in words for w in TUNNEL_WORDS) and ("pmd3" in words or "pymobiledevice3" in words)
+        is_helper = (any(w in words for w in TUNNEL_WORDS) and ("pmd3" in words or "pymobiledevice3" in words)
+                     or "pmd3-wait" in words)  # a helper started ahead of time (standby.py): its tunnel isn't named
         if is_helper and _is_ours(p["cmd"], markers):
             helpers.append(p)
         elif not is_helper and (p["pid"] in window_pids or (
