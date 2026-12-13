@@ -18,7 +18,7 @@ import logging
 import threading
 import time
 from ctypes import wintypes as wt
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger("phonyscreen.tray")
 
@@ -116,6 +116,52 @@ def icon_png(size: int) -> bytes:
     return buf.getvalue()
 
 
+# The icon shows the connection (v0.6 R5): as it is while connected, faded while the iPhone sleeps or the
+# picture is paused, grey and faded while not connected. The tooltip says the rest.
+STATES = ("connected", "asleep", "off")
+
+
+def state_icon(img: Any, state: str) -> Any:
+    """The app icon (a PIL RGBA image) for a state."""
+    from PIL import Image
+
+    if state == "connected":
+        return img
+    r, g, b, a = img.split()
+    if state == "off":  # grey
+        r = g = b = img.convert("L")
+    return Image.merge("RGBA", (r, g, b, a.point(lambda v: v * (0.55 if state == "asleep" else 0.45))))
+
+
+def state_icon_png(size: int, state: str) -> bytes:
+    from phonyscreen import appicon
+
+    buf = io.BytesIO()
+    state_icon(appicon.render(size), state).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def state_and_tip(connected: bool, asleep: bool = False, paused: str = "", failed: bool = False,
+                  reconnecting: bool = False, model: str = "", mode: str = "",
+                  battery: Optional[tuple[int, bool]] = None) -> tuple[str, str]:
+    """(icon state, tooltip) from what the window knows, e.g. ("connected", "PhonyScreen · iPhone 17 ·
+    Wi-Fi · 80%"). ``paused`` = why the picture is paused ("" = it isn't)."""
+    if not connected:
+        why = "Reconnecting…" if reconnecting else "Couldn't connect" if failed else "Connecting…"
+        return "off", f"PhonyScreen · {why}"
+    parts = [model or "iPhone"]
+    if paused:
+        parts[0] = f"{parts[0]} · {paused}"
+    elif asleep:
+        parts[0] = f"{parts[0]} asleep"
+    if mode:
+        parts.append(mode)
+    if battery:
+        parts.append(f"{battery[0]}%" + (" charging" if battery[1] else ""))
+    tip = "PhonyScreen · " + " · ".join(parts)
+    return ("asleep" if asleep or paused else "connected"), tip[:127]
+
+
 def pulse_scales(step: float = PULSE_STEP) -> list[float]:
     """The icon's size per frame as the window arrives in it (polish pass, 2026-12-11): it gulps
     (down to 80 % in 90 ms) and springs back (240 ms). It can't grow: the tray gives it a fixed square."""
@@ -163,6 +209,9 @@ class Tray:
         self._frames: list[int] = []  # the pulse's icons (made at the first pulse)
         self._pulse_t: Optional[float] = None
         self._size = 16
+        self._state, self._tip = "connected", "PhonyScreen"  # what the window last asked for
+        self._shown_state = "connected"  # what the icon shows (the tray thread's)
+        self._icons: dict[str, int] = {}  # per state, made when first needed
 
     def start(self, timeout: float = 3.0) -> bool:
         self._thread.start()
@@ -183,6 +232,16 @@ class Tray:
             u = ctypes.WinDLL("user32")
             u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
             u.PostMessageW(self.hwnd, WM_APP_TRAY + 1, 0, 0)
+
+    def set_state(self, state: str, tip: str) -> None:
+        """The connection's state on the icon and in its tooltip (any thread; only changes cost anything)."""
+        if (state, tip) == (self._state, self._tip):
+            return
+        self._state, self._tip = state, tip
+        if self.hwnd and self.ok:
+            u = ctypes.WinDLL("user32")
+            u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+            u.PostMessageW(self.hwnd, WM_APP_TRAY + 3, 0, 0)
 
     def pulse(self) -> None:
         """The icon gulps: the window has just arrived in it (any thread)."""
@@ -222,9 +281,26 @@ class Tray:
         nid = self._nid()
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
         nid.uCallbackMessage = WM_APP_TRAY
-        nid.hIcon = self._icon
-        nid.szTip = "PhonyScreen"
+        nid.hIcon = self._icons.get(self._shown_state) or self._icon
+        nid.szTip = self._tip
         return bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)))
+
+    def _apply_state(self, user32: ctypes.WinDLL, shell32: ctypes.WinDLL) -> None:
+        state = self._state if self._state in STATES else "connected"
+        if state not in self._icons:
+            if state == "connected":
+                self._icons[state] = self._icon or 0
+            else:
+                png = state_icon_png(self._size, state)
+                buf = ctypes.create_string_buffer(png, len(png))
+                self._icons[state] = user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000,
+                                                                     self._size, self._size, 0) or 0
+        self._shown_state = state
+        nid = self._nid()
+        nid.uFlags = NIF_TIP | NIF_SHOWTIP | (NIF_ICON if self._pulse_t is None else 0)  # a pulse ends on it
+        nid.hIcon = self._icons[state] or self._icon
+        nid.szTip = self._tip
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
 
     def _start_pulse(self, user32: ctypes.WinDLL) -> None:
         if not self._frames:
@@ -242,7 +318,8 @@ class Tray:
         done = self._pulse_t is None or i >= len(self._frames)
         nid = self._nid()
         nid.uFlags = NIF_ICON
-        nid.hIcon = self._icon if done else (self._frames[i] or self._icon)
+        current = self._icons.get(self._shown_state) or self._icon
+        nid.hIcon = current if done else (self._frames[i] or current)
         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
         if done:
             user32.KillTimer(self.hwnd, PULSE_TIMER)
@@ -293,6 +370,9 @@ class Tray:
                 if msg == WM_APP_TRAY + 2:
                     self._start_pulse(user32)
                     return 0
+                if msg == WM_APP_TRAY + 3:
+                    self._apply_state(user32, shell32)
+                    return 0
                 if msg == WM_TIMER and wparam == PULSE_TIMER:
                     self._pulse_frame(user32, shell32)
                     return 0
@@ -308,7 +388,7 @@ class Tray:
                     if self.hotkey_ok:
                         user32.UnregisterHotKey(hwnd, HOTKEY_ID)
                     user32.KillTimer(hwnd, PULSE_TIMER)
-                    for h in [self._icon, *self._frames]:
+                    for h in {self._icon, *self._frames, *self._icons.values()}:
                         if h:
                             user32.DestroyIcon(h)
                     user32.DestroyWindow(hwnd)

@@ -713,8 +713,12 @@ the `viewer.py` split.
     owner's log since 2026-11-23 had three kinds: not on Wi-Fi (8), a network timeout (4), not on USB (2). Checked
     in the real window against an address with no iPhone: pymobiledevice3 says "No device is answering at IP" with
     its no-phone-on-USB error, so that text counts as Wi-Fi.
-- [ ] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
+- [x] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
   Wi-Fi · 80 %" (the battery is already read).
+  - Done 2026-12-13: in colour when connected, faded (55 %) while the iPhone sleeps or the picture is paused (tray
+    pause, camera), grey and faded (45 %) while not connected; tooltip "PhonyScreen · iPhone 17 · Wi-Fi · 80%",
+    "… asleep", "… · paused", "Connecting…", "Couldn't connect", "Reconnecting…". Checked with the real tray icon
+    (every state, then a pulse) and in the window loop with a fake phone going to sleep.
 - [ ] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
   options when PhonyScreen hides in the tray or quits. Lock is a toggle: press it only while the phone reports its
   screen on (`backlightState`), or it wakes a sleeping phone. Phone test 2026-12-12 (below, at Pause when idle):

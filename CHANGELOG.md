@@ -12,6 +12,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Right-click = touch and hold** where the pointer is: menus and Home Screen quick actions open, as with Control-click in Apple's iPhone Mirroring. Settings › Shortcuts › Right-click = Home brings back the old way. Middle-click Lock is now a setting there, off
 - **Fewer "viewed remotely" banners on the iPhone**: when nothing on the iPhone's screen moves, PhonyScreen keeps the picture instead of restarting the video every 15-45 seconds
 - **Hiding in the tray no longer turns on Do Not Disturb for a moment**: the animation's window covered the whole screen, which Windows took for a full-screen app
+- **The tray icon shows the connection**: in colour when connected, faded while the iPhone sleeps, grey while not connected; its tooltip says which iPhone, USB or Wi-Fi, and the battery
 
 ## 0.5.1 (2026-12-12)
 
