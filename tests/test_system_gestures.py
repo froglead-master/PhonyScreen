@@ -15,6 +15,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import inputs
 from phonyscreen import config, touch as tc, viewer  # noqa: E402
 from tests.test_lab_smoke import FakeMirror, H, W  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
@@ -132,7 +133,7 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(viewer, "run_backend", fake_backend)
     mouse = {"pos": (0, 0)}
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: mouse["pos"])
-    y0 = viewer.phone_origin_y()
+    y0 = inputs.phone_origin_y()
     bz = viewer.bezel_width(W, H)
     marks: dict = {}
 

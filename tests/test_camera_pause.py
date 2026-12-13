@@ -10,6 +10,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import inputs
 from phonyscreen import viewer  # noqa: E402
 from tests.test_lab_smoke import H, W  # noqa: E402
 from tests.test_overlays import run_window  # noqa: E402
@@ -105,7 +106,7 @@ def test_camera_view_and_no_taps(monkeypatch, tmp_path):
         pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
         time.sleep(0.6)
         bz = viewer.bezel_width(W, H)
-        pos = (bz + W // 2, viewer.phone_origin_y() + bz + H // 2)
+        pos = (bz + W // 2, inputs.phone_origin_y() + bz + H // 2)
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=pos, button=1, touch=False))
             time.sleep(0.05)

@@ -12,12 +12,13 @@ import pathlib
 import pytest
 
 from phonyscreen import touch as tc
+from phonyscreen import inputs
 from phonyscreen import viewer as v
 
 DATA = json.loads((pathlib.Path(__file__).parent / "data" / "touchpad_owner_20261124.json").read_text())
 TOUCHES = DATA["touches"]
 DISP, BZ = (508, 1104), 18  # the owner's picture size and frame at the time
-Y0 = v.phone_origin_y()
+Y0 = inputs.phone_origin_y()
 
 
 def window_pos(frac):
@@ -60,7 +61,7 @@ def test_zone_geometry():
     assert not v.in_pad_home_zone(window_pos((0.5, 0.90)), DISP, BZ)  # above it: scrolls
     assert not v.in_pad_home_zone(window_pos((0.5, 0.5)), DISP, BZ)
     assert not v.in_pad_home_zone((BZ // 2, Y0 + BZ + h // 2), DISP, BZ)  # side frame
-    assert v.PAD_HOME_ZONE == pytest.approx(0.08)
+    assert inputs.PAD_HOME_ZONE == pytest.approx(0.08)
 
 
 def test_real_swipe_from_the_frame_goes_home_without_touches():

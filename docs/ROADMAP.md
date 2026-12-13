@@ -845,8 +845,11 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   connect, keypad, camera, protected video, tips, the volume pill), `cached_overlay`, the app icon. Done 2026-12-13;
   frame rate: move 1 47.4 shown / 57.8 decoded fps, 6.9 ms median (90 %: 12.1); the move 44.0 / 57.0, 7.3 ms (14.0),
   again 47.6 / 56.7, 7.1 ms (13.5): runs of the same code spread 44-48 shown fps.
-- [ ] **3. `inputs.py`** (~500): typing (`TypedText`, `TypedWord`), the gestures (scroll, pinch, fingers, touchpad,
-  bezel drag, bottom-frame swipe) and the picture geometry they use.
+- [x] **3. `inputs.py`** (535 lines): typing (`TypedText`, `TypedWord`), the gestures (scroll, pinch, fingers,
+  touchpad, bezel drag, bottom-frame swipe) and the picture geometry they use. Done 2026-12-13; frame rate: move 2
+  48.1 shown / 57.6 decoded fps, 7.3 ms median (90 %: 13.5); the move 45.4 / 55.3, 7.4 ms (14.8), inside the
+  44-48 spread of repeated runs. The test driver still read a moved name through `viewer` (`phone_origin_y`):
+  `tests/test_viewer_split.py` now checks every `viewer.X` used in code elsewhere still exists.
 - [ ] **4. `mirror.py`** (~1,850): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
   constants). `viewer.py` then keeps the window loop, settings and wiring (~2,700 lines).
 
