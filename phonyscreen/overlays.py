@@ -214,6 +214,86 @@ def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygam
     return s, hits
 
 
+def draw_drag_hint(screen: pygame.Surface, y0: int, w: int, h: int, title: str, sub: str, ok: bool, ui: float) -> None:
+    """Files dragged over the window (v0.7 R17): the screen dims, a dashed-free outline and what a drop does."""
+    def build(s: pygame.Surface) -> None:
+        def p(v: float) -> int:
+            return max(1, round(v * ui))
+
+        s.fill((0, 0, 0, 170))
+        m = p(14)
+        color = style.ACCENT if ok else (150, 150, 158)
+        s.blit(style.round_rect(w - 2 * m, h - 2 * m, p(28), color, max(2.0, 2.5 * ui)), (m, m))
+        cx, cy = w // 2, int(h * 0.44)
+        d = max(76, min(w, h) // 4)
+        style.blit_center(s, style.circle(d, (*color[:3], 60)), (cx, cy))
+        style.blit_center(s, style.icon("drop" if ok else "close", int(d * 0.46), style.ON_DARK), (cx, cy))
+        y = cy + d // 2 + p(22)
+        head = style.text(title, max(18, h // 36), style.ON_DARK, "semibold")
+        style.blit_center(s, head, (cx, y + head.get_height() // 2))
+        y += head.get_height() + p(6)
+        ts = text_size(h) + 1
+        for line in style.wrap(sub, ts, w - p(56)):
+            img = style.text(line, ts, (222, 222, 230))
+            style.blit_center(s, img, (cx, y + img.get_height() // 2))
+            y += img.get_height()
+
+    screen.blit(cached_overlay(("drag", w, h, title, sub, ok, ui), w, h, build), (0, y0))
+
+
+DROP_CARD_TITLE = "On the iPhone's clipboard"
+DROP_CARD_OPENED = "Open a folder in Files, then Paste."
+
+
+def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
+              hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """After a drop (v0.7 R17): what to do with it, and buttons that do it. ``kind`` "files": Open Files and
+    Paste; "paste": Paste. ``opened``: Files was opened, the first line says to pick a folder."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, bh = p(14), p(30)
+    head = style.text(DROP_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
+    shown = ([DROP_CARD_OPENED] + lines[1:]) if opened else lines
+    wrapped = [ln for t in shown for ln in style.wrap(t, small, width - 2 * pad)]
+    line_h = small + p(5)
+    h = pad + head.get_height() + p(6) + line_h * len(wrapped) + p(10) + bh + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    hits: dict[str, pygame.Rect] = {}
+    s.blit(head, (pad, pad))
+    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y = pad + head.get_height() + p(6)
+    for ln in wrapped:
+        s.blit(style.text(ln, small, style.ON_DARK_SOFT), (pad, y))
+        y += line_h
+    y += p(10)
+    right = width - pad
+    # the next step is the blue one, at the right: Open Files first, then Paste
+    first_files = kind == "files" and not opened
+    buttons = ([("files", "Open Files", True), ("paste", "Paste", False)] if first_files
+               else [("paste", "Paste", True)] + ([("files", "Open Files", False)] if kind == "files" else []))
+    for key, label, primary in buttons:
+        img = style.text(label, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold")
+        r = pygame.Rect(0, y, img.get_width() + p(28), bh)
+        r.right = right
+        if primary:
+            color = style.ACCENT_HOVER if hover == key else style.ACCENT
+        else:
+            color = (255, 255, 255, 60 if hover == key else 36)
+        s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
+        style.blit_center(s, img, r.center)
+        hits[key] = r
+        right = r.left - p(8)
+    return s, hits
+
+
 def volume_step(level: float, direction: int) -> float:
     """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
     steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction

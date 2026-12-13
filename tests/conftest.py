@@ -15,6 +15,8 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PHONYSCREEN_NO_GPU_ANIM", "1")
 # Nor the window's shadow window (test_shadow.py makes one where it needs it)
 os.environ.setdefault("PHONYSCREEN_NO_SHADOW", "1")
+os.environ.setdefault("PHONYSCREEN_NO_DROP_TARGET", "1")
+os.environ.setdefault("PHONYSCREEN_NO_HELLO_CHECK", "1")  # (no WinRT call per window; test_hello.py asks once)  # (tests post DROP_EVENT; dropin.py has its own tests)
 
 import pytest  # noqa: E402
 
