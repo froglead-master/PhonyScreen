@@ -11,6 +11,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
+from phonyscreen import mirror
 from phonyscreen import capture, chrome, models, sizing, style, viewer  # noqa: E402
 from phonyscreen import panel as setpanel  # noqa: E402
 from phonyscreen.setupwin import SetupError, SetupFlow  # noqa: E402
@@ -322,10 +323,10 @@ def test_setup_stops_on_a_phone_too_old():
 
 # -- battery ------------------------------------------------------------------------------------------
 def test_parse_battery():
-    assert viewer.parse_battery({"CurrentCapacity": 82, "MaxCapacity": 100, "IsCharging": False}) == (82, False)
-    assert viewer.parse_battery({"CurrentCapacity": 50, "ExternalConnected": True}) == (50, True)
-    assert viewer.parse_battery({"CurrentCapacity": 100, "ExternalConnected": True, "FullyCharged": True}) == (100, False)
-    assert viewer.parse_battery({}) is None
+    assert mirror.parse_battery({"CurrentCapacity": 82, "MaxCapacity": 100, "IsCharging": False}) == (82, False)
+    assert mirror.parse_battery({"CurrentCapacity": 50, "ExternalConnected": True}) == (50, True)
+    assert mirror.parse_battery({"CurrentCapacity": 100, "ExternalConnected": True, "FullyCharged": True}) == (100, False)
+    assert mirror.parse_battery({}) is None
 
 
 # -- screenshots and recordings -------------------------------------------------------------------------

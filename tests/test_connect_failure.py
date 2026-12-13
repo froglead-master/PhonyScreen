@@ -12,6 +12,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 from pymobiledevice3 import exceptions as pmx  # noqa: E402
 
+from phonyscreen import mirror
 from phonyscreen import config, connectproblem as cp, launcher, style, viewer  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
@@ -111,7 +112,7 @@ def test_window_buttons(tmp_path, monkeypatch):
     def fake_backend(box, target_h, ready, rsd_addr, prepare):
         box_seen["box"] = box
         box["error"] = RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
-        box["status"] = "Couldn't connect: " + viewer.connect_problem(box["error"])
+        box["status"] = "Couldn't connect: " + mirror.connect_problem(box["error"])
         box["retry_at"] = time.perf_counter() + 600
         ready.set()
         while not box.get("quit"):

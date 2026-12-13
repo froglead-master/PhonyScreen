@@ -4,6 +4,7 @@ import asyncio
 import os
 import threading
 import time
+from collections import deque
 
 import pytest
 
@@ -11,6 +12,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import mirror as stream
 from phonyscreen import inputs
 from phonyscreen import config, viewer  # noqa: E402
 from tests.test_lab_smoke import FakeMirror  # noqa: E402
@@ -165,18 +167,18 @@ def typed(word, steps, t=0.0):
 
 
 def test_midword_paste_pastes_the_word_again():
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     # k i ş i -> "kiş" pasted after 2 Backspaces, then i as a key: "kişi"
     assert typed(w, ["ki", ("paste", "ş"), "i"]) == [(2, "kiş")]
     assert w.text == "kişi"
     # görüşürüz: every paste after the first letter brings the word so far with it
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     assert typed(w, ["g", ("paste", "ö"), "r", ("paste", "ü"), ("paste", "ş"), ("paste", "ü"), "r",
                      ("paste", "ü"), "z"]) == [(1, "gö"), (3, "görü"), (4, "görüş"), (5, "görüşü"), (7, "görüşürü")]
 
 
 def test_paste_at_a_word_start_is_plain():
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     assert typed(w, [("paste", "ş"), "u"]) == [(0, "ş")]  # nothing of ours before it
     assert w.text == "şu"
     w.key(0x20, 1.0)  # space: a new word
@@ -188,7 +190,7 @@ def test_paste_at_a_word_start_is_plain():
 
 
 def test_typed_word_forgets_when_the_cursor_may_have_moved():
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     for k in (0xFF51, 0xFF53, 0xFF52, 0xFFFF, 0xFF1B, 0xFF09):  # arrows, Delete, Esc, Tab
         w.key(ord("a"), 1.0)
         w.key(k, 1.0)
@@ -199,7 +201,7 @@ def test_typed_word_forgets_when_the_cursor_may_have_moved():
     assert w.paste("ş", 1.0) == (0, "ş")
     w.forget()
     w.key(ord("a"), 1.0)
-    assert w.paste("ş", 1.0 + viewer.TypedWord.EXPIRE + 1) == (0, "ş")  # the user may have used the phone
+    assert w.paste("ş", 1.0 + inputs.TypedWord.EXPIRE + 1) == (0, "ş")  # the user may have used the phone
     w.forget()
     w.key(ord("a"), 1.0)
     w.key(0xFFE1, 1.0)  # Shift for İ doesn't move the cursor
@@ -207,7 +209,7 @@ def test_typed_word_forgets_when_the_cursor_may_have_moved():
 
 
 def test_typed_word_backspace():
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     typed(w, ["kix"])
     w.key(0xFF08, 1.0)
     assert w.paste("ş", 1.0) == (2, "kiş")
@@ -222,12 +224,12 @@ def test_typed_word_leaves_complex_characters_alone():
     assert inputs.one_grapheme_each("kişi😊İçğ@")
     for s in ("❤️", "é", "👍🏽", "🇹🇷", "👨‍👩‍👧", "1️⃣", "a\tb"):
         assert not inputs.one_grapheme_each(s), s
-    w = viewer.TypedWord()
+    w = inputs.TypedWord()
     w.key(ord("a"), 1.0)
     assert w.paste("❤️", 1.0) == (0, "❤️")  # how many Backspaces is ❤️? Not guessed
     assert w.paste("ş", 1.0) == (0, "ş")
-    w = viewer.TypedWord()
-    for c in "a" * viewer.TypedWord.MAX:
+    w = inputs.TypedWord()
+    for c in "a" * inputs.TypedWord.MAX:
         w.key(ord(c), 1.0)
     assert w.paste("ş", 1.0) == (0, "ş")  # not a word
 
@@ -252,8 +254,8 @@ def test_worker_erases_and_pastes_the_word(monkeypatch):
     m.client = Client()
     m._handle_key = handle_key
     m._type_text = type_text
-    m._typed_word = viewer.TypedWord()
-    m.input_buf = viewer.deque()
+    m._typed_word = inputs.TypedWord()
+    m.input_buf = deque()
     m._loop = None
 
     def keys(s):
@@ -303,12 +305,12 @@ def _keyboard_mirror(events):
         fingers = {}
 
     m.client = Client()
-    m._typed_word = viewer.TypedWord()
+    m._typed_word = inputs.TypedWord()
     m._hid_lock = asyncio.Lock()
     m._uhs, m._kb_service_id, m._touch_service_id = Uhs(), 7, 3
     m.pump = Pump()
     m._warm_hid = lambda: events.append("warm")
-    m.input_buf = viewer.deque()
+    m.input_buf = deque()
     m._loop = None
     return m
 
@@ -358,7 +360,7 @@ def test_keyboard_detached_after_idle_and_on_focus_loss(monkeypatch):
         await real_sleep(0.01)
         monkeypatch.setattr(viewer.asyncio, "sleep", lambda s: real_sleep(0.001))
         idle = asyncio.create_task(m._keyboard_idle_loop())
-        now[0] += viewer.KEYBOARD_IDLE - 1  # still typing recently: kept
+        now[0] += stream.KEYBOARD_IDLE - 1  # still typing recently: kept
         await real_sleep(0.02)
         assert "closed" not in events
         now[0] += 2  # past KEYBOARD_IDLE
@@ -430,8 +432,8 @@ def test_button_hold_and_release_when_cancelled():
         sent.append((code, down, time.perf_counter()))
 
     m._send_hid_button = send
-    m._typed_word = viewer.TypedWord()
-    m.input_buf = viewer.deque()
+    m._typed_word = inputs.TypedWord()
+    m.input_buf = deque()
     m.client = None
 
     async def main():
@@ -461,8 +463,8 @@ def test_volume_keys_are_not_sent_while_we_hold_the_phone_muted():
         sent.append((code, down))
 
     m._send_hid_button = send
-    m._typed_word = viewer.TypedWord()
-    m.input_buf = viewer.deque()
+    m._typed_word = inputs.TypedWord()
+    m.input_buf = deque()
     m.client = None
     m._mute_lock = asyncio.Lock()
 

@@ -820,7 +820,7 @@ the `viewer.py` split.
   sound playing on the phone (the icon was in a picture during the Netflix test). If sound brings it: a line in
   USING.md (PhonyScreen can't keep it on; the companion app's "Connected" Live Activity is the way); if not: drop it.
 
-## 8. Split `viewer.py` ⏳
+## 8. Split `viewer.py` ✅
 
 Moved out of agent mode on 2026-12-12: the window work in v0.7 touches the same file. Decided by the owner on
 2026-12-11: so new code lands in its own module instead of growing the largest file (~4,860 lines; 83 commits
@@ -845,8 +845,11 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   48.1 shown / 57.6 decoded fps, 7.3 ms median (90 %: 13.5); the move 45.4 / 55.3, 7.4 ms (14.8), inside the
   44-48 spread of repeated runs. The test driver still read a moved name through `viewer` (`phone_origin_y`):
   `tests/test_viewer_split.py` now checks every `viewer.X` used in code elsewhere still exists.
-- [ ] **4. `mirror.py`** (~1,850): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
-  constants). `viewer.py` then keeps the window loop, settings and wiring (~2,700 lines).
+- [x] **4. `mirror.py`** (1,813 lines): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
+  constants, `DEV`, `NEWFRAME`). `viewer.py` keeps the window loop, settings and wiring: 2,627 lines (from 5,359).
+  Done 2026-12-13; frame rate: move 3 47.6 shown / 56.7 decoded fps, 5.9 ms median (90 %: 8.6); the move 45.1 /
+  56.3, 5.9 ms (8.9). Reconnect after cutting the in-process tunnel: a new connection in 3.5 s and pictures in 4.0 s
+  before, 2.9 s and 3.4 s after. Tests patch a moved constant in `mirror` now (`run_backend` still on `viewer`).
 
 ## 9. v0.7: window and privacy 💤
 
@@ -1071,3 +1074,5 @@ simple documented protocol.
   that case added to v0.6.
 - 2026-12-13: the iPhone's mirroring icon: not seen in a phone test without sound; the test with sound playing added as
   the last v0.6 item (owner).
+- 2026-12-13: `viewer.py` split done in four moves (placement, overlays, inputs, mirror; 5,359 -> 2,627 lines), each
+  checked for frame rate on the phone. Next: v0.7, after the owner's OK.

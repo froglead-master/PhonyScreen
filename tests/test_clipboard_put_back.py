@@ -7,6 +7,7 @@ import asyncio
 import time
 import types
 
+from phonyscreen import mirror as stream
 from phonyscreen import viewer
 
 
@@ -25,7 +26,7 @@ def mirror():
 
 
 def test_the_put_back_text_isnt_a_phone_copy(monkeypatch):
-    monkeypatch.setattr(viewer, "RESTORE_AFTER", 0.0)
+    monkeypatch.setattr(stream, "RESTORE_AFTER", 0.0)
     m, sets = mirror()
     asyncio.run(m._restore_phone_clipboard())
     assert sets == ["the phone's own text"]
@@ -36,7 +37,7 @@ def test_the_put_back_text_isnt_a_phone_copy(monkeypatch):
 
 
 def test_a_new_copy_on_the_phone_still_reaches_windows(monkeypatch):
-    monkeypatch.setattr(viewer, "RESTORE_AFTER", 0.0)
+    monkeypatch.setattr(stream, "RESTORE_AFTER", 0.0)
     m, _ = mirror()
     asyncio.run(m._restore_phone_clipboard())
     m._on_device_clipboard(types.SimpleNamespace(text="something copied on the phone", image=None))
@@ -45,6 +46,6 @@ def test_a_new_copy_on_the_phone_still_reaches_windows(monkeypatch):
 
 def test_the_put_back_echo_expires(monkeypatch):
     m, _ = mirror()
-    m._put_back = ("old", time.monotonic() - viewer.PUT_BACK_ECHO - 1)
+    m._put_back = ("old", time.monotonic() - stream.PUT_BACK_ECHO - 1)
     m._on_device_clipboard(types.SimpleNamespace(text="old", image=None))
     assert m.phone_clip == (1, "old", False)  # long after: a copy like any other

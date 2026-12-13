@@ -7,6 +7,9 @@ import threading
 import numpy as np
 import pytest
 
+from pymobiledevice3.remote.core_device import hid_service as hs
+
+from phonyscreen import mirror
 from phonyscreen import viewer
 
 
@@ -17,19 +20,19 @@ def pcm(level: int, n: int = 480) -> bytes:
 
 
 def test_frame_is_sound():
-    assert not viewer.frame_is_sound(pcm(0))
-    assert not viewer.frame_is_sound(pcm(20))  # dither / noise floor
-    assert viewer.frame_is_sound(pcm(2000))
-    assert viewer.frame_is_sound(pcm(-3000))
-    assert not viewer.frame_is_sound(b"")
+    assert not mirror.frame_is_sound(pcm(0))
+    assert not mirror.frame_is_sound(pcm(20))  # dither / noise floor
+    assert mirror.frame_is_sound(pcm(2000))
+    assert mirror.frame_is_sound(pcm(-3000))
+    assert not mirror.frame_is_sound(b"")
 
 
 def test_mute_only_while_sound_plays():
-    s = viewer.SILENT_UNMUTE
-    assert viewer.phone_should_mute(True, last_sound=10.0, now=10.0)
-    assert viewer.phone_should_mute(True, last_sound=10.0, now=10.0 + s - 0.1)  # short pauses keep it muted
-    assert not viewer.phone_should_mute(True, last_sound=10.0, now=10.0 + s + 0.1)  # a call: speaker back
-    assert not viewer.phone_should_mute(False, last_sound=10.0, now=10.0)  # setting off
+    s = mirror.SILENT_UNMUTE
+    assert mirror.phone_should_mute(True, last_sound=10.0, now=10.0)
+    assert mirror.phone_should_mute(True, last_sound=10.0, now=10.0 + s - 0.1)  # short pauses keep it muted
+    assert not mirror.phone_should_mute(True, last_sound=10.0, now=10.0 + s + 0.1)  # a call: speaker back
+    assert not mirror.phone_should_mute(False, last_sound=10.0, now=10.0)  # setting off
 
 
 class Player:
@@ -67,7 +70,7 @@ def make_mirror(clock):
 @pytest.fixture(autouse=True)
 def no_config(monkeypatch):
     saved = []
-    monkeypatch.setattr(viewer, "save_phone_muted", lambda muted, udid: saved.append((muted, udid)))
+    monkeypatch.setattr(mirror, "save_phone_muted", lambda muted, udid: saved.append((muted, udid)))
     return saved
 
 
@@ -91,7 +94,7 @@ def test_a_call_unmutes_the_phone(monkeypatch):
             await step(0.1)
         assert m._phone_muted and len(m.presses) == 1
         # a call comes in: the mirrored sound goes silent
-        for _ in range(int(viewer.SILENT_UNMUTE / 0.1) - 2):
+        for _ in range(int(mirror.SILENT_UNMUTE / 0.1) - 2):
             await step(0.1)
         assert m._phone_muted  # not yet: a pause in the music
         for _ in range(5):
@@ -100,7 +103,7 @@ def test_a_call_unmutes_the_phone(monkeypatch):
         m._sound_t = clock["t"]  # sound again right away: the minimum gap holds the press back
         await step(0.05)
         assert not m._phone_muted
-        await step(viewer.MUTE_MIN_GAP)
+        await step(mirror.MUTE_MIN_GAP)
         assert m._phone_muted and len(m.presses) == 3
 
     asyncio.run(scenario())
@@ -131,7 +134,7 @@ def test_a_failed_press_keeps_the_state_and_is_tried_again(monkeypatch, no_confi
         with pytest.raises(ConnectionResetError):
             await m._sync_phone_mute()
         assert not m._phone_muted and not m.presses and not no_config  # not counted, not saved
-        clock["t"] += viewer.MUTE_MIN_GAP
+        clock["t"] += mirror.MUTE_MIN_GAP
         m._sound_t = clock["t"]
         await m._sync_phone_mute()
         assert m._phone_muted and len(m.presses) == 1
@@ -155,7 +158,7 @@ def test_the_loop_retries_failed_presses(monkeypatch):
         with pytest.raises(asyncio.CancelledError):
             await task
 
-    monkeypatch.setattr(viewer, "MUTE_MIN_GAP", 0.0)
+    monkeypatch.setattr(mirror, "MUTE_MIN_GAP", 0.0)
     asyncio.run(scenario())
     assert m._phone_muted and len(m.presses) == 1 and m._mute_fails == 0
 
@@ -164,16 +167,16 @@ def test_a_phone_left_muted_is_unmuted_by_the_next_launch(monkeypatch, no_config
     """The owner's session: the first window's unmute never reached the phone. The next launch
     reads that from config.json, so it unmutes when nothing plays and mutes when sound plays,
     instead of every press doing the opposite."""
-    assert viewer.saved_phone_muted({"phone_muted": "PHONE-1"}, "PHONE-1")
-    assert not viewer.saved_phone_muted({"phone_muted": "OTHER"}, "PHONE-1")  # another phone
-    assert not viewer.saved_phone_muted({"phone_muted": None}, "PHONE-1")
-    assert not viewer.saved_phone_muted({}, "PHONE-1")
-    assert viewer.saved_phone_muted({"phone_muted": True}, None)
+    assert mirror.saved_phone_muted({"phone_muted": "PHONE-1"}, "PHONE-1")
+    assert not mirror.saved_phone_muted({"phone_muted": "OTHER"}, "PHONE-1")  # another phone
+    assert not mirror.saved_phone_muted({"phone_muted": None}, "PHONE-1")
+    assert not mirror.saved_phone_muted({}, "PHONE-1")
+    assert mirror.saved_phone_muted({"phone_muted": True}, None)
 
     clock = {"t": 100.0}
     monkeypatch.setattr(viewer.time, "perf_counter", lambda: clock["t"])
     m = make_mirror(clock)
-    m._phone_muted = viewer.saved_phone_muted({"phone_muted": "PHONE-1"}, m._rsd.udid)
+    m._phone_muted = mirror.saved_phone_muted({"phone_muted": "PHONE-1"}, m._rsd.udid)
 
     async def scenario():
         await m._sync_phone_mute()  # start: nothing plays
@@ -221,7 +224,7 @@ def test_mute_press_connection(monkeypatch):
     drops it so the retry connects again."""
     clock = {"t": 0.0}
     monkeypatch.setattr(viewer.time, "perf_counter", lambda: clock["t"])
-    monkeypatch.setattr(viewer.hs, "IndigoHIDService", FakeIndigo)
+    monkeypatch.setattr(hs, "IndigoHIDService", FakeIndigo)
     FakeIndigo.made.clear()
     m = viewer.LeanMirror.__new__(viewer.LeanMirror)
     m._rsd = None
@@ -230,12 +233,12 @@ def test_mute_press_connection(monkeypatch):
     async def scenario():
         await m._press_mute()
         a = FakeIndigo.made[0]
-        assert [s for _, _, s in a.sent] == [viewer.hs.HID_BUTTON_STATE_DOWN, viewer.hs.HID_BUTTON_STATE_UP]
+        assert [s for _, _, s in a.sent] == [hs.HID_BUTTON_STATE_DOWN, hs.HID_BUTTON_STATE_UP]
         assert a.sent[0][:2] == (0x0C, 0xE2)
         clock["t"] += 1.0
         await m._press_mute()
         assert len(FakeIndigo.made) == 1  # reused while fresh
-        clock["t"] += viewer.MUTE_HID_IDLE + 1
+        clock["t"] += mirror.MUTE_HID_IDLE + 1
         await m._press_mute()
         assert len(FakeIndigo.made) == 2 and a.closed  # idle: a new connection
         FakeIndigo.made[1].broken = True
@@ -325,7 +328,7 @@ def test_a_connection_muted_from_before_waits_for_the_first_sound(monkeypatch):
         m._sound_t = clock["t"]  # the video's sound arrives
         await m._sync_phone_mute()
         assert m._phone_muted and not m.presses  # no presses at all
-        clock["t"] += viewer.SILENT_UNMUTE + 0.1  # it stops
+        clock["t"] += mirror.SILENT_UNMUTE + 0.1  # it stops
         await m._sync_phone_mute()
         assert not m._phone_muted and len(m.presses) == 1
 

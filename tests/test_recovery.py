@@ -17,6 +17,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import mirror
 from phonyscreen import config, connectproblem, instances, launcher, logsetup, viewer  # noqa: E402
 from pymobiledevice3.exceptions import ConnectionTerminatedError, CoreDeviceError  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
@@ -40,10 +41,10 @@ def bare_mirror(**attrs):
 
 @pytest.fixture
 def fast_probes(monkeypatch):
-    monkeypatch.setattr(viewer, "STALL_SECONDS", 0.3)
-    monkeypatch.setattr(viewer, "PROBE_SUSPECT", 0.2)
-    monkeypatch.setattr(viewer, "PROBE_QUIET", 0.5)
-    monkeypatch.setattr(viewer, "LINK_CHECK_INTERVAL", 0.1)
+    monkeypatch.setattr(mirror, "STALL_SECONDS", 0.3)
+    monkeypatch.setattr(mirror, "PROBE_SUSPECT", 0.2)
+    monkeypatch.setattr(mirror, "PROBE_QUIET", 0.5)
+    monkeypatch.setattr(mirror, "LINK_CHECK_INTERVAL", 0.1)
 
 
 async def run_health(m, seconds):
@@ -76,7 +77,7 @@ def test_no_video_and_no_answer_means_lost(fast_probes):
     m = bare_mirror(last_feed_t=time.perf_counter() - 1.0)  # video stalled
     m._probe = probe
     asyncio.run(run_health(m, 5))
-    assert len(calls) == viewer.PROBE_FAILS
+    assert len(calls) == mirror.PROBE_FAILS
     assert m.lost and "stopped answering" in m.lost
 
 
@@ -136,7 +137,7 @@ def test_connection_errors_trigger_a_probe(fast_probes):
         t.cancel()
 
     asyncio.run(main())
-    assert m.lost and len(calls) == viewer.PROBE_FAILS
+    assert m.lost and len(calls) == mirror.PROBE_FAILS
 
 
 def test_closed_dial_plane_is_lost_at_once(fast_probes):
@@ -150,13 +151,13 @@ def test_closed_dial_plane_is_lost_at_once(fast_probes):
 
 
 def test_link_errors():
-    assert viewer.is_link_error(OSError(121, "The semaphore timeout period has expired"))
-    assert viewer.is_link_error(ConnectionAbortedError(1236, "aborted by the local system"))
-    assert viewer.is_link_error(ConnectionError("userspace dial plane is closed"))
-    assert viewer.is_link_error(ConnectionTerminatedError())
-    assert viewer.is_link_error(asyncio.TimeoutError())
-    assert not viewer.is_link_error(ValueError("bad report"))
-    assert not viewer.is_link_error(CoreDeviceError("refused"))
+    assert mirror.is_link_error(OSError(121, "The semaphore timeout period has expired"))
+    assert mirror.is_link_error(ConnectionAbortedError(1236, "aborted by the local system"))
+    assert mirror.is_link_error(ConnectionError("userspace dial plane is closed"))
+    assert mirror.is_link_error(ConnectionTerminatedError())
+    assert mirror.is_link_error(asyncio.TimeoutError())
+    assert not mirror.is_link_error(ValueError("bad report"))
+    assert not mirror.is_link_error(CoreDeviceError("refused"))
 
 
 # -- stale media sessions ---------------------------------------------------------------------------
@@ -228,7 +229,7 @@ class FakeLink:
 
 
 def test_backend_reconnects_after_a_lost_connection(monkeypatch):
-    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
     monkeypatch.setattr(config, "load_config", lambda: {"settings": {"sound": True, "mute_phone": True}})
     rsds = []
 
@@ -240,7 +241,7 @@ def test_backend_reconnects_after_a_lost_connection(monkeypatch):
         async def connect(self):
             pass
 
-    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    monkeypatch.setattr(mirror, "RemoteServiceDiscoveryService", Rsd)
     mirrors = []
     box = {"status": "", "target_h": 900}
 
@@ -265,7 +266,7 @@ def test_backend_reconnects_after_a_lost_connection(monkeypatch):
             box["quit"] = True  # the user closes the window
             await asyncio.sleep(0.05)
 
-    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    monkeypatch.setattr(mirror, "LeanMirror", FakeMirror)
     link = FakeLink()
     seen = []
     orig_set = box.__setitem__
@@ -297,7 +298,7 @@ def test_backend_stops_when_the_window_closes(monkeypatch):
         async def connect(self):
             pass
 
-    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    monkeypatch.setattr(mirror, "RemoteServiceDiscoveryService", Rsd)
     monkeypatch.setattr(config, "load_config", lambda: {})
     runs = []
 
@@ -309,7 +310,7 @@ def test_backend_stops_when_the_window_closes(monkeypatch):
         async def run(self):
             runs.append(1)  # stopped by the window: not lost
 
-    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    monkeypatch.setattr(mirror, "LeanMirror", FakeMirror)
     box = {}
     link = FakeLink(fail_first=False)
     viewer.run_backend(box, 900, threading.Event(), None, link)
@@ -755,7 +756,7 @@ def test_backend_survives_a_cancelled_error_from_closing_the_tunnel(monkeypatch)
     """pymobiledevice3's in-process tunnel close raised CancelledError after the phone stopped
     answering over Wi-Fi; contextlib.suppress(Exception) let it through and the backend thread
     ended: the window stayed open but never reconnected."""
-    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
     monkeypatch.setattr(config, "load_config", lambda: {})
     rsds = []
 
@@ -772,7 +773,7 @@ def test_backend_survives_a_cancelled_error_from_closing_the_tunnel(monkeypatch)
             if len(rsds) == 1:
                 raise asyncio.CancelledError()  # like close_stream_writer's cancelled close waiter
 
-    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    monkeypatch.setattr(mirror, "RemoteServiceDiscoveryService", Rsd)
     mirrors = []
     box = {}
 
@@ -790,7 +791,7 @@ def test_backend_survives_a_cancelled_error_from_closing_the_tunnel(monkeypatch)
             assert self._phone_muted is True and self.clear_stale is True
             box["quit"] = True
 
-    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    monkeypatch.setattr(mirror, "LeanMirror", FakeMirror)
     link = FakeLink(fail_first=False)
     t = threading.Thread(target=viewer.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
     t.start()
@@ -801,14 +802,14 @@ def test_backend_survives_a_cancelled_error_from_closing_the_tunnel(monkeypatch)
 
 def test_backend_starts_again_when_its_event_loop_dies(monkeypatch):
     """Whatever ends the event loop, the backend connects again instead of leaving a dead window."""
-    monkeypatch.setattr(viewer, "RECONNECT_DELAYS", (0.05,))
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
     monkeypatch.setattr(config, "load_config", lambda: {})
 
     class Rsd(FakeRsd):
         async def connect(self):
             pass
 
-    monkeypatch.setattr(viewer, "RemoteServiceDiscoveryService", Rsd)
+    monkeypatch.setattr(mirror, "RemoteServiceDiscoveryService", Rsd)
     mirrors = []
     box = {}
 
@@ -826,7 +827,7 @@ def test_backend_starts_again_when_its_event_loop_dies(monkeypatch):
             assert self._phone_muted is True and self.clear_stale is True  # carried into the new loop
             box["quit"] = True
 
-    monkeypatch.setattr(viewer, "LeanMirror", FakeMirror)
+    monkeypatch.setattr(mirror, "LeanMirror", FakeMirror)
     link = FakeLink(fail_first=False)
     t = threading.Thread(target=viewer.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
     t.start()
@@ -840,13 +841,13 @@ def test_settle_swallows_errors_but_not_a_real_cancel():
         raise exc
 
     async def main():
-        await viewer.settle(boom(RuntimeError("x")), 1.0)
-        await viewer.settle(boom(asyncio.CancelledError()), 1.0)  # stray: swallowed
-        await viewer.settle(asyncio.sleep(5), 0.05)  # timeout: swallowed
+        await mirror.settle(boom(RuntimeError("x")), 1.0)
+        await mirror.settle(boom(asyncio.CancelledError()), 1.0)  # stray: swallowed
+        await mirror.settle(asyncio.sleep(5), 0.05)  # timeout: swallowed
 
         async def cancelled():
             asyncio.current_task().cancel()
-            await viewer.settle(asyncio.sleep(1), 2.0)
+            await mirror.settle(asyncio.sleep(1), 2.0)
 
         with pytest.raises(asyncio.CancelledError):
             await asyncio.create_task(cancelled())
