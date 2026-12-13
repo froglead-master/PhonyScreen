@@ -613,9 +613,11 @@ class Scene:
         mm = _MATRIX(*m)
         _call(visual, _Vis.TransformMatrix, "SetTransform", (ctypes.POINTER(_MATRIX),), ctypes.byref(mm))
 
-    def commit(self) -> None:
+    def commit(self, wait: bool = True) -> None:
+        """``wait`` False: don't wait for the compositor to take it (the pill's fade: the window loop goes on)."""
         _call(self.dc, _Dev.Commit, "Commit", ())
-        _call(self.dc, _Dev.WaitForCommitCompletion, "WaitForCommitCompletion", ())
+        if wait:
+            _call(self.dc, _Dev.WaitForCommitCompletion, "WaitForCommitCompletion", ())
         if not self.shown:
             _U.ShowWindow(self.hwnd, 4)  # SW_SHOWNOACTIVATE
             self.shown = True
@@ -760,14 +762,17 @@ class PillScene:
                  ui: float) -> None:
         from phonyscreen import morphplan, pillfade
 
+        t0 = time.perf_counter()
         x, y, w, h = rect
         pad = pillfade.DRIFT * ui + 0.05 * w + 4  # room for the drift and the spring's overshoot
         self.scene = Scene(compositor(), overlay_rect([(x, y, x + w, y + h)], pad))
         try:
             sc = self.scene
+            t1 = time.perf_counter()
             ox, oy = sc.origin
             outer = sc.visual(sc.root)
             sc.visual(outer, sc.surface(*surface_pixels(pic)))
+            t2 = time.perf_counter()
 
             def matrix(t: Any) -> Any:
                 s, dy, _a = pillfade.pose(vis(t), ui)
@@ -780,7 +785,11 @@ class PillScene:
             sc.matrix_anim(outer, fit(matrix, duration, n), duration)
             sc.set(sc.effect(outer), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity", fit(alpha, duration, n),
                    duration)
-            sc.commit()
+            t3 = time.perf_counter()
+            sc.commit(wait=False)  # (never waits: the phone's picture goes on; the window lets go of the pill a
+            # loop turn later, when this is on screen)
+            t4 = time.perf_counter()
+            self.timing = tuple(round((b - a) * 1000, 1) for a, b in ((t0, t1), (t1, t2), (t2, t3), (t3, t4)))
         except Exception:
             self.scene.close()
             raise

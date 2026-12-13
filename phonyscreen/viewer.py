@@ -380,16 +380,25 @@ def main(
         except Exception as e:
             logger.info("pill fade unavailable (%s): at once", e)
             return False
+        logger.debug("pill fade: built in %s ms (window, picture, motion, commit)", getattr(sc, "timing", None))
         old, pill_scene["scene"] = pill_scene.get("scene"), sc
-        minimize.gpuanim.vsync()  # on screen before the window lets go of the pill (or the old motion goes)
-        if old is not None:
-            old.close()
+        if old is not None:  # replaced mid-way: it goes once the new one is surely on screen (nothing waits here)
+            pill_scene.setdefault("retired", []).append((old, time.perf_counter() + 0.1))
         return True
 
     def pill_stop() -> None:
         sc = pill_scene.pop("scene", None)
         if sc is not None:
             sc.close()
+
+    def pill_retire(now: float) -> None:
+        keep = []
+        for sc, at in pill_scene.get("retired", []):
+            if now >= at:
+                sc.close()
+            else:
+                keep.append((sc, at))
+        pill_scene["retired"] = keep
 
     pill_fader = pillfade.Fader(pill_shape, pill_play, pill_stop)
     if minimize.use_gpu():  # the animations' GPU devices (~0.1 s), before the first one needs them
@@ -2480,6 +2489,7 @@ def main(
                         or spanel.dragging is not None or any(pygame.mouse.get_pressed()))
                 pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near)
             pill_tap = False
+            pill_retire(now)
             if box.pop("pill_redraw", False):
                 redraw = True
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):

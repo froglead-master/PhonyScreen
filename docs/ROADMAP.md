@@ -868,6 +868,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   work as now once it's back; the tray menu gets Settings too. Spring motion from `morphplan` on the GPU path
   (`gpuanim`), the window shape following it; Windows' Animation effects off -> it simply appears and disappears.
   Edge gestures keep the frame as now.
+  - Built 2026-12-13 (branch `pill-fade`, PR #165): `phonyscreen/pillfade.py`, setting "Hide the bar above the
+    phone", the tray menu's Settings. Phone-tested over Wi-Fi with a test script (Settings app, scrolling): 4 of 4
+    fade cycles, "⋯" kept it, the real pointer brought it back and let it go; a fade costs the window thread ~9 ms
+    (median) and leaves the picture's frame timing in its normal spread. Not yet tried by the owner (the feel).
 - [ ] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
   wallpaper. The window shape (SetWindowRgn) gives no shadow of its own: a click-through shadow window under it, moved
   with it; checked on dark and light wallpapers. Built with the pill fade (both change the window's outline).

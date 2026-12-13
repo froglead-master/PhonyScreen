@@ -35,6 +35,8 @@ NEAR_MARGIN = 16  # px at 100 %: around the phone and above the pill, where the 
 TOP_SHARE = 0.10  # the top of the phone's screen that brings it back (share of the screen's height) ...
 TOP_MIN = 40  # ... at least this many px at 100 %
 SHAPE_AT = 0.97  # coming back: the window takes the pill back into its shape this far in
+LET_GO = 0.03  # going: the window lets go of the pill this long after the overlay took it (nothing waits for the
+# overlay to be on screen: the window loop goes on)
 
 
 def near_zone(lay: Any) -> pygame.Rect:
@@ -111,7 +113,10 @@ class Fader:
         elif self.state == "hiding":
             if stay:
                 self._begin(now, 1.0)
-            elif now - self._t0 >= self._duration:
+                return
+            if self.in_shape and now - self._t0 >= LET_GO:
+                self._set_shape(False)
+            if now - self._t0 >= self._duration:
                 self._end_overlay()
                 self.state = "hidden"
         elif self.state == "hidden":
@@ -136,8 +141,6 @@ class Fader:
             self._overlay = True
             self._t0, self._duration, self._curve = now, duration, fn
             self.state = "hiding" if target < v0 else "showing"
-            if target < v0:
-                self._set_shape(False)
         else:  # no animation: at once (the window takes the pill before any overlay goes)
             self._set_shape(target >= v0)
             self._end_overlay()
@@ -155,6 +158,7 @@ class Fader:
         """A running motion ends where it was going, at once (the window goes to the tray or is minimized: the
         overlay mustn't stay on screen without it)."""
         if self.state == "hiding":
+            self._set_shape(False)
             self._end_overlay()
             self.state = "hidden"
         elif self.state == "showing":

@@ -48,7 +48,10 @@ def test_it_goes_two_seconds_after_the_pointer_left_and_comes_back_near_the_top(
     f.tick(6.0 + pillfade.HIDE_AFTER - 0.1, True, False, False)
     assert f.state == "shown"
     f.tick(6.0 + pillfade.HIDE_AFTER, True, False, False)
-    # the overlay takes the pill first, then the window lets go of it (clicks there go to what is behind)
+    # the overlay takes the pill first; a loop turn later (it is on screen by then: nothing waits for it) the window
+    # lets go of it (clicks there go to what is behind)
+    assert c.log == [("play", 1.0, 0.0)] and f.in_shape
+    f.tick(6.0 + pillfade.HIDE_AFTER + pillfade.LET_GO + 0.001, True, False, False)
     assert c.log == [("play", 1.0, 0.0), ("shape", False)]
     assert f.state == "hiding" and not f.in_shape
     f.tick(9.0, True, False, False)
