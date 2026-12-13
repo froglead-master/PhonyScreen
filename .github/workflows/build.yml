@@ -34,7 +34,10 @@ jobs:
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
       - name: Tests
-        timeout-minutes: 15  # a hung test fails the build instead of blocking it for hours
+        # a hung test fails the build instead of blocking it for hours (a window-loop test also ends itself after
+        # 60 s: tests/windowloop.py). 25: the whole suite took 14:46-15:00 on the runners by 2026-12-13 (2:40 on
+        # the owner's PC) and ran into the old 15.
+        timeout-minutes: 25
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
@@ -141,7 +144,7 @@ jobs:
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
       - name: Tests
-        timeout-minutes: 15
+        timeout-minutes: 25  # (see the x64 job)
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
