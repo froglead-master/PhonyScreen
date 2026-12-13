@@ -650,7 +650,7 @@ Release notes written with the owner's OK.
   - Ideas: a 120 fps picture (the phone sends at most ~58 fps while scrolling, like Xcode's mirroring; the
     stream request has no frame-rate option: research); a less visible re-paste when typing Turkish letters.
 
-## 7. v0.6: friction pass ⏳
+## 7. v0.6: friction pass ✅
 
 Added 2026-12-12 from the owner's UX review against Apple's iPhone Mirroring (macOS 27). The review's item numbers
 (R1-R23) are kept in brackets. Small changes that fix the defaults most likely to surprise a new user; none needs
@@ -813,12 +813,17 @@ the `viewer.py` split.
     window, ⋯ menu and settings panel stills again (a generic screenshots folder path). Captured through
     `viewer.DEV["snapshot"]` (the window cut to its shape). Comparison facts checked 2026-12-13: Phone Link has no
     iPhone screen mirroring; iPhone Mirroring is Mac only and still not offered in the EU.
-- [ ] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green
+- [x] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green
   mirroring icon left of the Dynamic Island while PhonyScreen ran; iOS's own screen-sharing indicator (pymobiledevice3:
   the phone's teardown stops it). Phone test 2026-12-13 over Wi-Fi, owner watching: stream start, stop and restart,
   pause and resume, lock from the PC, always-on lock screen, passcode screen and close: no icon in any. Not tried:
   sound playing on the phone (the icon was in a picture during the Netflix test). If sound brings it: a line in
   USING.md (PhonyScreen can't keep it on; the companion app's "Connected" Live Activity is the way); if not: drop it.
+  - Done 2026-12-13, dropped: phone test over Wi-Fi with a Netflix episode playing (sound on the PC, the iPhone
+    muted), owner watching the iPhone: no icon while it played sideways, nor on the Home Screen with the video
+    going on in picture in picture, nor across a stream restart, nor at the close. Only a "viewed remotely"
+    banner at the close (sound playing; the close without sound earlier that day showed none). Nothing for
+    USING.md; if the icon comes back, note what was on screen.
 
 ## 8. Split `viewer.py` 💤
 
@@ -1052,3 +1057,5 @@ simple documented protocol.
   that case added to v0.6.
 - 2026-12-13: the iPhone's mirroring icon: not seen in a phone test without sound; the test with sound playing added as
   the last v0.6 item (owner).
+- 2026-12-13: v0.6 done: the last item (the mirroring icon with sound playing) showed no icon, so it was dropped.
+  Next: the `viewer.py` split, then v0.7, after the owner's OK.
