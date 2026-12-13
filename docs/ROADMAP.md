@@ -760,8 +760,15 @@ the `viewer.py` split.
     each frame is cut to the cards so the window isn't a tall clear strip. "Open Mobile devices"
     (ms-settings:mobile-devices) under the Phone Link note; the ringing card says "Incoming call · sound stays on
     the iPhone". Checked: the stack's motion, cropped frames, and the real card window clicked in the bottom corner.
-- [ ] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
+- [x] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
   iPhone is muted (today they do nothing), with a small level indicator.
+  - Done 2026-12-13: while PhonyScreen holds the iPhone muted with its sound on the PC (`sound_here`), F11 / F12
+    step PhonyScreen's volume (16 steps, played at level²; recordings keep the full sound) and a pill under the
+    Dynamic Island shows the level for 1.6 s; otherwise they still go to the iPhone. Settings › Sound › Volume on
+    this PC (slider, heard as it moves). Phone test with the owner over Wi-Fi: with the iPhone's sound playing (its
+    speaker muted by PhonyScreen), six F11 then six F12 took the level to 10/16 and back, the owner heard it get
+    quieter and louder on the PC with the iPhone silent, and the pill showed in the real window; with the sound
+    stopped (the iPhone un-muted 2.5 s later) F12 / F11 went to the iPhone's own volume again.
 - [x] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
   restart, nothing installed on the iPhone; Developer Mode has to stay on for PhonyScreen to work (not "can be
   switched off later"). "Step 2 of 6" in the checklist. The setup step's note and docs/SETUP.md already say

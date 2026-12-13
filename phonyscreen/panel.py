@@ -259,6 +259,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("toggle", "sound", "Sound on this PC", "The iPhone's sound plays here."),
             Row("toggle", "mute_phone", "Mute iPhone speaker", "While its sound plays on this PC."),
+            Row("slider", "pc_volume", "Volume on this PC", "F11 / F12 while the iPhone is muted.", 0.0, 1.0, 1 / 16),
         ]
     if page == "Window":
         return [

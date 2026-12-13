@@ -232,12 +232,23 @@ def close_all() -> None:
         out.close()
 
 
+def scaled(pcm: bytes, level: float) -> bytes:
+    """s16 PCM at a volume level 0..1 (gain level²: halfway is a quarter, about -12 dB)."""
+    if level >= 0.999:
+        return pcm
+    import numpy as np
+
+    samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) * (level * level)
+    return samples.astype(np.int16).tobytes()
+
+
 class AudioPlayer:
     """Plays pushed PCM on the default output device."""
 
     def __init__(self) -> None:
         self.buffer = JitterBuffer()
         self.enabled = True
+        self.level = 1.0  # PhonyScreen's own volume, 0..1 (v0.6 R18); played at level² (even steps to the ear)
         self._stream: Optional[Any] = None
         self.backend = ""
 
@@ -273,7 +284,10 @@ class AudioPlayer:
 
     def push(self, pcm: bytes) -> None:
         if self.enabled and self._stream is not None:
-            self.buffer.push(pcm)
+            self.buffer.push(scaled(pcm, self.level))
+
+    def set_level(self, level: float) -> None:
+        self.level = max(0.0, min(1.0, float(level)))
 
     def set_enabled(self, on: bool) -> None:
         self.enabled = on
