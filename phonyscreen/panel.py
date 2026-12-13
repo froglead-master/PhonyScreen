@@ -223,6 +223,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "photos_format", "Copy photos as",
                 options=(("jpg", "JPG", True), ("original", "Original (HEIC)", True))),
             Row("note", hint="JPG opens anywhere. Videos stay as they are."),
+            Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
+            Row("toggle", "lock_on_windows_lock", "When Windows locks"),
+            Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
+            Row("toggle", "lock_on_hide", "When hidden in the tray"),
+            Row("note", hint="Mirroring keeps the iPhone awake."),
         ]
     if page == "Touch":
         return [
@@ -254,6 +259,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("toggle", "sound", "Sound on this PC", "The iPhone's sound plays here."),
             Row("toggle", "mute_phone", "Mute iPhone speaker", "While its sound plays on this PC."),
+            Row("slider", "pc_volume", "Volume on this PC", "F11 / F12 while the iPhone is muted.", 0.0, 1.0, 1 / 16),
         ]
     if page == "Window":
         return [
@@ -287,6 +293,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 rows.append(Row("button", "notify_bluetooth", "Open Bluetooth settings"))
         if info.get("notify_phone_link"):
             rows.append(Row("note", hint="Phone Link runs too. If its notifications are on, each shows twice."))
+            rows.append(Row("button", "notify_mobile_devices", "Open Mobile devices", "Turn off Phone Link's there."))
         rows += [Row("toggle", "notify", "iPhone notifications"),
                 Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
                 Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
@@ -294,6 +301,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
                 Row("seg", "notify_front", "While PhonyScreen is in front",
                     options=(("show", "Show", True), ("hide", "Hide", True))),
+                Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
                 Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
         apps = info.get("notify_apps") or ()
         if apps:

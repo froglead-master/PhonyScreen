@@ -100,6 +100,7 @@ LINK_CHECK_INTERVAL = 2.0  # how often the tunnel itself is asked whether it's s
 RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # between reconnect attempts that fail
 NEWFRAME = pygame.USEREVENT + 1
 TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit
+SESSION_EVENT = pygame.USEREVENT + 3  # Windows locked / unlocked (session.py): event.change = "lock" / "unlock"
 # A click on the tray icon gives the taskbar the foreground before we hear of it: the window counts as in front if
 # it had the focus this long before the click
 TRAY_CLICK_FOCUS = 1.5
@@ -134,6 +135,8 @@ SHIFT_KEYSYM = 0xFFE1
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
 VOLUME_BUTTONS = (vs._BTN_VOL_UP, vs._BTN_VOL_DOWN)
 SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
+VOLUME_STEPS = 16  # PhonyScreen's own volume: as many steps as the iPhone's
+VOLUME_HUD_SECONDS = 1.6  # the level pill over the picture after a volume key (the last 0.3 s it fades)
 # right-click = touch and hold (R10): the finger stays down at least this long, so a quick click opens the menu;
 # iOS opens context menus and Home Screen quick actions after ~0.5 s and starts editing the Home Screen ~1 s later
 LONG_PRESS = 0.6
@@ -571,6 +574,7 @@ class LeanMirror(vs.VncStreamServer):
     restart_t = 0.0  # when the stream was last restarted (any reason)
     camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
     tray_paused = False  # hidden in the tray with "Pause while hidden" on: streams stopped until it is shown
+    lock_on_stop = False  # press Lock as the session ends (the window sets it on a quit: "Lock the iPhone when PhonyScreen quits")
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
     phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
     last_input_t = 0.0  # when the window last sent the phone a touch, key or button
@@ -615,6 +619,7 @@ class LeanMirror(vs.VncStreamServer):
         self._pushed_images: set[str] = set()  # hashes of pictures sent from Windows (not phone copies)
         self.player: Optional[Any] = None  # phonyscreen.audio.AudioPlayer, when sound is on
         self.sound_wanted = True
+        self.pc_level = 1.0  # PhonyScreen's own volume (Settings > Sound; F11 / F12 while the iPhone is muted)
         self.mute_phone_wanted = True  # mute the phone's own speaker while its sound plays here
         self._phone_muted = False
         self._sound_t = -1e9  # when the phone's sound was last audible in the stream
@@ -901,6 +906,7 @@ class LeanMirror(vs.VncStreamServer):
         from phonyscreen.audio import AacEldDecoder, AudioPlayer
 
         player = AudioPlayer()
+        player.set_level(self.pc_level)
         if not player.start():
             return
         svc: Any = None
@@ -997,6 +1003,17 @@ class LeanMirror(vs.VncStreamServer):
         if self.player is not None:
             self.player.set_enabled(on)
         self.post_input("phone_mute_sync")
+
+    def set_pc_level(self, level: float) -> None:
+        """PhonyScreen's own volume (any thread: the player reads it per 10 ms frame)."""
+        self.pc_level = max(0.0, min(1.0, float(level)))
+        if self.player is not None:
+            self.player.set_level(self.pc_level)
+
+    @property
+    def sound_here(self) -> bool:
+        """The iPhone's sound plays on this PC and not on its speaker (we muted it): F11 / F12 are ours then."""
+        return bool(self._phone_muted and self.sound_wanted and self.player is not None)
 
     def set_mute_phone(self, on: bool) -> None:
         self.mute_phone_wanted = on
@@ -1483,6 +1500,28 @@ class LeanMirror(vs.VncStreamServer):
         self.camera_paused = False
         await self._apply_pause(why)
 
+    def request_lock(self, why: str) -> None:
+        """Lock the iPhone (thread-safe; v0.6 R12): Windows locked, or PhonyScreen hid in the tray."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(lambda: self._spawn(self.lock_phone(why)))
+
+    async def lock_phone(self, why: str) -> bool:
+        """Press Lock, only while the phone reports its screen on: Lock is a toggle, and on a sleeping
+        phone it would wake it (the always-on lock screen, "inactiveOn", counts as asleep). A phone that
+        reports no screen state isn't pressed either. True if pressed."""
+        light = self.backlight or ""
+        if not light.startswith("active"):
+            logger.info("not locking the iPhone (%s): its screen is %s", why, light or "unknown")
+            return False
+        try:
+            await asyncio.wait_for(self._press_button(*vs._BTN_LOCK), 3.0)
+        except (Exception, asyncio.TimeoutError) as e:
+            logger.warning("locking the iPhone (%s) failed: %s", why, describe(e))
+            return False
+        logger.info("locked the iPhone (%s)", why)
+        return True
+
     def set_tray_paused(self, on: bool) -> None:
         """Hidden in the tray / shown again (thread-safe): stop the streams, keep the connection."""
         loop = self._loop
@@ -1754,6 +1793,8 @@ class LeanMirror(vs.VncStreamServer):
             if self._phone_muted:
                 logger.warning("the iPhone speaker stays muted: the next PhonyScreen launch unmutes it")
         await self._close_mute_hid()
+        if self.lock_on_stop and not lost:  # "Lock the iPhone when PhonyScreen quits" (v0.6 R12)
+            await settle(self.lock_phone("PhonyScreen quit"), 4.0)
         if self._clipboard_monitor is not None:
             await settle(self._clipboard_monitor.stop(), 1.0 if lost else 3.0)
         await settle(self._stop_lean_audio(), 3.0)
@@ -1910,6 +1951,7 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
+                mirror.pc_level = float(saved.get("pc_volume", 1.0))
             if state["muted"] is None:
                 with contextlib.suppress(Exception):
                     from phonyscreen.config import load_config
@@ -1992,11 +2034,14 @@ DEFAULT_SETTINGS = {
     # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
     # fit, or "" for the free size (sizing.py; a saved sharp<k> of v0.2.1 and older is mapped on load)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
+    "pc_volume": 1.0,  # PhonyScreen's own volume, 0..1 in 16 steps (v0.6 R18)
     "clipboard": True, "on_top": False, "stats": False,
     # Settings > Shortcuts shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
     "shortcut_inputs": None,
     # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
     "shortcut_keys": shortcuts.DEFAULT_MODE,
+    # Lock the iPhone when... (v0.6 R12; the video stream keeps it awake, so a session left it unlocked)
+    "lock_on_windows_lock": True, "lock_on_quit": True, "lock_on_hide": False,
     "right_click": "hold",  # touch and hold at the pointer (like Apple's Control-click), or "home" (before v0.6)
     "middle_click_lock": False,  # middle-click locks / wakes the iPhone (before v0.6 always on)
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
@@ -2013,6 +2058,7 @@ DEFAULT_SETTINGS = {
     # iPhone notifications and calls over Bluetooth (v0.4; notify.py, Settings > Notifications)
     "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
     "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
+    "notify_corner": "top",  # the cards: top right (owner 2026-12-10) or bottom right (v0.6 R16)
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
     "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
 }
@@ -2716,6 +2762,35 @@ def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygam
     return s, hits
 
 
+def volume_step(level: float, direction: int) -> float:
+    """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
+    steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
+    return max(0, min(VOLUME_STEPS, steps)) / VOLUME_STEPS
+
+
+def volume_hud(level: float, ui: float, alpha: float = 1.0) -> pygame.Surface:
+    """The level pill (v0.6 R18): a speaker (struck through at 0) and a bar, dark like the iPhone's own."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    w, h = p(176), p(36)
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 235)), (0, 0))
+    s.blit(style.round_rect(w, h, h / 2, (255, 255, 255, 30), 1), (0, 0))
+    name = "speaker_off" if level <= 0 else "speaker_low" if level < 0.5 else "speaker"
+    style.blit_center(s, style.icon(name, p(20), style.ON_DARK), (p(24), h // 2))
+    cy = h // 2
+    bar = pygame.Rect(p(46), cy - p(3), w - p(46) - p(16), p(6))
+    s.blit(style.round_rect(bar.w, bar.h, bar.h / 2, (255, 255, 255, 60)), bar.topleft)
+    fill = round(bar.w * max(0.0, min(1.0, level)))
+    if fill >= bar.h:
+        s.blit(style.round_rect(fill, bar.h, bar.h / 2, (255, 255, 255, 235)), bar.topleft)
+    if alpha < 0.999:
+        v = max(0, min(255, round(alpha * 255)))
+        s.fill((255, 255, 255, v), special_flags=pygame.BLEND_RGBA_MULT)
+    return s
+
+
 def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
     """Over the blurred last picture while the phone's camera is on (streams paused: docs/FINDINGS.md #22)."""
     screen.blit(cached_overlay(("camera", w, h), w, h,
@@ -2975,6 +3050,7 @@ def main(
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # a mouse button holds a finger on the phone
+    vol_hud: Optional[tuple[float, float]] = None  # PhonyScreen's volume level shown over the picture, until
     touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
     hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
@@ -3199,6 +3275,19 @@ def main(
     if getattr(sys, "frozen", False):
         threading.Thread(target=old_copies_check, daemon=True, name="old-copies").start()
     tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
+    quit_for = ""  # why the window closes, when it isn't the user quitting ("setup"): no Lock then
+    session_watch = None  # Windows locking (session.py): "Lock the iPhone when Windows locks"
+    if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_SESSION"):
+        with contextlib.suppress(Exception):
+            from phonyscreen import session as sessionmod
+
+            def session_change(change: str) -> None:
+                with contextlib.suppress(Exception):
+                    pygame.event.post(pygame.event.Event(SESSION_EVENT, change=change))
+
+            session_watch = sessionmod.SessionWatcher(session_change)
+            if not session_watch.start():
+                session_watch = None
     window_hidden = False  # hidden in the tray
     focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_TRAY"):
@@ -3313,10 +3402,11 @@ def main(
         if not cards:
             win.hide()
             return
-        x, y = notifymod.card_position(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c)
+        x, y, area_h = notifymod.card_area(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c,
+                                           settings["notify_corner"])
         # slide room: to the work area's right edge, so a card never slides onto the next monitor
         win.show_cards(cards, x, y, round(notifymod.CARD_MARGIN * ui_c), max(1, round(notifymod.CARD_GAP * ui_c)),
-                       animate=minimize.animations_enabled())
+                       animate=minimize.animations_enabled(), area_h=area_h)
 
     def notify_pump() -> None:
         while True:
@@ -3541,7 +3631,7 @@ def main(
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
-        busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or recording or toast is not None or time.perf_counter() < flash_until or vol_hud is not None
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
@@ -4008,8 +4098,13 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front"):  # a click: saved now
+                    if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
+                        mirror.set_pc_level(float(act[2]))
+                    if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
+                                  "notify_corner"):  # a click: saved now
                         update_config(settings=settings)
+                    if act[1] == "notify_corner":
+                        update_cards()  # the cards on screen move there
                 elif act[0] == "toggle" and act[1].startswith("notify_app:"):
                     entry = center.apps.setdefault(act[1].partition(":")[2], {})
                     entry["muted"] = not entry.get("muted")
@@ -4040,6 +4135,9 @@ def main(
                 elif act[0] == "button" and act[1] == "notify_bluetooth":
                     with contextlib.suppress(Exception):
                         os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]
+                elif act[0] == "button" and act[1] == "notify_mobile_devices":  # where Phone Link's are turned off
+                    with contextlib.suppress(Exception):
+                        os.startfile("ms-settings:mobile-devices")  # type: ignore[attr-defined]
                 elif act[0] == "button" and act[1] == "notify_test":
                     center.test_note()
                     update_cards()
@@ -4265,6 +4363,8 @@ def main(
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
             window_hidden = True
             logger.info("hidden in the tray")
+            if settings["lock_on_hide"] and mirror is not None:  # before the streams pause (it needs the screen state)
+                mirror.request_lock("hidden in the tray")
             apply_tray_pause()
             if tray is not None and not load_config().get("tray_hint_shown"):
                 tray.notify("PhonyScreen is still running",
@@ -4411,6 +4511,7 @@ def main(
 
         def connect_failure_action(what: str) -> None:
             """The "Couldn't connect" screen's buttons (R4)."""
+            nonlocal quit_for
             logger.info("couldn't connect: %s", what)
             if what == "retry":
                 box["retry_now"] = True
@@ -4420,6 +4521,7 @@ def main(
                 with contextlib.suppress(Exception):
                     webbrowser.open(connectproblem.guide_url(connectproblem.explain(box.get("error"))))
             elif what == "setup":  # the setup window, then PhonyScreen connects: a new start in its place
+                quit_for = "setup"
                 try:
                     subprocess.Popen(setup_command(), close_fds=True)
                 except OSError:
@@ -4458,6 +4560,11 @@ def main(
                 lab.record_event(ev, to_fb, win_size)
             if ev.type == pygame.QUIT:  # Alt+F4, a new launch taking over (WM_CLOSE), an update: always quits
                 running = False
+            elif ev.type == SESSION_EVENT:
+                if getattr(ev, "change", "") == "lock":
+                    logger.info("Windows locked")
+                    if settings["lock_on_windows_lock"] and mirror is not None:
+                        mirror.request_lock("Windows locked")
             elif ev.type == TRAY_EVENT:
                 action = getattr(ev, "action", "")
                 if action == "quit":
@@ -4792,6 +4899,16 @@ def main(
                                                   settings["shortcut_keys"], altgr)) is not None:
                     run_shortcut(act)
                     redraw = True
+                elif (ev.key in (pygame.K_F11, pygame.K_F12) and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
+                      and getattr(mirror, "sound_here", False)):
+                    # the sound plays here, the iPhone's speaker is muted: its own volume key would unmute it
+                    # (_press_volume refuses it then), so F11 / F12 are PhonyScreen's volume (v0.6 R18)
+                    level = volume_step(settings["pc_volume"], 1 if ev.key == pygame.K_F12 else -1)
+                    settings["pc_volume"] = level
+                    mirror.set_pc_level(level)
+                    vol_hud = (level, now + VOLUME_HUD_SECONDS)
+                    update_config(settings=settings)
+                    redraw = True
                 elif ev.key in PHONE_SHORTCUTS and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT):
                     what, events = PHONE_SHORTCUTS[ev.key]
                     logger.info("key %s -> %s", pygame.key.name(ev.key) or hex(ev.key), what)
@@ -4918,6 +5035,10 @@ def main(
                     os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
+        if vol_hud is not None:  # the volume pill shows, then fades
+            redraw = True
+            if now > vol_hud[1]:
+                vol_hud = None
         if now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
         bar.locked = bool(idle or keypad_on)
@@ -5053,6 +5174,11 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
+        if vol_hud is not None:  # under the Dynamic Island, like the iPhone's own volume indicator
+            fade = max(0.0, min(1.0, (vol_hud[1] - now) / 0.3))
+            pill = volume_hud(vol_hud[0], ui, fade)
+            screen.blit(pill, (lay.screen.centerx - pill.get_width() // 2,
+                               lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         draw_old_copy_card()
         draw_tips()
         if apps_on:
@@ -5119,12 +5245,16 @@ def main(
         photo_lib.close()
     mirror = box.get("mirror")
     if mirror is not None:
+        # "Lock the iPhone when PhonyScreen quits", not when it closes to update itself or to open setup
+        mirror.lock_on_stop = bool(settings["lock_on_quit"]) and not quit_for and not updater.quitting_for_update
         mirror.request_stop()
     backend.join(timeout=8.0)  # let the backend release the device's media session
     if pad_reader is not None:
         pad_reader.stop()
     if tray is not None:
         tray.stop()
+    if session_watch is not None:
+        session_watch.stop()
     with contextlib.suppress(Exception):
         center.clear()  # a ringing call's notification shouldn't outlive PhonyScreen
     if box.get("cards_win") is not None:

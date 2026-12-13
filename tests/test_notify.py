@@ -688,3 +688,80 @@ def test_cards_draw_the_apps_icon(pg):
                                                    category=ancs.SOCIAL)], 1.5, icon=icon)
     tile = notify.CATEGORY_COLORS[ancs.SOCIAL]
     assert tuple(surf.get_at((pad + 4, pad + 28)))[:3] == tuple(tile[:3])  # no icon yet: the letter tile
+
+
+# -- cards in the bottom-right corner (v0.6 R16) --------------------------------------------------------
+def test_card_area_top_or_bottom_right():
+    work = (0, 0, 1920, 1040)  # a 40 px taskbar below
+    x, y, area = notify.card_area((300, 200), work, 1.0)
+    assert (x, y, area) == (1920 - 300 - 16, 64, None)  # top right, as before
+    x, y, area = notify.card_area((300, 200), work, 1.0, "bottom")
+    assert (x, y) == (1920 - 300 - 16, 64) and y + area == 1040 - 16  # the stack's bottom above the taskbar
+    assert notify.CORNERS == ("top", "bottom")
+
+
+def test_a_bottom_stack_grows_upwards():
+    st = cardwin.Stack()
+    a, b = _Pic(100), _Pic(60)
+    st.set([("a", a, [((0, 0, 10, 10), "open:a")])], 10, 400, now=0.0, area_h=500)
+    assert st.frame(1.0) == [(a, 0.0, 400.0, 1.0)]  # at the bottom of the area
+    st.set([("b", b, []), ("a", a, [((0, 0, 10, 10), "open:a")])], 10, 400, now=1.0, area_h=500)
+    assert st.hits() == [((0, 400, 10, 10), "open:a")]  # a stays at the bottom, b comes in above it
+    assert sorted((y, id(p)) for p, _x, y, _a in st.frame(2.0)) == sorted([(330.0, id(b)), (400.0, id(a))])
+    st.set([("b", b, [])], 10, 400, now=2.0, area_h=500)  # a closed: b glides down into the corner
+    yb = [y for p, _x, y, _a in st.frame(2.1) if p is b][0]
+    assert 330 < yb < 440
+    assert [(p, y) for p, _x, y, _a in st.frame(4.0)] == [(b, 440.0)]
+
+
+def test_frames_are_cut_to_the_cards(pg):
+    card = pygame.Surface((40, 30), pygame.SRCALPHA)
+    card.fill((255, 255, 255, 255))
+    surf, top = cardwin.compose_cropped([(cardwin.premultiply(card), 0, 400, 1.0)], 60)
+    assert top == 400 and surf.get_size() == (60, 30)  # not a 430 px tall, mostly clear picture
+    assert cardwin.compose_cropped([], 60) == (None, 0)
+
+
+def test_card_window_clicks_in_the_bottom_corner(pg):
+    """The real card window: cards at the bottom of a tall area, a click on one still finds it."""
+    import ctypes
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Windows only")
+    got = []
+    win = cardwin.CardWindow(lambda kind, target: got.append((kind, target)))
+    assert win.start()
+    try:
+        card = pygame.Surface((200, 80), pygame.SRCALPHA)
+        card.fill((40, 40, 44, 255))
+        win.show_cards([("a", card, [((0, 0, 200, 80), "open:a")])], 100, 100, 16, 8, animate=False, area_h=600)
+        deadline = time.time() + 3
+        while time.time() < deadline and win._frame is None:
+            time.sleep(0.02)
+        _data, w, h, x, y = win._frame
+        assert (x, y, h) == (100, 100 + 600 - 80, 80)  # the window is just the card, in the corner
+        user32 = ctypes.WinDLL("user32")
+        user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        lparam = (10 << 16) | 20  # (20, 10) in the window's own pixels
+        user32.SendMessageW(win.hwnd, cardwin.WM_LBUTTONDOWN, 1, lparam)
+        user32.SendMessageW(win.hwnd, cardwin.WM_LBUTTONUP, 0, lparam)
+        assert ("click", "open:a") in got
+    finally:
+        win.stop()
+
+
+def test_corner_setting_and_mobile_devices_button():
+    rows = panel.page_rows("Notifications", {"notify_phone_link": True})
+    seg = next(r for r in rows if r.key == "notify_corner")
+    assert [k for k, *_ in seg.options] == ["top", "bottom"]
+    assert any(r.kind == "button" and r.key == "notify_mobile_devices" for r in rows)
+    assert not any(r.key == "notify_mobile_devices" for r in panel.page_rows("Notifications", {}))
+
+
+def test_the_ringing_card_says_the_sound_stays_on_the_iphone(pg, monkeypatch):
+    seen = []
+    real = style.text
+    monkeypatch.setattr(style, "text", lambda t, *a, **k: seen.append(t) or real(t, *a, **k))
+    notify.render_card_list([notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
+    assert any(t.startswith("Incoming call") and "iPhone" in t for t in seen)

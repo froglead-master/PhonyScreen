@@ -228,14 +228,20 @@ class Stack:
     leaving: list = field(default_factory=list)
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
 
-    def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True) -> None:
-        """``cards``: (key, picture, hits[, what's on top[, the card it unfolds from]]) top down."""
+    def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True,
+            area_h: Optional[int] = None) -> None:
+        """``cards``: (key, picture, hits[, what's on top[, the card it unfolds from]]) top down. ``area_h``: the
+        stack sits at the bottom of an area this tall (the bottom-right corner, v0.6 R16): the cards above
+        glide up as one arrives, down as one goes."""
         old = {c.key: c for c in self.cards}
         before = dict(old)
         self.swiped &= {card[0] for card in cards}
         cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
         new: list[_Card] = []
         y = 0.0
+        if area_h is not None and cards:
+            total = sum(card[1].get_height() for card in cards) + gap * (len(cards) - 1)
+            y = float(max(0, area_h - total))
         for key, surf, hits, *rest in cards:
             top = rest[0] if rest else key
             origin = rest[1] if len(rest) > 1 else ""
@@ -359,6 +365,15 @@ def compose(items: list[tuple[Any, float, float, float]], width: int) -> Optiona
     return out
 
 
+def compose_cropped(items: list[tuple[Any, float, float, float]], width: int) -> tuple[Optional[pygame.Surface], int]:
+    """``compose`` cut to the cards: (frame, how far down the window's origin it starts). A stack at the
+    bottom of a tall area would otherwise be a tall, mostly clear picture every frame."""
+    if not items:
+        return None, 0
+    top = max(0, min(round(y) for _s, _x, y, _a in items))
+    return compose([(s, x, y - top, a) for s, x, y, a in items], width), top
+
+
 def premultiply(surf: pygame.Surface) -> pygame.Surface:
     s = surf if surf.get_bitsize() == 32 and surf.get_flags() & pygame.SRCALPHA else surf.convert_alpha()
     return s.premul_alpha()
@@ -375,6 +390,8 @@ class CardWindow:
         self._hits: list[tuple[tuple[int, int, int, int], str]] = []
         self._stack = Stack()
         self._place: tuple[int, int, int] = (0, 0, 1)  # x, y, width of the window (card + the slide room)
+        self._area_h: Optional[int] = None  # the stack sits at the bottom of this tall an area (bottom right)
+        self._frame_top = 0  # the shown frame starts this far below the stack's origin (frames are cut to the cards)
         self._cards: Optional[tuple] = None  # the newest show_cards, for this thread to take
         self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
@@ -395,14 +412,15 @@ class CardWindow:
         self._thread.join(timeout=2.0)
 
     def show_cards(self, cards: list[tuple], x: int, y: int, slide_room: int,
-                   gap: int, animate: bool = True) -> None:
+                   gap: int, animate: bool = True, area_h: Optional[int] = None) -> None:
         """The cards top down (key, picture, hits in the card's pixels[, what's on top]) with the top-left corner of the
         top one at (x, y) on screen; ``slide_room`` px right of the cards stay in the window for sliding
-        (up to the work area's edge). An empty list slides the last ones out, then hides the window."""
+        (up to the work area's edge). ``area_h``: instead, the stack's bottom is ``area_h`` below y (the
+        bottom-right corner). An empty list slides the last ones out, then hides the window."""
         prepared = [(key, premultiply(s), hits, *rest) for key, s, hits, *rest in cards]
         width = (prepared[0][1].get_width() if prepared else 0) + slide_room
         with self._lock:
-            self._cards = (prepared, x, y, width, slide_room, gap, animate)
+            self._cards = (prepared, x, y, width, slide_room, gap, animate, area_h)
         self._post(WM_APP_SHOW)
 
     def _take_cards(self, now: float) -> None:
@@ -410,24 +428,25 @@ class CardWindow:
             pending, self._cards = self._cards, None
         if pending is None:
             return
-        cards, x, y, width, _slide_room, gap, animate = pending
+        cards, x, y, width, _slide_room, gap, animate, area_h = pending
         if cards:
-            if self._stack.cards and (x, y, width) != self._place:
-                self._stack = Stack()  # another monitor or scaling: the cards just show there
-            self._place = (x, y, width)
-        self._stack.set(cards, gap, self._place[2], now, animate)
+            if self._stack.cards and ((x, y, width) != self._place or area_h != self._area_h):
+                self._stack = Stack()  # another monitor, scaling or corner: the cards just show there
+            self._place, self._area_h = (x, y, width), area_h
+        self._stack.set(cards, gap, self._place[2], now, animate, area_h=self._area_h)
         with self._lock:
             self._hits = self._stack.hits()
 
     def _render(self, now: float) -> None:
         """The stack at ``now`` as the frame to show (None: nothing left)."""
         x, y, width = self._place
-        surf = compose(self._stack.frame(now), width)
+        surf, top = compose_cropped(self._stack.frame(now), width)
         frame = None
         if surf is not None:
-            frame = (pygame.image.tobytes(surf, "BGRA"), surf.get_width(), surf.get_height(), x, y)
+            frame = (pygame.image.tobytes(surf, "BGRA"), surf.get_width(), surf.get_height(), x, y + top)
         with self._lock:
             self._frame = frame
+            self._frame_top = top  # the window starts this far below the stack's origin: clicks are moved back
 
     def hide(self) -> None:
         with self._lock:
@@ -484,8 +503,9 @@ class CardWindow:
                 u.SetWindowPos(hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # topmost, no size/move/activate
                 shown = True
 
-        def point(lparam: int) -> tuple[int, int]:
-            return ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
+        def point(lparam: int) -> tuple[int, int]:  # in the stack's own pixels (the window may start lower)
+            return (ctypes.c_short(lparam & 0xFFFF).value,
+                    ctypes.c_short((lparam >> 16) & 0xFFFF).value + self._frame_top)
 
         def target(lparam: int) -> Optional[str]:
             x, y = point(lparam)
