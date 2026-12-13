@@ -223,6 +223,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "photos_format", "Copy photos as",
                 options=(("jpg", "JPG", True), ("original", "Original (HEIC)", True))),
             Row("note", hint="JPG opens anywhere. Videos stay as they are."),
+            Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
+            Row("toggle", "lock_on_windows_lock", "When Windows locks"),
+            Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
+            Row("toggle", "lock_on_hide", "When hidden in the tray"),
+            Row("note", hint="Mirroring keeps the iPhone awake."),
         ]
     if page == "Touch":
         return [
