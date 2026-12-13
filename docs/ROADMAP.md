@@ -825,7 +825,7 @@ the `viewer.py` split.
     banner at the close (sound playing; the close without sound earlier that day showed none). Nothing for
     USING.md; if the icon comes back, note what was on screen.
 
-## 8. Split `viewer.py` 💤
+## 8. Split `viewer.py` ⏳
 
 Moved out of agent mode on 2026-12-12: the window work in v0.7 touches the same file. Decided by the owner on
 2026-12-11: so new code lands in its own module instead of growing the largest file (~4,860 lines; 83 commits
@@ -833,6 +833,20 @@ touched it, the next file 31). Pure moves, no logic changes: stream (`LeanMirror
 gestures, settings glue; `viewer.py` keeps the window loop and wiring, and names other code imports from it stay
 importable there. A proposed split goes to the owner first, then one PR per move, smallest first. The window's frame
 rate is checked on the owner's PC before the next move (no added work on the per-frame path).
+
+The split, approved by the owner 2026-12-13 (`viewer.py` was 5,359 lines: `main()` 2,378, `LeanMirror` 1,245). Each
+move is checked with a 30 s test mirror over Wi-Fi scrolling Settings › General (frames shown and decoded per second,
+packet-to-screen time) against `main` just before. Splitting `main()` itself is left for later (its parts share state).
+
+- [x] **1. `placement.py`** (~110 lines): window position, mini mode's corners, drag, shape, keep on top, the
+  screen's corner radius. Done 2026-12-13; frame rate: `main` 45.1 shown / 56.0 decoded fps, 7.4 ms median (90 %:
+  13.9), the move 44.8 / 57.5 fps, 7.1 ms (13.3).
+- [ ] **2. `overlays.py`** (~380): everything drawn over the phone's picture (locked, reconnecting, Couldn't connect,
+  keypad, camera, protected video, tips, the volume pill).
+- [ ] **3. `inputs.py`** (~500): typing (`TypedText`, `TypedWord`), the gestures (scroll, pinch, fingers, touchpad,
+  bezel drag, bottom-frame swipe) and the picture geometry they use.
+- [ ] **4. `mirror.py`** (~1,850): the stream (`LeanMirror`, `LeanDecoder`, `run_backend`, their helpers and
+  constants). `viewer.py` then keeps the window loop, settings and wiring (~2,700 lines).
 
 ## 9. v0.7: window and privacy 💤
 
