@@ -149,6 +149,34 @@ async def settle(aw: Any, timeout: float) -> None:
         logger.debug("cleanup step failed: %s", describe(e))
 
 
+async def start_player(player: Any) -> bool:
+    """``player.start()`` on a worker thread. Opening the PC's sound device can take long: with no sound output
+    it waits 8 s and fails, on every try (measured on GitHub's runners, 2026-12-13), and on this loop that froze
+    the picture and the input each time the streams started. Cancelled while it opens, the player is closed once
+    the open returns: never left playing for the garbage collector (see ``_start_lean_audio``)."""
+    lock = threading.Lock()
+    state = {"cancelled": False, "done": False}
+
+    def start() -> bool:
+        ok = player.start()
+        with lock:
+            state["done"] = True
+            if not state["cancelled"]:
+                return ok
+        player.close()
+        return False
+
+    try:
+        return await asyncio.to_thread(start)
+    except asyncio.CancelledError:
+        with lock:
+            state["cancelled"] = True
+            done = state["done"]
+        if done:  # opened, but the result came too late
+            player.close()
+        raise
+
+
 def userspace_no_delay() -> None:
     """Same for pymobiledevice3's in-process TCP stack (the --userspace tunnel): its sockets start
     with Nagle on and the relay can't be reached per connection, so change the default."""
@@ -704,7 +732,7 @@ class LeanMirror(vs.VncStreamServer):
 
         player = AudioPlayer()
         player.set_level(self.pc_level)
-        if not player.start():
+        if not await start_player(player):
             return
         svc: Any = None
         transport: Any = None

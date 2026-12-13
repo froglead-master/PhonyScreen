@@ -289,9 +289,7 @@ def main(
     os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")  # touchscreen handled as real fingers
     winwindow.sdl_click_through()  # the first click on the inactive window counts (a button, a tap)
 
-    pygame.init()
-    pygame.mixer.quit()  # (pygame.init opens the sound device for its mixer, which we never use: audio.py plays through SDL itself)
-    style.reset()
+    style.init_pygame()  # (not pygame.init: no sound device for pygame's mixer)
     info = pygame.display.Info()
     screen_wh = (info.current_w if info.current_w > 0 else 1920, info.current_h if info.current_h > 0 else 1080)
     settings = load_settings(cfg.get("settings"))

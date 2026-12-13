@@ -174,9 +174,9 @@ class SdlOutput:
 
     def __init__(self, pull: Any) -> None:
         sdl = sdl_library()
-        # SDL's audio subsystem on its own: the window closes pygame's mixer (pygame.init opens a device
-        # for it, never used), and that shuts the subsystem down; it counts, so it's harmless where it is
-        # up already.
+        # SDL's audio subsystem on its own: the window never starts pygame's mixer (style.init_pygame); it
+        # counts, so it's harmless where it is up already. With no sound output the open below waits 8 s and
+        # fails (2026-12-13): the mirror starts the player on a worker thread.
         if sdl.SDL_InitSubSystem(SDL_INIT_AUDIO) != 0:
             raise RuntimeError(f"SDL audio: {(sdl.SDL_GetError() or b'').decode(errors='replace')}")
         self.name = "SDL"

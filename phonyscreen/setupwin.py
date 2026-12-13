@@ -338,9 +338,7 @@ class SetupWindow:
         """Show the window until setup is finished and the user starts PhonyScreen (True) or closes it (False)."""
         winwindow.make_dpi_aware()  # sharp at 125 / 150 % (the launcher does it first; this is for direct use)
         winwindow.sdl_click_through()  # "Check again" works on the first click after another window
-        pygame.init()
-        pygame.mixer.quit()  # (pygame.init opens the sound device for its mixer, which we never use: audio.py plays through SDL itself)
-        style.reset()
+        style.init_pygame()  # (not pygame.init: no sound device for pygame's mixer)
         style.set_theme(style.resolve(self._theme_setting()))
         screen = pygame.display.set_mode((W, H), pygame.NOFRAME)
         pygame.display.set_caption("PhonyScreen setup")

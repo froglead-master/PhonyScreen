@@ -103,6 +103,16 @@ def font(size: int, weight: str = "regular") -> pygame.font.Font:
     return pygame.font.SysFont("segoeui,arial", size, bold=weight != "regular")
 
 
+def init_pygame() -> None:
+    """Start pygame for a window: the display and fonts only, never ``pygame.init()``. That one also opens a
+    sound device for pygame's mixer, which we never use (audio.py plays through SDL itself): on a PC with no
+    sound output the open waits 8 s and fails, again on every ``pygame.init()`` (measured on GitHub's runners,
+    2026-12-13), so the window opened 8 s late."""
+    pygame.display.init()
+    pygame.font.init()
+    reset()
+
+
 def reset() -> None:
     """Forget loaded fonts (they die with pygame.quit(); a later window in the same process needs new ones)."""
     font.cache_clear()
