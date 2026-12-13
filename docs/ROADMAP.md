@@ -875,6 +875,14 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
 - [ ] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
   wallpaper. The window shape (SetWindowRgn) gives no shadow of its own: a click-through shadow window under it, moved
   with it; checked on dark and light wallpapers. Built with the pill fade (both change the window's outline).
+  - Built 2026-12-13 (branch `window-shadow`): `phonyscreen/shadow.py`. The shadow window is *owned* by ours, so
+    Windows keeps it right above it (topmost and minimized with it): its picture has the window's shape cut out and
+    draws the hairline over the window's jagged edge, smoothing it. Mostly below the phone (light from above), a soft
+    hole where the pill is (the fade never changes it), the panel gets one too (hairline in the theme's colour). It
+    follows moves from the window procedure (WM_WINDOWPOSCHANGING, also during a drag). Drawn only when the layout
+    or theme changes: ~10-25 ms at the owner's size (73 ms the first time, cold caches). Checked as pictures over
+    dark, mid and light backgrounds and in the real window over a white backdrop; not yet on the phone or by the
+    owner.
 - [ ] **Settings regrouped, with a Privacy page** [R19, R15]: General (size, theme, start at login, on top), Input
   (touch speeds and keys), Sound, Notifications, Tray and mini mode, Privacy (shared clipboard, notification text,
   pause while hidden, lock when the session ends, Windows Hello, pause when idle), About (connection details, a

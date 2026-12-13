@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **A soft shadow and a thin light edge around the window**, so the dark phone keeps its outline on a dark wallpaper and stands off a light one; the window's rounded edges are smoother too
 - **The bar above the phone can fade away** (Settings › Window › Hide the bar above the phone, off by default): it goes two seconds after the pointer leaves the top of the phone and comes back as the pointer gets near, also in mini mode. **Settings** is now in the tray icon's menu too
 
 ## 0.6.0 (2026-12-13)

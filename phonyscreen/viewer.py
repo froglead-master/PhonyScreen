@@ -43,6 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, inputdevices, pillfade, shortcuts
+from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
     TypedText, bezel_width, in_pad_home_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
@@ -401,6 +402,10 @@ def main(
         pill_scene["retired"] = keep
 
     pill_fader = pillfade.Fader(pill_shape, pill_play, pill_stop)
+    # a soft shadow and a hairline edge (v0.7 R9): an owned layered window over ours, following its moves
+    win_shadow = shadowmod.Shadow(hwnd if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_SHADOW")
+                                  else None)
+    win_shadow.update(lay, screen_radius(*lay.disp), style.theme)
     if minimize.use_gpu():  # the animations' GPU devices (~0.1 s), before the first one needs them
         threading.Thread(target=minimize.gpuanim.warm, name="gpu-warm", daemon=True).start()
 
@@ -854,6 +859,7 @@ def main(
         elif place_mini and mini and wr is not None and (box.get("mirror") is None or max(disp) <= target_h + 2):
             place_mini = False  # at its mini size now: the bottom-right corner of the monitor
             winwindow.move_window(hwnd, *corner_position("br", lay.size, wa, px_ui(16)))
+        win_shadow.update(lay, screen_radius(*disp), style.theme)
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
             if over > 0:
@@ -946,6 +952,7 @@ def main(
         if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
             if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts()):
                 box["morph_t"] = time.perf_counter()
+                win_shadow.hide()  # (back with the new shape once the morph is over)
 
     def end_resize() -> None:
         """The window takes the size it is going to have now (not when the decoder's next frame comes)."""
@@ -1033,6 +1040,7 @@ def main(
         DEV["mirror"] = mirror
         if minimizer.morphing and now - box.get("morph_t", now) > 1.0:  # never left invisible
             minimizer.finish_morph(hwnd, None, shaped_snapshot)
+            win_shadow.show()
         if minimizer.morphing:
             redraw = True
         idle = is_idle(mirror)
@@ -1070,6 +1078,7 @@ def main(
             if style.set_theme(style.resolve(settings.get("theme"))):  # Windows switched between light and dark
                 logger.info("theme: %s", style.theme)
                 _OVERLAYS.clear()
+                win_shadow.update(lay, screen_radius(*disp), style.theme)
                 redraw = True
             if on_top_now() and winwindow.is_topmost(hwnd) is False:  # something took it away (a resize)
                 set_always_on_top(True)
@@ -1481,6 +1490,7 @@ def main(
                     update_config(settings=settings)
                     if style.set_theme(style.resolve(act[2])):
                         _OVERLAYS.clear()
+                        win_shadow.update(lay, screen_radius(*disp), style.theme)
                 elif act[0] == "set" and act[1] == "tray_effect":
                     settings["tray_effect"] = act[2]
                     minimizer.set_effect(act[2])
@@ -1748,6 +1758,7 @@ def main(
             menu_on = False
             bar.hover = None
             pill_fader.finish()
+            win_shadow.hide()  # (before the tray animation's picture of the window shows)
             minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
                            lambda: winwindow.hide_window(hwnd),  # Settings > Window > Tray animation
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
@@ -1770,6 +1781,7 @@ def main(
                 return  # tray click while the window was on screen)
             minimizer.show(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
                            lambda: winwindow.show_window(hwnd))
+            win_shadow.show()
             window_hidden = False
             apply_tray_pause()
 
@@ -2648,6 +2660,7 @@ def main(
         if minimizer.morphing:  # drawn at the new size: morph into it, then show the window
             minimizer.finish_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts())
             pygame.display.flip()  # (it isn't layered any more: Windows repaints it)
+            win_shadow.show()
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True
             if os.environ.get(updater.MARKER_ENV):  # started by the update helper: it writes "done" in a moment
@@ -2693,6 +2706,7 @@ def main(
     from phonyscreen import audio
 
     audio.close_all()  # a backend still running past its join: SDL_Quit would close the device holding the GIL
+    win_shadow.close()
     pygame.quit()
     style.reset()  # its fonts died with pygame.quit(): nothing later in this process may draw with them
     return 0

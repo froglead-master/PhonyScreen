@@ -1,0 +1,125 @@
+"""The window's soft shadow and hairline edge (v0.7 R9, shadow.py)."""
+
+import os
+import sys
+
+import pytest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+import pygame  # noqa: E402
+
+from phonyscreen import chrome, placement, shadow, style, viewer  # noqa: E402
+
+UI = 1.5
+DISP = (402, 874)
+
+
+@pytest.fixture(autouse=True)
+def _pygame():
+    pygame.init()
+    pygame.display.set_mode((1, 1))
+    style.reset()
+    yield
+    pygame.quit()
+    style.reset()
+
+
+def picture(panel=False, theme="dark"):
+    bz = viewer.bezel_width(*DISP)
+    lay = chrome.compute(DISP, bz, UI, panel_open=panel)
+    shapes = shadow.parts(lay, placement.screen_radius(*DISP))
+    return lay, shadow.render(shapes, lay.size, UI, theme), shadow.margin(UI)
+
+
+def alpha(pic, x, y):
+    return pic.get_at((int(x), int(y)))[3]
+
+
+def test_never_over_the_phone_or_the_pill_and_mostly_below():
+    lay, pic, m = picture()
+    assert pic.get_size() == (lay.size[0] + 2 * m, lay.size[1] + 2 * m)
+    scr, f, b = lay.screen, lay.frame, lay.bar
+    assert alpha(pic, scr.centerx + m, scr.centery + m) == 0  # the phone's picture: untouched
+    assert alpha(pic, f.x + m + lay.bz // 2 + 2, f.centery + m) == 0  # its frame too, inside the hairline
+    assert alpha(pic, b.centerx + m, b.centery + m) == 0  # the pill's place: clear, shown or faded away
+    below = alpha(pic, f.centerx + m, f.bottom + m + round(4 * UI))
+    above = alpha(pic, f.centerx + m, f.top + m - round(4 * UI))
+    beside = alpha(pic, f.right + m + round(4 * UI), f.centery + m)
+    assert below > beside > 0 and below > above  # light from above
+    assert alpha(pic, f.centerx + m, f.bottom + m + m - 1) < below / 4  # it fades out inside the margin
+
+
+def test_a_hairline_over_the_jagged_edge():
+    lay, pic, m = picture()
+    f = lay.frame
+    edge = pic.get_at((f.x + m, f.centery + m))  # right on the window's left edge
+    assert edge[3] > 0 and edge[0] > 0  # light (premultiplied: colour > 0), over the dark frame
+
+
+def test_the_panel_gets_one_too_in_the_theme_colour():
+    lay, dark, m = picture(panel=True, theme="dark")
+    _lay, light, _m = picture(panel=True, theme="light")
+    p = lay.panel
+    assert alpha(dark, p.centerx + m, p.centery + m) == 0  # never over the panel
+    assert alpha(dark, p.centerx + m, p.bottom + m + round(4 * UI)) > 0  # a shadow under it
+    d, li = dark.get_at((p.x + m, p.centery + m)), light.get_at((p.x + m, p.centery + m))
+    assert d[0] > 0 and li[0] == 0 and li[3] > 0  # light hairline on the dark panel, dark one on the light panel
+
+
+def test_mini_mode():
+    bz = viewer.bezel_width(DISP[0] // 2, DISP[1] // 2)
+    lay = chrome.compute((DISP[0] // 2, DISP[1] // 2), bz, UI, mini=True)
+    pic = shadow.render(shadow.parts(lay, 30.0), lay.size, UI)
+    m = shadow.margin(UI)
+    assert alpha(pic, lay.screen.centerx + m, lay.screen.centery + m) == 0
+    assert alpha(pic, lay.frame.centerx + m, lay.frame.bottom + m + 6) > 0
+
+
+def test_no_window_no_shadow():
+    s = shadow.Shadow(None)  # tests, other systems: nothing happens
+    s.update(chrome.compute(DISP, 14, UI), 40.0, "dark")
+    s.hide()
+    s.show()
+    s.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_shadow_window_is_owned_and_follows_moves():
+    """An owned window stays right above its owner (topmost with it, hidden with it when minimized) and follows its
+    moves from the owner's window procedure, also inside Windows' own move loop."""
+    import ctypes
+    from ctypes import wintypes
+
+    from phonyscreen import minimize, winwindow
+
+    W = minimize._W
+    owner = W.u.CreateWindowExW(0, "STATIC", None, minimize.WS_POPUP, 300, 200, 200, 400, None, None, W.hinst, None)
+    assert owner
+    try:
+        W.u.ShowWindow(owner, 4)
+        assert minimize.enable_windows_animation(owner)  # (its subclass carries the moves to the shadow)
+        lay = chrome.compute(DISP, 14, 1.0)
+        s = shadow.Shadow(owner)
+        assert s.win is not None
+        s.update(lay, 40.0, "dark")
+        u = ctypes.WinDLL("user32")
+        u.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+        u.GetWindow.restype = wintypes.HWND
+        assert u.GetWindow(s.win.hwnd, 4) == owner  # GW_OWNER
+        m = shadow.margin(1.0)
+        o = winwindow.window_rect(owner)
+        assert winwindow.window_rect(s.win.hwnd)[:2] == (o[0] - m, o[1] - m)
+        winwindow.move_window(owner, 420, 260)
+        assert winwindow.window_rect(s.win.hwnd)[:2] == (420 - m, 260 - m)
+        assert s.win.shown
+        s.hide()
+        assert not s.win.shown
+        s.show()
+        assert s.win.shown
+        W.u.ShowWindow(owner, 0)  # SW_HIDE (the tray): the shadow goes with it
+        assert not s.win.shown
+        s.close()
+        assert s.win is None and not minimize.POS_HOOKS
+    finally:
+        W.u.DestroyWindow(owner)
