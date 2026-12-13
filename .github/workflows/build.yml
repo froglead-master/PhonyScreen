@@ -33,6 +33,54 @@ jobs:
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
+      - name: Diagnose sound start without a device (temporary)
+        run: |
+          @'
+          import os, subprocess, sys
+          code = r'''
+          import os, sys, time
+          sys.path.insert(0, os.getcwd())
+          os.environ['SDL_VIDEODRIVER'] = 'dummy'
+          mode = sys.argv[1]
+          import pygame
+          def t(label, fn):
+              s = time.perf_counter()
+              try:
+                  r = fn(); ok = f'ok {r!r}'[:60]
+              except Exception as e:
+                  ok = 'error ' + repr(e)[:90]
+              print(f'  {label}: {time.perf_counter() - s:.2f} s {ok}', flush=True)
+          if mode == 'window':
+              t('display.init', pygame.display.init)
+              t('font.init', pygame.font.init)
+              t('set_mode', lambda: pygame.display.set_mode((300, 300)).get_size())
+          if mode == 'sdl':
+              pygame.display.init()
+              from phonyscreen import audio
+              sdl = audio.sdl_library()
+              t('SDL_InitSubSystem(AUDIO)', lambda: sdl.SDL_InitSubSystem(audio.SDL_INIT_AUDIO))
+              t('SdlOutput #1', lambda: audio.SdlOutput(lambda n: bytes(n)).close())
+              t('SdlOutput #2', lambda: audio.SdlOutput(lambda n: bytes(n)).close())
+          if mode == 'player':
+              pygame.init(); pygame.mixer.quit()
+              from phonyscreen import audio
+              for i in (1, 2):
+                  p = audio.AudioPlayer()
+                  t(f'AudioPlayer.start #{i}', lambda: (p.start(), p.backend))
+                  p.close()
+          if mode == 'sounddevice':
+              try:
+                  import sounddevice as sd
+              except Exception as e:
+                  print('  no sounddevice', e); raise SystemExit
+              t('sd.RawOutputStream', lambda: sd.RawOutputStream(samplerate=48000, channels=2, dtype='int16', blocksize=480, latency='low', callback=lambda *a: None).close())
+          '''
+          for mode in ('window', 'sdl', 'player', 'sounddevice'):
+              print('mode', mode, flush=True)
+              r = subprocess.run([sys.executable, '-c', code, mode], capture_output=True, text=True, timeout=120)
+              print(r.stdout, r.stderr[-600:], flush=True)
+          '@ | python -
+
       - name: Tests
         # a hung test fails the build instead of blocking it for hours (a window-loop test also ends itself after
         # 60 s: tests/windowloop.py). It took ~16 min on the runners until 2026-12-13: with no sound device there,
@@ -142,6 +190,54 @@ jobs:
 
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
+
+      - name: Diagnose sound start without a device (temporary)
+        run: |
+          @'
+          import os, subprocess, sys
+          code = r'''
+          import os, sys, time
+          sys.path.insert(0, os.getcwd())
+          os.environ['SDL_VIDEODRIVER'] = 'dummy'
+          mode = sys.argv[1]
+          import pygame
+          def t(label, fn):
+              s = time.perf_counter()
+              try:
+                  r = fn(); ok = f'ok {r!r}'[:60]
+              except Exception as e:
+                  ok = 'error ' + repr(e)[:90]
+              print(f'  {label}: {time.perf_counter() - s:.2f} s {ok}', flush=True)
+          if mode == 'window':
+              t('display.init', pygame.display.init)
+              t('font.init', pygame.font.init)
+              t('set_mode', lambda: pygame.display.set_mode((300, 300)).get_size())
+          if mode == 'sdl':
+              pygame.display.init()
+              from phonyscreen import audio
+              sdl = audio.sdl_library()
+              t('SDL_InitSubSystem(AUDIO)', lambda: sdl.SDL_InitSubSystem(audio.SDL_INIT_AUDIO))
+              t('SdlOutput #1', lambda: audio.SdlOutput(lambda n: bytes(n)).close())
+              t('SdlOutput #2', lambda: audio.SdlOutput(lambda n: bytes(n)).close())
+          if mode == 'player':
+              pygame.init(); pygame.mixer.quit()
+              from phonyscreen import audio
+              for i in (1, 2):
+                  p = audio.AudioPlayer()
+                  t(f'AudioPlayer.start #{i}', lambda: (p.start(), p.backend))
+                  p.close()
+          if mode == 'sounddevice':
+              try:
+                  import sounddevice as sd
+              except Exception as e:
+                  print('  no sounddevice', e); raise SystemExit
+              t('sd.RawOutputStream', lambda: sd.RawOutputStream(samplerate=48000, channels=2, dtype='int16', blocksize=480, latency='low', callback=lambda *a: None).close())
+          '''
+          for mode in ('window', 'sdl', 'player', 'sounddevice'):
+              print('mode', mode, flush=True)
+              r = subprocess.run([sys.executable, '-c', code, mode], capture_output=True, text=True, timeout=120)
+              print(r.stdout, r.stderr[-600:], flush=True)
+          '@ | python -
 
       - name: Tests
         timeout-minutes: 15  # (see the x64 job)
