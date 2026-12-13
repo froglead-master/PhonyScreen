@@ -709,6 +709,13 @@ the `viewer.py` split.
   the video stream keeps the iPhone awake, so today a session ends with the phone unlocked until someone locks it,
   for every user; a PhonyScreen hidden in the tray without "Pause while hidden" keeps it awake for good. Suggested
   defaults: on when Windows locks and when PhonyScreen quits, off when it hides (the phone may still be in use).
+  Gap (review 2026-12-13): a crash or a killed process never presses Lock. The stream ends with the process, so the
+  phone's own Auto-Lock takes over again, but with Auto-Lock at Never (the owner's phone) it stays unlocked. For an
+  installed copy the tunnel service outlives the window and could press Lock when the window's pipe drops, if the
+  window's request asked for it (the setting on, screen on per `backlightState`). That means the service talks to
+  the phone itself (RSD + IndigoHID over the tunnel), not only starts its two fixed helpers: a security review of
+  that change first (it runs as LocalSystem). A zip copy has no service: its helpers end with it (kill-on-close
+  job), so there the gap stays. Decide in this item: service Lock in v0.6, or the gap written in USING.md.
 - [x] **Check: a still screen restarts the stream** (seen in the 2026-12-12 phone test, through the test driver over
   Wi-Fi): on the Home Screen with nothing moving the phone sent no video, and the watchdog restarted the stream every
   15-45 s ("no video for 6.0s"), each restart a "viewed remotely" banner. Check in the real window; if so, tell a
@@ -728,7 +735,9 @@ the `viewer.py` split.
   iPhone is muted (today they do nothing), with a small level indicator.
 - [ ] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
   restart, nothing installed on the iPhone; Developer Mode has to stay on for PhonyScreen to work (not "can be
-  switched off later"). "Step 2 of 6" in the checklist.
+  switched off later"). "Step 2 of 6" in the checklist. The setup step's note and docs/SETUP.md already say
+  PhonyScreen stops working until it's on again: the new page only needs to match them. README's setup line still
+  says "you can turn it off again later" without that: fix it here.
 - [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
   "Gestures and keys" in "⋯".
 - [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
@@ -736,8 +745,11 @@ the `viewer.py` split.
   pixels once the controls hid), and the sound came through the whole time (the iPhone's speaker muted, sound
   heard in the stream every frame). The phone blanks DRM video in the stream itself; nothing to fix on our side.
   Proposed: when the phone reports its screen on, its sound plays and the picture stays all black for a few
-  seconds, a small note over the picture ("This app protects its video: watch it on the iPhone"), so it doesn't
-  look broken. README / USING.md: a line in the limits.
+  seconds, a small note over the picture, so it doesn't look broken. Review 2026-12-13: that alone also matches a
+  podcast or music app with a dark screen, or a long fade in an ordinary video. So: only when the picture was not
+  black just before it went black while the sound kept playing, black means fully black (Netflix: 100 % of pixels;
+  a dark app still has text), it lasts some seconds (longer than a fade), and the words stay a maybe: "If this is a
+  protected video, watch it on the iPhone". README / USING.md: a line in the limits.
 - [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
 
@@ -755,8 +767,10 @@ rate is checked on the owner's PC before the next move (no added work on the per
 - [ ] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
   animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill
   fades out (with a slight upward drift and shrink) about 2 s after the pointer leaves it, and fades back in as the
-  pointer comes near the top of the phone; a tap on the top strip brings it back on a touchscreen. Never hidden while
-  "⋯", Settings or Photos is open, during a drag, or while the phone is locked. Moving the window and opening Settings
+  pointer comes near the top of the phone. On a touchscreen a tap on the frame above the screen brings it back, never
+  the screen's own top strip (review 2026-12-13): a tap there is iOS's scroll-to-top, and Notification Center and
+  Control Center start there; a tap on the frame does nothing today, and a drag from it stays an edge swipe.
+  Never hidden while "⋯", Settings or Photos is open, during a drag, or while the phone is locked. Moving the window and opening Settings
   work as now once it's back; the tray menu gets Settings too. Spring motion from `morphplan` on the GPU path
   (`gpuanim`), the window shape following it; Windows' Animation effects off -> it simply appears and disappears.
   Edge gestures keep the frame as now.
@@ -771,6 +785,9 @@ rate is checked on the owner's PC before the next move (no added work on the per
   PhonyScreen opens or comes back from the tray, Windows asks for the fingerprint, face or PIN before the iPhone's
   screen shows. An optional step in setup (like Notifications: a Skip button) and a switch on the Privacy page. The
   iPhone passcode is still typed on the keypad: storing it under Hello was turned down (it is the phone's master key).
+  Grace period (review 2026-12-13): a click on a notification card brings the window forward, so without one Hello
+  would ask on every notification acted on. No new prompt within a few minutes of the last one, and always one
+  after Windows itself was locked, slept or switched user.
 - [ ] **Pause when idle** [R14] (owner: agreed): stop the streams after a set time without input, resume on the
   first click, as "Pause while hidden" does. A long default: each resume shows iOS's "viewed remotely" banner.
   Phone test 2026-12-12 (owner's iPhone, Wi-Fi, iOS 27; Auto-Lock set to 1 minute for the test, then back to the
