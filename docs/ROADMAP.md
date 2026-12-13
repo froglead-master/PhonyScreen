@@ -789,7 +789,7 @@ the `viewer.py` split.
     picture from Settings › Shortcuts; Got it or × puts it away for good (config `tips_shown`); not in mini mode or
     over the keypad, the app search, the menu or the older-copy card. "⋯" > Gestures and keys opens Settings ›
     Shortcuts.
-- [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
+- [x] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
   while a title played, the mirrored picture was black except Netflix's own controls and rating badge (100 % black
   pixels once the controls hid), and the sound came through the whole time (the iPhone's speaker muted, sound
   heard in the stream every frame). The phone blanks DRM video in the stream itself; nothing to fix on our side.
@@ -799,6 +799,12 @@ the `viewer.py` split.
   black just before it went black while the sound kept playing, black means fully black (Netflix: 100 % of pixels;
   a dark app still has text), it lasts some seconds (longer than a fade), and the words stay a maybe: "If this is a
   protected video, watch it on the iPhone". README / USING.md: a line in the limits.
+  - Done 2026-12-13 (`viewer.BlackWithSound`, `draw_protected`): armed only when a picture goes fully black
+    (`frame_is_black`) with real sound heard within `SOUND_RECENT` (1 s; `LeanMirror.audible_t`, not the
+    mute logic's hand-set `_sound_t`), shown after `PROTECTED_SECONDS` (4 s) while the sound still plays and
+    the screen is active; any picture puts it away. Phone test the same day (Netflix over Wi-Fi, a series
+    episode): rating badge and burned-in place captions kept it away at first (not fully black), the note
+    came 4 s after they went, a tap for the controls put it away at once, paused (sound gone) no note.
 - [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
 - [ ] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green

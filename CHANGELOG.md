@@ -12,6 +12,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Right-click = touch and hold** where the pointer is: menus and Home Screen quick actions open, as with Control-click in Apple's iPhone Mirroring. Settings › Shortcuts › Right-click = Home brings back the old way. Middle-click Lock is now a setting there, off
 - **Notification cards can sit in the bottom-right corner** (Settings › Notifications › Cards; top right stays the default); new ones push the others up. An **Open Mobile devices** button next to the Phone Link note, and the incoming call card says the call's sound stays on the iPhone
 - **F11 / F12 change PhonyScreen's volume while the iPhone's sound plays on the PC** (they did nothing then), with a small level indicator; also Settings › Sound › Volume on this PC
+- **A black picture with sound playing gets a note**: protected videos (Netflix and the like) are black in the mirror, so PhonyScreen says it may be one instead of looking broken
 - **Quick tips the first time**: Home from below the screen, right-click for touch and hold, Ctrl + Space; and **Gestures and keys** in the ··· menu
 - **Fewer "viewed remotely" banners on the iPhone**: when nothing on the iPhone's screen moves, PhonyScreen keeps the picture instead of restarting the video every 15-45 seconds
 - **Hiding in the tray no longer turns on Do Not Disturb for a moment**: the animation's window covered the whole screen, which Windows took for a full-screen app
