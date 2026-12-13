@@ -21,6 +21,7 @@ class FakeTray:
     def __init__(self, on_event, state):
         self.on_event, self.state = on_event, state
         self.ok, self.hotkey_ok, self.notes, self.stopped = True, True, [], False
+        self.states = []
         FakeTray.instances.append(self)
 
     def start(self):
@@ -31,6 +32,10 @@ class FakeTray:
 
     def notify(self, title, text):
         self.notes.append(title)
+
+    def set_state(self, state, tip):
+        if not self.states or self.states[-1] != (state, tip):
+            self.states.append((state, tip))
 
 
 @pytest.fixture
@@ -380,3 +385,56 @@ def test_icon_pulse_gulps_and_comes_back():
 
     img = Image.open(BytesIO(tray.icon_frame_png(24, 0.8)))
     assert img.size == (24, 24) and img.getpixel((0, 0))[3] == 0  # smaller, in the middle of its square
+
+
+# -- the icon shows the connection (v0.6 R5) ----------------------------------------------------------
+def test_tray_state_and_tooltip():
+    st = tray.state_and_tip
+    assert st(True, model="iPhone 17", mode="Wi-Fi", battery=(80, False)) == (
+        "connected", "PhonyScreen · iPhone 17 · Wi-Fi · 80%")
+    assert st(True, model="iPhone 17", mode="USB", battery=(54, True))[1] == "PhonyScreen · iPhone 17 · USB · 54% charging"
+    assert st(True, asleep=True, model="iPhone 17", mode="Wi-Fi") == ("asleep", "PhonyScreen · iPhone 17 asleep · Wi-Fi")
+    assert st(True, paused="paused", model="iPhone 17") == ("asleep", "PhonyScreen · iPhone 17 · paused")
+    assert st(True, paused="camera in use") [0] == "asleep"
+    assert st(False) == ("off", "PhonyScreen · Connecting…")
+    assert st(False, failed=True) == ("off", "PhonyScreen · Couldn't connect")
+    assert st(False, reconnecting=True, failed=True) == ("off", "PhonyScreen · Reconnecting…")
+    assert len(st(True, model="x" * 300)[1]) <= 127  # Windows' tooltip holds 128 characters
+
+
+def test_tray_state_icons():
+    from io import BytesIO
+
+    from PIL import Image
+
+    def px(state):
+        img = Image.open(BytesIO(tray.state_icon_png(32, state))).convert("RGBA")
+        return img.getpixel((16, 16)), img.getchannel("A").getextrema()[1]
+
+    (r, g, b, a), top = px("connected")
+    (r2, g2, b2, a2), top2 = px("asleep")
+    (r3, g3, b3, a3), top3 = px("off")
+    assert top == 255 and top2 < 160 and top3 < 130  # faded, more so when not connected
+    assert (r2, g2, b2) == (r, g, b)  # asleep keeps its colours
+    assert r3 == g3 == b3  # not connected: grey
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_window_tells_the_tray_its_state(monkeypatch, tmp_path, fake_tray):
+    got = {}
+
+    def script(mirror):
+        t = FakeTray.instances[0]
+        deadline = time.time() + 5
+        while time.time() < deadline and not t.states:
+            time.sleep(0.05)
+        got["first"] = list(t.states)
+        mirror.backlight = "off"  # the iPhone went to sleep
+        deadline = time.time() + 5
+        while time.time() < deadline and t.states[-1][0] != "asleep":
+            time.sleep(0.05)
+        got["asleep"] = t.states[-1]
+
+    run_window(monkeypatch, tmp_path, script)
+    assert got["first"][-1][0] == "connected" and got["first"][-1][1].startswith("PhonyScreen · ")
+    assert got["asleep"][0] == "asleep" and "asleep" in got["asleep"][1]
