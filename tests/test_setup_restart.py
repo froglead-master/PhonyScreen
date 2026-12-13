@@ -108,7 +108,7 @@ def test_before_you_start_holds_the_checks(monkeypatch):
     win2 = setupwin.SetupWindow(flow2)
     flow2.steps[1].state = "now"
     win2.draw(s, 0)
-    assert "again" in win2.hits  # a step: "Step 2 of 7" over its heading
+    assert "again" in win2.hits  # a step: "Step 2 of 8" over its heading
     assert setupwin.INTRO and "stay on" in setupwin.INTRO_NOTE
 
 

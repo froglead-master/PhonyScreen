@@ -2,7 +2,9 @@
 
 A hidden window on a thread of its own registers for session notifications (WTSRegisterSessionNotification)
 and calls ``on_change("lock")`` / ``on_change("unlock")`` as Windows locks and unlocks (Win + L, sleep with
-sign-in on wake, a timeout). Never inferred from the input desktop: a UAC prompt switches desktops too.
+sign-in on wake, a timeout), ``"disconnect"`` when another user takes the screen and ``"suspend"`` as the PC
+goes to sleep (WM_POWERBROADCAST reaches hidden top-level windows; v0.7 R13: Windows Hello asks again after
+both). Never inferred from the input desktop: a UAC prompt switches desktops too.
 Every Win32 call has a full prototype on private DLL handles (CLAUDE.md: the 64-bit truncation trap).
 """
 
@@ -18,9 +20,12 @@ logger = logging.getLogger("phonyscreen.session")
 
 WM_CLOSE = 0x0010
 WM_WTSSESSION_CHANGE = 0x02B1
+WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT = 0x2, 0x4
 WTS_SESSION_LOCK, WTS_SESSION_UNLOCK = 0x7, 0x8
 NOTIFY_FOR_THIS_SESSION = 0
-CHANGES = {WTS_SESSION_LOCK: "lock", WTS_SESSION_UNLOCK: "unlock"}
+CHANGES = {WTS_SESSION_LOCK: "lock", WTS_SESSION_UNLOCK: "unlock",
+           WTS_CONSOLE_DISCONNECT: "disconnect", WTS_REMOTE_DISCONNECT: "disconnect"}
+WM_POWERBROADCAST, PBT_APMSUSPEND = 0x0218, 0x4
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -59,7 +64,7 @@ def _dlls() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
 
 
 class SessionWatcher:
-    """``on_change(name)`` ("lock" / "unlock") runs on the watcher's thread."""
+    """``on_change(name)`` ("lock" / "unlock" / "disconnect" / "suspend") runs on the watcher's thread."""
 
     def __init__(self, on_change: Callable[[str], None]) -> None:
         self.on_change = on_change
@@ -95,6 +100,9 @@ class SessionWatcher:
                     if name:
                         self.on_change(name)
                     return 0
+                if msg == WM_POWERBROADCAST and wparam == PBT_APMSUSPEND:
+                    self.on_change("suspend")
+                    return 1
                 if msg == WM_CLOSE:
                     wtsapi32.WTSUnRegisterSessionNotification(hwnd)
                     user32.DestroyWindow(hwnd)

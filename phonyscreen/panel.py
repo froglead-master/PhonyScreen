@@ -211,6 +211,18 @@ def key_caps_surface(keys: str, ui: float) -> pygame.Surface:
     return out
 
 
+HELLO_HINT = "When it opens or comes back from the tray."  # Privacy › Windows Hello (v0.7 R13)
+
+
+def hello_hint(availability: str, on: bool) -> str:
+    """The Windows Hello switch's hint: what it does, or why Windows can't ask on this PC."""
+    if not on and availability in ("not_set_up", "no_device"):
+        return "Set it up in Windows' sign-in options first."
+    if not on and availability == "disabled_by_policy":
+        return "Turned off on this PC by its administrator."
+    return HELLO_HINT
+
+
 def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
     if page == "General":
         return [
@@ -285,6 +297,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             # the camera works while connected anyway (it pauses by itself, docs/FINDINGS.md #22, #24); the owner
             # found the old text wrong (2026-12-10)
             Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
+            Row("toggle", "hello", "Windows Hello to show the iPhone", info.get("hello_hint", "") or HELLO_HINT),
             Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
             Row("toggle", "lock_on_windows_lock", "When Windows locks"),
             Row("toggle", "lock_on_quit", "When PhonyScreen quits"),

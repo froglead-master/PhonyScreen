@@ -1,0 +1,357 @@
+"""Windows Hello before the iPhone's screen shows (v0.7 R13; owner 2026-12-12: offered, never forced).
+
+With setting ``hello`` on, the phone's picture stays covered when PhonyScreen opens or comes back from the
+tray until Windows Hello (fingerprint, face or PIN) says it's the user. Only the picture and the input: the
+connection, the sound, notifications and the tray keep working. The iPhone's passcode is still typed on the
+keypad (storing it under Hello was turned down: it is the phone's master key).
+
+``Gate`` is the timing, without Windows: no new prompt within ``GRACE`` of the last yes (a click on a
+notification card brings the window forward: without one Hello would ask each time), and always one after
+Windows was locked, slept or switched user (``away``).
+
+``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
+package), for our window (``IUserConsentVerifierInterop``: the dialog belongs to it, not to whatever is in
+front), and polls the async operation on a thread of its own.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import threading
+import time
+import uuid
+from ctypes import wintypes as wt
+from typing import Callable, Optional
+
+logger = logging.getLogger(__name__)
+
+GRACE = 300.0  # seconds after a yes without a new prompt ("a few minutes": review 2026-12-13)
+MESSAGE = "Show your iPhone in PhonyScreen"
+POLL = 0.05  # seconds between looks at the async operation
+
+# UserConsentVerifierAvailability / UserConsentVerificationResult, in their enum order
+AVAILABILITY = ("available", "no_device", "not_set_up", "disabled_by_policy", "busy")
+RESULTS = ("verified", "no_device", "not_set_up", "disabled_by_policy", "busy", "retries_exhausted", "canceled")
+# results that mean Windows can't ask on this PC: the phone shows without it (never hidden for good)
+UNAVAILABLE = ("no_device", "not_set_up", "disabled_by_policy")
+
+
+class Gate:
+    """When the picture is covered. ``covered`` -> the window draws the cover and sends nothing to the
+    phone; ``asking`` -> Windows' dialog is up (the window doesn't ask twice)."""
+
+    def __init__(self, enabled: bool, now: float) -> None:
+        self.enabled = enabled
+        self.covered = enabled  # opening asks
+        self.asking = False
+        self.auto = enabled  # ask by itself once the window is in front (after a No: only on a click)
+        self.ok_t: Optional[float] = None  # the last yes
+        self.note = ""  # under the cover's title: what happened last
+        self.cover_t = now if enabled else None
+
+    def fresh(self, now: float) -> bool:
+        return self.ok_t is not None and now - self.ok_t < GRACE
+
+    def returning(self, now: float) -> None:
+        """The window comes back from the tray: covered unless a yes was recent."""
+        if self.enabled and not self.fresh(now):
+            if not self.covered:
+                self.note = ""
+            self.covered = self.auto = True
+            self.cover_t = now
+
+    def away(self) -> None:
+        """Windows locked, slept or switched user: the next return asks again, whatever the time."""
+        self.ok_t = None
+
+    def set_enabled(self, on: bool, now: float) -> None:
+        """The Privacy switch. Turned on with the window on screen: the user is here, nothing covers now
+        (and it counts as a yes, so the tray's next return within GRACE doesn't ask)."""
+        self.enabled = on
+        if on:
+            self.ok_t = now
+        else:
+            self.covered = False
+
+    def can_ask(self) -> bool:
+        return self.enabled and self.covered and not self.asking
+
+    def should_auto(self) -> bool:
+        return self.auto and self.can_ask()
+
+    def begin(self) -> None:
+        self.asking, self.auto = True, False
+        self.note = ""
+
+    def result(self, res: str, now: float) -> str:
+        """Windows answered: what the window should say ("" for nothing)."""
+        self.asking = False
+        if res == "verified":
+            self.covered, self.ok_t = False, now
+            return ""
+        if res in UNAVAILABLE:  # never a phone hidden for good: Hello was removed, a policy turned it off
+            self.covered = False
+            return "Windows Hello isn't set up on this PC, so the iPhone shows without it"
+        if res == "error":  # Windows couldn't be asked at all (logged): the same, never stuck behind the cover
+            self.covered = False
+            return "Couldn't ask Windows Hello, so the iPhone shows without it"
+        self.note = {"canceled": "", "busy": "Windows Hello is busy. Click to try again.",
+                     "retries_exhausted": "Too many tries. Click to try again later."}.get(res, "Click to try again.")
+        return ""
+
+
+# -- Windows ---------------------------------------------------------------------------------------
+class HelloError(Exception):
+    """Windows couldn't be asked (no WinRT, a COM call failed)."""
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", wt.DWORD), ("Data2", wt.WORD), ("Data3", wt.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+    @classmethod
+    def of(cls, u: "uuid.UUID | str") -> "GUID":
+        return cls.from_buffer_copy(uuid.UUID(str(u)).bytes_le)
+
+
+# a parameterized interface's IID: UUID v5 of its signature in WinRT's namespace (the C++/WinRT rule)
+PINTERFACE_NS = uuid.UUID("11f47ad5-7b73-42c0-abae-878b1e16adee")
+IASYNC_OPERATION = "9fc2b0bb-e446-44e2-aa61-9cab8f636af2"
+
+
+def pinterface_iid(signature: str) -> uuid.UUID:
+    return uuid.uuid5(PINTERFACE_NS, signature)
+
+
+def async_operation_iid(enum: str) -> uuid.UUID:
+    """IAsyncOperation<enum> for an Int32 enum of Windows.Security.Credentials.UI."""
+    return pinterface_iid(f"pinterface({{{IASYNC_OPERATION}}};enum(Windows.Security.Credentials.UI.{enum};i4))")
+
+
+CLASS_NAME = "Windows.Security.Credentials.UI.UserConsentVerifier"
+IID_STATICS = "af4f3f91-564c-4ddc-b8b5-973447627c65"  # IUserConsentVerifierStatics
+IID_INTEROP = "39e050c3-4e74-441a-8dc0-b81104df949c"  # IUserConsentVerifierInterop (userconsentverifierinterop.h)
+IID_ASYNC_INFO = "00000036-0000-0000-c000-000000000046"  # IAsyncInfo
+IID_AVAILABILITY_OP = async_operation_iid("UserConsentVerifierAvailability")
+IID_RESULT_OP = async_operation_iid("UserConsentVerificationResult")
+
+# vtable slots: IUnknown 0-2, IInspectable 3-5, then the interface's own in dcomp-style header order
+QUERY_INTERFACE, RELEASE = 0, 2
+STATICS_CHECK_AVAILABILITY, STATICS_REQUEST = 6, 7
+INTEROP_REQUEST_FOR_WINDOW = 6
+INFO_STATUS, INFO_ERROR_CODE, INFO_CANCEL, INFO_CLOSE = 7, 8, 9, 10
+OP_GET_RESULTS = 8
+STARTED, COMPLETED, CANCELED, ERROR = 0, 1, 2, 3  # AsyncStatus
+RO_INIT_MULTITHREADED = 1
+RPC_E_CHANGED_MODE = -2147417850  # 0x80010106: the thread is in another apartment already (fine)
+
+
+def _method(obj: ctypes.c_void_p, slot: int, *argtypes: object) -> Callable[..., int]:
+    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtbl[slot])  # type: ignore[arg-type]
+
+
+def _check(hr: int, what: str) -> None:
+    if hr < 0:
+        raise HelloError(f"{what} failed (0x{hr & 0xFFFFFFFF:08X})")
+
+
+def _release(obj: ctypes.c_void_p) -> None:
+    if obj:
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(
+            ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents[RELEASE])(obj)
+
+
+def _query(obj: ctypes.c_void_p, iid: "uuid.UUID | str") -> ctypes.c_void_p:
+    out = ctypes.c_void_p()
+    g = GUID.of(iid)
+    _check(_method(obj, QUERY_INTERFACE, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p))(
+        obj, ctypes.byref(g), ctypes.byref(out)), f"QueryInterface {iid}")
+    return out
+
+
+class _Combase:
+    def __init__(self) -> None:
+        try:
+            dll = ctypes.WinDLL("combase")
+        except (OSError, AttributeError) as e:  # not Windows
+            raise HelloError(f"no WinRT: {e}") from e
+        dll.RoInitialize.restype, dll.RoInitialize.argtypes = ctypes.c_long, [ctypes.c_int]
+        dll.WindowsCreateString.restype = ctypes.c_long
+        dll.WindowsCreateString.argtypes = [wt.LPCWSTR, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+        dll.WindowsDeleteString.restype, dll.WindowsDeleteString.argtypes = ctypes.c_long, [ctypes.c_void_p]
+        dll.RoGetActivationFactory.restype = ctypes.c_long
+        dll.RoGetActivationFactory.argtypes = [ctypes.c_void_p, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)]
+        self.dll = dll
+
+    def init_thread(self) -> None:
+        hr = self.dll.RoInitialize(RO_INIT_MULTITHREADED)
+        if hr < 0 and hr != RPC_E_CHANGED_MODE:
+            _check(hr, "RoInitialize")
+
+    def hstring(self, text: str) -> ctypes.c_void_p:
+        out = ctypes.c_void_p()
+        _check(self.dll.WindowsCreateString(text, len(text), ctypes.byref(out)), "WindowsCreateString")
+        return out
+
+    def factory(self, iid: str) -> ctypes.c_void_p:
+        name = self.hstring(CLASS_NAME)
+        try:
+            out = ctypes.c_void_p()
+            g = GUID.of(iid)
+            _check(self.dll.RoGetActivationFactory(name, ctypes.byref(g), ctypes.byref(out)), "RoGetActivationFactory")
+            return out
+        finally:
+            self.dll.WindowsDeleteString(name)
+
+
+def _wait(op: ctypes.c_void_p, cancel: Optional[threading.Event]) -> int:
+    """Waits for an IAsyncOperation<Int32 enum> and returns its result; ``cancel`` set -> Cancel()."""
+    info = _query(op, IID_ASYNC_INFO)
+    try:
+        status = ctypes.c_int(STARTED)
+        get_status = _method(info, INFO_STATUS, ctypes.POINTER(ctypes.c_int))
+        cancelled = False
+        while True:
+            _check(get_status(info, ctypes.byref(status)), "IAsyncInfo.get_Status")
+            if status.value != STARTED:
+                break
+            if cancel is not None and cancel.is_set() and not cancelled:
+                _method(info, INFO_CANCEL)(info)
+                cancelled = True
+            time.sleep(POLL)
+        if status.value == CANCELED:
+            return RESULTS.index("canceled")
+        if status.value == ERROR:
+            code = ctypes.c_long()
+            _method(info, INFO_ERROR_CODE, ctypes.POINTER(ctypes.c_long))(info, ctypes.byref(code))
+            _check(code.value or -1, "the async operation")
+        value = ctypes.c_int()
+        _check(_method(op, OP_GET_RESULTS, ctypes.POINTER(ctypes.c_int))(op, ctypes.byref(value)), "GetResults")
+        _method(info, INFO_CLOSE)(info)
+        return value.value
+    finally:
+        _release(info)
+
+
+def _name(table: tuple[str, ...], value: int) -> str:
+    return table[value] if 0 <= value < len(table) else f"unknown_{value}"
+
+
+def availability() -> str:
+    """Whether Windows Hello can ask on this PC: one of AVAILABILITY. Blocks (~50 ms); no dialog."""
+    rt = _Combase()
+    rt.init_thread()
+    statics = rt.factory(IID_STATICS)
+    try:
+        op = ctypes.c_void_p()
+        _check(_method(statics, STATICS_CHECK_AVAILABILITY, ctypes.POINTER(ctypes.c_void_p))(statics, ctypes.byref(op)),
+               "CheckAvailabilityAsync")
+        try:
+            return _name(AVAILABILITY, _wait(op, None))
+        finally:
+            _release(op)
+    finally:
+        _release(statics)
+
+
+def verify(hwnd: Optional[int], message: str = MESSAGE, cancel: Optional[threading.Event] = None) -> str:
+    """Windows' Hello dialog for our window: one of RESULTS. Blocks until the user answers."""
+    rt = _Combase()
+    rt.init_thread()
+    text = rt.hstring(message)
+    op = ctypes.c_void_p()
+    try:
+        interop = None
+        if hwnd:
+            try:
+                interop = rt.factory(IID_INTEROP)
+            except HelloError as e:  # older Windows: the plain call (the dialog may open behind us)
+                logger.info("Windows Hello for a window: %s", e)
+        if interop is not None:
+            try:
+                g = GUID.of(IID_RESULT_OP)
+                _check(_method(interop, INTEROP_REQUEST_FOR_WINDOW, wt.HWND, ctypes.c_void_p, ctypes.POINTER(GUID),
+                               ctypes.POINTER(ctypes.c_void_p))(interop, hwnd, text, ctypes.byref(g), ctypes.byref(op)),
+                       "RequestVerificationForWindowAsync")
+            finally:
+                _release(interop)
+        else:
+            statics = rt.factory(IID_STATICS)
+            try:
+                _check(_method(statics, STATICS_REQUEST, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+                    statics, text, ctypes.byref(op)), "RequestVerificationAsync")
+            finally:
+                _release(statics)
+        return _name(RESULTS, _wait(op, cancel))
+    finally:
+        _release(op)
+        rt.dll.WindowsDeleteString(text)
+
+
+SETUP_WAITING = "Use Windows Hello to turn it on, or Skip."
+SETUP_SETTINGS_URL = "ms-settings:signinoptions"
+setup_note = {"text": ""}  # what the setup step's last try said (launcher's check shows it)
+
+
+def setup_turn_on(hwnd: Optional[int], save: Callable[[], None]) -> bool:
+    """Setup's optional step (v0.7 R13): Windows Hello once, then ``save`` turns the setting on. True when
+    on; otherwise ``setup_note`` says why (not set up on this PC: Windows' sign-in options open)."""
+    try:
+        avail = availability()
+        res = verify(hwnd) if avail == "available" else avail
+    except Exception as e:  # noqa: BLE001 - said on the step
+        logger.warning("setup: Windows Hello: %s", e)
+        res = "error"
+    logger.info("setup: Windows Hello %s", res)
+    if res == "verified":
+        save()
+        setup_note["text"] = ""
+        return True
+    if res in UNAVAILABLE:
+        setup_note["text"] = "Windows Hello isn't set up on this PC: set it up in Windows' sign-in options, or Skip."
+        _open(SETUP_SETTINGS_URL)
+    elif res == "error":
+        setup_note["text"] = "Couldn't ask Windows Hello. Skip it: it's in Settings › Privacy too."
+    else:
+        setup_note["text"] = "Not turned on. Try again, or Skip."
+    return False
+
+
+def _open(url: str) -> None:
+    import contextlib
+    import os
+
+    with contextlib.suppress(Exception):
+        os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606 - Windows' own settings page
+
+
+class Asker:
+    """Runs ``verify`` on a thread; ``done(result)`` is called there ("error" if Windows couldn't be asked)."""
+
+    def __init__(self, done: Callable[[str], None], verify_fn: Optional[Callable[..., str]] = None) -> None:
+        self.done = done
+        self.verify_fn = verify_fn
+        self.cancel = threading.Event()
+        self.thread: Optional[threading.Thread] = None
+
+    def ask(self, hwnd: Optional[int]) -> None:
+        self.cancel.clear()
+
+        def work() -> None:
+            t0 = time.perf_counter()
+            try:
+                res = (self.verify_fn or verify)(hwnd, MESSAGE, self.cancel)  # (looked up now: tests swap it)
+            except Exception as e:  # noqa: BLE001 - said in the log; the window decides what to show
+                logger.warning("Windows Hello: %s", e)
+                res = "error"
+            logger.info("Windows Hello: %s (%.1f s)", res, time.perf_counter() - t0)
+            self.done(res)
+
+        self.thread = threading.Thread(target=work, daemon=True, name="hello")
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.cancel.set()
+        if self.thread is not None:
+            self.thread.join(timeout=1.0)
