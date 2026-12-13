@@ -287,6 +287,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 rows.append(Row("button", "notify_bluetooth", "Open Bluetooth settings"))
         if info.get("notify_phone_link"):
             rows.append(Row("note", hint="Phone Link runs too. If its notifications are on, each shows twice."))
+            rows.append(Row("button", "notify_mobile_devices", "Open Mobile devices", "Turn off Phone Link's there."))
         rows += [Row("toggle", "notify", "iPhone notifications"),
                 Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
                 Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
@@ -294,6 +295,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
                 Row("seg", "notify_front", "While PhonyScreen is in front",
                     options=(("show", "Show", True), ("hide", "Hide", True))),
+                Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
                 Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
         apps = info.get("notify_apps") or ()
         if apps:
