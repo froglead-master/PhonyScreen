@@ -134,6 +134,8 @@ SHIFT_KEYSYM = 0xFFE1
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
 VOLUME_BUTTONS = (vs._BTN_VOL_UP, vs._BTN_VOL_DOWN)
 SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
+VOLUME_STEPS = 16  # PhonyScreen's own volume: as many steps as the iPhone's
+VOLUME_HUD_SECONDS = 1.6  # the level pill over the picture after a volume key (the last 0.3 s it fades)
 # right-click = touch and hold (R10): the finger stays down at least this long, so a quick click opens the menu;
 # iOS opens context menus and Home Screen quick actions after ~0.5 s and starts editing the Home Screen ~1 s later
 LONG_PRESS = 0.6
@@ -615,6 +617,7 @@ class LeanMirror(vs.VncStreamServer):
         self._pushed_images: set[str] = set()  # hashes of pictures sent from Windows (not phone copies)
         self.player: Optional[Any] = None  # phonyscreen.audio.AudioPlayer, when sound is on
         self.sound_wanted = True
+        self.pc_level = 1.0  # PhonyScreen's own volume (Settings > Sound; F11 / F12 while the iPhone is muted)
         self.mute_phone_wanted = True  # mute the phone's own speaker while its sound plays here
         self._phone_muted = False
         self._sound_t = -1e9  # when the phone's sound was last audible in the stream
@@ -901,6 +904,7 @@ class LeanMirror(vs.VncStreamServer):
         from phonyscreen.audio import AacEldDecoder, AudioPlayer
 
         player = AudioPlayer()
+        player.set_level(self.pc_level)
         if not player.start():
             return
         svc: Any = None
@@ -997,6 +1001,17 @@ class LeanMirror(vs.VncStreamServer):
         if self.player is not None:
             self.player.set_enabled(on)
         self.post_input("phone_mute_sync")
+
+    def set_pc_level(self, level: float) -> None:
+        """PhonyScreen's own volume (any thread: the player reads it per 10 ms frame)."""
+        self.pc_level = max(0.0, min(1.0, float(level)))
+        if self.player is not None:
+            self.player.set_level(self.pc_level)
+
+    @property
+    def sound_here(self) -> bool:
+        """The iPhone's sound plays on this PC and not on its speaker (we muted it): F11 / F12 are ours then."""
+        return bool(self._phone_muted and self.sound_wanted and self.player is not None)
 
     def set_mute_phone(self, on: bool) -> None:
         self.mute_phone_wanted = on
@@ -1910,6 +1925,7 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
+                mirror.pc_level = float(saved.get("pc_volume", 1.0))
             if state["muted"] is None:
                 with contextlib.suppress(Exception):
                     from phonyscreen.config import load_config
@@ -1992,6 +2008,7 @@ DEFAULT_SETTINGS = {
     # size: share of the monitor's height for a free size; size_mode: small / medium / large / actual /
     # fit, or "" for the free size (sizing.py; a saved sharp<k> of v0.2.1 and older is mapped on load)
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
+    "pc_volume": 1.0,  # PhonyScreen's own volume, 0..1 in 16 steps (v0.6 R18)
     "clipboard": True, "on_top": False, "stats": False,
     # Settings > Shortcuts shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
     "shortcut_inputs": None,
@@ -2669,6 +2686,35 @@ CAMERA_TITLE = "iPhone camera is on"
 CAMERA_TEXT = "The mirror comes back when the camera closes."
 
 
+def volume_step(level: float, direction: int) -> float:
+    """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
+    steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
+    return max(0, min(VOLUME_STEPS, steps)) / VOLUME_STEPS
+
+
+def volume_hud(level: float, ui: float, alpha: float = 1.0) -> pygame.Surface:
+    """The level pill (v0.6 R18): a speaker (struck through at 0) and a bar, dark like the iPhone's own."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    w, h = p(176), p(36)
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 235)), (0, 0))
+    s.blit(style.round_rect(w, h, h / 2, (255, 255, 255, 30), 1), (0, 0))
+    name = "speaker_off" if level <= 0 else "speaker_low" if level < 0.5 else "speaker"
+    style.blit_center(s, style.icon(name, p(20), style.ON_DARK), (p(24), h // 2))
+    cy = h // 2
+    bar = pygame.Rect(p(46), cy - p(3), w - p(46) - p(16), p(6))
+    s.blit(style.round_rect(bar.w, bar.h, bar.h / 2, (255, 255, 255, 60)), bar.topleft)
+    fill = round(bar.w * max(0.0, min(1.0, level)))
+    if fill >= bar.h:
+        s.blit(style.round_rect(fill, bar.h, bar.h / 2, (255, 255, 255, 235)), bar.topleft)
+    if alpha < 0.999:
+        v = max(0, min(255, round(alpha * 255)))
+        s.fill((255, 255, 255, v), special_flags=pygame.BLEND_RGBA_MULT)
+    return s
+
+
 def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
     """Over the blurred last picture while the phone's camera is on (streams paused: docs/FINDINGS.md #22)."""
     screen.blit(cached_overlay(("camera", w, h), w, h,
@@ -2926,6 +2972,7 @@ def main(
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # a mouse button holds a finger on the phone
+    vol_hud: Optional[tuple[float, float]] = None  # PhonyScreen's volume level shown over the picture, until
     touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
     hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
@@ -3492,7 +3539,7 @@ def main(
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
-        busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or recording or toast is not None or time.perf_counter() < flash_until or vol_hud is not None
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
@@ -3959,6 +4006,8 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
+                    if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
+                        mirror.set_pc_level(float(act[2]))
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front"):  # a click: saved now
                         update_config(settings=settings)
                 elif act[0] == "toggle" and act[1].startswith("notify_app:"):
@@ -4710,6 +4759,16 @@ def main(
                                                   settings["shortcut_keys"], altgr)) is not None:
                     run_shortcut(act)
                     redraw = True
+                elif (ev.key in (pygame.K_F11, pygame.K_F12) and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
+                      and getattr(mirror, "sound_here", False)):
+                    # the sound plays here, the iPhone's speaker is muted: its own volume key would unmute it
+                    # (_press_volume refuses it then), so F11 / F12 are PhonyScreen's volume (v0.6 R18)
+                    level = volume_step(settings["pc_volume"], 1 if ev.key == pygame.K_F12 else -1)
+                    settings["pc_volume"] = level
+                    mirror.set_pc_level(level)
+                    vol_hud = (level, now + VOLUME_HUD_SECONDS)
+                    update_config(settings=settings)
+                    redraw = True
                 elif ev.key in PHONE_SHORTCUTS and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT):
                     what, events = PHONE_SHORTCUTS[ev.key]
                     logger.info("key %s -> %s", pygame.key.name(ev.key) or hex(ev.key), what)
@@ -4836,6 +4895,10 @@ def main(
                     os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
+        if vol_hud is not None:  # the volume pill shows, then fades
+            redraw = True
+            if now > vol_hud[1]:
+                vol_hud = None
         if now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
         bar.locked = bool(idle or keypad_on)
@@ -4971,6 +5034,11 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
+        if vol_hud is not None:  # under the Dynamic Island, like the iPhone's own volume indicator
+            fade = max(0.0, min(1.0, (vol_hud[1] - now) / 0.3))
+            pill = volume_hud(vol_hud[0], ui, fade)
+            screen.blit(pill, (lay.screen.centerx - pill.get_width() // 2,
+                               lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         draw_old_copy_card()
         if apps_on:
             st_ = "Unlock the iPhone first" if idle else ("Not connected to the iPhone" if photo_provider() is None else "")

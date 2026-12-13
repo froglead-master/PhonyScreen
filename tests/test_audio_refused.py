@@ -20,6 +20,9 @@ class FakePlayer:
     def start(self):
         return True
 
+    def set_level(self, level):  # PhonyScreen's own volume (v0.6 R18)
+        self.level = level
+
     def close(self):
         self.closed = True
 
@@ -58,7 +61,7 @@ def test_a_refused_sound_closes_the_audio_output(monkeypatch):
     monkeypatch.setattr(viewer.vs, "DisplayService", Refusing)
     monkeypatch.setattr(viewer.vs, "open_media_receiver", lambda svc, sizes: (transport, "fd00::2"))
     mirror = types.SimpleNamespace(_rsd=None, _sender_ip="fd00::1", _shared_session_id="s", _audio_tasks=[],
-                                   player=None)
+                                   player=None, pc_level=1.0)
     with pytest.raises(viewer.CoreDeviceError):
         asyncio.run(viewer.LeanMirror._start_lean_audio(mirror))
     assert FakePlayer.made and FakePlayer.made[0].closed  # not left playing for the garbage collector

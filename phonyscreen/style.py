@@ -373,6 +373,28 @@ def _icon_close(s, u):
     _stroke(s, [(17, 7), (7, 17)], 1.8, u)
 
 
+def _speaker_body(s, u):
+    pygame.draw.polygon(s, _WHITE, [(x * u, y * u) for x, y in
+                                    ((3.5, 9), (7.5, 9), (12.5, 4.5), (12.5, 19.5), (7.5, 15), (3.5, 15))])
+
+
+def _icon_speaker(s, u):  # sound on (the volume pill, v0.6 R18)
+    _speaker_body(s, u)
+    _stroke(s, _arc_pts(13, 12, 3.6, -0.75, 0.75, 16), 1.8, u)
+    _stroke(s, _arc_pts(13, 12, 7.2, -0.8, 0.8, 20), 1.8, u)
+
+
+def _icon_speaker_low(s, u):
+    _speaker_body(s, u)
+    _stroke(s, _arc_pts(13, 12, 3.6, -0.75, 0.75, 16), 1.8, u)
+
+
+def _icon_speaker_off(s, u):
+    _speaker_body(s, u)
+    _stroke(s, [(15.5, 9), (21, 15)], 1.8, u)
+    _stroke(s, [(21, 9), (15.5, 15)], 1.8, u)
+
+
 def _icon_lock(s, u):
     _stroke(s, [(8, 11)] + _arc_pts(12, 8, 4, math.pi, 0, 24) + [(16, 11)], 2.0, u)
     pygame.draw.rect(s, _WHITE, pygame.Rect(5 * u, 10.5 * u, 14 * u, 10.5 * u), border_radius=int(2.6 * u))
@@ -751,6 +773,7 @@ def _p_pinch(s, u):
 
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
+    "speaker": _icon_speaker, "speaker_low": _icon_speaker_low, "speaker_off": _icon_speaker_off,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
