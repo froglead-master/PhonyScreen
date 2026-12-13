@@ -856,7 +856,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   56.3, 5.9 ms (8.9). Reconnect after cutting the in-process tunnel: a new connection in 3.5 s and pictures in 4.0 s
   before, 2.9 s and 3.4 s after. Tests patch a moved constant in `mirror` now (`run_backend` still on `viewer`).
 
-## 9. v0.7: window and privacy 💤
+## 9. v0.7: window and privacy 🔨
 
 - [ ] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
   animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill

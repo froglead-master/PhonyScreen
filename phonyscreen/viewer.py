@@ -42,7 +42,7 @@ from pymobiledevice3.remote.core_device import vnc_server as vs
 from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import connectproblem, inputdevices, shortcuts
+from phonyscreen import connectproblem, inputdevices, pillfade, shortcuts
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
     TypedText, bezel_width, in_pad_home_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
@@ -176,6 +176,7 @@ DEFAULT_SETTINGS = {
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
+    "pill_autohide": False,  # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py)
     # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
     "tray_pause": False,
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
@@ -355,6 +356,42 @@ def main(
     minimizer = minimize.Minimizer(str(settings.get("tray_effect", "off")))
     waiter = winwindow.EventWaiter()  # the loop's wait for events (optimizations, 2026-12-11)
     minimizer.attach(hwnd)  # Windows' own minimize animation
+    pill_scene: dict[str, Any] = {}  # the pill's running fade (gpuanim.PillScene)
+
+    def pill_shape(with_bar: bool) -> None:
+        apply_window_shape(lay, bar=with_bar)
+        box["pill_redraw"] = True
+
+    def pill_play(vis: Any, duration: float) -> bool:
+        """The pill's fade in an overlay (GPU); False = none (it appears / goes at once)."""
+        wr = winwindow.window_rect(hwnd)
+        if wr is None or wr[0] < -30000 or not minimize.animations_enabled() or not minimize.use_gpu():
+            return False
+        try:
+            surf = pygame.Surface(lay.bar.bottomright)  # the pill as the window draws it, over black, cut to its shape
+            hover, bar.hover = bar.hover, None
+            chrome.draw_bar(surf, lay, bar)
+            bar.hover = hover
+            pic = surf.subsurface(lay.bar).convert_alpha()
+            pic.blit(style.round_rect(lay.bar.w, lay.bar.h, lay.bar.h / 2, (255, 255, 255)), (0, 0),
+                     special_flags=pygame.BLEND_RGBA_MIN)
+            sc = minimize.gpuanim.PillScene(pic.premul_alpha(), (wr[0] + lay.bar.x, wr[1] + lay.bar.y, lay.bar.w,
+                                                                 lay.bar.h), vis, duration, ui)
+        except Exception as e:
+            logger.info("pill fade unavailable (%s): at once", e)
+            return False
+        old, pill_scene["scene"] = pill_scene.get("scene"), sc
+        minimize.gpuanim.vsync()  # on screen before the window lets go of the pill (or the old motion goes)
+        if old is not None:
+            old.close()
+        return True
+
+    def pill_stop() -> None:
+        sc = pill_scene.pop("scene", None)
+        if sc is not None:
+            sc.close()
+
+    pill_fader = pillfade.Fader(pill_shape, pill_play, pill_stop)
     if minimize.use_gpu():  # the animations' GPU devices (~0.1 s), before the first one needs them
         threading.Thread(target=minimize.gpuanim.warm, name="gpu-warm", daemon=True).start()
 
@@ -799,7 +836,7 @@ def main(
         if lay.size != win_size:
             win_size = lay.size
             screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
-        apply_window_shape(lay)
+        apply_window_shape(lay, bar=pill_fader.in_shape)
         set_always_on_top(on_top_now())
         minimizer.attach(hwnd)
         wr, wa = winwindow.window_rect(hwnd), winwindow.work_area(hwnd, screen_wh)
@@ -865,7 +902,7 @@ def main(
         surf = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
         surf.blit(screen, (0, 0))
         mask = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-        for x, y, w, h, d in chrome.shape_rects(lay, screen_radius(*disp)):
+        for x, y, w, h, d in chrome.shape_rects(lay, screen_radius(*disp), pill_fader.in_shape):
             mask.blit(style.round_rect(w, h, d / 2, (255, 255, 255)), (x, y))
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         return surf
@@ -896,6 +933,7 @@ def main(
         """Before a size preset, mini mode or Rotate changes the window (owner 2026-12-10: smooth, not
         instant): its picture goes into an overlay; ``end_resize`` takes the new size at once, and the
         morph plays after the next drawn frame (minimize.Minimizer.finish_morph)."""
+        pill_fader.show_now()  # (the morph moves the pill with the window; it fades again later)
         if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
             if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts()):
                 box["morph_t"] = time.perf_counter()
@@ -961,6 +999,7 @@ def main(
         return stream_stopped or (black_since is not None and time.perf_counter() - black_since > BLACK_SECONDS)
 
     running = True
+    pill_tap = False  # a touchscreen tap on the frame above the screen: the faded pill comes back
     dpi_checked = 0.0
     seen_work = winwindow.work_area(hwnd, screen_wh)  # the monitor's area the size was fitted to
     size_fix = False
@@ -974,7 +1013,10 @@ def main(
         busy = busy or apps_on  # the caret blinks
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
-        events = waiter.wait(30 if busy else 250)  # (winwindow.EventWaiter: no 1 ms polling)
+        busy = busy or pill_fader.moving
+        # the faded pill: where the pointer is, a few times a second (its place isn't our window then: no events)
+        events = waiter.wait(30 if busy else 60 if settings["pill_autohide"] and pill_fader.state == "hidden" else 250)
+        # (winwindow.EventWaiter: no 1 ms polling)
         notify_pump()
         now = time.perf_counter()
         redraw = False
@@ -1696,6 +1738,7 @@ def main(
             nonlocal window_hidden, menu_on
             menu_on = False
             bar.hover = None
+            pill_fader.finish()
             minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
                            lambda: winwindow.hide_window(hwnd),  # Settings > Window > Tray animation
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
@@ -1780,6 +1823,7 @@ def main(
                     running = False
             elif hit == "minimize":
                 bar.hover = None
+                pill_fader.finish()
                 minimizer.minimize(hwnd)
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
@@ -1910,6 +1954,12 @@ def main(
                 elif action == "mini":
                     set_mini(not mini)
                     show_from_tray()
+                elif action == "settings":  # (the pill may have faded away: v0.7 R7)
+                    show_from_tray()
+                    if mini:
+                        set_mini(False)
+                    if not settings_on:
+                        bar_action("settings")
                 elif action == "click":  # the tray icon: hides it if it was in front, else brings it there
                     was_front = focus["on"] or time.perf_counter() - focus["lost_t"] < TRAY_CLICK_FOCUS
                     if not window_hidden and winwindow.is_on_screen(hwnd) and was_front:
@@ -2167,8 +2217,10 @@ def main(
                         now += 0.001
                     report = fingers.move(ev.finger_id, *to_fb((wx, wy)), now)
                 else:
-                    if bezel.release(ev.finger_id):
-                        continue  # a tap on the frame: nothing
+                    tapped = bezel.pending.get(ev.finger_id)
+                    if bezel.release(ev.finger_id):  # a tap on the frame: nothing, but above the screen it
+                        pill_tap = pill_tap or (tapped is not None and pillfade.top_frame(lay, tapped[0]))  # brings
+                        continue  # the faded pill back (the screen's own top strip stays the phone's)
                     if system.owns(ev.finger_id):
                         system_decide(system.end(ev.finger_id, to_fb((wx, wy))[1], now), "touch")
                         continue
@@ -2417,6 +2469,19 @@ def main(
         if protected != was_protected:
             logger.info("picture black while the sound plays: %s", "maybe a protected video, note shown"
                         if protected else "note gone")
+        if settings["pill_autohide"] or pill_fader.state != "shown":  # the pill fades away and comes back (v0.7 R7)
+            if window_hidden or minimizer.morphing or not winwindow.is_on_screen(hwnd):
+                pill_fader.finish()
+            else:
+                pc = winwindow.pointer_client(hwnd)
+                near = pill_tap or (pc is not None and pc[2] and pillfade.near_zone(lay).collidepoint(pc[0], pc[1]))
+                hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
+                        or not got_picture or "error" in box or touch_down or bool(fingers.down_ids) or bool(system.active)
+                        or spanel.dragging is not None or any(pygame.mouse.get_pressed()))
+                pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near)
+            pill_tap = False
+            if box.pop("pill_redraw", False):
+                redraw = True
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)

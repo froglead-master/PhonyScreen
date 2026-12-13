@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **The bar above the phone can fade away** (Settings › Window › Hide the bar above the phone, off by default): it goes two seconds after the pointer leaves the top of the phone and comes back as the pointer gets near, also in mini mode. **Settings** is now in the tray icon's menu too
+
 ## 0.6.0 (2026-12-13)
 
 - **Setup: a "Before you start" page** (what you need, about five minutes, one iPhone restart) and "Step 2 of 7" over each step

@@ -750,6 +750,45 @@ class MorphScene:
         self.scene.close()
 
 
+class PillScene:
+    """The pill bar fading away or coming back (v0.7 R7, pillfade.py): its picture (premultiplied BGRA) at
+    ``rect`` (screen pixels: x, y, w, h), scaled about its middle, drifting and fading as its visibility ``vis``
+    (seconds -> 1 there .. 0 gone) goes for ``duration`` seconds. Never waits: the compositor plays it while the
+    window loop goes on (the phone's picture keeps its frame rate); ``close`` once it is over or replaced."""
+
+    def __init__(self, pic: Any, rect: tuple[int, int, int, int], vis: Callable[[Any], Any], duration: float,
+                 ui: float) -> None:
+        from phonyscreen import morphplan, pillfade
+
+        x, y, w, h = rect
+        pad = pillfade.DRIFT * ui + 0.05 * w + 4  # room for the drift and the spring's overshoot
+        self.scene = Scene(compositor(), overlay_rect([(x, y, x + w, y + h)], pad))
+        try:
+            sc = self.scene
+            ox, oy = sc.origin
+            outer = sc.visual(sc.root)
+            sc.visual(outer, sc.surface(*surface_pixels(pic)))
+
+            def matrix(t: Any) -> Any:
+                s, dy, _a = pillfade.pose(vis(t), ui)
+                return morphplan.affine(w, h, x + w / 2 - ox, y + h / 2 + dy - oy, s, s, 0.0)
+
+            def alpha(t: Any) -> Any:
+                return pillfade.pose(vis(t), ui)[2]
+
+            n = _segments(duration)
+            sc.matrix_anim(outer, fit(matrix, duration, n), duration)
+            sc.set(sc.effect(outer), (_Effect.OpacityAnim, _Effect.Opacity), "SetOpacity", fit(alpha, duration, n),
+                   duration)
+            sc.commit()
+        except Exception:
+            self.scene.close()
+            raise
+
+    def close(self) -> None:
+        self.scene.close()
+
+
 MAX_SKIP = 0.08  # at most this much of a motion's time may go to building it (it then plays faster)
 _build_est: dict[str, float] = {"genie": 0.05}  # the last build times (seconds), to plan for the next
 
