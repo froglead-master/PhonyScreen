@@ -1653,6 +1653,39 @@ class LeanMirror(vs.VncStreamServer):
                 self._loop.call_soon_threadsafe(self.stop_event.set)
 
 
+async def disk_image_mounted(rsd: Any) -> bool:
+    """Whether the phone has the developer disk image mounted, asked over the tunnel (a fraction of a second;
+    pymobiledevice3's is_image_mounted also covers iOS 27's personalized image with an empty signature)."""
+    from pymobiledevice3.services.mobile_image_mounter import MobileImageMounterService, image_type_for_device
+
+    async with MobileImageMounterService(lockdown=rsd) as mounter:
+        return bool(await mounter.is_image_mounted(image_type_for_device(rsd)))
+
+
+async def ensure_disk_image(rsd: Any, addr: tuple[str, int], link: Any) -> Any:
+    """The developer disk image before the video (v0.7 R6, time to picture): asked in-process first; the
+    launcher's mount helper (a process of its own, ~2 s even when it only finds the image mounted) runs only
+    when it isn't there, or when the phone couldn't be asked. After a mount the RSD is opened again: the services
+    the image brings weren't in its list. Returns the RSD to use."""
+    t0 = time.perf_counter()
+    try:
+        mounted: Optional[bool] = await asyncio.wait_for(disk_image_mounted(rsd), 10.0)
+    except Exception as e:  # noqa: BLE001 - the old way below
+        logger.info("developer disk image: couldn't ask the phone (%s)", describe(e) or type(e).__name__)
+        mounted = None
+    if mounted:
+        logger.info("developer disk image: mounted (asked in %.2f s)", time.perf_counter() - t0)
+        return rsd
+    logger.info("developer disk image: %s", "not mounted" if mounted is False else "unknown")
+    if not await asyncio.to_thread(link.mount, addr, mounted is False):
+        return rsd  # (not mounted again: the last connection had video)
+    with contextlib.suppress(Exception):
+        await rsd.close()
+    fresh = RemoteServiceDiscoveryService(addr)
+    await asyncio.wait_for(fresh.connect(), 30.0)
+    return fresh
+
+
 def userspace_wifi_tunnel(ip: str) -> Any:
     """The in-process tunnel over Wi-Fi (developer runs without admin rights): CoreDeviceProxy over a
     lockdown connection to the phone's IP with the existing pairing, like `lockdown start-tunnel
@@ -1730,6 +1763,8 @@ def run_backend(
             # A tunnel started by hand, e.g. `lockdown start-tunnel --mobdev2-host <phone IP>` (Wi-Fi).
             rsd = RemoteServiceDiscoveryService(addr)
             await asyncio.wait_for(rsd.connect(), 30.0)
+            if link is not None and hasattr(link, "mount"):
+                rsd = await ensure_disk_image(rsd, addr, link)
             return rsd, rsd.close, check
         rsds = await get_tunneld_devices()
         if not rsds:

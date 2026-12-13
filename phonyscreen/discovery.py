@@ -98,5 +98,10 @@ async def find_phone_async(udid: Optional[str], last_ip: Optional[str]) -> Optio
     return None
 
 
+def answers(host: str, timeout: float = 1.5) -> bool:
+    """Whether ``host`` answers on the lockdown port (no session: v0.7 R6)."""
+    return asyncio.run(port_open(host, timeout=timeout))
+
+
 def find_phone(udid: Optional[str], last_ip: Optional[str]) -> Optional[tuple[str, str]]:
     return asyncio.run(find_phone_async(udid, last_ip))
