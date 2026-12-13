@@ -93,7 +93,7 @@ def test_disable_and_sync(program_files, monkeypatch):
 
 
 def test_settings_row():
-    row = next(r for r in panel.page_rows("Window", {"autostart_hint": "x"}) if r.key == "autostart")
+    row = next(r for r in panel.page_rows("General", {"autostart_hint": "x"}) if r.key == "autostart")
     assert row.kind == "toggle" and row.hint == "x"
     from phonyscreen import viewer
 

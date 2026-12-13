@@ -159,7 +159,7 @@ def _drawn_panel(page="General", h=640, ui=1.0):
 
 
 def test_panel_toggles_slides_and_pages():
-    sp, settings = _drawn_panel("Touch")
+    sp, settings = _drawn_panel("Input")  # (Touch until v0.7)
     track, row = sp._sliders["scroll"]
     acts = sp.press((track.x + track.w // 2, track.centery))
     assert acts == [("set", "scroll", 0.45)]  # the middle is normal speed
@@ -172,12 +172,14 @@ def test_panel_toggles_slides_and_pages():
     sp3, _ = _drawn_panel("General")
     assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
     assert not any("sharp" in k for k in sp3._hits)  # one row of sizes (2026-12-10)
-    sp4, _ = _drawn_panel("Window")
+    sp4, _ = _drawn_panel("Tray and mini mode")
     assert sp4.press(sp4._hits["seg:tray_effect:genie"].center) == [("set", "tray_effect", "genie")]
+    sp5, _ = _drawn_panel("Window")  # a page name from before v0.7 (still in a running window's state): its new page
+    assert sp5.page == "General"
 
 
 def test_panel_scrolls_when_short():
-    sp, _ = _drawn_panel("Touch", h=300, ui=1.5)
+    sp, _ = _drawn_panel("Input", h=300, ui=1.5)
     assert sp._content_h > 300
     sp.wheel(-5, 1.5)
     assert sp.scroll > 0
@@ -186,16 +188,18 @@ def test_panel_scrolls_when_short():
 def test_shortcuts_page_by_action():
     """Owner 2026-12-10: by action, then a picture per input side by side (its words on hover), keys on the
     action's line, and filters for the inputs this PC has."""
-    rows = setpanel.page_rows("Shortcuts", {})  # its own page since 2026-12-10
+    rows = setpanel.page_rows("Input", {})  # its own page since 2026-12-10, with the speeds on Input since v0.7
     actions = [r.label for r in rows if r.kind == "action"]
     assert actions[:7] == ["Tap, drag", "Touch and hold", "Scroll", "Home", "App Switcher", "Back", "Zoom"]
-    assert rows[0].kind == "filters" and all(on for *_, on in rows[0].options)  # nothing known: all inputs
+    assert [r.key for r in rows[:2]] == ["scroll", "pinch_speed"]  # the two sliders first, never buried
+    filters = next(r for r in rows if r.kind == "filters")
+    assert all(on for *_, on in filters.options)  # nothing known: all inputs
     home = next(r for r in rows if r.kind == "tiles" and r.key == "Home")
     assert [icon for icon, *_ in home.options] == ["dev_mouse", "dev_touchpad", "dev_touch"]
     hold = next(r for r in rows if r.kind == "tiles" and r.key == "Touch and hold")
     assert [how for _, how, *_ in hold.options][:3] == ["Right-click", "Hold the button down", "Click with two fingers"]
     # right-click = Home (the setting): it moves to Home; middle-click shows with Lock only when it's on
-    old = setpanel.page_rows("Shortcuts", {"right_click": "home", "middle_click_lock": True})
+    old = setpanel.page_rows("Input", {"right_click": "home", "middle_click_lock": True})
     home = next(r for r in old if r.kind == "tiles" and r.key == "Home")
     assert "Click with two fingers" in [how for _, how, *_ in home.options]  # Windows: a right-click = Home
     hold = next(r for r in old if r.kind == "tiles" and r.key == "Touch and hold")
@@ -215,17 +219,16 @@ def test_shortcuts_page_by_action():
     more = {r.label: r.value for r in rows if r.kind == "key"}
     assert more["Ctrl + 4, F4"] == "Control Center" and more["Ctrl + Shift + 3"] == "iPhone's own screenshot"
     assert not any(r.kind == "key" and "F1" in r.label.split(", ") for r in rows)  # with their action
-    fk = {r.label: r.value for r in setpanel.page_rows("Shortcuts", {"shortcut_keys": "fkeys"}) if r.kind == "action"}
+    fk = {r.label: r.value for r in setpanel.page_rows("Input", {"shortcut_keys": "fkeys"}) if r.kind == "action"}
     assert fk["Home"] == "F1"
     assert setpanel.key_caps("Ctrl + C, Ctrl + V") == [("cap", "Ctrl"), ("sep", "+"), ("cap", "C"), ("gap", ""),
                                                       ("cap", "Ctrl"), ("sep", "+"), ("cap", "V")]
-    sp, _ = _drawn_panel("Shortcuts", h=1400, ui=1.5)  # draws (every picture, keycaps) without errors
+    sp, _ = _drawn_panel("Input", h=1800, ui=1.5)  # draws (every picture, keycaps) without errors
     assert sp._content_h > 600
     tile = next(k for k in sp._tips if k.startswith("tile:Home:"))
     sp.motion(sp._hits[tile].center, held=False)
     assert sp.hover == tile and sp._tips[tile][1] == "Mouse: Drag up from below the screen"
-    assert not any(r.kind == "tiles" for r in setpanel.page_rows("Touch", {}))
-    assert any(r.kind == "info" for r in setpanel.page_rows("Connection", {"connection": [("Status", "x")]}))
+    assert any(r.kind == "info" and r.label == "Status" for r in setpanel.page_rows("About", {"connection": [("Status", "x")]}))
 
 
 def test_shortcuts_show_the_inputs_this_pc_has():
@@ -234,13 +237,13 @@ def test_shortcuts_show_the_inputs_this_pc_has():
     assert setpanel.shortcut_inputs(None, ()) == ("dev_mouse", "dev_touchpad", "dev_touch")  # can't tell: all
     assert setpanel.shortcut_inputs(["dev_mouse"], found) == ("dev_mouse",)  # picked with the filters
     assert setpanel.shortcut_inputs(["bogus"], found) == found
-    rows = setpanel.page_rows("Shortcuts", {"inputs_found": found})
+    rows = setpanel.page_rows("Input", {"inputs_found": found})
     assert not any(icon == "dev_mouse" for r in rows if r.kind == "tiles" for icon, *_ in r.options)
     lock = rows.index(next(r for r in rows if r.kind == "action" and r.label == "Lock / wake"))
     assert rows[lock + 1].kind != "tiles"  # only the mouse's middle-click: just its key is left
     # the filters: a click turns one on / off and from then on it's the pick, never none
     pygame.init()
-    sp = setpanel.SettingsPanel(page="Shortcuts")
+    sp = setpanel.SettingsPanel(page="Input")
     surf = pygame.Surface((round(chrome.PANEL_W * 1.0), 800), pygame.SRCALPHA)
     settings = dict(viewer.DEFAULT_SETTINGS)
     assert settings["shortcut_inputs"] is None
@@ -415,19 +418,28 @@ def test_handing_frames_never_blocks_the_decoder():
     assert time.perf_counter() - t < 0.5 and rec._latest == 19999
 
 
-def test_settings_window_page_grouped_and_long_switch_labels_wrap():
-    """2026-12-09 (owner's screenshot): "Close button hides PhonyScreen in the tray" ran under its switch, and
-    the Window page mixed everything. Now: headings, shorter labels, and a long label wraps beside the switch."""
+def test_settings_pages_regrouped_and_long_switch_labels_wrap():
+    """v0.7 (R19, R15): General, Input, Sound, Notifications, Tray and mini mode, Privacy, About; every setting on
+    exactly one page. 2026-12-09 (owner's screenshot): "Close button hides PhonyScreen in the tray" ran under its
+    switch: a long label wraps beside the switch."""
     import pygame
 
     from phonyscreen import panel, style
 
-    rows = panel.page_rows("Window", {})
-    heads = [r.label for r in rows if r.kind == "header"]
-    assert heads == ["Mini mode", "Tray and startup"]
-    keys = [r.key for r in rows if r.kind != "header"]
-    assert keys.index("mini_size") > keys.index("on_top") and keys.index("autostart") > keys.index("close_to_tray")
-    assert "stats" not in keys  # on About since 2026-12-10 (a developer thing, owner)
+    assert panel.PAGES == ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "About")
+    seen: dict = {}
+    for page in panel.PAGES:
+        for r in panel.page_rows(page, {"open_folds": {"developer"}}):
+            if r.key and r.kind not in ("header", "fold", "tiles", "button"):
+                seen.setdefault(r.key, []).append(page)
+    assert all(len(pages) == 1 for pages in seen.values()), seen
+    assert set(viewer.DEFAULT_SETTINGS) - set(seen) == {"size"}  # (a free size from older versions: no row)
+    assert {k for k, (p,) in seen.items() if p == "Privacy"} == {
+        "clipboard", "notify_text", "tray_pause", "lock_on_windows_lock", "lock_on_quit", "lock_on_hide"}
+    assert seen["stats"] == ["About"]  # a developer thing (owner 2026-12-10), folded away
+    assert {"on_top", "theme", "autostart", "size_mode"} <= {k for k, (p,) in seen.items() if p == "General"}
+    for old, new in panel.OLD_PAGES.items():  # a page name from before v0.7 opens its new page
+        assert new in panel.PAGES and old not in panel.PAGES
     pygame.init()  # before any text is measured (it worked only after an earlier test left pygame running)
     try:
         style.reset()
@@ -473,14 +485,14 @@ def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "sharp3"})["size_mode"] == "medium"
     assert viewer.load_settings({"size_mode": "sharp4"})["size_mode"] == "small"
     assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
-    # one row of phone sizes (the sharp row is gone); the other choice on General is how photos are copied
+    # one row of phone sizes (the sharp row is gone); the other choices on General: theme, how photos are copied
     assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == [
-        "Phone size", "Copy photos as"]
+        "Phone size", "Theme", "Copy photos as"]
 
 
 def test_speed_sliders_say_slower_faster_and_normal():
     """Owner 2026-12-10: "30%" meant nothing. A speed slider shows Normal or how much faster / slower."""
-    scroll, zoom = setpanel.page_rows("Touch", {})
+    scroll, zoom = setpanel.page_rows("Input", {})[:2]
     assert setpanel.speed_text(scroll, 0.45) == "Normal"
     assert setpanel.speed_text(scroll, 0.30) == "0.8×"  # the owner's setting: (0.5 + 0.3) / (0.5 + 0.45)
     assert setpanel.speed_text(scroll, 1.0) == "1.6×"
@@ -494,10 +506,10 @@ def test_speed_sliders_say_slower_faster_and_normal():
         for i in range(steps + 1):  # every step can still be reached, and shows where it is
             v = round(r.lo + i * r.step, 2)
             assert setpanel.slider_value(r, setpanel.slider_frac(r, v)) == v
-    plain = next(r for r in setpanel.page_rows("Window", {}) if r.key == "mini_size")
+    plain = next(r for r in setpanel.page_rows("Tray and mini mode", {}) if r.key == "mini_size")
     assert plain.key == "mini_size" and setpanel.slider_frac(plain, 0.425) == 0.5  # not a speed: linear
     assert viewer.load_settings({"pinch_speed": 2.0})["pinch_speed"] == 0.9  # older range: clamped
-    assert "Shortcuts" in setpanel.PAGES
+    assert "Input" in setpanel.PAGES  # (Touch and Shortcuts until v0.7)
 
 
 def test_iphone_model_is_the_phones_own():

@@ -122,10 +122,10 @@ def test_effects_and_defaults():
     assert viewer.DEFAULT_SETTINGS["tray_effect"] == "off" and "minimize_effect" not in viewer.DEFAULT_SETTINGS
     assert "minimize_effect" not in viewer.load_settings({"minimize_effect": "genie"})  # the old setting: gone
     assert viewer.load_settings({"tray_effect": "windows"})["tray_effect"] == "off"
-    row = next(r for r in viewer.setpanel.page_rows("Window", {}) if r.key == "tray_effect")
+    row = next(r for r in viewer.setpanel.page_rows("Tray and mini mode", {}) if r.key == "tray_effect")
     assert [k for k, *_ in row.options] == ["off", "scale", "genie"] and all(e for *_, e in row.options)
-    keys = [r.key for r in viewer.setpanel.page_rows("Window", {"close_to_tray": False})]
-    assert "tray_effect" not in keys and "tray_pause" in keys  # hidden while the close button quits (owner 2026-12-10)
+    keys = [r.key for r in viewer.setpanel.page_rows("Tray and mini mode", {"close_to_tray": False})]
+    assert "tray_effect" not in keys and "close_to_tray" in keys  # hidden while the close button quits (owner 2026-12-10)
     assert 0.2 <= mz.DURATION <= 0.3  # ~250 ms
 
 

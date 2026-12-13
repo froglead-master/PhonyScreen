@@ -1329,7 +1329,7 @@ class LeanMirror(vs.VncStreamServer):
         """A task started from another thread's callback: kept referenced until it ends. asyncio holds tasks only
         weakly, and an unreferenced one can be collected mid-way: a resume from the tray died that way while it
         started the video ("Task was destroyed but it is pending!"), and the watchdog's restart 6 s later
-        showed up as a restart in Settings > Connection (owner 2026-12-10)."""
+        showed up as a restart in Settings > About (owner 2026-12-10)."""
         tasks = self.__dict__.setdefault("_spawned", set())
         task = asyncio.ensure_future(coro)
         tasks.add(task)
@@ -1385,7 +1385,7 @@ class LeanMirror(vs.VncStreamServer):
         self._push_input(("phone_mute_sync",))
 
     async def _battery_loop(self) -> None:
-        """The phone's battery for Settings > Connection: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
+        """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
         every BATTERY_EVERY s. Never essential: failures only leave it out."""
         from pymobiledevice3.services.diagnostics import DiagnosticsService
 

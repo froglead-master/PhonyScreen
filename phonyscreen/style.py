@@ -524,7 +524,7 @@ def _icon_folder(s, u):
     _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
 
 
-# -- Settings > Shortcuts (owner 2026-12-10: pictures, and mouse / touchpad / touchscreen apart) ----------------
+# -- Settings > Input (owner 2026-12-10: pictures, and mouse / touchpad / touchscreen apart) ----------------
 # A frame (the phone, or the mouse) drawn muted, and the motion over it in the accent colour. The phone frame
 # ends at 19.5 so a swipe can start below it.
 def _arrow(s, pts, u, w=1.6, head=2.2):
@@ -639,7 +639,7 @@ def _dev_keyboard(s, u):
     _stroke(s, [(8, 15.6), (16, 15.6)], 1.5, u)
 
 
-# How each kind of input does an action (Settings > Shortcuts, one picture per line): touchscreen = a fingertip
+# How each kind of input does an action (Settings > Input, one picture per line): touchscreen = a fingertip
 # dot on the phone, mouse = the pointer on the phone, touchpad = fingers on a touchpad.
 def _pause(s, u, x, y):
     """Held there: a small pause sign beside (x, y)."""

@@ -1,7 +1,7 @@
 """The tray icon (next to the clock) and the global show / hide hotkey (Win + Shift + I).
 
 v0.2, owner's choices (2026-12-09): a tray icon with Show / Hide, Mini mode and Quit; the window's
-close button hides PhonyScreen in the tray when Settings > Window says so (the default); Win + Shift + I
+close button hides PhonyScreen in the tray when Settings > Tray and mini mode says so (the default); Win + Shift + I
 shows or hides it from anywhere (Ctrl + Alt combinations are out: on a Turkish keyboard they are AltGr).
 
 Runs on its own thread with a hidden window of its own (Shell_NotifyIcon and RegisterHotKey send their

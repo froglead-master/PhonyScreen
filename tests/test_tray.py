@@ -152,7 +152,7 @@ def test_tray_click_hides_only_a_window_in_front_and_never_replays_the_animation
 
 
 def test_settings_row_and_default():
-    row = next(r for r in panel.page_rows("Window", {}) if r.key == "close_to_tray")
+    row = next(r for r in panel.page_rows("Tray and mini mode", {}) if r.key == "close_to_tray")
     assert row.kind == "toggle"
     assert viewer.load_settings({})["close_to_tray"] is True
     assert tray.HOTKEY_TEXT == "Win + Shift + I"
@@ -223,7 +223,7 @@ def test_no_pause_unless_the_setting_is_on(monkeypatch, tmp_path, fake_tray):
 
 def test_tray_pause_setting():
     assert viewer.DEFAULT_SETTINGS["tray_pause"] is False  # optional (owner, 2026-12-09)
-    assert any(r.key == "tray_pause" for r in panel.page_rows("Window", {}))
+    assert any(r.key == "tray_pause" for r in panel.page_rows("Privacy", {}))  # (Window until v0.7)
 
 
 def _pausable():

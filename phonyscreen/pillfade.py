@@ -1,6 +1,6 @@
 """The pill bar fades away and comes back (v0.7 R7, owner 2026-12-12: "let's do this", above all for mini mode).
 
-Setting ``pill_autohide`` (Settings › Window, off by default). About ``HIDE_AFTER`` seconds after the pointer
+Setting ``pill_autohide`` (Settings › General, off by default). About ``HIDE_AFTER`` seconds after the pointer
 leaves the top of the phone the pill fades out, drifting up a little and shrinking; it fades back in on a spring
 as the pointer comes near the top of the phone again (``near_zone``), or on a tap on the frame above the screen
 (a touchscreen has no pointer to hover; the screen's own top strip stays the phone's: scroll to top, Notification

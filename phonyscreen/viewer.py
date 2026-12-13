@@ -15,7 +15,7 @@ Standalone: needs `pymobiledevice3 remote tunneld` running, or --rsd HOST PORT.
 Controls (window focused):
   click / drag ........ tap / swipe (up from the bottom edge: Home; up and hold: App Switcher)
   type ................ keyboard input (ç ş ğ, @ # { } ...: pasted through the phone's clipboard)
-  right-click ......... touch and hold (Settings > Shortcuts: or Home)
+  right-click ......... touch and hold (Settings > Input: or Home)
   Ctrl + 1 .. 0, F1 .. F10: shortcuts.py (Home, App Switcher, Spotlight, ...)
 """
 
@@ -166,7 +166,7 @@ DEFAULT_SETTINGS = {
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "pc_volume": 1.0,  # PhonyScreen's own volume, 0..1 in 16 steps (v0.6 R18)
     "clipboard": True, "on_top": False, "stats": False,
-    # Settings > Shortcuts shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
+    # Settings > Input shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
     "shortcut_inputs": None,
     # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
     "shortcut_keys": shortcuts.DEFAULT_MODE,
@@ -175,14 +175,14 @@ DEFAULT_SETTINGS = {
     "right_click": "hold",  # touch and hold at the pointer (like Apple's Control-click), or "home" (before v0.6)
     "middle_click_lock": False,  # middle-click locks / wakes the iPhone (before v0.6 always on)
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
-    "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
+    "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Tray and mini mode)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
     "pill_autohide": False,  # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py)
     # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
     "tray_pause": False,
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
-    "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > Window)
+    "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > General)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
     "photos_format": "jpg",  # Photos panel: HEIC photos copied out as JPG (owner 2026-12-10), or "original"
     "qr_codes": True,  # a chip over a QR code in the picture: Open link / Copy (owner 2026-12-10)
@@ -542,7 +542,7 @@ def main(
             pad_reader = TouchpadReader(pad.on_report)
             if not pad_reader.start():
                 pad_reader = None
-    autostart_state = {"busy": False, "error": ""}  # Settings > Window > Start PhonyScreen when you log in
+    autostart_state = {"busy": False, "error": ""}  # Settings > General > Start when you log in
     old_hits: dict[str, pygame.Rect] = {}  # the older-copy card's buttons, as last drawn
 
     def autostart_check() -> None:
@@ -1760,7 +1760,7 @@ def main(
             pill_fader.finish()
             win_shadow.hide()  # (before the tray animation's picture of the window shows)
             minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
-                           lambda: winwindow.hide_window(hwnd),  # Settings > Window > Tray animation
+                           lambda: winwindow.hide_window(hwnd),  # Settings > Tray and mini mode > Animation into the tray
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
             window_hidden = True
             logger.info("hidden in the tray")
@@ -1879,9 +1879,9 @@ def main(
         def menu_action(hit: Optional[str]) -> None:
             nonlocal menu_on, rot_flip, settings_on, photos_on
             menu_on = False
-            if hit == "gestures":  # Settings > Shortcuts (v0.6 R22)
+            if hit == "gestures":  # Settings > Input (v0.6 R22; Shortcuts until v0.7)
                 settings_on, photos_on = True, False
-                spanel.page, spanel.scroll = "Shortcuts", 0.0
+                spanel.page, spanel.scroll = "Input", 0.0
                 relayout()
                 return
             if hit == "rotate":
@@ -2570,7 +2570,7 @@ def main(
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
         got_picture = got_picture or picture is not None
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
-            toast, keys_note = ("Shortcut keys changed: see Settings › Shortcuts", now + 6.0), False
+            toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
             update_config(keys_note_shown=True)
         if reconnecting and picture is not None:
             draw_reconnecting(view, y0, disp[0], disp[1], status, now)
@@ -2591,7 +2591,8 @@ def main(
             draw_photos()
         elif lay.panel is not None:
             info = panel_info()
-            pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(settings.items())),
+            pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(spanel.open_folds)),
+                    tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
                     info["update_notes"], info["autostart_hint"], info["install_app_status"], info["notify_status"],
                     info["notify_apps"], info["notify_phone_link"])

@@ -15,16 +15,19 @@ import pygame
 
 from phonyscreen import shortcuts, style
 
-NAV_W = 132
-# the gesture and key lists have a page of their own: on Touch they buried the two sliders (owner 2026-12-10)
-PAGES = ("General", "Touch", "Shortcuts", "Sound", "Notifications", "Window", "Connection", "About")
+NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
+# Regrouped in v0.7 (R19, R15): Touch and Shortcuts are Input (the two sliders on top: on Touch the gesture lists
+# once buried them, owner 2026-12-10), Window's settings went to General and Tray and mini mode, a Privacy page,
+# the connection's details into About
+PAGES = ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "About")
+OLD_PAGES = {"Touch": "Input", "Shortcuts": "Input", "Window": "General", "Connection": "About"}
 # Settings > Notifications: what to do for each state of the Bluetooth link (ancs statuses)
 NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                 "no notifications shared": "On the iPhone: Bluetooth on, and Settings › Bluetooth › (i) › "
                                            "Share System Notifications on.",
                 "no bluetooth": "Turn Bluetooth on in Windows."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
-# Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
+# Settings > Input by action (Shortcuts until v0.7; owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
 # A picture is (frame, motion), two style icons: the frame muted, the motion over it in the accent colour.
 # Lines go mouse, touchpad, touchscreen. A fourth item = shown only with that setting (`_shown_with`).
@@ -102,7 +105,7 @@ def more_keys(mode: str) -> list[tuple[str, str]]:
 
 @dataclass
 class Row:
-    kind: str  # slider, toggle, seg, info, header, filters, action, tiles, key, button, note
+    kind: str  # slider, toggle, seg, info, header, filters, action, tiles, key, button, note, fold
     key: str = ""
     label: str = ""
     hint: str = ""
@@ -163,7 +166,7 @@ def slider_value(row: Row, frac: float) -> float:
 
 
 def shortcut_inputs(saved: Any, found: Any = ()) -> tuple[str, ...]:
-    """The inputs Settings > Shortcuts shows (owner 2026-12-10: leave out what this PC doesn't have). Setting
+    """The inputs Settings > Input shows (owner 2026-12-10: leave out what this PC doesn't have). Setting
     ``shortcut_inputs``: the ones picked with the filters, or None = the ones found on this PC
     (``inputdevices.detect``); all of them if neither says."""
     known = tuple(i for i, _ in INPUTS)
@@ -215,29 +218,28 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
             Row("note", hint=("Sizes keep text crisp where they can." + ("" if info.get("actual_ok") else
                               " Actual size needs a monitor that reports its size."))),
-            Row("header", label="Clipboard and screenshots"),
-            Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
-            Row("toggle", "qr_codes", "QR codes", "Open a link shown on the iPhone."),
+            Row("seg", "theme", "Theme", options=(("system", "Auto", True), ("dark", "Dark", True),
+                                                  ("light", "Light", True))),
+            Row("note", hint="Auto follows Windows' light or dark mode."),
+            Row("toggle", "on_top", "Keep PhonyScreen on top"),
+            Row("toggle", "pill_autohide", "Hide the bar above the phone", "It comes back near the top."),
+            Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
+            Row("header", label="Screenshots and photos"),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
-            Row("header", label="iPhone photos"),
             Row("seg", "photos_format", "Copy photos as",
                 options=(("jpg", "JPG", True), ("original", "Original (HEIC)", True))),
             Row("note", hint="JPG opens anywhere. Videos stay as they are."),
-            Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
-            Row("toggle", "lock_on_windows_lock", "When Windows locks"),
-            Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
-            Row("toggle", "lock_on_hide", "When hidden in the tray"),
-            Row("note", hint="Mirroring keeps the iPhone awake."),
+            Row("toggle", "qr_codes", "QR codes", "Open a link shown on the iPhone."),
         ]
-    if page == "Touch":
-        return [
-            Row("slider", "scroll", "Scroll speed", "Touchpad and mouse wheel.", 0.0, 1.0, 0.05, normal=0.45, offset=0.5),
-            Row("slider", "pinch_speed", "Zoom speed", "Touchpad pinch and Ctrl + wheel.", 0.1, 0.9, 0.05, normal=0.5),
-        ]
-    if page == "Shortcuts":
+    if page == "Input":  # touch speeds and the gestures and keys (Touch and Shortcuts until v0.7, R19)
         shown = shortcut_inputs(info.get("shortcut_inputs"), info.get("inputs_found"))
         mode = info.get("shortcut_keys") or shortcuts.DEFAULT_MODE
-        rows = [Row("filters", key="shortcut_inputs", options=tuple((i, n, i in shown) for i, n in INPUTS))]
+        rows = [
+            Row("slider", "scroll", "Scroll speed", "Touchpad and mouse wheel.", 0.0, 1.0, 0.05, normal=0.45, offset=0.5),
+            Row("slider", "pinch_speed", "Zoom speed", "Touchpad pinch and Ctrl + wheel.", 0.1, 0.9, 0.05, normal=0.5),
+            Row("header", label="Gestures"),
+            Row("filters", key="shortcut_inputs", options=tuple((i, n, i in shown) for i, n in INPUTS)),
+        ]
         for title, picture, key, hows in ACTIONS:
             tiles = tuple((icon, how, *pic) for icon, how, pic, *when in hows
                           if icon in shown and _shown_with(when[0] if when else "", info))
@@ -261,29 +263,33 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("toggle", "mute_phone", "Mute iPhone speaker", "While its sound plays on this PC."),
             Row("slider", "pc_volume", "Volume on this PC", "F11 / F12 while the iPhone is muted.", 0.0, 1.0, 1 / 16),
         ]
-    if page == "Window":
+    if page == "Tray and mini mode":
         return [
-            Row("seg", "theme", "Theme", options=(("system", "Auto", True), ("dark", "Dark", True),
-                                                  ("light", "Light", True))),
-            Row("note", hint="Auto follows Windows' light or dark mode."),
-            Row("toggle", "on_top", "Keep PhonyScreen on top"),
-            Row("toggle", "pill_autohide", "Hide the bar above the phone", "It comes back near the top."),
             Row("header", label="Mini mode"),
             Row("slider", "mini_size", "Size",
                 f"{shortcuts.short_key('mini', info.get('shortcut_keys') or shortcuts.DEFAULT_MODE)} or the ··· menu"
                 " turns it on.", 0.25, 0.60, 0.05),
             Row("toggle", "mini_snap", "Snap to a corner"),
-            Row("header", label="Tray and startup"),
-            Row("toggle", "close_to_tray", "Close button hides it in the tray", "Win + Shift + I shows it again."),
+            Row("header", label="Tray"),
+            Row("toggle", "close_to_tray", "Close button hides it in the tray", "Win + Shift + I shows it again."),
             # only while the close button hides it: the animation belongs to that (owner 2026-12-10: hidden, not
             # greyed out, while it's off)
             *([Row("seg", "tray_effect", "Animation into the tray",
                    options=tuple((k, label, True) for k, label in (("off", "Off"), ("scale", "Scale"), ("genie", "Genie"))))]
               if info.get("close_to_tray", True) else []),
+        ]
+    if page == "Privacy":  # what leaves the iPhone, what stays on screen, when it locks (v0.7 R15, R19)
+        return [
+            Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
+            Row("toggle", "notify_text", "Show message text", "In notifications. Off: only the app and sender."),
             # the camera works while connected anyway (it pauses by itself, docs/FINDINGS.md #22, #24); the owner
             # found the old text wrong (2026-12-10)
             Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
-            Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
+            Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
+            Row("toggle", "lock_on_windows_lock", "When Windows locks"),
+            Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
+            Row("toggle", "lock_on_hide", "When hidden in the tray"),
+            Row("note", hint="Mirroring keeps the iPhone awake."),
         ]
     if page == "Notifications":  # v0.4: iPhone notifications and calls over Bluetooth (notify.py)
         state = info.get("notify_state", "")
@@ -296,20 +302,20 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows.append(Row("note", hint="Phone Link runs too. If its notifications are on, each shows twice."))
             rows.append(Row("button", "notify_mobile_devices", "Open Mobile devices", "Turn off Phone Link's there."))
         rows += [Row("toggle", "notify", "iPhone notifications"),
-                Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
-                Row("toggle", "notify_text", "Show message text", "Off: only the app and sender."),
-                Row("toggle", "notify_sound", "Sound"),
-                Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
-                Row("seg", "notify_front", "While PhonyScreen is in front",
-                    options=(("show", "Show", True), ("hide", "Hide", True))),
-                Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
-                Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
+                 Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
+                 Row("toggle", "notify_sound", "Sound"),
+                 Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
+                 Row("seg", "notify_front", "While PhonyScreen is in front",
+                     options=(("show", "Show", True), ("hide", "Hide", True))),
+                 Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
+                 Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
+        # (Show message text: on Privacy since v0.7)
         apps = info.get("notify_apps") or ()
         if apps:
             rows.append(Row("header", label="Apps"))
             rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
         return rows
-    if page == "About":
+    if page == "About":  # also the connection's details (Connection until v0.7) and, folded, Developer
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
         if info.get("can_install_app"):  # a zip copy (v0.4)
             rows.append(Row("button", "install_app", "Install PhonyScreen", info.get("install_app_status", "")))
@@ -322,15 +328,20 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows.append(Row("button", "install_update", f"Install {info['update_available']}",
                             "Restarts as the new version; goes back if it doesn't start."))
             rows.append(Row("button", "release_notes", "Release notes on GitHub"))
-        rows += [Row("toggle", "auto_update", "Check for updates automatically",
-                     "About once a day; never installs on its own."),
-                 Row("header", label="Developer"),
-                 Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone."),
-                 Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
-                 Row("toggle", "stats", "Show stats", "Frame rate and delay."),
-                 Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen")]
+        rows.append(Row("toggle", "auto_update", "Check for updates automatically",
+                        "About once a day; never installs on its own."))
+        connection = info.get("connection") or []
+        if connection:
+            rows.append(Row("header", label="Connection"))
+            rows += [Row("info", label=k, value=v) for k, v in connection]
+        rows.append(Row("fold", "developer", "Developer"))
+        if "developer" in (info.get("open_folds") or ()):
+            rows += [Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone."),
+                     Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
+                     Row("toggle", "stats", "Show stats", "Frame rate and delay.")]
+        rows.append(Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen"))
         return rows
-    return [Row("info", label=k, value=v) for k, v in info.get("connection", [])]
+    return []
 
 
 @dataclass
@@ -346,6 +357,7 @@ class SettingsPanel:
     _tips: dict[str, tuple[pygame.Rect, str]] = field(default_factory=dict)  # Shortcuts: a picture's words
     _settings: dict = field(default_factory=dict)
     _shown: tuple = ()  # Shortcuts: the inputs shown now
+    open_folds: set = field(default_factory=set)  # folded sections opened (About › Developer)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -391,7 +403,9 @@ class SettingsPanel:
         canvas = pygame.Surface(content.size, pygame.SRCALPHA)
         cx, cw = p(20), content.w - p(40)
         head = style.text(self.page, max(16, round(19 * ui)), style.TEXT, "semibold")
-        rows = page_rows(self.page, {**info, "shortcut_inputs": settings.get("shortcut_inputs")})
+        self.page = OLD_PAGES.get(self.page, self.page)
+        rows = page_rows(self.page, {**info, "shortcut_inputs": settings.get("shortcut_inputs"),
+                                     "open_folds": self.open_folds})
         self._shown = shortcut_inputs(settings.get("shortcut_inputs"), info.get("inputs_found"))
         # lay out once to know the height, then clamp the scroll
         total = p(20) + head.get_height() + p(14) + sum(self._row_h(r, ui, cw) for r in rows) + p(16)
@@ -441,6 +455,7 @@ class SettingsPanel:
             "seg": p(64),
             "note": hint_h + p(12),
             "header": p(38) if row.icons else p(34),
+            "fold": p(38),
             "filters": p(40),
             "tiles": self._tiles_h(row, ui, cw),
             "action": p(46),
@@ -543,6 +558,17 @@ class SettingsPanel:
                 s.blit(img, (x + p(24), y + p(26) - img.get_height() // 2))
             else:
                 s.blit(img, (x, y + p(14)))
+        elif row.kind == "fold":  # a section that opens on a click (About › Developer)
+            opened = row.key in self.open_folds
+            color = style.TEXT_SOFT if self.hover == "fold:" + row.key else style.MUTED
+            img = style.text(row.label.upper(), max(10, round(11 * ui)), color, "semibold")
+            cy = y + p(22)
+            s.blit(img, (x, cy - img.get_height() // 2))
+            ax, a = x + img.get_width() + p(10), p(3.5)  # an arrow: > folded, v open
+            pts = ([(ax - a / 2, cy - a), (ax + a / 2, cy), (ax - a / 2, cy + a)] if not opened
+                   else [(ax - a, cy - a / 2), (ax, cy + a / 2), (ax + a, cy - a / 2)])
+            pygame.draw.lines(s, color, False, pts, max(1, round(1.5 * ui)))
+            hit("fold:" + row.key, pygame.Rect(x, y + p(6), w, p(32)))
         elif row.kind == "filters":  # Shortcuts: which inputs to show; a click turns one on / off
             n, gap = len(row.options), p(6)
             for k, (icon, name, on) in enumerate(row.options):  # equal shares of the width
@@ -641,6 +667,9 @@ class SettingsPanel:
         kind, _, name = key.partition(":")
         if kind == "page":
             self.page, self.scroll = name, 0.0
+            return []
+        if kind == "fold":
+            self.open_folds ^= {name}
             return []
         if kind == "toggle":
             return [("toggle", name)]

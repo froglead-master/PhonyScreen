@@ -1,4 +1,4 @@
-"""Which kinds of input this PC has: a mouse, a Precision Touchpad, a touchscreen (Settings > Shortcuts shows
+"""Which kinds of input this PC has: a mouse, a Precision Touchpad, a touchscreen (Settings > Input shows
 those by default; owner 2026-12-10).
 
 Raw Input's device list names every HID collection. A touchpad is a digitizer "touch pad" (0x0D / 0x05); a

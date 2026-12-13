@@ -68,7 +68,7 @@ def _bar_and_panel():
     lay = chrome.compute((420, 912), 15, 1.0, panel_open=True)
     s = pygame.Surface(lay.size, pygame.SRCALPHA)
     chrome.draw_bar(s, lay, chrome.BarState())
-    sp = setpanel.SettingsPanel(page="Window")
+    sp = setpanel.SettingsPanel(page="General")  # (the theme: on Window until v0.7)
     sp.draw(s, lay.panel, 1.0, dict(viewer.DEFAULT_SETTINGS), {})
     return s, lay, sp
 
@@ -113,5 +113,6 @@ def test_pill_stays_dark_in_the_light_theme():
 
 
 def test_show_stats_is_on_about():
-    keys = lambda page: [r.key for r in setpanel.page_rows(page, {})]  # noqa: E731
-    assert "stats" in keys("About") and "stats" not in keys("Window")
+    keys = lambda page: [r.key for r in setpanel.page_rows(page, {"open_folds": {"developer"}})]  # noqa: E731
+    assert "stats" in keys("About") and "stats" not in keys("General")
+    assert "stats" not in [r.key for r in setpanel.page_rows("About", {})]  # folded away until opened (v0.7)

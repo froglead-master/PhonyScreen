@@ -402,7 +402,7 @@ class SetupWindow:
 
     @staticmethod
     def _theme_setting() -> object:
-        """Settings > Window > Theme, as saved by the main window ("system" on a first run)."""
+        """Settings > General > Theme, as saved by the main window ("system" on a first run)."""
         with contextlib.suppress(Exception):
             from phonyscreen.config import load_config
 
