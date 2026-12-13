@@ -719,7 +719,7 @@ the `viewer.py` split.
     pause, camera), grey and faded (45 %) while not connected; tooltip "PhonyScreen · iPhone 17 · Wi-Fi · 80%",
     "… asleep", "… · paused", "Connecting…", "Couldn't connect", "Reconnecting…". Checked with the real tray icon
     (every state, then a pulse) and in the window loop with a fake phone going to sleep.
-- [ ] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
+- [x] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
   options when PhonyScreen hides in the tray or quits. Lock is a toggle: press it only while the phone reports its
   screen on (`backlightState`), or it wakes a sleeping phone. Phone test 2026-12-12 (below, at Pause when idle):
   the video stream keeps the iPhone awake, so today a session ends with the phone unlocked until someone locks it,
@@ -732,6 +732,14 @@ the `viewer.py` split.
   the phone itself (RSD + IndigoHID over the tunnel), not only starts its two fixed helpers: a security review of
   that change first (it runs as LocalSystem). A zip copy has no service: its helpers end with it (kill-on-close
   job), so there the gap stays. Decide in this item: service Lock in v0.6, or the gap written in USING.md.
+  - Done 2026-12-13. Owner: the crash gap goes in USING.md, the service Lock later (Ideas). Settings › General ›
+    Lock the iPhone: When Windows locks (on), When PhonyScreen quits (on; not when it closes to update itself or
+    for Open setup), When hidden in the tray (off). Windows' lock comes from `session.py` (WTS session
+    notifications; never the input desktop, which a UAC prompt switches too). Pressed only while the phone
+    reports its screen on (`LeanMirror.lock_phone`); on quit as the session's teardown, before the HID
+    connection closes; not after a lost connection. Phone test with the owner over Wi-Fi: a Lock press locked the
+    iPhone (screen `inactiveOn` 1.3 s later); a second request while it slept was skipped and it stayed asleep;
+    Win + L locked it 54 ms after Windows locked (the owner saw it); quitting the window pressed Lock as it closed.
 - [x] **Check: a still screen restarts the stream** (seen in the 2026-12-12 phone test, through the test driver over
   Wi-Fi): on the Home Screen with nothing moving the phone sent no video, and the watchdog restarted the stream every
   15-45 s ("no video for 6.0s"), each restart a "viewed remotely" banner. Check in the real window; if so, tell a
@@ -918,6 +926,10 @@ simple documented protocol.
 
 ## Ideas, not planned
 
+- **Lock the iPhone after a crash** (R12's gap, owner 2026-12-13: later): the installed copy's tunnel service
+  outlives the window and could press Lock when the window's pipe drops, if the window asked for it. The service
+  would then talk to the phone itself (RSD + IndigoHID over the tunnel), not only start its two fixed helpers: a
+  security review first (it runs as LocalSystem). A zip copy has no service.
 - **From the UX review (2026-12-12), set aside by the owner**: code signing [R1] ("not needed currently"; SignPath
   Foundation is free for open source, Azure Artifact Signing ~$10 a month) and a winget package with it [R3];
   resizing from the window and Ctrl +/- [R8] (owner: not keen; the grip and the keys were removed on 2026-12-01 /
