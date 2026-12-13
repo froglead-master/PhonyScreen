@@ -763,8 +763,12 @@ the `viewer.py` split.
     phone leaves the cable or after 150 s, then tried again), with a line for each wait. Trust stays before
     Developer Mode: the switch only appears once a trusted PC asks for it, and iOS keeps the trust across the
     restart. Not tried on a phone (it needs Developer Mode turned off and on: a restart of the owner's iPhone).
-- [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
+- [x] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
   "Gestures and keys" in "⋯".
+  - Done 2026-12-13: a "Quick tips" card near the top of the phone after the first picture, each tip with its
+    picture from Settings › Shortcuts; Got it or × puts it away for good (config `tips_shown`); not in mini mode or
+    over the keypad, the app search, the menu or the older-copy card. "⋯" > Gestures and keys opens Settings ›
+    Shortcuts.
 - [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
   while a title played, the mirrored picture was black except Netflix's own controls and rating badge (100 % black
   pixels once the controls hid), and the sound came through the whole time (the iPhone's speaker muted, sound

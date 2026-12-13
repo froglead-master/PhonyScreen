@@ -17,7 +17,8 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 
 ## The window
 
-- **the bar above the phone**: Home, App Switcher, photos, settings, **⋯** (screenshot, record, rotate, mini mode, open an app), minimize and close. The passcode keypad button appears while the phone is locked. Drag an empty part of the bar to move the window.
+- **first start**: a small **Quick tips** card (Home from below the screen, right-click for touch and hold, Ctrl + Space to open an app) shows once; **Got it** puts it away for good. **⋯ → Gestures and keys** lists them all (Settings › Shortcuts)
+- **the bar above the phone**: Home, App Switcher, photos, settings, **⋯** (screenshot, record, rotate, mini mode, open an app, gestures and keys), minimize and close. The passcode keypad button appears while the phone is locked. Drag an empty part of the bar to move the window.
 - **size**: Settings › General: Small, Medium, Large and Actual size (as big as the real phone). Small, Medium and Large use an exact fraction of the iPhone's pixels (½, ⅓, ¼) when one is close, so text stays crisp. Resizing never interrupts the picture.
 - **minimize**: Windows' own animation into PhonyScreen's taskbar button.
 - **mini mode** (**⋯ → Mini mode** or **Ctrl+0**): a small phone with a slim bar (Home, back to full size, close) that stays on top of other windows and is fully usable. It sits in a corner of the screen: drop it anywhere and it moves to the nearest one (Settings › Window › Snap to a corner). Its size is in Settings › Window.
