@@ -2715,6 +2715,53 @@ CAMERA_TITLE = "iPhone camera is on"
 CAMERA_TEXT = "The mirror comes back when the camera closes."
 
 
+# The first session's tips (v0.6 R22): what a new user can't guess, each with the Shortcuts page's picture
+TIPS = ((("g_phone", "c_home"), "Home: drag up from below the screen"),
+        (("g_mouse", "m_rbutton"), "Touch and hold: right-click"),
+        (("dev_keyboard", ""), "Open an app: Ctrl + Space"))
+
+
+def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """The tips card (dark, over the phone's picture) and its buttons in the card's own pixels."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, gs, row = p(14), p(30), p(38)
+    head = style.text("Quick tips", fs + 1, style.ON_DARK, "semibold")
+    more = style.text("More: ··· › Gestures and keys", small, style.ON_DARK_MUTED)
+    bh = p(30)
+    h = pad + head.get_height() + p(8) + row * len(TIPS) + p(6) + bh + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    hits: dict[str, pygame.Rect] = {}
+    s.blit(head, (pad, pad))
+    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y = pad + head.get_height() + p(8)
+    for (frame, motion), words in TIPS:
+        s.blit(style.icon(frame, gs, style.ON_DARK_MUTED), (pad, y + (row - gs) // 2))
+        if motion:
+            s.blit(style.icon(motion, gs, style.ACCENT), (pad, y + (row - gs) // 2))
+        text = style.text(style.ellipsize(words, fs, width - 3 * pad - gs), fs, style.ON_DARK_SOFT)
+        s.blit(text, (pad + gs + p(12), y + (row - text.get_height()) // 2))
+        y += row
+    y += p(6)
+    label = style.text("Got it", small, style.ON_ACCENT, "semibold")
+    ok = pygame.Rect(0, y, label.get_width() + p(28), bh)
+    ok.right = width - pad
+    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "ok" else style.ACCENT), ok.topleft)
+    style.blit_center(s, label, ok.center)
+    hits["ok"] = ok
+    if more.get_width() <= ok.left - pad - p(8):
+        s.blit(more, (pad, ok.centery - more.get_height() // 2))
+    return s, hits
+
+
 def volume_step(level: float, direction: int) -> float:
     """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
     steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
@@ -2895,6 +2942,8 @@ def main(
     if keys_note and not cfg.get("udid"):  # a first run: nothing to unlearn
         update_config(keys_note_shown=True)
         keys_note = False
+    tips_on = not cfg.get("tips_shown")  # the first session's tips (v0.6 R22), until "Got it" or ×
+    tips_hits: dict[str, pygame.Rect] = {}
     mini = bool(cfg.get("mini")) and not args.height  # closed in mini mode: open in it again
     normal_pos = saved_position(cfg.get("window_pos"))  # where the full-size window goes
     mini_pos = saved_position(cfg.get("mini_pos"))  # where mini mode goes (None: bottom-right corner)
@@ -4100,6 +4149,32 @@ def main(
 
                     webbrowser.open(upd.release.page)
 
+        def tips_press(pos: tuple[int, int]) -> bool:
+            """The tips card: Got it / × put it away for good."""
+            nonlocal tips_on
+            if not any(r.collidepoint(pos) for r in tips_hits.values()):
+                return False
+            tips_on = False
+            tips_hits.clear()
+            with contextlib.suppress(Exception):
+                update_config(tips_shown=True)
+            logger.info("tips: put away")
+            return True
+
+        def draw_tips() -> None:
+            """Near the top of the phone, after the first picture; not over the keypad, mini mode or another card."""
+            mouse = pygame.mouse.get_pos()
+            hover = next((k for k, r in tips_hits.items() if r.collidepoint(mouse)), None)  # as last drawn
+            tips_hits.clear()
+            if (not tips_on or not got_picture or mini or keypad_on or idle or apps_on or menu_on
+                    or box.get("old_copy") is not None or box.get("offer_install")):
+                return
+            w = lay.screen.w - px_ui(24)
+            card, hits = tips_card(w, ui, hover)
+            x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
+            screen.blit(card, (x, y))
+            tips_hits.update({k: r.move(x, y) for k, r in hits.items()})
+
         def old_copy_press(pos: tuple[int, int]) -> bool:
             hit = next((k for k, r in old_hits.items() if r.collidepoint(pos)), None)
             folder = box.get("old_copy")
@@ -4399,8 +4474,13 @@ def main(
                 set_mini(False)
 
         def menu_action(hit: Optional[str]) -> None:
-            nonlocal menu_on, rot_flip
+            nonlocal menu_on, rot_flip, settings_on, photos_on
             menu_on = False
+            if hit == "gestures":  # Settings > Shortcuts (v0.6 R22)
+                settings_on, photos_on = True, False
+                spanel.page, spanel.scroll = "Shortcuts", 0.0
+                relayout()
+                return
             if hit == "rotate":
                 begin_resize_morph()
                 rot_flip = not rot_flip
@@ -4536,6 +4616,8 @@ def main(
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
             elif ev.type == pygame.MOUSEBUTTONDOWN and apps_on and (ev.button != 1 or app_press(ev.pos)):
+                redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and tips_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
                 redraw = True
@@ -5049,7 +5131,7 @@ def main(
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy))
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
         got_picture = got_picture or picture is not None
-        if keys_note and got_picture and toast is None:
+        if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
             toast, keys_note = ("Shortcut keys changed: see Settings › Shortcuts", now + 6.0), False
             update_config(keys_note_shown=True)
         if reconnecting and picture is not None:
@@ -5098,6 +5180,7 @@ def main(
             screen.blit(pill, (lay.screen.centerx - pill.get_width() // 2,
                                lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         draw_old_copy_card()
+        draw_tips()
         if apps_on:
             st_ = "Unlock the iPhone first" if idle else ("Not connected to the iPhone" if photo_provider() is None else "")
             want = asearch.draw(screen, lay.screen, ui, app_list, recent_apps, st_)
@@ -5183,6 +5266,7 @@ def main(
 
     audio.close_all()  # a backend still running past its join: SDL_Quit would close the device holding the GIL
     pygame.quit()
+    style.reset()  # its fonts died with pygame.quit(): nothing later in this process may draw with them
     return 0
 
 
