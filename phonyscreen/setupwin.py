@@ -60,7 +60,8 @@ def default_steps() -> list[Step]:
     return [
         Step("apple", "Apple Devices app", "Install Apple Devices",
              ["The free Apple Devices app gives Windows the iPhone's USB driver: get it in the Microsoft Store.",
-              "Install it and open it once, then come back here: this step ticks off by itself."],
+              "Install it, open it once and accept Apple's terms, then come back here: this step ticks off by "
+              "itself."],
              action=("store", "Open Microsoft Store"), guide="apple-devices-app"),
         Step("phone", "iPhone connected", "Connect your iPhone",
              ["Connect the iPhone with a USB cable and unlock it.",
@@ -73,12 +74,14 @@ def default_steps() -> list[Step]:
         Step("devmode", "Developer Mode", "Turn on Developer Mode",
              ["1.  On the iPhone, open Settings › Privacy & Security.",
               "2.  Scroll down, tap Developer Mode and switch it on.",
-              "3.  Tap Restart. After the restart, unlock the iPhone and tap Turn On."],
-             note="Nothing is installed on the iPhone. You can turn Developer Mode off again later in the same "
-                  "place; PhonyScreen then stops working until it's on again.",
+              "3.  Tap Restart. After the restart, unlock the iPhone and tap Turn On.",
+              "Leave the cable in while the iPhone restarts."],
+             note="Nothing is installed on the iPhone. Developer Mode has to stay on: turned off, PhonyScreen "
+                  "stops working until it's on again.",
              art=("devmode",), guide="developer-mode"),
         Step("image", "Developer disk image", "Preparing the iPhone",
-             ["Nothing to do here but keep the iPhone unlocked and the cable in.",
+             ["Nothing to do here but keep the iPhone unlocked and the cable in. Still restarting from Developer "
+              "Mode? Unlock it once it's back: this step waits for it.",
               "PhonyScreen downloads Apple's developer disk image and adds it to the iPhone: it lets the iPhone "
               "share its screen. This takes up to a minute. After every iPhone restart PhonyScreen does it "
               "again by itself."], guide="developer-disk-image"),
@@ -121,6 +124,10 @@ class SetupFlow:
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="setup", daemon=True)
         self._thread.start()
+
+    def set_status(self, text: str) -> None:
+        """A check says what it's doing (the window's status line)."""
+        self.status = text
 
     def check_again(self) -> None:
         self._poke.set()
@@ -306,9 +313,18 @@ def phone_art(kind: str, ui: float = 1.0) -> pygame.Surface:
 W, H, LEFT_W = 880, 560, 300
 
 
+# "Before you start" (v0.6 R2): shown before the first setup's checks start
+INTRO = ["You need the iPhone's USB cable, iOS 27 or later, and about five minutes.",
+         "The iPhone restarts once, when you turn on Developer Mode. Nothing is installed on it.",
+         "Each step ticks itself off as soon as PhonyScreen sees it done."]
+INTRO_NOTE = ("Developer Mode has to stay on: turned off, PhonyScreen stops working until it's on again. "
+              "The cable is only needed for setup: afterwards PhonyScreen connects over Wi-Fi too.")
+
+
 class SetupWindow:
-    def __init__(self, flow: SetupFlow) -> None:
+    def __init__(self, flow: SetupFlow, intro: bool = False) -> None:
         self.flow = flow
+        self.intro = intro  # "Before you start" first; the checks wait for "Start setup"
         self.hover: Optional[str] = None
         self.hits: dict[str, pygame.Rect] = {}
         self.ui = 1.0
@@ -332,7 +348,8 @@ class SetupWindow:
             self.hwnd = pygame.display.get_wm_info()["window"]
         self.ui = 1.0
         screen = self._fit_dpi(screen)
-        self.flow.start()
+        if not self.intro:
+            self.flow.start()
         step = 0
         dpi_checked = time.perf_counter()
         try:
@@ -358,6 +375,9 @@ class SetupWindow:
                             self.flow.check_again()
                         elif hit == "start":
                             return True
+                        elif hit == "begin":
+                            self.intro = False
+                            self.flow.start()
                         elif hit == "guide":
                             _open(guide_url(self.flow.current))
                         elif hit == "store":
@@ -465,6 +485,16 @@ class SetupWindow:
         x0, cw = left.right + p(32), w - left.right - p(64)
         cur = self.flow.current
         ty = p(70)
+        if self.intro:
+            self._text_block(s, "Before you start", INTRO, INTRO_NOTE, x0, ty, cw)
+            fy = h - p(74)
+            pygame.draw.line(s, style.NAV_LINE, (x0, fy - p(14)), (w - p(32), fy - p(14)))
+            self._button(s, "begin", "Start setup", w - p(32), fy, primary=True, right=True)
+            guide = style.text("Open the guide", fs, style.LINK)
+            gr = pygame.Rect(x0, fy + p(8), guide.get_width(), guide.get_height())
+            s.blit(guide, gr.topleft)
+            self.hits["guide"] = gr
+            return
         if self.flow.finished:
             body = ["PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
                     "Keep the iPhone unlocked the first time so the picture can start."]
@@ -477,6 +507,9 @@ class SetupWindow:
             return
         if cur is None:
             return
+        n = self.flow.steps.index(cur) + 1
+        where = f"Step {n} of {len(self.flow.steps)}" + (" · optional" if cur.optional else "")
+        s.blit(style.text(where, small + 1, style.MUTED), (x0, ty - p(26)))
         if self.flow.error:
             self._text_block(s, cur.heading, [self.flow.error], "", x0, ty, cw)
         elif cur.art:  # pictures of what to tap at the right, the text beside them

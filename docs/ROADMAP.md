@@ -738,11 +738,20 @@ the `viewer.py` split.
   the iPhone.
 - [ ] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
   iPhone is muted (today they do nothing), with a small level indicator.
-- [ ] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
+- [x] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
   restart, nothing installed on the iPhone; Developer Mode has to stay on for PhonyScreen to work (not "can be
   switched off later"). "Step 2 of 6" in the checklist. The setup step's note and docs/SETUP.md already say
   PhonyScreen stops working until it's on again: the new page only needs to match them. README's setup line still
   says "you can turn it off again later" without that: fix it here.
+  - Done 2026-12-13, with the owner's additions from a friend's setup: a first setup (no `udid`) opens on "Before
+    you start" (`setupwin.INTRO`; the checks wait for Start setup), "Step N of 7" over each step, the README line
+    fixed. Apple Devices: "open it once and accept Apple's terms". The friend had to unplug and replug at
+    "Developer disk image" after Developer Mode restarted the iPhone: the mount was one `auto-mount` run that
+    could wait 5 minutes on a phone that had restarted under it. Now the step waits for the iPhone on the cable,
+    then for its first unlock (`lockdown info`), then mounts watched (`launcher.mount_watched`: ended when the
+    phone leaves the cable or after 150 s, then tried again), with a line for each wait. Trust stays before
+    Developer Mode: the switch only appears once a trusted PC asks for it, and iOS keeps the trust across the
+    restart. Not tried on a phone (it needs Developer Mode turned off and on: a restart of the owner's iPhone).
 - [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
   "Gestures and keys" in "⋯".
 - [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):

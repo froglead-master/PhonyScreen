@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Setup: a "Before you start" page** (what you need, about five minutes, one iPhone restart) and "Step 2 of 7" over each step
+- **Setup no longer gets stuck at "Developer disk image"** after the iPhone restarts for Developer Mode: it waits for the iPhone to come back and be unlocked, and starts over by itself if the iPhone restarts mid-way (no unplugging the cable)
 - **New shortcut keys**: Ctrl + 1 Home, 2 App Switcher, 3 Spotlight, 4 Control Center (as in Apple's iPhone Mirroring), 5 Notification Center, 6 Siri, 7 Lock, 8 screenshot, 9 record, 0 mini mode. F1 to F10 do the same in the same order; Settings › Shortcuts can keep Ctrl + numbers for the iPhone instead. The iPhone's own screenshot is Ctrl + Shift + 3
 - **Control Center and Notification Center** in the ··· menu
 - **Right-click = touch and hold** where the pointer is: menus and Home Screen quick actions open, as with Control-click in Apple's iPhone Mirroring. Settings › Shortcuts › Right-click = Home brings back the old way. Middle-click Lock is now a setting there, off
