@@ -695,9 +695,14 @@ the `viewer.py` split.
     Center, Ctrl + 2 App Switcher, Ctrl + 3 Spotlight, Esc, F1 / Ctrl + 1 Home. Siri and Lock send what F9 / F2 sent
     (not re-tried: Lock needs the owner to unlock, Siri listens). Not checked yet: Cmd + 1-9 inside apps (only
     "F keys only" gives them to the phone now); Control Center in a landscape app.
-- [ ] **Right-click = long press at the pointer** [R10]: opens context menus and Home Screen quick actions, like
+- [x] **Right-click = long press at the pointer** [R10]: opens context menus and Home Screen quick actions, like
   Apple's Control-click (a touchpad's two-finger click too). Home keeps Ctrl + 1 / F1, the pill and the swipe from
   below. Middle-click Lock becomes a setting, off by default. Phone test: quick actions open every time.
+  - Done 2026-12-13 (owner: default + option): Settings › Shortcuts › Right-click = Touch and hold (default) / Home,
+    and "Middle-click locks the iPhone" (off); a "Touch and hold" action on that page. A quick click holds the finger
+    0.6 s (`LONG_PRESS`); held longer it stays down, moving it drags. Phone test over Wi-Fi: the Settings app's
+    quick actions (from Spotlight's top hit) opened on 4 of 4 quick right-clicks, a Files folder's context menu
+    opened; both closed without choosing anything.
 - [x] **The "Couldn't connect" screen gets actions** [R4]: Try again now, Open setup, Get help. Every known failure
   in one sentence with the next step (wake the iPhone, join the same Wi-Fi, plug in the cable); never an exception
   name (`connect_problem` falls back to `str(e)` today).

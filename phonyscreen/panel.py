@@ -27,7 +27,7 @@ SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("
 # Settings > Shortcuts by action (owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
 # A picture is (frame, motion), two style icons: the frame muted, the motion over it in the accent colour.
-# Lines go mouse, touchpad, touchscreen.
+# Lines go mouse, touchpad, touchscreen. A fourth item = shown only with that setting (`_shown_with`).
 INPUTS = (("dev_mouse", "Mouse"), ("dev_touchpad", "Touchpad"), ("dev_touch", "Touchscreen"))
 M, P, T = "dev_mouse", "dev_touchpad", "dev_touch"
 ACTIONS = (
@@ -35,15 +35,21 @@ ACTIONS = (
         (M, "Click, drag", ("g_mouse", "m_lbutton")),
         (P, "Click, drag", ("g_pad", "p_click")),
         (T, "Tap, swipe", ("g_phone", "m_tap")))),
+    ("Touch and hold", ("g_phone", "m_press"), "", (
+        (M, "Right-click", ("g_mouse", "m_rbutton"), "right_hold"),
+        (M, "Hold the button down", ("g_phone", "c_press")),
+        (P, "Click with two fingers", ("g_pad", "p_click2"), "right_hold"),  # Windows makes it a right-click
+        (P, "Press and hold", ("g_pad", "p_press")),
+        (T, "Touch and hold", ("g_phone", "t_press")))),
     ("Scroll", ("g_phone", "m_scroll"), "", (
         (M, "Wheel", ("g_mouse", "m_wheel")),
         (P, "Two fingers", ("g_pad", "p_scroll")),
         (T, "Swipe", ("g_phone", "t_scroll")))),
     ("Home", ("g_phone", "m_home"), "home", (
         (M, "Drag up from below the screen", ("g_phone", "c_home")),
-        (M, "Right-click", ("g_mouse", "m_rbutton")),
+        (M, "Right-click", ("g_mouse", "m_rbutton"), "right_home"),
         (P, "Two fingers up at the bottom", ("g_pad", "p_up")),
-        (P, "Click with two fingers", ("g_pad", "p_click2")),  # Windows makes it a right-click
+        (P, "Click with two fingers", ("g_pad", "p_click2"), "right_home"),
         (T, "Swipe up from the bottom edge", ("g_phone", "t_home")))),
     ("App Switcher", ("g_phone", "m_hold"), "switcher", (
         (M, "Drag up from below, hold, let go", ("g_phone", "c_hold")),
@@ -58,7 +64,7 @@ ACTIONS = (
         (P, "Pinch", ("g_pad", "p_pinch")),
         (T, "Pinch", ("g_phone", "t_pinch")))),
     ("Lock / wake", ("g_phone", "m_lock"), "lock", (
-        (M, "Middle-click", ("g_mouse", "m_mbutton")),)),
+        (M, "Middle-click", ("g_mouse", "m_mbutton"), "middle_lock"),)),
     ("Copy, paste", ("g_phone", "m_copy"), "Ctrl + C, Ctrl + V", ()),
 )
 # the rest of the keys (Home, App Switcher, Lock, copy and paste are with their action): a shortcuts.py action, or
@@ -71,6 +77,17 @@ KEYS = (
     ("Media keys", "Play / pause, next, previous"),
 )
 KEY_WORDS = {"spotlight": "Spotlight search", "screenshot": "Screenshot", "record": "Record the screen"}
+
+
+def _shown_with(when: str, info: dict[str, Any]) -> bool:
+    """A way of doing an action that depends on a setting: right-click (touch and hold or Home), middle-click."""
+    if when == "right_hold":
+        return (info.get("right_click") or "hold") == "hold"
+    if when == "right_home":
+        return info.get("right_click") == "home"
+    if when == "middle_lock":
+        return bool(info.get("middle_click_lock"))
+    return True
 
 
 def action_keys(key: str, mode: str) -> str:
@@ -217,7 +234,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         mode = info.get("shortcut_keys") or shortcuts.DEFAULT_MODE
         rows = [Row("filters", key="shortcut_inputs", options=tuple((i, n, i in shown) for i, n in INPUTS))]
         for title, picture, key, hows in ACTIONS:
-            tiles = tuple((icon, how, *pic) for icon, how, pic in hows if icon in shown)
+            tiles = tuple((icon, how, *pic) for icon, how, pic, *when in hows
+                          if icon in shown and _shown_with(when[0] if when else "", info))
             if not tiles and not key:
                 continue  # nothing to show for the inputs picked
             rows.append(Row("action", label=title, value=action_keys(key, mode), icons=picture))
@@ -228,6 +246,9 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         rows.append(Row("seg", "shortcut_keys", "Shortcut keys",
                         options=(("both", "Ctrl + numbers", True), ("fkeys", "F keys only", True))))
         rows.append(Row("note", hint="F keys always work." if mode != "fkeys" else "Ctrl + numbers go to the iPhone."))
+        rows.append(Row("seg", "right_click", "Right-click",
+                        options=(("hold", "Touch and hold", True), ("home", "Home", True))))
+        rows.append(Row("toggle", "middle_click_lock", "Middle-click locks the iPhone"))
         return rows
     if page == "Sound":
         return [
