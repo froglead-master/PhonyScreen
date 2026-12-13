@@ -5164,7 +5164,9 @@ def main(
                 bright = slot
             black = frame_is_black(slot[0])
             black_sound.frame(black, sounding, now)
-            protected = protected and black  # the picture is back: no note on it
+            if protected and not black:  # the picture is back: no note on it
+                protected = False
+                logger.info("picture black while the sound plays: note gone")
             if black:
                 black_since = black_since or now
             else:

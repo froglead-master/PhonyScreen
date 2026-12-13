@@ -802,7 +802,9 @@ the `viewer.py` split.
   - Done 2026-12-13 (`viewer.BlackWithSound`, `draw_protected`): armed only when a picture goes fully black
     (`frame_is_black`) with real sound heard within `SOUND_RECENT` (1 s; `LeanMirror.audible_t`, not the
     mute logic's hand-set `_sound_t`), shown after `PROTECTED_SECONDS` (4 s) while the sound still plays and
-    the screen is active; any picture puts it away. Not phone-tested with a protected title.
+    the screen is active; any picture puts it away. Phone test the same day (Netflix over Wi-Fi, a series
+    episode): rating badge and burned-in place captions kept it away at first (not fully black), the note
+    came 4 s after they went, a tap for the controls put it away at once, paused (sound gone) no note.
 - [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
 - [ ] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green
