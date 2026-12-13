@@ -145,6 +145,14 @@ def relaunch_as_admin(argv: list[str]) -> bool:
     return rc > 32
 
 
+def rule_in_place(output: Optional[str]) -> bool:
+    """From ``ensure_firewall_rule``'s PowerShell: exactly one allow rule of ours, as it should be."""
+    for line in (output or "").splitlines():
+        if line.strip().startswith("allow="):
+            return line.strip() == "allow=1"
+    return False
+
+
 def ensure_firewall_rule() -> None:
     """Allow incoming traffic for this program. The phone sends video as incoming UDP over the
     tunnel; without a rule, Windows Firewall silently drops it (input still works, video never
@@ -156,23 +164,28 @@ def ensure_firewall_rule() -> None:
     # If a Windows "allow this app?" prompt for this program was dismissed, Windows created
     # inbound BLOCK rules for it (typically for Public networks, which is how the tunnel
     # adapter is classified). Block beats allow, so remove those first.
+    # The app used to be called PhonePane: drop its rule. Then say whether our allow rule is there as it should be.
+    # Nothing changes when all is in order (2026-12-14: the rule was deleted and added again at every start, and
+    # since the start makes it beside the tunnel, a Wi-Fi tunnel dropped 1.3 s after that; Windows re-checks
+    # open connections when its firewall rules change). Enum values, not netsh's words: those are translated.
     ps_program = program.replace("'", "''")
-    subprocess.run(
+    out = subprocess.run(
         [
             "powershell", "-NoProfile", "-NonInteractive", "-Command",
-            "Get-NetFirewallApplicationFilter"
-            f" | Where-Object {{ $_.Program -ieq '{ps_program}' }}"
-            " | Get-NetFirewallRule | Where-Object { $_.Action -eq 'Block' } | Remove-NetFirewallRule",
+            "$rules = @(Get-NetFirewallApplicationFilter"
+            f" | Where-Object {{ $_.Program -ieq '{ps_program}' }} | Get-NetFirewallRule);"
+            " $rules | Where-Object { $_.Action -eq 'Block' } | Remove-NetFirewallRule;"
+            " Get-NetFirewallRule -DisplayName 'PhonePane' -ErrorAction SilentlyContinue | Remove-NetFirewallRule;"
+            f" $ok = @($rules | Where-Object {{ $_.DisplayName -eq '{name}' -and $_.Action -eq 'Allow' -and"
+            " $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' -and $_.Profile -eq 'Any' }).Count;"
+            " \"allow=$ok\"",
         ],
         capture_output=True,
+        text=True,
         creationflags=NO_WINDOW,
     )
-    # The app used to be called PhonePane: drop its rule.
-    subprocess.run(
-        ["netsh", "advfirewall", "firewall", "delete", "rule", "name=PhonePane"],
-        capture_output=True,
-        creationflags=NO_WINDOW,
-    )
+    if rule_in_place(out.stdout):
+        return
     # Replace any old allow rule for this exact program path, then add a fresh one.
     subprocess.run(
         ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={name}", f"program={program}"],

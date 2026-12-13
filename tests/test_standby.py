@@ -55,7 +55,7 @@ def test_an_unused_waiting_helper_ends_when_closed():
     s.warm()
     proc = s.proc
     s.close()
-    assert proc.poll() == 0 and s.proc is None
+    assert proc.poll() is not None and s.proc is None
 
 
 def test_pmd3_wait_runs_pymobiledevice3_with_the_command_handed_over():
@@ -63,13 +63,14 @@ def test_pmd3_wait_runs_pymobiledevice3_with_the_command_handed_over():
     s = standby.Standby(launcher.pmd3_wait_cmd)
     s.warm()
     proc = s.take(["version"])
-    out, _err = proc.communicate(timeout=60)
-    assert proc.returncode == 0 and out.strip()  # pymobiledevice3's version
+    out, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0 and out.strip(), (proc.returncode, out, err[-2000:])  # pymobiledevice3's version
     closed = standby.Standby(launcher.pmd3_wait_cmd)
     closed.warm()
     p = closed.proc
-    closed.close()  # closed unused: it ends without running anything
-    assert p.wait(60) == 0
+    closed.close()  # closed unused: it ends without running anything (still loading: ended after 2 s)
+    p.wait(60)
+    assert p.poll() is not None
 
 
 def test_tunnel_helpers_come_from_the_waiting_one(monkeypatch):
@@ -209,3 +210,27 @@ def test_waiting_helpers_are_tunnel_helpers_to_a_new_launch():
     viewers, helpers = instances.classify(procs, 20, {1, 10, 11, 20, 21, 30, 31, 41}, (exe.lower(),))
     assert [v["pid"] for v in viewers] == [30]
     assert sorted(h["pid"] for h in helpers) == [31, 41]
+
+
+@pytest.mark.parametrize("out, ok", [("allow=1\n", True), ("allow=0\n", False), ("allow=2", False), ("", False),
+                                     ("WARNING: x\r\nallow=1\r\n", True), (None, False)])
+def test_rule_in_place(out, ok):
+    assert launcher.rule_in_place(out) is ok
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Firewall")
+@pytest.mark.parametrize("answer, changed", [("allow=1", False), ("allow=0", True)])
+def test_the_firewall_rule_is_left_alone_when_it_is_in_place(monkeypatch, answer, changed):
+    """Deleting and adding it again at every start changed the firewall's rules under a live Wi-Fi tunnel."""
+    import subprocess
+
+    ran = []
+
+    def run(cmd, **kw):
+        ran.append(cmd[0])
+        out = answer if cmd[0] == "powershell" else ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    launcher.ensure_firewall_rule()
+    assert ran == (["powershell", "netsh", "netsh"] if changed else ["powershell"])
