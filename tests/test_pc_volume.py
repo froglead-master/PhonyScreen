@@ -41,9 +41,13 @@ def test_pill_draws_every_level():
     from phonyscreen import style
 
     style.reset()
-    for lv in (0.0, 0.3, 0.7, 1.0):
-        s = viewer.volume_hud(lv, 1.5, 0.5)
-        assert s.get_width() > s.get_height() > 0
+    try:
+        for lv in (0.0, 0.3, 0.7, 1.0):
+            s = viewer.volume_hud(lv, 1.5, 0.5)
+            assert s.get_width() > s.get_height() > 0
+    finally:  # fonts die with pygame.quit(): leave none behind for the next test
+        pygame.quit()
+        style.reset()
 
 
 def _press(key):

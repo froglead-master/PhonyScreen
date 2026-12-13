@@ -39,11 +39,12 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 
 ## Notifications and calls
 
-- **notifications**: the iPhone's notifications show as cards in the top-right corner of the screen, also while PhonyScreen is hidden in the tray, and each one also goes quietly into Windows' notification list. They come over Bluetooth, so the PC must be paired with the iPhone and **Share System Notifications** on (iPhone: Settings › Bluetooth › (i) next to the PC); the setup checklist's last step and the [setup guide](SETUP.md#notifications-and-calls) walk through it. Settings › Notifications turns single apps off
+- **notifications**: the iPhone's notifications show as cards in the top-right corner of the screen (or bottom right: Settings › Notifications › Cards), also while PhonyScreen is hidden in the tray, and each one also goes quietly into Windows' notification list. They come over Bluetooth, so the PC must be paired with the iPhone and **Share System Notifications** on (iPhone: Settings › Bluetooth › (i) next to the PC); the setup checklist's last step and the [setup guide](SETUP.md#notifications-and-calls) walk through it. Settings › Notifications turns single apps off
 - **calls**: a ringing call shows the caller with **Answer** and **Decline**, then **Hang Up** while it lasts. The call's sound stays on the iPhone
-- If Phone Link shows the iPhone's notifications too, each one shows twice: turn them off in one of the two
+- If Phone Link shows the iPhone's notifications too, each one shows twice: turn them off in one of the two (Settings › Notifications › **Open Mobile devices** goes to Phone Link's switches)
 
 ## Locked phone and camera
 
+- **locking the iPhone**: while PhonyScreen shows the iPhone, its picture keeps the iPhone awake (Auto-Lock doesn't run). So PhonyScreen locks it when Windows locks and when you quit PhonyScreen (Settings › General › Lock the iPhone; also an option for hiding in the tray). It only presses Lock while the iPhone's screen is on, so a sleeping iPhone isn't woken. If PhonyScreen crashes or is ended from Task Manager it can't lock the iPhone: its own Auto-Lock takes over again then, unless Auto-Lock is set to Never.
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen, so you can type the code on the keypad or the keyboard (**Show passcode screen** brings it back if iOS timed out)
 - **the iPhone's camera**: while the Camera (or another app using the camera) is open on the iPhone, PhonyScreen pauses and shows "iPhone camera is on", because iOS gives the camera a black picture while the screen is streamed. It comes back by itself when the camera closes.

@@ -563,7 +563,8 @@ def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
                               (pad + av / 2, pad + av / 2))
             x = pad * 2 + av
             s.blit(style.text(_ellipsize(it.title, p(18), w - x - pad), p(18), style.ON_DARK, "semibold"), (x, pad + p(6)))
-            s.blit(style.text("iPhone · incoming call", p(13), style.ON_DARK_MUTED), (x, pad + p(32)))
+            sub = "Incoming call · sound stays on the iPhone"  # answering here doesn't bring the call's sound (R16)
+            s.blit(style.text(_ellipsize(sub, p(13), w - x - pad), p(13), style.ON_DARK_MUTED), (x, pad + p(32)))
             by = pad + av + p(14)
             bw = (w - 2 * pad - p(10)) // 2
             for i, (action, label, color) in enumerate((("decline", "Decline", RED), ("answer", "Answer", GREEN))):
@@ -624,3 +625,17 @@ def card_position(size: tuple[int, int], work: tuple[int, int, int, int], ui: fl
     where the cards would overlap them. Below the title-bar buttons of a maximized window (``CARD_TOP``)."""
     m = round(CARD_MARGIN * ui)
     return work[2] - size[0] - m, work[1] + round(CARD_TOP * ui)
+
+
+CORNERS = ("top", "bottom")  # Settings > Notifications > Cards (v0.6 R16; top right is the owner's default)
+
+
+def card_area(size: tuple[int, int], work: tuple[int, int, int, int], ui: float,
+              corner: str = "top") -> tuple[int, int, Optional[int]]:
+    """Where the stack goes: (x, y, area height). Top right: the stack hangs from (x, y), no area. Bottom
+    right: the same (x, y), and the stack sits at the bottom of an area reaching down to the work area's
+    bottom edge (the margin above the taskbar), so a new card pushes the others up."""
+    x, y = card_position(size, work, ui)
+    if corner != "bottom":
+        return x, y, None
+    return x, y, max(size[1], work[3] - round(CARD_MARGIN * ui) - y)

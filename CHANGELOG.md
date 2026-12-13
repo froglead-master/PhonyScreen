@@ -10,10 +10,12 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **New shortcut keys**: Ctrl + 1 Home, 2 App Switcher, 3 Spotlight, 4 Control Center (as in Apple's iPhone Mirroring), 5 Notification Center, 6 Siri, 7 Lock, 8 screenshot, 9 record, 0 mini mode. F1 to F10 do the same in the same order; Settings › Shortcuts can keep Ctrl + numbers for the iPhone instead. The iPhone's own screenshot is Ctrl + Shift + 3
 - **Control Center and Notification Center** in the ··· menu
 - **Right-click = touch and hold** where the pointer is: menus and Home Screen quick actions open, as with Control-click in Apple's iPhone Mirroring. Settings › Shortcuts › Right-click = Home brings back the old way. Middle-click Lock is now a setting there, off
+- **Notification cards can sit in the bottom-right corner** (Settings › Notifications › Cards; top right stays the default); new ones push the others up. An **Open Mobile devices** button next to the Phone Link note, and the incoming call card says the call's sound stays on the iPhone
 - **F11 / F12 change PhonyScreen's volume while the iPhone's sound plays on the PC** (they did nothing then), with a small level indicator; also Settings › Sound › Volume on this PC
 - **Fewer "viewed remotely" banners on the iPhone**: when nothing on the iPhone's screen moves, PhonyScreen keeps the picture instead of restarting the video every 15-45 seconds
 - **Hiding in the tray no longer turns on Do Not Disturb for a moment**: the animation's window covered the whole screen, which Windows took for a full-screen app
 - **The tray icon shows the connection**: in colour when connected, faded while the iPhone sleeps, grey while not connected; its tooltip says which iPhone, USB or Wi-Fi, and the battery
+- **PhonyScreen locks the iPhone when Windows locks and when you quit it** (mirroring kept the iPhone awake, so it stayed unlocked); Settings › General › Lock the iPhone, with an option for hiding in the tray
 
 ## 0.5.1 (2026-12-12)
 
