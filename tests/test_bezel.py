@@ -4,11 +4,12 @@
 import pytest
 
 from phonyscreen import touch as tc
+from phonyscreen import inputs
 from phonyscreen import viewer as v
 
 PORTRAIT = (420, 912)
 LANDSCAPE = (912, 420)
-Y0 = v.phone_origin_y()
+Y0 = inputs.phone_origin_y()
 
 
 def frame_point(disp, bz, side):
@@ -49,9 +50,9 @@ def test_screen_and_outside_are_not_frame(disp):
 
 
 def test_bezel_width_scales_and_stays_in_range():
-    assert v.bezel_width(200, 430) == v.BEZEL_MIN
+    assert v.bezel_width(200, 430) == inputs.BEZEL_MIN
     assert v.bezel_width(420, 912) == 15
-    assert v.bezel_width(900, 1950) == v.BEZEL_MAX
+    assert v.bezel_width(900, 1950) == inputs.BEZEL_MAX
     assert v.bezel_width(*LANDSCAPE) == v.bezel_width(*PORTRAIT)
 
 

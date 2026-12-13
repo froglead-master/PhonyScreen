@@ -13,6 +13,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import inputs
 from phonyscreen import config, gesturelab, gesturelab_analyze, viewer  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
@@ -86,7 +87,7 @@ def test_lab_window_loop(tmp_path, monkeypatch):
     mouse = {"pos": (0, 0)}
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: mouse["pos"])
 
-    y0 = viewer.phone_origin_y()
+    y0 = inputs.phone_origin_y()
     bz = viewer.bezel_width(W, H)
     marks = {}
     errors = []

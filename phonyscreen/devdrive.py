@@ -27,6 +27,7 @@ from typing import Any, Callable, Optional
 import pygame
 
 from phonyscreen import gesturelab as lab
+from phonyscreen import inputs
 from phonyscreen import viewer
 
 
@@ -96,7 +97,7 @@ class Driver:
     def win(self, x: float, y: float) -> tuple[int, int]:
         w, h = self.size()
         bz = viewer.bezel_width(w, h)
-        return int(round(bz + x)), int(round(viewer.phone_origin_y() + bz + y))
+        return int(round(bz + x)), int(round(inputs.phone_origin_y() + bz + y))
 
     def pt_per_px(self) -> float:
         """Phone points per picture pixel (iPhone 17: 402 x 874 pt)."""

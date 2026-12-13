@@ -11,6 +11,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from phonyscreen import inputs
 from phonyscreen import config, viewer  # noqa: E402
 from tests.test_lab_smoke import FakeMirror  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
@@ -218,9 +219,9 @@ def test_typed_word_backspace():
 
 
 def test_typed_word_leaves_complex_characters_alone():
-    assert viewer.one_grapheme_each("kişi😊İçğ@")
+    assert inputs.one_grapheme_each("kişi😊İçğ@")
     for s in ("❤️", "é", "👍🏽", "🇹🇷", "👨‍👩‍👧", "1️⃣", "a\tb"):
-        assert not viewer.one_grapheme_each(s), s
+        assert not inputs.one_grapheme_each(s), s
     w = viewer.TypedWord()
     w.key(ord("a"), 1.0)
     assert w.paste("❤️", 1.0) == (0, "❤️")  # how many Backspaces is ❤️? Not guessed
