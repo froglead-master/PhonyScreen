@@ -33,6 +33,37 @@ jobs:
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
+      - name: Diagnose sound start after the fix (temporary)
+        run: |
+          @'
+          import os, subprocess, sys
+          code = r'''
+          import asyncio, os, sys, time
+          sys.path.insert(0, os.getcwd())
+          os.environ['SDL_VIDEODRIVER'] = 'dummy'
+          import pygame
+          from phonyscreen import audio, mirror, style
+          s = time.perf_counter(); style.init_pygame(); pygame.display.set_mode((300, 300))
+          print(f'  window start (init_pygame + set_mode): {time.perf_counter() - s:.2f} s, mixer={pygame.mixer.get_init()}', flush=True)
+          async def main(off_loop):
+              p, gaps, done = audio.AudioPlayer(), [], asyncio.Event()
+              async def ticker():
+                  last = time.perf_counter()
+                  while not done.is_set():
+                      await asyncio.sleep(0.01)
+                      now = time.perf_counter(); gaps.append(now - last); last = now
+              t = asyncio.create_task(ticker()); await asyncio.sleep(0.05)
+              s = time.perf_counter()
+              ok = await mirror.start_player(p) if off_loop else p.start()
+              took = time.perf_counter() - s
+              done.set(); await t; p.close()
+              print(f'  sound start {"off the loop" if off_loop else "on the loop (old)"}: {took:.2f} s, ok={ok}, longest loop stall {max(gaps):.2f} s', flush=True)
+          asyncio.run(main(False)); asyncio.run(main(True))
+          '''
+          r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120)
+          print(r.stdout, r.stderr[-800:], flush=True)
+          '@ | python -
+
       - name: Tests
         # a hung test fails the build instead of blocking it for hours (a window-loop test also ends itself after
         # 60 s: tests/windowloop.py). It took ~16 min on the runners until 2026-12-13: with no sound device there,
@@ -142,6 +173,37 @@ jobs:
 
       - name: Lint
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
+
+      - name: Diagnose sound start after the fix (temporary)
+        run: |
+          @'
+          import os, subprocess, sys
+          code = r'''
+          import asyncio, os, sys, time
+          sys.path.insert(0, os.getcwd())
+          os.environ['SDL_VIDEODRIVER'] = 'dummy'
+          import pygame
+          from phonyscreen import audio, mirror, style
+          s = time.perf_counter(); style.init_pygame(); pygame.display.set_mode((300, 300))
+          print(f'  window start (init_pygame + set_mode): {time.perf_counter() - s:.2f} s, mixer={pygame.mixer.get_init()}', flush=True)
+          async def main(off_loop):
+              p, gaps, done = audio.AudioPlayer(), [], asyncio.Event()
+              async def ticker():
+                  last = time.perf_counter()
+                  while not done.is_set():
+                      await asyncio.sleep(0.01)
+                      now = time.perf_counter(); gaps.append(now - last); last = now
+              t = asyncio.create_task(ticker()); await asyncio.sleep(0.05)
+              s = time.perf_counter()
+              ok = await mirror.start_player(p) if off_loop else p.start()
+              took = time.perf_counter() - s
+              done.set(); await t; p.close()
+              print(f'  sound start {"off the loop" if off_loop else "on the loop (old)"}: {took:.2f} s, ok={ok}, longest loop stall {max(gaps):.2f} s', flush=True)
+          asyncio.run(main(False)); asyncio.run(main(True))
+          '''
+          r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120)
+          print(r.stdout, r.stderr[-800:], flush=True)
+          '@ | python -
 
       - name: Tests
         timeout-minutes: 15  # (see the x64 job)
