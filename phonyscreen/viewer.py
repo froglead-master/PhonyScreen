@@ -3562,8 +3562,24 @@ def main(
             if time.time() - last >= updater.CHECK_EVERY:
                 upd.check()
                 update_config(update_checked=time.time())
+        def tray_state() -> tuple[str, str]:
+            """The tray icon's look and tooltip (v0.6 R5): connected / asleep or paused / not connected."""
+            m = mirror
+            mode = getattr(prepare, "mode", None) or ("wifi" if args.userspace_wifi else "usb" if args.userspace else None)
+            paused = ("camera in use" if getattr(m, "camera_paused", False) else
+                      "paused" if getattr(m, "tray_paused", False) else "") if m is not None else ""
+            backlight = getattr(m, "backlight", None) or ""
+            return traymod.state_and_tip(
+                connected=m is not None and not m.status, asleep=bool(backlight) and not backlight.startswith("active"),
+                paused=paused, failed="error" in box, reconnecting="reconnecting" in box,
+                model=models.model_name(getattr(getattr(m, "_rsd", None), "product_type", None)) if m is not None else "",
+                mode={"usb": "USB", "wifi": "Wi-Fi"}.get(str(mode), "") if mode else "",
+                battery=getattr(m, "battery", None) if m is not None else None)
+
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
+            if tray is not None and tray.ok and hasattr(tray, "set_state"):
+                tray.set_state(*tray_state())
             if style.set_theme(style.resolve(settings.get("theme"))):  # Windows switched between light and dark
                 logger.info("theme: %s", style.theme)
                 _OVERLAYS.clear()

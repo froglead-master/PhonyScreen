@@ -292,6 +292,45 @@ def mount_developer_image(*rsd_args: str) -> None:
         say(f"Mount reported a problem (continuing anyway): {_error_line(output)}")
 
 
+MOUNT_TIMEOUT = 150.0  # setup: one try at mounting the disk image (it takes up to a minute; then try again)
+
+
+def mount_watched(still_there: Callable[[], bool], timeout: float = MOUNT_TIMEOUT,
+                  poll: float = 3.0) -> tuple[str, str]:
+    """Setup's `mounter auto-mount`, watched: ended when the iPhone leaves the cable (it restarts after
+    Developer Mode is turned on) or after ``timeout``. Until 0.6 one run could wait 5 minutes on a phone
+    that had restarted under it, and a friend of the owner's had to unplug the cable to get on
+    (2026-12-13). Returns (outcome, output): "ok", "failed", "gone" or "timeout"."""
+    proc = subprocess.Popen(pmd3_cmd("mounter", "auto-mount"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                            creationflags=NO_WINDOW)
+    out: list[str] = []
+    reader = threading.Thread(target=lambda: out.extend(proc.stdout or ()), name="mount-output", daemon=True)
+    reader.start()
+    end = time.monotonic() + timeout
+    outcome = ""
+    while True:
+        try:
+            proc.wait(timeout=poll)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if time.monotonic() > end:
+            outcome = "timeout"
+        elif not still_there():
+            outcome = "gone"
+        if outcome:
+            with contextlib.suppress(Exception):
+                proc.kill()
+                proc.wait(timeout=5)
+            break
+    reader.join(2)
+    text = "".join(out)
+    if outcome:
+        return outcome, text
+    return ("ok" if proc.returncode == 0 or "already mounted" in text.lower() else "failed"), text
+
+
 # -- connection modes -----------------------------------------------------------
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -563,8 +602,9 @@ class Tunnels:
 
 
 # -- commands -----------------------------------------------------------------
-def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
-    """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail)."""
+def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None) -> dict[str, Callable[[], tuple[bool, str]]]:
+    """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail).
+    ``status`` shows what a long check is doing (the window's status line)."""
     from phonyscreen.setupwin import SetupError
 
     state: dict = {}
@@ -606,10 +646,27 @@ def setup_checks(cfg: dict) -> dict[str, Callable[[], tuple[bool, str]]]:
         return on, "On" if on else "Waiting for Developer Mode (the iPhone restarts once)."
 
     def image() -> tuple[bool, str]:
-        res = pmd3("mounter", "auto-mount", timeout=300)
-        out = (res.stdout + res.stderr) if res is not None else "timed out"
-        ok = res is not None and (res.returncode == 0 or "already mounted" in out.lower())
-        return ok, "Mounted" if ok else f"Not yet: {_error_line(out)}"
+        # Right after Developer Mode the iPhone restarts: off the cable for a while, then it needs one
+        # unlock before the PC may talk to it (Trust stays). Wait for both, then mount, watched.
+        if not usb_devices():
+            return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
+        res = pmd3("lockdown", "info", timeout=30)
+        if res is None or res.returncode != 0:
+            logger.info("setup: disk image waits for the iPhone: %s",
+                        _error_line(res.stdout + res.stderr) if res is not None else "no answer")
+            return False, "Unlock the iPhone. Just restarted? It needs one unlock first."
+        status("Adding the developer disk image to the iPhone…")
+        outcome, out = mount_watched(lambda: bool(usb_devices()))
+        if outcome == "ok":
+            return True, "Mounted"
+        logger.info("setup: disk image %s: %s", outcome, _error_line(out))
+        if outcome == "gone":
+            return False, "The iPhone left the cable (restarting?). Unlock it once it's back."
+        if outcome == "timeout":
+            return False, "That took too long. Trying again…"
+        if "developer mode" in out.lower():
+            return False, "Developer Mode isn't on yet: unlock the iPhone and tap Turn On."
+        return False, f"Not yet: {_error_line(out)}"
 
     def wifi() -> tuple[bool, str]:
         d = state.get("device") or (usb_devices() or [None])[0]
@@ -668,7 +725,9 @@ def cmd_setup() -> int:
     from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
-    if not SetupWindow(SetupFlow(setup_checks(cfg), warnings=setup_warnings(), notes=setup_notes())).run():
+    flow = SetupFlow({}, warnings=setup_warnings(), notes=setup_notes())
+    flow.checks = setup_checks(cfg, status=flow.set_status)
+    if not SetupWindow(flow, intro=not cfg.get("udid")).run():  # "Before you start" on a first setup
         logger.info("setup closed before it was finished")
         return 1
     create_shortcuts()

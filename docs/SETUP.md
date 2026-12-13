@@ -6,8 +6,9 @@ and what to do when one doesn't tick off. ("Stuck? Open the guide" in the checkl
 at the step you're on.)
 
 Before you start: Windows 10 or 11, an iPhone on **iOS 27 or later**, a USB cable for the first
-connection, and an internet connection (for the developer disk image). Nothing is installed on the
-iPhone.
+connection, an internet connection (for the developer disk image) and about five minutes. The iPhone
+restarts once, when you turn on Developer Mode. Nothing is installed on the iPhone. (A first setup
+opens on a **Before you start** page with this; **Start setup** begins the checklist.)
 
 **Installing:** run `PhonyScreen-Setup.exe` from the [latest release](https://github.com/froglead-master/PhonyScreen/releases/latest)
 (`PhonyScreen-Setup-arm64.exe` on a Windows on Arm PC). It installs PhonyScreen into Program Files
@@ -38,9 +39,11 @@ developer tools use), and Windows allows that only with administrator rights.
 ## Apple Devices app
 
 Apple Devices provides the iPhone's USB driver. Install it free from the Microsoft Store (**Open
-Microsoft Store** in the checklist searches for it), then come back: the step ticks off by itself.
+Microsoft Store** in the checklist searches for it), open it once and accept Apple's terms, then come
+back: the step ticks off by itself.
 
-- **Installed but not ticked:** start Apple Devices once, then click **Check again**.
+- **Installed but not ticked:** start Apple Devices, accept its terms if it asks, then click **Check
+  again**.
 
 ## iPhone connected
 
@@ -70,6 +73,9 @@ PhonyScreen uses Apple's developer screen sharing, so the iPhone has to allow it
 2. Scroll to the bottom, tap **Developer Mode** and switch it on.
 3. Tap **Restart**. After the restart, unlock the iPhone and tap **Turn On**, then enter the passcode.
 
+Leave the cable in while the iPhone restarts. It still trusts this PC afterwards (Trust has to come
+first: the Developer Mode switch only appears once a trusted PC asks for it).
+
 <img src="img/setup-devmode.png" alt="Settings › Privacy & Security › Developer Mode, with the switch ringed" width="150">
 
 - **No Developer Mode entry:** it appears once the iPhone has been asked for it. Keep the cable in,
@@ -78,14 +84,18 @@ PhonyScreen uses Apple's developer screen sharing, so the iPhone has to allow it
 - **Still not ticked after the restart:** unlock the iPhone and tap **Turn On** in the question that
   appears after it starts up.
 
-You can turn Developer Mode off again later in the same place; PhonyScreen then stops working until
-it's on again.
+Developer Mode has to stay on: if you turn it off (in the same place), PhonyScreen stops working
+until it's on again.
 
 ## Developer disk image
 
 Nothing to do but keep the iPhone unlocked and the cable in. PhonyScreen downloads Apple's developer
 disk image and adds it to the iPhone: it's what lets the iPhone share its screen. This takes up to a
 minute. After every iPhone restart it happens again by itself when PhonyScreen connects.
+
+If the iPhone is still restarting from Developer Mode, this step waits: once it's back, unlock it (a
+restarted iPhone needs one unlock before the PC may talk to it). A restart in the middle of it is
+noticed and it starts over by itself; no need to unplug the cable.
 
 - **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
   again**.

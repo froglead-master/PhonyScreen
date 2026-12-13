@@ -273,7 +273,7 @@ def test_setup_flow_ticks_steps_off_as_they_get_done():
     assert flow.finished and all(s.state == "done" for s in flow.steps)
     assert state["devmode"] == 3
     dm = next(s for s in flow.steps if s.key == "devmode")
-    assert "turn Developer Mode off again later" in dm.note
+    assert "has to stay on" in dm.note and "stops working" in dm.note  # v0.6 R2: it must stay on
 
 
 def test_the_notifications_step_can_be_skipped_and_warns_about_phone_link():

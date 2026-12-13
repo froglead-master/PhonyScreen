@@ -713,8 +713,12 @@ the `viewer.py` split.
     owner's log since 2026-11-23 had three kinds: not on Wi-Fi (8), a network timeout (4), not on USB (2). Checked
     in the real window against an address with no iPhone: pymobiledevice3 says "No device is answering at IP" with
     its no-phone-on-USB error, so that text counts as Wi-Fi.
-- [ ] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
+- [x] **Tray icon shows the state** [R5]: connected / iPhone asleep / not connected, and a tooltip like "iPhone 17 ·
   Wi-Fi · 80 %" (the battery is already read).
+  - Done 2026-12-13: in colour when connected, faded (55 %) while the iPhone sleeps or the picture is paused (tray
+    pause, camera), grey and faded (45 %) while not connected; tooltip "PhonyScreen · iPhone 17 · Wi-Fi · 80%",
+    "… asleep", "… · paused", "Connecting…", "Couldn't connect", "Reconnecting…". Checked with the real tray icon
+    (every state, then a pulse) and in the window loop with a fake phone going to sleep.
 - [x] **Lock the iPhone when the session ends** [R12] (owner: agreed). When Windows locks (on by default), and as
   options when PhonyScreen hides in the tray or quits. Lock is a toggle: press it only while the phone reports its
   screen on (`backlightState`), or it wakes a sleeping phone. Phone test 2026-12-12 (below, at Pause when idle):
@@ -753,11 +757,20 @@ the `viewer.py` split.
   the iPhone.
 - [ ] **Volume keys while the sound plays on the PC** [R18]: F11 / F12 change PhonyScreen's own volume while the
   iPhone is muted (today they do nothing), with a small level indicator.
-- [ ] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
+- [x] **"Before you start" page in setup** [R2] (owner: reword): USB cable, iOS 27, about five minutes, one iPhone
   restart, nothing installed on the iPhone; Developer Mode has to stay on for PhonyScreen to work (not "can be
   switched off later"). "Step 2 of 6" in the checklist. The setup step's note and docs/SETUP.md already say
   PhonyScreen stops working until it's on again: the new page only needs to match them. README's setup line still
   says "you can turn it off again later" without that: fix it here.
+  - Done 2026-12-13, with the owner's additions from a friend's setup: a first setup (no `udid`) opens on "Before
+    you start" (`setupwin.INTRO`; the checks wait for Start setup), "Step N of 7" over each step, the README line
+    fixed. Apple Devices: "open it once and accept Apple's terms". The friend had to unplug and replug at
+    "Developer disk image" after Developer Mode restarted the iPhone: the mount was one `auto-mount` run that
+    could wait 5 minutes on a phone that had restarted under it. Now the step waits for the iPhone on the cable,
+    then for its first unlock (`lockdown info`), then mounts watched (`launcher.mount_watched`: ended when the
+    phone leaves the cable or after 150 s, then tried again), with a line for each wait. Trust stays before
+    Developer Mode: the switch only appears once a trusted PC asks for it, and iOS keeps the trust across the
+    restart. Not tried on a phone (it needs Developer Mode turned off and on: a restart of the owner's iPhone).
 - [ ] **Tips in the first session** [R22]: Home from below the screen, right-click, Ctrl + Space; dismissible, once.
   "Gestures and keys" in "⋯".
 - [ ] **Protected video shows black: say so** (phone test 2026-12-12, Netflix on the owner's iPhone over Wi-Fi):
