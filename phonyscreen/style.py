@@ -543,6 +543,12 @@ def _m_hold(s, u):
     _pause(s, u, 13.6, 9.5)  # held there
 
 
+def _m_press(s, u):  # touch and hold: a fingertip pressed, held there
+    pygame.draw.circle(s, _WHITE, (11 * u, 10.5 * u), 2.2 * u)
+    _stroke(s, _arc_pts(11, 10.5, 4.4, 0, 2 * math.pi, 32), 1.1, u)
+    _pause(s, u, 16.4, 10.5)
+
+
 def _m_back(s, u):
     _arrow(s, [(8.5, 10.5), (15.5, 10.5)], u)
 
@@ -646,6 +652,11 @@ def _t_hold(s, u):
     _pause(s, u, 13.6, 7.0)
 
 
+def _t_press(s, u):
+    _dot(s, u, 11, 10.5)
+    _pause(s, u, 14.2, 10.5)
+
+
 def _t_back(s, u):
     _dot(s, u, 8.6, 10.5)
     _arrow(s, [(10.8, 10.5), (15.6, 10.5)], u, head=1.9)
@@ -674,6 +685,12 @@ def _c_hold(s, u):
     _pointer(s, u, 10.4, 17.4, 0.78)
 
 
+def _c_press(s, u):  # the button held down on the spot
+    _stroke(s, _arc_pts(10.5, 9, 2.8, 0, 2 * math.pi, 24), 1.1, u)
+    _pause(s, u, 14.6, 6.2)
+    _pointer(s, u, 10.5, 9, 0.85)
+
+
 def _c_back(s, u):
     _arrow(s, [(8.4, 7.6), (15.6, 7.6)], u, head=1.9)
     _pointer(s, u, 8.8, 10.0, 0.78)
@@ -686,6 +703,11 @@ def _g_pad(s, u):
 def _p_click(s, u):
     _dot(s, u, 12, 12)
     _stroke(s, _arc_pts(12, 12, 3.4, 0, 2 * math.pi, 24), 1.1, u)
+
+
+def _p_press(s, u):
+    _dot(s, u, 11, 12)
+    _pause(s, u, 14.4, 12)
 
 
 def _p_scroll(s, u):
@@ -736,12 +758,12 @@ _ICONS = {
     "photos": _icon_photos, "play": _icon_play, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
     "control_center": _icon_control_center, "notification_center": _icon_notification_center,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,
-    "m_home": _m_home, "m_hold": _m_hold, "m_back": _m_back,
+    "m_home": _m_home, "m_hold": _m_hold, "m_press": _m_press, "m_back": _m_back,
     "m_pinch": _m_pinch, "m_lbutton": _m_lbutton, "m_rbutton": _m_rbutton,
     "m_mbutton": _m_mbutton, "m_wheel": _m_wheel, "dev_mouse": _dev_mouse, "dev_touchpad": _dev_touchpad,
     "dev_touch": _dev_touch, "dev_keyboard": _dev_keyboard, "m_lock": _m_lock, "m_copy": _m_copy,
-    "t_scroll": _t_scroll, "t_home": _t_home, "t_hold": _t_hold, "t_back": _t_back, "t_pinch": _t_pinch,
-    "c_tap": _c_tap, "c_home": _c_home, "c_hold": _c_hold, "c_back": _c_back, "g_pad": _g_pad, "p_click": _p_click,
+    "t_scroll": _t_scroll, "t_home": _t_home, "t_hold": _t_hold, "t_press": _t_press, "t_back": _t_back, "t_pinch": _t_pinch,
+    "c_tap": _c_tap, "c_home": _c_home, "c_hold": _c_hold, "c_press": _c_press, "c_back": _c_back, "g_pad": _g_pad, "p_click": _p_click, "p_press": _p_press,
     "p_scroll": _p_scroll, "p_up": _p_up, "p_rest": _p_rest, "p_click2": _p_click2, "p_right": _p_right,
     "p_pinch": _p_pinch,
 }

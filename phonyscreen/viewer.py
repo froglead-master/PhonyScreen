@@ -15,9 +15,8 @@ Standalone: needs `pymobiledevice3 remote tunneld` running, or --rsd HOST PORT.
 Controls (window focused):
   click / drag ........ tap / swipe (up from the bottom edge: Home; up and hold: App Switcher)
   type ................ keyboard input (ç ş ğ, @ # { } ...: pasted through the phone's clipboard)
-  F1 or right-click ... Home          F2 or middle-click ... Lock / wake
-  F3 .................. toggle stats   F4 .................... App Switcher
-  Esc ................. quit viewer
+  right-click ......... touch and hold (Settings > Shortcuts: or Home)
+  Ctrl + 1 .. 0, F1 .. F10: shortcuts.py (Home, App Switcher, Spotlight, ...)
 """
 
 from __future__ import annotations
@@ -133,6 +132,9 @@ SHIFT_KEYSYM = 0xFFE1
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
 VOLUME_BUTTONS = (vs._BTN_VOL_UP, vs._BTN_VOL_DOWN)
 SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
+# right-click = touch and hold (R10): the finger stays down at least this long, so a quick click opens the menu;
+# iOS opens context menus and Home Screen quick actions after ~0.5 s and starts editing the Home Screen ~1 s later
+LONG_PRESS = 0.6
 _SDLK = 1 << 30  # SDL keycodes of keys without a character: scancode | this (pygame names none of the media keys)
 K_MEDIA_NEXT, K_MEDIA_PREV, K_MEDIA_PLAY = _SDLK | 258, _SDLK | 259, _SDLK | 261
 
@@ -1986,6 +1988,8 @@ DEFAULT_SETTINGS = {
     "shortcut_inputs": None,
     # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
     "shortcut_keys": shortcuts.DEFAULT_MODE,
+    "right_click": "hold",  # touch and hold at the pointer (like Apple's Control-click), or "home" (before v0.6)
+    "middle_click_lock": False,  # middle-click locks / wakes the iPhone (before v0.6 always on)
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Window)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
@@ -2860,7 +2864,9 @@ def main(
     rot_shown = 0
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
-    touch_down = False  # the left mouse button holds a finger on the phone
+    touch_down = False  # a mouse button holds a finger on the phone
+    touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
+    hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     mouse_home = tc.HomeSwipe()
     keypad_on = False
     keypad_last = 0.0
@@ -3671,7 +3677,8 @@ def main(
                                            "starting": "Starting the setup…", "error": upd.move_message,
                                            }.get(upd.move_phase, "Into Program Files and the Start menu."),
                     "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
-                    "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"]}
+                    "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"],
+                    "right_click": settings["right_click"], "middle_click_lock": bool(settings["middle_click_lock"])}
 
         inputs_cache: list = []
 
@@ -3874,7 +3881,7 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] in ("shortcut_inputs", "shortcut_keys", "photos_format", "notify_front"):  # a click: saved now
+                    if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front"):  # a click: saved now
                         update_config(settings=settings)
                 elif act[0] == "toggle" and act[1].startswith("notify_app:"):
                     entry = center.apps.setdefault(act[1].partition(":")[2], {})
@@ -4349,21 +4356,27 @@ def main(
                         keypad_press(k)
                     redraw = True
                     continue
-                if idle and ev.button == 1:
+                right_hold = ev.button == 3 and settings["right_click"] == "hold"
+                if idle and (ev.button == 1 or right_hold):
                     wake()
                     redraw = True
                     continue
                 if keypad_on and ev.button == 1:
                     keypad_on = False  # tapping elsewhere dismisses the pad
-                if ev.button == 3:
-                    mirror.post_input("button", vs._BTN_HOME)  # right-click: Home
+                if ev.button == 3 and not right_hold:
+                    mirror.post_input("button", vs._BTN_HOME)  # right-click: Home (the setting)
                 elif ev.button == 2:
-                    mirror.post_input("button", vs._BTN_LOCK)  # middle click: lock / wake
+                    if settings["middle_click_lock"]:
+                        mirror.post_input("button", vs._BTN_LOCK)  # middle click: lock / wake
                 elif not touch_down:
-                    touch_down = True
+                    touch_down, touch_button = True, ev.button
                     fx, fy = to_fb(ev.pos, snap=True)
                     mirror.post_input("touch", "mouse", "down", fx, fy, now)
-                    mouse_home.down(fy, disp[1], now)
+                    if ev.button == 1:
+                        mouse_home.down(fy, disp[1], now)
+                    else:  # right-click: touch and hold here (moving it drags, e.g. a Home Screen icon)
+                        hold_t0 = now
+                        lab.rec("decide", what="touch_and_hold", src="pointer")
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and photos_on and ppanel._press is not None:
                 ppanel.release()
                 redraw = True
@@ -4375,8 +4388,13 @@ def main(
                 pass  # a tap on the frame: nothing
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and system.owns("mouse"):
                 system_decide(system.end("mouse", to_fb(ev.pos)[1], now), "pointer")
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 3 and touch_down and touch_button == 3:
+                touch_down = False
+                if mirror is not None:  # a quick click still holds the finger LONG_PRESS
+                    fx, fy = to_fb(ev.pos)
+                    mirror.post_input("touch", "mouse", "up", fx, fy, max(now, hold_t0 + LONG_PRESS))
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
-                if mirror is None or not touch_down:
+                if mirror is None or not touch_down or touch_button != 1:
                     continue
                 touch_down = False
                 fx, fy = to_fb(ev.pos)
@@ -4419,7 +4437,7 @@ def main(
                     elif edge is not None and from_bottom:
                         system.start("mouse", to_fb(ev.pos)[1], disp[1], now)
                     elif edge is not None:
-                        touch_down = True
+                        touch_down, touch_button = True, 1
                         mirror.post_input("touch", "mouse", "down", edge[0], edge[1], now)
                         mouse_home.down(edge[1], disp[1], now)
                         fx, fy = to_fb(ev.pos)
@@ -4430,7 +4448,8 @@ def main(
                 elif touch_down and mirror is not None:
                     fx, fy = to_fb(ev.pos)
                     mirror.post_input("touch", "mouse", "move", fx, fy, now)
-                    mouse_home.move(fy, now)
+                    if touch_button == 1:
+                        mouse_home.move(fy, now)
                 new_hover = chrome.bar_hit(lay, bar, ev.pos)
                 new_hover = None if new_hover == "drag" else new_hover
                 if new_hover != bar.hover:

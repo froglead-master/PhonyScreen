@@ -187,11 +187,21 @@ def test_shortcuts_page_by_action():
     action's line, and filters for the inputs this PC has."""
     rows = setpanel.page_rows("Shortcuts", {})  # its own page since 2026-12-10
     actions = [r.label for r in rows if r.kind == "action"]
-    assert actions[:6] == ["Tap, drag", "Scroll", "Home", "App Switcher", "Back", "Zoom"]
+    assert actions[:7] == ["Tap, drag", "Touch and hold", "Scroll", "Home", "App Switcher", "Back", "Zoom"]
     assert rows[0].kind == "filters" and all(on for *_, on in rows[0].options)  # nothing known: all inputs
     home = next(r for r in rows if r.kind == "tiles" and r.key == "Home")
-    assert [icon for icon, *_ in home.options] == ["dev_mouse", "dev_mouse", "dev_touchpad", "dev_touchpad", "dev_touch"]
+    assert [icon for icon, *_ in home.options] == ["dev_mouse", "dev_touchpad", "dev_touch"]
+    hold = next(r for r in rows if r.kind == "tiles" and r.key == "Touch and hold")
+    assert [how for _, how, *_ in hold.options][:3] == ["Right-click", "Hold the button down", "Click with two fingers"]
+    # right-click = Home (the setting): it moves to Home; middle-click shows with Lock only when it's on
+    old = setpanel.page_rows("Shortcuts", {"right_click": "home", "middle_click_lock": True})
+    home = next(r for r in old if r.kind == "tiles" and r.key == "Home")
     assert "Click with two fingers" in [how for _, how, *_ in home.options]  # Windows: a right-click = Home
+    hold = next(r for r in old if r.kind == "tiles" and r.key == "Touch and hold")
+    assert "Right-click" not in [how for _, how, *_ in hold.options]
+    assert any(r.kind == "tiles" and r.key == "Lock / wake" for r in old)
+    assert not any(r.kind == "tiles" and r.key == "Lock / wake" for r in rows)
+    assert [r.key for r in rows if r.kind in ("seg", "toggle")] == ["shortcut_keys", "right_click", "middle_click_lock"]
     for r in rows:
         for name in r.icons:
             assert name in style._ICONS
