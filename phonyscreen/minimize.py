@@ -235,6 +235,10 @@ if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
+    class _WINDOWPOS(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("hwndInsertAfter", wintypes.HWND), ("x", ctypes.c_int),
+                    ("y", ctypes.c_int), ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT)]
+
     class _BLEND(ctypes.Structure):
         _fields_ = [("BlendOp", ctypes.c_ubyte), ("BlendFlags", ctypes.c_ubyte),
                     ("SourceConstantAlpha", ctypes.c_ubyte), ("AlphaFormat", ctypes.c_ubyte)]
@@ -408,6 +412,9 @@ def use_gpu() -> bool:
 
 # -- the native animation ------------------------------------------------------------------------
 _subclass_proc = None
+# (hwnd, changed, x or None, y or None, SWP flags) for every WM_WINDOWPOSCHANGING (changed False) / CHANGED (True) of
+# the subclassed window: the shadow window follows it (shadow.py, v0.7 R9), also inside Windows' move loop
+POS_HOOKS: list = []
 
 
 def enable_windows_animation(hwnd: int) -> bool:
@@ -427,6 +434,12 @@ def enable_windows_animation(hwnd: int) -> bool:
             def proc(h, msg, wp, lp, uid, ref):  # noqa: ANN001
                 if msg == 0x0083 and wp:  # WM_NCCALCSIZE: all client area, no frame
                     return 0
+                if msg in (0x0046, 0x0047) and lp and POS_HOOKS:  # WM_WINDOWPOSCHANGING / CHANGED
+                    with contextlib.suppress(Exception):
+                        wp_ = _WINDOWPOS.from_address(lp)
+                        moved = not wp_.flags & 0x2  # SWP_NOMOVE
+                        for hook in list(POS_HOOKS):
+                            hook(h, msg == 0x0047, wp_.x if moved else None, wp_.y if moved else None, wp_.flags)
                 return c32.DefSubclassProc(h, msg, wp, lp)
 
             _subclass_proc = proc
