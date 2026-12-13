@@ -856,7 +856,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   56.3, 5.9 ms (8.9). Reconnect after cutting the in-process tunnel: a new connection in 3.5 s and pictures in 4.0 s
   before, 2.9 s and 3.4 s after. Tests patch a moved constant in `mirror` now (`run_backend` still on `viewer`).
 
-## 9. v0.7: window and privacy 💤
+## 9. v0.7: window and privacy 🔨
 
 - [ ] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
   animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill
@@ -868,6 +868,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   work as now once it's back; the tray menu gets Settings too. Spring motion from `morphplan` on the GPU path
   (`gpuanim`), the window shape following it; Windows' Animation effects off -> it simply appears and disappears.
   Edge gestures keep the frame as now.
+  - Built 2026-12-13 (branch `pill-fade`, PR #165): `phonyscreen/pillfade.py`, setting "Hide the bar above the
+    phone", the tray menu's Settings. Phone-tested over Wi-Fi with a test script (Settings app, scrolling): 4 of 4
+    fade cycles, "⋯" kept it, the real pointer brought it back and let it go; a fade costs the window thread ~9 ms
+    (median) and leaves the picture's frame timing in its normal spread. Not yet tried by the owner (the feel).
 - [ ] **Soft shadow and a hairline edge** [R9] (owner: do it), so the dark phone keeps its outline on a dark
   wallpaper. The window shape (SetWindowRgn) gives no shadow of its own: a click-through shadow window under it, moved
   with it; checked on dark and light wallpapers. Built with the pill fade (both change the window's outline).

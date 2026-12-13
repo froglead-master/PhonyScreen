@@ -494,7 +494,7 @@ def test_speed_sliders_say_slower_faster_and_normal():
         for i in range(steps + 1):  # every step can still be reached, and shows where it is
             v = round(r.lo + i * r.step, 2)
             assert setpanel.slider_value(r, setpanel.slider_frac(r, v)) == v
-    plain = setpanel.page_rows("Window", {})[4]
+    plain = next(r for r in setpanel.page_rows("Window", {}) if r.key == "mini_size")
     assert plain.key == "mini_size" and setpanel.slider_frac(plain, 0.425) == 0.5  # not a speed: linear
     assert viewer.load_settings({"pinch_speed": 2.0})["pinch_speed"] == 0.9  # older range: clamped
     assert "Shortcuts" in setpanel.PAGES

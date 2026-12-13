@@ -281,10 +281,13 @@ def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[s
         surf.blit(img, (r.x + px(38, ui), r.centery - img.get_height() // 2))
 
 
-def shape_rects(lay: Layout, screen_radius: float) -> list[tuple[int, int, int, int, int]]:
-    """Window shape: rounded phone frame, pill and panel (x, y, w, h, corner diameter)."""
+def shape_rects(lay: Layout, screen_radius: float, bar: bool = True) -> list[tuple[int, int, int, int, int]]:
+    """Window shape: rounded phone frame, pill and panel (x, y, w, h, corner diameter). ``bar`` False: the pill
+    has faded away (pillfade.py), and its place lets clicks through to what is behind."""
     f, b = lay.frame, lay.bar
-    out = [(f.x, f.y, f.w, f.h, max(8, int(2 * (screen_radius + lay.bz)))), (b.x, b.y, b.w, b.h, b.h)]
+    out = [(f.x, f.y, f.w, f.h, max(8, int(2 * (screen_radius + lay.bz))))]
+    if bar:
+        out.append((b.x, b.y, b.w, b.h, b.h))
     if lay.panel is not None:
         p = lay.panel
         out.append((p.x, p.y, p.w, p.h, px(44, lay.ui)))

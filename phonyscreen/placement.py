@@ -42,11 +42,12 @@ def pointer_in_window(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
         return None
 
 
-def apply_window_shape(lay: "chrome.Layout") -> None:
-    """Window shape: the rounded phone (screen plus frame), the pill bar and the open settings panel."""
+def apply_window_shape(lay: "chrome.Layout", bar: bool = True) -> None:
+    """Window shape: the rounded phone (screen plus frame), the pill bar (unless it has faded away) and the open
+    settings panel."""
     with contextlib.suppress(Exception):
         hwnd = pygame.display.get_wm_info()["window"]
-        winwindow.set_shape(hwnd, chrome.shape_rects(lay, screen_radius(*lay.disp)))
+        winwindow.set_shape(hwnd, chrome.shape_rects(lay, screen_radius(*lay.disp), bar))
 
 
 def set_always_on_top(on: bool) -> None:

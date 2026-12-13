@@ -267,6 +267,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                                                   ("light", "Light", True))),
             Row("note", hint="Auto follows Windows' light or dark mode."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
+            Row("toggle", "pill_autohide", "Hide the bar above the phone", "It comes back near the top."),
             Row("header", label="Mini mode"),
             Row("slider", "mini_size", "Size",
                 f"{shortcuts.short_key('mini', info.get('shortcut_keys') or shortcuts.DEFAULT_MODE)} or the ··· menu"

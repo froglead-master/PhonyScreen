@@ -6,7 +6,8 @@ shows or hides it from anywhere (Ctrl + Alt combinations are out: on a Turkish k
 
 Runs on its own thread with a hidden window of its own (Shell_NotifyIcon and RegisterHotKey send their
 messages to a window; the popup menu needs a real, if invisible, top-level window to close properly).
-Clicks and the hotkey reach the viewer through ``on_event(name)``: "toggle", "show", "mini", "quit".
+Clicks and the hotkey reach the viewer through ``on_event(name)``: "toggle", "show", "mini", "settings", "quit"
+(Settings in the menu since v0.7: the pill bar may have faded away).
 Every Win32 call has a full prototype on private DLL handles (the 64-bit truncation trap: CLAUDE.md).
 """
 
@@ -40,7 +41,7 @@ HOTKEY_ID = 1
 HOTKEY_TEXT = "Win + Shift + I"
 MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1000
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
-CMD_SHOW, CMD_MINI, CMD_QUIT = 1, 2, 3
+CMD_SHOW, CMD_MINI, CMD_QUIT, CMD_SETTINGS = 1, 2, 3, 4
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -331,6 +332,7 @@ class Tray:
         user32.AppendMenuW(menu, MF_STRING | MF_DEFAULT, CMD_SHOW,
                            ("Hide PhonyScreen" if shown else "Show PhonyScreen") + f"\t{HOTKEY_TEXT}")
         user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if mini else 0), CMD_MINI, "Mini mode")
+        user32.AppendMenuW(menu, MF_STRING, CMD_SETTINGS, "Settings")  # (v0.7 R7: the pill may have faded away)
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "Quit PhonyScreen")
         pt = wt.POINT()
@@ -339,7 +341,8 @@ class Tray:
         cmd = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, self.hwnd, None)
         user32.PostMessageW(self.hwnd, WM_NULL, 0, 0)
         user32.DestroyMenu(menu)
-        name = {CMD_SHOW: "hide" if shown else "show", CMD_MINI: "mini", CMD_QUIT: "quit"}.get(cmd)
+        name = {CMD_SHOW: "hide" if shown else "show", CMD_MINI: "mini", CMD_SETTINGS: "settings",
+                CMD_QUIT: "quit"}.get(cmd)
         if name:
             self.on_event(name)
 

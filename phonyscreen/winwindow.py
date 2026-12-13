@@ -56,6 +56,14 @@ if sys.platform == "win32":
         _user32.SendMessageW.restype = wintypes.LPARAM
         _user32.ChangeWindowMessageFilterEx.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.DWORD, ctypes.c_void_p]
         _user32.ChangeWindowMessageFilterEx.restype = wintypes.BOOL
+        _user32.WindowFromPoint.argtypes = [wintypes.POINT]
+        _user32.WindowFromPoint.restype = wintypes.HWND
+        _user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        _user32.GetAncestor.restype = wintypes.HWND
+        _user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+        _user32.GetWindow.restype = wintypes.HWND
+        _user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+        _user32.ScreenToClient.restype = wintypes.BOOL
         _gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
         _gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
         _gdi32.CombineRgn.argtypes = [wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int]
@@ -214,6 +222,40 @@ def cursor_pos() -> Optional[tuple[int, int]]:
         p = wintypes.POINT()
         if _user32.GetCursorPos(ctypes.byref(p)):
             return (p.x, p.y)
+    return None
+
+
+def is_above(other: int, hwnd: int, limit: int = 4096) -> bool:
+    """Is window ``other`` above ``hwnd`` (nearer the top of the z-order)?"""
+    if _user32 is None:
+        return False
+    with contextlib.suppress(Exception):
+        w = hwnd
+        for _ in range(limit):
+            w = _user32.GetWindow(w, 3)  # GW_HWNDPREV: the next one up
+            if not w:
+                return False
+            if w == other:
+                return True
+    return False
+
+
+def pointer_client(hwnd: Optional[int]) -> Optional[tuple[int, int, bool]]:
+    """The pointer in ``hwnd``'s client coordinates, and whether nothing covers ``hwnd`` there: the window under it
+    is ours, or one below ours (a spot outside our window's shape, such as the pill's place while it has faded
+    away: v0.7 R7). None off Windows or when it can't be read."""
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        p = wintypes.POINT()
+        if not _user32.GetCursorPos(ctypes.byref(p)):
+            return None
+        under = _user32.WindowFromPoint(p)
+        root = (_user32.GetAncestor(under, 2) or under) if under else None  # GA_ROOT
+        clear = root is None or root == hwnd or not is_above(root, hwnd)
+        if not _user32.ScreenToClient(hwnd, ctypes.byref(p)):
+            return None
+        return p.x, p.y, clear
     return None
 
 
