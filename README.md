@@ -4,15 +4,24 @@
 [![Build](https://github.com/froglead-master/PhonyScreen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/froglead-master/PhonyScreen/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/froglead-master/PhonyScreen)](LICENSE)
 
-**Mirror and control your iPhone from a Windows PC: no app on the phone, over USB or Wi-Fi.**
+<p align="center"><img src="docs/img/demo.webp" width="300" alt="A short clip of the PhonyScreen window: scrolling the iPhone's Settings, then opening Calculator from the keyboard with Ctrl+Space and working out 12 × 12"></p>
 
-PhonyScreen shows your iPhone's screen in a window on Windows and lets you use it with your mouse, keyboard or touchscreen. Nothing is installed on the iPhone. It uses the screen-streaming service built into iOS 27 (the one Xcode's device mirroring uses), via [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
+**Your iPhone in a window on your Windows PC: see it, tap it, type on it.**<br>
+No app on the iPhone, over USB or Wi-Fi; its notifications and calls come too, over Bluetooth.<br>
+Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27, via [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
 
 > **Status: early preview (v0.5).** What changed in each version: [CHANGELOG.md](CHANGELOG.md). Tested on one Windows-on-Arm laptop (Snapdragon) with an iPhone 17 on iOS 27.2, over USB and home Wi-Fi. Expect rough edges.
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 
-<p align="center"><img src="docs/img/window.png" width="300" alt="The PhonyScreen window: the bar with Home, App Switcher, settings, more, minimize and close above an iPhone showing Settings, General"></p>
+| | PhonyScreen | Apple's iPhone Mirroring | Microsoft's Phone Link |
+| --- | --- | --- | --- |
+| Computer | Windows 10 / 11 | Mac only | Windows 10 / 11 |
+| See and use the iPhone's screen | ✓ | ✓ | – |
+| Notifications and calls | ✓ (over Bluetooth) | ✓ | ✓ |
+| Use the iPhone in your hand at the same time | ✓ | – (it stays locked) | ✓ |
+| In the EU | ✓ | – (not offered) | ✓ |
+| What the iPhone needs | iOS 27, Developer Mode | iOS 18, same Apple Account | Bluetooth pairing |
 
 ## What works
 
@@ -56,6 +65,8 @@ PhonyScreen shows your iPhone's screen in a window on Windows and lets you use i
 3. **After that:** start PhonyScreen. (Unzipped a newer download somewhere else? It points the shortcuts at itself and offers to remove the older copy.) It uses USB if the phone is plugged in; otherwise it finds the phone on your Wi-Fi by itself (no IP address needed).
 
 ## Using it
+
+<p align="center"><img src="docs/img/window.png" width="300" alt="The PhonyScreen window: the bar with Home, App Switcher, photos, settings, more, minimize and close above an iPhone showing Settings, General"></p>
 
 Click, drag and type on the phone as on its own screen. Two fingers on the touchpad scroll like a finger, a swipe up from the frame below the screen goes Home (hold a moment before letting go for the App Switcher), and the bar above the phone has Home, App Switcher, photos, settings and **⋯** for the rest. **Ctrl+1** = Home · **Ctrl+2** = App Switcher · **Ctrl+3** = Spotlight · **Ctrl+4** = Control Center (as in Apple's iPhone Mirroring; F1 to F10 work too) · **Ctrl+Space** = open an app.
 

@@ -3536,6 +3536,8 @@ def main(
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         return surf
 
+    DEV["snapshot"] = shaped_snapshot  # the test driver's window pictures (README screenshots)
+
     def morph_parts() -> dict:
         """The window's parts for the resize morph (morphplan: each moves on its own)."""
         return {"frame": tuple(lay.frame), "bar": tuple(lay.bar), "rot": rot_shown,

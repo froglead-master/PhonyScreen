@@ -799,8 +799,14 @@ the `viewer.py` split.
   black just before it went black while the sound kept playing, black means fully black (Netflix: 100 % of pixels;
   a dark app still has text), it lasts some seconds (longer than a fade), and the words stay a maybe: "If this is a
   protected video, watch it on the iPhone". README / USING.md: a line in the limits.
-- [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
+- [x] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
+  - Done 2026-12-13 (owner's phone over Wi-Fi, Do Not Disturb on): a 14 s animated WebP (`docs/img/demo.webp`,
+    484 KB; the GIF was 4.5 MB) of the real window: Settings › General scrolled, Ctrl+Space + "calc" (typed as the
+    box opens, so the full app list never shows), Calculator 12 × 12 (its history entry deleted afterwards); the
+    window, ⋯ menu and settings panel stills again (a generic screenshots folder path). Captured through
+    `viewer.DEV["snapshot"]` (the window cut to its shape). Comparison facts checked 2026-12-13: Phone Link has no
+    iPhone screen mirroring; iPhone Mirroring is Mac only and still not offered in the EU.
 - [ ] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green
   mirroring icon left of the Dynamic Island while PhonyScreen ran; iOS's own screen-sharing indicator (pymobiledevice3:
   the phone's teardown stops it). Phone test 2026-12-13 over Wi-Fi, owner watching: stream start, stop and restart,
