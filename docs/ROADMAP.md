@@ -740,6 +740,12 @@ the `viewer.py` split.
   look broken. README / USING.md: a line in the limits.
 - [ ] **README top and fresh screenshots** [R23]: a short recording, three lines, a small table against iPhone
   Mirroring and Phone Link (Apple's app isn't offered in the EU); screenshots with today's pill and menu.
+- [ ] **Last: the iPhone's mirroring icon with sound playing** (phone test). The owner once saw a blue / green
+  mirroring icon left of the Dynamic Island while PhonyScreen ran; iOS's own screen-sharing indicator (pymobiledevice3:
+  the phone's teardown stops it). Phone test 2026-12-13 over Wi-Fi, owner watching: stream start, stop and restart,
+  pause and resume, lock from the PC, always-on lock screen, passcode screen and close: no icon in any. Not tried:
+  sound playing on the phone (the icon was in a picture during the Netflix test). If sound brings it: a line in
+  USING.md (PhonyScreen can't keep it on; the companion app's "Connected" Live Activity is the way); if not: drop it.
 
 ## 8. Split `viewer.py` 💤
 
@@ -962,3 +968,5 @@ simple documented protocol.
   do.
 - 2026-12-12: protected-video phone test (Netflix): the picture is black, the sound plays on the PC. A note for
   that case added to v0.6.
+- 2026-12-13: the iPhone's mirroring icon: not seen in a phone test without sound; the test with sound playing added as
+  the last v0.6 item (owner).
