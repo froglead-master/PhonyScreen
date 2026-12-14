@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Back from the tray without Settings or Photos open**: a panel that was open when PhonyScreen went to the tray is closed when it comes back
 - **Notification Center and Control Center with two fingers on the touchpad**: with the pointer at the top of the phone (on the frame above the screen or its top strip), a two-finger swipe down now starts at the iPhone's top edge, so Notification Center (top left) and Control Center (top right) open every time and follow your fingers. Before, it opened only now and then
 - **Connecting over Wi-Fi to an asleep iPhone**: PhonyScreen waits up to 4.5 seconds for it to answer at its address before searching the network (2 seconds was sometimes too short, and the search took 5 seconds more)
 
