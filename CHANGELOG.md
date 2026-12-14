@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Support PhonyScreen** (Settings › About): a link to GitHub Sponsors if you'd like to chip in. Entirely optional; it unlocks nothing. Once, after a couple of weeks of use, a small card asks too
+
 ## 0.7.1 (2026-12-14)
 
 - **Settings › Input: the Mouse / Touchpad / Touchscreen choices** have the same rounded corners as the page list, and each is as wide as its name ("Touchscreen" touched its edge)

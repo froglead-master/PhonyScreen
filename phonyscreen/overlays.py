@@ -214,6 +214,55 @@ def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygam
     return s, hits
 
 
+# The one-time support card (support.py; owner's pick 2026-12-14: like the tips card)
+SUPPORT_HEAD = "Enjoying PhonyScreen?"
+SUPPORT_TEXT = "It's free and open source. If it saves you time, a tip helps keep it going."
+
+
+def support_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """The support card (dark, over the phone's picture, like the tips card): Support, Not now and ×."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, bh = p(14), p(30)
+    head = style.text(SUPPORT_HEAD, fs + 1, style.ON_DARK, "semibold")
+    lines = style.wrap(SUPPORT_TEXT, fs, width - 2 * pad)
+    line_h = style.font(fs).get_linesize()
+    h = pad + head.get_height() + p(6) + line_h * len(lines) + p(12) + bh + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    hits: dict[str, pygame.Rect] = {}
+    s.blit(head, (pad, pad))
+    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y = pad + head.get_height() + p(6)
+    for line in lines:
+        s.blit(style.text(line, fs, style.ON_DARK_SOFT), (pad, y))
+        y += line_h
+    y += p(12)
+    glyph = p(15)
+    label = style.text("Support", small, style.ON_ACCENT, "semibold")
+    ok = pygame.Rect(0, y, label.get_width() + glyph + p(34), bh)
+    ok.right = width - pad
+    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "support" else style.ACCENT), ok.topleft)
+    style.blit_center(s, style.icon("coffee", glyph, style.ON_ACCENT), (ok.x + p(14) + glyph // 2, ok.centery))
+    s.blit(label, (ok.x + p(20) + glyph, ok.centery - label.get_height() // 2))
+    hits["support"] = ok
+    later_label = style.text("Not now", small, style.ON_DARK_SOFT)
+    later = pygame.Rect(0, y, later_label.get_width() + p(28), bh)
+    later.right = ok.left - p(8)
+    if hover == "later":
+        s.blit(style.round_rect(later.w, later.h, later.h / 2, (255, 255, 255, 30)), later.topleft)
+    style.blit_center(s, later_label, later.center)
+    hits["later"] = later
+    return s, hits
+
+
 def draw_drag_hint(screen: pygame.Surface, y0: int, w: int, h: int, title: str, sub: str, ok: bool, ui: float) -> None:
     """Files dragged over the window (v0.7 R17): the screen dims, a dashed-free outline and what a drop does."""
     def build(s: pygame.Surface) -> None:

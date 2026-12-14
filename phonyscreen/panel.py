@@ -20,6 +20,7 @@ NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # once buried them, owner 2026-12-10), Window's settings went to General and Tray and mini mode, a Privacy page,
 # the connection's details into About
 PAGES = ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "About")
+BUTTON_ICONS = {"open_captures": "folder", "support": "coffee"}  # a button's picture before its words
 OLD_PAGES = {"Touch": "Input", "Shortcuts": "Input", "Window": "General", "Connection": "About"}
 # Settings > Notifications: what to do for each state of the Bluetooth link (ancs statuses)
 NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
@@ -347,6 +348,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows.append(Row("button", "release_notes", "Release notes on GitHub"))
         rows.append(Row("toggle", "auto_update", "Check for updates automatically",
                         "About once a day; never installs on its own."))
+        # voluntary, unlocks nothing (support.py; owner 2026-12-14)
+        rows.append(Row("button", "support", "Support PhonyScreen", "Optional, through GitHub Sponsors."))
         connection = info.get("connection") or []
         if connection:
             rows.append(Row("header", label="Connection"))
@@ -664,11 +667,11 @@ class SettingsPanel:
             primary = row.key == "install_update"
             bg = (style.ACCENT_HOVER if hov else style.ACCENT) if primary else (style.PILL_HOVER if hov else style.BUTTON)
             s.blit(style.round_rect(r.w, r.h, p(9), bg), r.topleft)
-            folder = row.key == "open_captures"
-            if folder:
-                style.blit_center(s, style.icon("folder", p(16), style.TEXT), (r.x + p(18), r.centery))
+            glyph = BUTTON_ICONS.get(row.key)
+            if glyph:
+                style.blit_center(s, style.icon(glyph, p(16), style.TEXT), (r.x + p(18), r.centery))
             img = style.text(row.label, fs, style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
-            s.blit(img, (r.x + (p(34) if folder else p(14)), r.centery - img.get_height() // 2))
+            s.blit(img, (r.x + (p(34) if glyph else p(14)), r.centery - img.get_height() // 2))
             hit("button:" + row.key, r)
             if row.hint:
                 hint_at(r.bottom + p(4), w)
