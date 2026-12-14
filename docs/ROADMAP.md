@@ -856,7 +856,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   56.3, 5.9 ms (8.9). Reconnect after cutting the in-process tunnel: a new connection in 3.5 s and pictures in 4.0 s
   before, 2.9 s and 3.4 s after. Tests patch a moved constant in `mirror` now (`run_backend` still on `viewer`).
 
-## 9. v0.7: window and privacy 🔨
+## 9. v0.7: window and privacy ✅
 
 - [x] **The pill fades away and comes back** [R7] (owner 2026-12-12: "let's do this", above all for mini mode; the
   animation must feel like Apple would make it). An option in Settings › Window, off by default at first. The pill
@@ -989,7 +989,66 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
   - The installed 0.7.1's first start (same day, iPhone asleep): 12.7 s. The knock got no answer in 2 s, the scan
     found the iPhone at the same address 5.3 s later. Knocking now lasts up to 4.5 s (`KNOCK_SECONDS`).
 
-## 10. Agent mode: AI agents drive the phone, supervised 💤
+## 10. v0.7.3: second UX review 🔨
+
+Added 2026-12-14 from the owner's second UX review (of v0.7.2: findings N1-N10). Its main point: the interface has
+caught up, the evidence hasn't (one user, one PC, one iPhone; four releases in ~15 hours). So a small polish release,
+the public page and the foundations come before agent mode. One branch and PR each, in this order.
+
+- [ ] **Privacy page by moment** [N3]: one row per moment instead of a pause group and a lock group (where "when
+  hidden" and "when not used" each showed twice). Share clipboard and message text first, then "When you step
+  away" under "Mirroring keeps the iPhone awake": when Windows locks (lock), when hidden in the tray (keep
+  mirroring / pause / pause and lock), when not used (off / 5 / 15 / 60 min, and lock), when PhonyScreen quits
+  (lock), Windows Hello. Saved settings carried over.
+- [ ] **Idle pause and mini mode** [N4]: mini mode is for glancing, so no click arrives and a map or a timer went
+  blank after 15 minutes. The idle time doesn't count in mini mode (walking away is covered by Windows locking).
+- [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
+  default (the case it was built for). An available update also shows on the tray icon and as "Update available"
+  in the tray menu, since a faded bar hides the settings button's dot.
+- [ ] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
+  (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with dividers.
+- [ ] **Small things** [N10]: "Your iPhone is locked" gets its own short section in SETUP.md for Get help (it opened
+  the Trust section); no support card in a session that had a connection failure.
+- [ ] **Animated gesture tiles** (owner 2026-12-14): in Settings › Input, the tile under the pointer plays its
+  gesture on a loop (~1.5-2 s, a short rest): the fingertip or pointer on its real path with a fading trail, a
+  ring for a press, the mouse button or touchpad fingers lit, and the effect on the phone (content scrolling, the
+  app shrinking Home, the rest then the cards for App Switcher, the page sliding Back, content growing for Zoom).
+  Timings follow the real thresholds (0.3 s rest, 0.6 s hold). Only the hovered tile moves; still with Windows'
+  Animation effects off. Frames drawn once and kept, ~30 fps only while hovering, only the tile redrawn: the
+  phone's frame rate must not change (measured). Three tiles first as clips for the owner's OK on the look
+  (Scroll on the touchpad, Home with the mouse, App Switcher on the touchscreen), then the rest.
+- [ ] **Release checklist** [N2]: a fixed ten-minute hand pass in docs/RELEASING.md before each tag (open, lock,
+  tray and back, mini mode, Settings, a file drop, a notification). Then 0.7.3.
+- [ ] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari
+  first); Ctrl+4 (Control Center) in a landscape app.
+- **Alongside: first-run test with outsiders** [N1]: five people, no help, from the GitHub page to a picture,
+  noting where each stops (SmartScreen, Developer Mode). Devices the owner's setup can't cover: an x64 PC,
+  Windows 10, 125 % / 150 % scaling, a second monitor, another iPhone shape. A one-page tester brief from Claude;
+  the testers from the owner. What they hit decides code signing (R1, in the ideas).
+
+## 11. Public page ⏳
+
+- [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
+  each release, so they can't go stale (window-settings.png showed pages 0.7.0 removed within a day).
+- [ ] **README's "What works" in four groups** [N8]: mirror and control, move things across, notifications and
+  calls, privacy and updates (21 bullets now).
+- [ ] **Demo clip on a Windows desktop** [N8] (the owner records it): what only this app does, a photo dragged into
+  Explorer, a notification card arriving, a file dropped in.
+
+## 12. Accessibility and languages 💤
+
+Added 2026-12-12 from the UX review. The interface is drawn by the app, so Windows' accessibility layer sees one
+opaque window, and all text is English, written inline.
+
+- [ ] **Keyboard access** [R20]: move between the phone, the pill and Settings without a mouse (arrows, Enter, Esc;
+  the key that enters this mode to be picked: F6 and Ctrl + numbers are taken, Alt alone as in Windows' menu bars is
+  a candidate). Then a UI Automation provider so Narrator reads the pill, Settings, setup and the cards; Windows'
+  contrast themes and text size.
+- [ ] **Text in a string catalogue, Turkish first** [R21], once the Settings texts are settled (v0.7).
+  Second review (2026-12-14, N9): ~350 user-facing strings in 26 modules, a third in the settings panel; the
+  catalogue first, before agent mode adds more text, then keyboard access.
+
+## 13. Agent mode: AI agents drive the phone, supervised 💤
 
 Decided with the owner on 2026-12-09, after an evaluation of the code (no code yet). Starts only
 once everything above is done. A local MCP server lets AI agents (Claude Code, Claude Desktop, any
@@ -1036,25 +1095,14 @@ sees and controls is on Windows.
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 11. Accessibility and languages 💤
-
-Added 2026-12-12 from the UX review. The interface is drawn by the app, so Windows' accessibility layer sees one
-opaque window, and all text is English, written inline.
-
-- [ ] **Keyboard access** [R20]: move between the phone, the pill and Settings without a mouse (arrows, Enter, Esc;
-  the key that enters this mode to be picked: F6 and Ctrl + numbers are taken, Alt alone as in Windows' menu bars is
-  a candidate). Then a UI Automation provider so Narrator reads the pill, Settings, setup and the cards; Windows'
-  contrast themes and text size.
-- [ ] **Text in a string catalogue, Turkish first** [R21], once the Settings texts are settled (v0.7).
-
-## 12. froglead.com download page 💤
+## 14. froglead.com download page 💤
 
 Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
 
 - [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
   preview deployment only, **not live until the owner has reviewed it**.
 
-## 13. Later, separate project: iOS companion app 💤
+## 15. Later, separate project: iOS companion app 💤
 
 A paid iOS app, **separate program, no GPL code inside it**, talking to PhonyScreen over a
 simple documented protocol.
@@ -1176,3 +1224,7 @@ simple documented protocol.
   Next: the `viewer.py` split, then v0.7, after the owner's OK.
 - 2026-12-13: `viewer.py` split done in four moves (placement, overlays, inputs, mirror; 5,359 -> 2,627 lines), each
   checked for frame rate on the phone. Next: v0.7, after the owner's OK.
+- 2026-12-14: v0.7 done (0.7.0-0.7.2). After the owner's second UX review, three milestones before agent mode:
+  v0.7.3 (the review's polish items plus animated gesture tiles, the owner's addition), the public page, and
+  accessibility and languages moved up from after agent mode. Agent mode is now 13, the download page 14, the iOS
+  companion app 15. A first-run test with outsiders runs alongside.
