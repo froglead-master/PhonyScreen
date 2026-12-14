@@ -8,7 +8,8 @@ up to date: tick items as they land, note changes of plan with the date, and lin
 1. Its own branch from `main` and its own pull request.
 2. Tested on the owner's iPhone with **safe actions only** (no purchases, messages, deletions,
    settings changes or anything else that can't be undone on the phone).
-3. CI green (the `windows` check; auto-merge waits for it).
+3. CI green (the `windows` check; auto-merge waits for it). A PR that changes the app merges only once it has been
+   looked at, one at a time (docs/GITHUB.md, "When a PR merges").
 4. The owner says OK before the next milestone starts.
 
 Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later

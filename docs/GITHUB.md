@@ -34,8 +34,19 @@ owner and to every Claude Code session. How releases are built and signed is in 
   `Docs: no personal paths in the public repo`. The title becomes the merge commit's message on `main`.
 - **Body**: a few bullets on what changed and how it was checked (tests, phone test, owner's OK). Claude sessions
   end it with the Claude Code line.
-- **Auto-merge with a merge commit** as soon as the PR is open (`gh pr merge NUMBER --auto --merge`). CI must be
-  green on both architectures.
+- **When a PR merges** (owner 2026-12-14; until then every PR auto-merged as soon as it was open, and #198 merged
+  with a gap that only showed in the code and took #199 to repair):
+  - **Docs, tests and roadmap only** (nothing but `docs/`, `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `tests/`):
+    auto-merge with a merge commit as soon as the PR is open (`gh pr merge NUMBER --auto --merge`).
+  - **Everything else is a behaviour PR**: the app's code (`phonyscreen/`, `phonyscreen.py`), the installer
+    (`installer/`), and also `tools/`, the workflows and the `requirements*` files. Auto-merge goes on only once it
+    has been **looked at**: the owner tried it on their PC, or its diff was reviewed in the owner's review chat and
+    came back clean. A status summary alone doesn't count (#198's read fine; the gap was only in the diff). Fixes a
+    review asks for go on the same branch while auto-merge is still off.
+  - **One behaviour PR open at a time.** Each adds a line at the top of `CHANGELOG.md`'s "Unreleased", so two open
+    at once conflict; the next one starts once the last has merged. (One changelog file per change was considered
+    and left out for now: with one behaviour PR at a time there is little left for it to fix.)
+  - Either way, CI must be green on both architectures.
 - After the merge: switch the folder back to `main` and pull, so the owner tests the latest.
 - **User-facing changes add a line to `CHANGELOG.md`** under "Unreleased", in the same PR: what the user notices,
   in plain words. Changes only to tests, CI, docs or the roadmap don't.
@@ -75,7 +86,7 @@ The steps are in [RELEASING.md](RELEASING.md). To keep the release list tidy too
 
 - Read what changed. For a new major version, check that the changed step really ran in the PR's CI (for
   `download-artifact`, the `release-check` job runs the same step as the real release).
-- Then auto-merge it like any other PR.
+- It changes the workflows, so it's a behaviour PR: auto-merge once it has been looked at, as above.
 
 ## Local clean-up (once in a while)
 
