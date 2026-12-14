@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Back from the tray without Settings or Photos open**: a panel that was open when PhonyScreen went to the tray is closed when it comes back
 - **Connecting over Wi-Fi to an asleep iPhone**: PhonyScreen waits up to 4.5 seconds for it to answer at its address before searching the network (2 seconds was sometimes too short, and the search took 5 seconds more)
 
 - **Support PhonyScreen** (Settings › About): a link to GitHub Sponsors if you'd like to chip in. Entirely optional; it unlocks nothing. Once, after a couple of weeks of use, a small card asks too

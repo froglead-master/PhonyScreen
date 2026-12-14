@@ -90,6 +90,38 @@ def test_close_button_hides_and_the_tray_brings_it_back(monkeypatch, tmp_path, f
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("button", ["settings", "photos"])
+def test_it_comes_back_from_the_tray_without_settings_or_photos(monkeypatch, tmp_path, fake_tray, button):
+    """Owner 2026-12-14: the panel open before the window went to the tray shouldn't be open when it comes back."""
+    from phonyscreen import chrome
+
+    got = {}
+
+    def script(mirror):
+        bz = viewer.bezel_width(W, H)
+        lay = chrome.compute((W, H), bz, 1.0)
+        start = pygame.display.get_surface().get_size()
+        pos = chrome.bar_rects(lay, chrome.BarState())[button].center
+        for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            pygame.event.post(pygame.event.Event(t, pos=pos, button=1, touch=False))
+            time.sleep(0.05)
+        time.sleep(0.4)
+        got["open"] = pygame.display.get_surface().get_size()
+        close_button(mirror)  # into the tray
+        time.sleep(0.4)
+        got["hidden"] = pygame.display.get_surface().get_size()
+        FakeTray.instances[0].on_event("toggle")  # back
+        time.sleep(0.4)
+        got["back"] = (pygame.display.get_surface().get_size(), list(fake_tray))
+        got["start"] = start
+
+    run_window(monkeypatch, tmp_path, script)
+    assert got["open"][0] > got["start"][0]  # the panel was open
+    assert got["hidden"] == got["start"]  # closed while hidden (the window changed size unseen)
+    assert got["back"] == (got["start"], ["hide", "show"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_close_button_quits_with_the_setting_off(monkeypatch, tmp_path, fake_tray):
     def script(mirror):
         close_button(mirror)

@@ -1929,7 +1929,7 @@ def main(
 
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
-            nonlocal window_hidden, menu_on
+            nonlocal window_hidden, menu_on, settings_on, photos_on
             menu_on = False
             bar.hover = None
             pill_fader.finish()
@@ -1939,6 +1939,10 @@ def main(
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
             window_hidden = True
             logger.info("hidden in the tray")
+            if settings_on or photos_on:  # it comes back without them (owner 2026-12-14). The window is hidden now
+                settings_on = photos_on = False  # (the animation took its picture first): it changes size unseen,
+                relayout()  # and is drawn again at that size before it comes back
+                pygame.event.post(pygame.event.Event(NEWFRAME))
             if settings["lock_on_hide"] and mirror is not None:  # before the streams pause (it needs the screen state)
                 mirror.request_lock("hidden in the tray")
             apply_tray_pause()
