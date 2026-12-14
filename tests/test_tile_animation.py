@@ -25,14 +25,14 @@ def drawing():
 
 
 def diff(a, b):
-    """Largest difference of any pixel's channels."""
+    """Largest difference of any pixel's premultiplied channels (a see-through pixel's colour means nothing)."""
     assert a.get_size() == b.get_size()
     import numpy as np
 
-    pa = pygame.surfarray.pixels3d(a).astype(int)
-    pb = pygame.surfarray.pixels3d(b).astype(int)
-    aa = pygame.surfarray.pixels_alpha(a).astype(int)
-    ab = pygame.surfarray.pixels_alpha(b).astype(int)
+    aa = pygame.surfarray.array_alpha(a).astype(int)
+    ab = pygame.surfarray.array_alpha(b).astype(int)
+    pa = pygame.surfarray.array3d(a).astype(int) * aa[..., None] // 255
+    pb = pygame.surfarray.array3d(b).astype(int) * ab[..., None] // 255
     return max(int(np.abs(pa - pb).max()), int(np.abs(aa - ab).max()))
 
 
@@ -90,6 +90,31 @@ def test_player_draws_on_a_worker_and_loops(drawing):
     assert p._building is None or p._building[0] != key
 
 
+def test_cross_fade_keeps_what_both_frames_share(drawing):
+    """Review of #206: the old cross-fade dimmed unchanged pixels by a quarter at the midpoint (142 -> 121)."""
+    a = pygame.Surface((20, 10), pygame.SRCALPHA)
+    a.fill((142, 142, 142, 255))
+    a.fill((0, 0, 0, 0), pygame.Rect(10, 0, 10, 10))  # right half: nothing in a
+    b = a.copy()
+    b.fill((10, 132, 255, 255), pygame.Rect(10, 0, 10, 10))  # right half: blue in b
+    for k in (0.0, 0.25, 0.5, 0.75, 1.0):
+        m = tileanim.blend(a, b, k)
+        assert tuple(m.get_at((2, 5))) == (142, 142, 142, 255)  # shared: as it is, at every step
+        c = m.get_at((15, 5))
+        assert abs(c.a - 255 * k) <= 1 and (k == 0 or tuple(c)[:3] == (10, 132, 255))  # the new part fades in
+    assert diff(tileanim.blend(a, b, 0.0), a) == 0 and diff(tileanim.blend(a, b, 1.0), b) == 0
+
+
+def test_release_drops_the_frames(drawing):
+    p = tileanim.Player()
+    key = tileanim.tile_key("Home", "g_phone", "t_home", "dev_touch", (77, 60), 1.0)
+    r = pygame.Rect(0, 0, 77, 60)
+    p.hover(key, r, r, 0.0)
+    wait_until(lambda: key in p._done, what="the frames drawn")
+    p.release()
+    assert not p.active and not p._done and p._building is None and p.frame(1.0) is None
+
+
 def test_no_animation_with_windows_animation_effects_off(drawing):
     p = tileanim.Player(enabled=lambda: False)
     key = tileanim.tile_key("Home", "g_phone", "t_home", "dev_touch", (77, 60), 1.0)
@@ -98,8 +123,9 @@ def test_no_animation_with_windows_animation_effects_off(drawing):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path):
-    panels = []
+@pytest.mark.parametrize("touch", [False, True])
+def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path, touch):
+    panels, players = [], []
 
     class InputFirst(panel.SettingsPanel):
         def __init__(self, *a, **k):
@@ -107,30 +133,59 @@ def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path
             self.page = "Input"
             panels.append(self)
 
+    class Kept(tileanim.Player):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            players.append(self)
+
     monkeypatch.setattr(viewer.setpanel, "SettingsPanel", InputFirst)
+    monkeypatch.setattr(viewer.tileanim, "Player", Kept)
     monkeypatch.setattr(minimize, "animations_enabled", lambda: True)
-    updates = []
+    updates, corners = [], []
     real_update = pygame.display.update
-    monkeypatch.setattr(pygame.display, "update", lambda *a: (updates.append(a), real_update(*a)))
+
+    def update(*a):
+        updates.append(a)
+        if a and players and players[-1].rect is not None:  # the tile's soft corner, as each frame leaves it
+            r = players[-1].rect
+            scr = pygame.display.get_surface()  # (the diagonal crosses the rounded corner's soft pixels)
+            corners.append(tuple(tuple(scr.get_at((r.x + d, r.y + d))) for d in range(1, 8)))
+        real_update(*a)
+
+    monkeypatch.setattr(pygame.display, "update", update)
     got = {}
 
-    def script(mirror):
+    def settings_button():
         bz = viewer.bezel_width(W, H)
         lay = chrome.compute((W, H), bz, 1.0)
         pos = chrome.bar_rects(lay, chrome.BarState())["settings"].center
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=pos, button=1, touch=False))
             time.sleep(0.05)
+
+    def script(mirror):
+        settings_button()
         wait_until(lambda: panels and panels[-1]._tiles, what="Settings › Input drawn")
         sp = panels[-1]
         hk, (rect, _info) = next((k, v) for k, v in sp._tiles.items() if k in sp._hits)
-        pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=rect.center, rel=(0, 0), buttons=(0, 0, 0),
-                                             touch=False))
+        if touch:  # no hover on a touchscreen: a tap picks the tile
+            w, h = pygame.display.get_surface().get_size()
+            pygame.event.post(pygame.event.Event(pygame.FINGERDOWN, touch_id=1, finger_id=3, x=rect.centerx / w,
+                                                 y=rect.centery / h, dx=0, dy=0, pressure=1.0))
+            pygame.event.post(pygame.event.Event(pygame.FINGERUP, touch_id=1, finger_id=3, x=rect.centerx / w,
+                                                 y=rect.centery / h, dx=0, dy=0, pressure=1.0))
+        else:
+            pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=rect.center, rel=(0, 0),
+                                                 buttons=(0, 0, 0), touch=False))
         time.sleep(1.0)
         got["tile"] = sp._hits[hk]
         got["updates"] = list(updates)
+        got["corners"] = list(corners)
+        settings_button()  # Settings closes: the frames go
+        wait_until(lambda: not players[-1]._done and not players[-1].active, what="the frames released")
 
     run_window(monkeypatch, tmp_path, script, cfg={"tips_shown": True, "keys_note_shown": True,
                                                     "bar_note_shown": True})
     tile_updates = [a for a in got["updates"] if a and a[0] == got["tile"]]
     assert len(tile_updates) >= 10  # it played, the tile alone going to the screen (~30 a second)
+    assert len(set(got["corners"])) == 1, got["corners"][:8]  # its soft edge stays as the panel drew it

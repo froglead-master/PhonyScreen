@@ -1043,6 +1043,9 @@ the public page and the foundations come before agent mode. One branch and PR ea
     all 26 tiles; mouse and touchpad tiles show the phone beside the device. Measured on the owner's PC: 0.2-0.8 ms a
     frame at 100 % (2.5 ms at 150 %) on a worker, the window thread's timing unchanged while it draws, 14 us to copy a
     frame; the Input page's first drawing +8-13 ms (stills drawn ahead when Settings opens).
+  - Review of #206: the cross-fade weights add up to one (unchanged parts dimmed by a quarter at each reset); the
+    panel's pixels go under each frame (the tile's soft corners hardened while it played); frames released when
+    Settings closes or leaves Input (~20-35 MB kept all session before); a touchscreen tap on a tile plays it.
 - [ ] **Release checklist** [N2]: a fixed ten-minute hand pass in docs/RELEASING.md before each tag (open, lock,
   tray and back, mini mode, Settings, a file drop, a notification). Then 0.7.3.
 - [ ] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari

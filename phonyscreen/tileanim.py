@@ -606,11 +606,25 @@ def warm(gs: int) -> None:
 
 
 def blend(a: pygame.Surface, b: pygame.Surface, k: float) -> pygame.Surface:
-    """``a`` cross-faded into ``b`` (same size)."""
-    out, bb = a.copy(), b.copy()
-    bb.fill((255, 255, 255, round(255 * k)), special_flags=pygame.BLEND_RGBA_MULT)
-    out.fill((255, 255, 255, round(255 * (1 - k))), special_flags=pygame.BLEND_RGBA_MULT)
-    out.blit(bb, (0, 0))
+    """``a`` cross-faded into ``b`` (same size): weights adding up to one at every step, so what both share stays
+    as it is (review of #206: fading one out and the other in over it dimmed the unchanged parts by a quarter at
+    the midpoint, a pulse at every loop's reset)."""
+    import numpy as np
+
+    if k <= 0.0 or k >= 1.0:
+        return (a if k <= 0.0 else b).copy()
+    ca, cb = pygame.surfarray.array3d(a).astype(np.float32), pygame.surfarray.array3d(b).astype(np.float32)
+    aa = pygame.surfarray.array_alpha(a).astype(np.float32) / 255.0
+    ab = pygame.surfarray.array_alpha(b).astype(np.float32) / 255.0
+    alpha = aa * (1 - k) + ab * k
+    rgb = (ca * (aa * (1 - k))[..., None] + cb * (ab * k)[..., None]) / np.maximum(alpha, 1e-6)[..., None]
+    out = pygame.Surface(a.get_size(), pygame.SRCALPHA)
+    px = pygame.surfarray.pixels3d(out)
+    px[...] = np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
+    del px
+    pa = pygame.surfarray.pixels_alpha(out)
+    pa[...] = np.clip(np.rint(alpha * 255), 0, 255).astype(np.uint8)
+    del pa
     return out
 
 
@@ -673,6 +687,18 @@ class Player:
     @property
     def active(self) -> bool:
         return self.key is not None
+
+    def release(self) -> None:
+        """Settings closed or left Input: no tile plays and the frames kept go (review of #206: up to 8 tiles'
+        frames, ~20-35 MB, stayed for the whole session in an app that sits in the tray all day)."""
+        if self.key is None and not self._done and self._building is None:
+            return
+        with self._lock:
+            self._gen += 1  # a worker still drawing stops
+            self._done.clear()
+            self._building = None
+        self.key = self.rect = self.clip = None
+        self.shown = -1
 
     def hover(self, key: Optional[TileKey], rect: Optional[pygame.Rect], clip: Optional[pygame.Rect],
               now: float) -> None:

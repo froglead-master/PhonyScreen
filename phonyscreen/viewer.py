@@ -573,6 +573,10 @@ def main(
         if f is None:
             return
         screen.set_clip(tile_player.clip)  # (a tile half scrolled out of the page: only its shown part)
+        if panel_cache.get("surf") is not None and lay.panel is not None:
+            # the panel's own pixels first: a frame over the last one would harden the tile's soft rounded edge
+            # within a few frames (review of #206)
+            screen.blit(panel_cache["surf"], lay.panel.topleft)
         screen.blit(f, tile_player.rect.topleft)
         screen.set_clip(None)
         if update:
@@ -2644,6 +2648,16 @@ def main(
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
+                if (ev.type == pygame.FINGERDOWN and settings_on and not photos_on and lay.panel is not None
+                        and lay.panel.collidepoint((wx, wy))):
+                    # no hover on a touchscreen: a tap on a gesture tile picks it (it plays and says its words
+                    # until a tap elsewhere); any other tap there drops it (v0.7.3, review of #206)
+                    hk = spanel.hit((wx, wy)) or ""
+                    picked = hk if hk.startswith("tile:") else None
+                    if picked != spanel.hover:
+                        spanel.hover, redraw = picked, True
+                    if picked:
+                        continue
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
                     redraw = True
                     continue
@@ -3128,8 +3142,8 @@ def main(
         if lay.disp != disp or lay.bz != bz:
             relayout()
         chrome.draw_bar(screen, lay, bar)
-        if lay.panel is None or photos_on:  # no Settings on screen: no tile plays
-            tile_player.hover(None, None, None, now)
+        if lay.panel is None or photos_on:  # no Settings on screen: no tile plays, its frames go
+            tile_player.release()
         if lay.panel is not None and photos_on:
             draw_photos()
         elif lay.panel is not None:
@@ -3146,7 +3160,9 @@ def main(
                 panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
             screen.blit(panel_cache["surf"], lay.panel.topleft)
             hov = spanel.hovered_tile() if not window_hidden else None
-            if hov is not None:
+            if spanel.page != "Input":
+                tile_player.release()  # (left the page: its frames go)
+            elif hov is not None:
                 t_rect, t_clip, (t_action, t_badge, t_frame, t_motion) = hov
                 tile_player.hover(tileanim.tile_key(t_action, t_frame, t_motion, t_badge, t_rect.size, ui),
                                   t_rect, t_clip, now)
