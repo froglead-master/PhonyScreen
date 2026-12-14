@@ -334,6 +334,31 @@ class Stroke:
         out.append(("touch", self.key, "up", self.pos[0], self.pos[1], max(t, self.ready_t + PUMP_DT)))
 
 
+class EdgeSwipe(Stroke):
+    """A two-finger touchpad swipe down from the top zone: one finger from the top edge itself (where iOS starts
+    Notification Center, top left, and Control Center, top right; a scroll's finger stays EDGE_MARGIN_PT inside,
+    so they opened only now and then: owner 2026-12-14), following the fingers down, never gripping again (the
+    pulled-down page would go back up). Real timing as a scroll's (timeshift): it lifts at the fingers' speed."""
+
+    def __init__(self, key: str, scr: Screen, x: float, t: float, out: list) -> None:
+        super().__init__(key, scr, (x, 0.0), (0.0, 1.0), (0.0, 1.0), t, out, timeshift=True)
+
+    def _start_point(self, at: tuple[float, float]) -> tuple[float, float]:
+        return min(max(at[0], 1.0), self.scr.w - 2.0), 0.0
+
+    def move(self, dx: float, dy: float, t: float, out: list) -> None:
+        t = self._shift(t)
+        dy = dy * self.lock[1]
+        if t < self.ready_t:  # still engaging: keep it for later
+            self.pending = (0.0, self.pending[1] + dy)
+            return
+        dy, self.pending = dy + self.pending[1], (0.0, 0.0)
+        ny = min(max(self.pos[1] + dy, 0.0), self.scr.h - 1.0)
+        if ny != self.pos[1]:
+            self.pos = (self.pos[0], ny)
+            out.append(("touch", self.key, "move", self.pos[0], ny, t))
+
+
 # -- touchpad: raw contacts --------------------------------------------------------------------------
 class PadFrames:
     """Assembles Windows Precision Touchpad reports into frames of touching contacts. A report lists
@@ -367,6 +392,7 @@ class PadContext:
     pointer: Optional[tuple[float, float]]  # picture pixels, None if the pointer isn't over the phone screen
     home_bar: bool = False  # the pointer is in the two-finger Home zone (frame below the screen + the screen's bottom strip)
     gain: float = 7.0  # picture pixels per mm of finger travel
+    top_x: Optional[float] = None  # in the top-edge zone (frame above + the screen's top strip): the pointer's x in picture px
 
 
 class PadGesture:
@@ -438,7 +464,7 @@ class PadGesture:
         c, spread, ang = self._two(frame)
         if self.state == "idle":
             ctx = ctx_fn()
-            if ctx is None or (ctx.pointer is None and not ctx.home_bar):
+            if ctx is None or (ctx.pointer is None and not ctx.home_bar and ctx.top_x is None):
                 self.state = "swallow"  # not over the phone: Windows scrolls whatever is there
                 return out
             self.ctx, self.state = ctx, "armed"
@@ -460,6 +486,12 @@ class PadGesture:
                 self.state, self.home_travel = "home", -moved[1] * ctx.gain
                 self.home_samples = [(s["t"], s["c"][1]), (t, c[1])]
                 s["c"] = c
+                return out
+            if ctx.top_x is not None and abs(moved[1]) >= abs(moved[0]) and dy > 0:  # down from the top zone
+                self.stroke = EdgeSwipe("pad", ctx.scr, ctx.top_x, t, out)  # from the top edge itself
+                self.stroke.move(dx, dy, t, out)
+                s["c"] = c
+                self.state = "scroll"
                 return out
             if ctx.pointer is None:  # on the frame, not upward: nothing to scroll
                 self.state = "swallow"

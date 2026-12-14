@@ -46,7 +46,7 @@ from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, short
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
-    TypedText, bezel_width, in_pad_home_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
+    TypedText, bezel_width, in_pad_home_zone, in_pad_top_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
     scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, text_input_events, touchpad_up_sign,
     window_to_picture)
 from phonyscreen.mirror import (  # moved out of this file; still importable from here
@@ -563,7 +563,9 @@ def main(
         inside = b <= pos[0] < b + d[0] and y0 + b <= pos[1] < y0 + b + d[1]
         pointer = window_to_picture(pos, d, b) if inside else None
         gain = d[1] * PAD_SCREENS * scroll_gain(settings) / pad.size_mm[1]
-        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, in_pad_home_zone(pos, d, b), gain)
+        top_x = float(window_to_picture(pos, d, b)[0]) if in_pad_top_zone(pos, d, b) else None
+        return tc.PadContext(tc.Screen(d[0], d[1], phone_pt_per_px(m, d)), pointer, in_pad_home_zone(pos, d, b), gain,
+                             top_x)
 
     def pad_post(e: tuple) -> None:
         m = box.get("mirror")
