@@ -2796,10 +2796,10 @@ def main(
                 pc = winwindow.pointer_client(hwnd)
                 near = pill_tap or (pc is not None and pc[2] and pillfade.near_zone(lay).collidepoint(pc[0], pc[1]))
                 hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
-                        or hello_gate.covered
-                        or not got_picture or "error" in box or touch_down or bool(fingers.down_ids) or bool(system.active)
-                        or spanel.dragging is not None or any(pygame.mouse.get_pressed()))
-                pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near)
+                        or hello_gate.covered or not got_picture or "error" in box or spanel.dragging is not None)
+                pressed = (touch_down or bool(fingers.down_ids) or bool(system.active)
+                           or any(pygame.mouse.get_pressed()))  # (keeps it, never brings it back)
+                pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near, pressed)
             pill_tap = False
             pill_retire(now)
             if box.pop("pill_redraw", False):
