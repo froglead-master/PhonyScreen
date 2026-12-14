@@ -95,3 +95,12 @@ def test_an_address_that_did_not_answer_is_scanned_not_knocked_again(monkeypatch
     monkeypatch.setattr(discovery, "local_subnets", lambda: [__import__("ipaddress").IPv4Network("10.0.0.0/24")])
     assert asyncio.run(discovery.find_phone_async("u1", "10.0.0.7", knocked=True)) == ("10.0.0.7", "u1")
     assert knocks == []  # scanned with the rest, no second knock
+
+
+def test_knocking_lasts_long_enough_for_an_asleep_iphone():
+    """2 s missed the installed 0.7.1's first start (the scan found the iPhone 5 s later)."""
+    import inspect
+
+    assert discovery.KNOCK_SECONDS == 4.5
+    assert inspect.signature(discovery.knock).parameters["timeout"].default == discovery.KNOCK_SECONDS
+    assert inspect.signature(discovery.answers).parameters["timeout"].default == discovery.KNOCK_SECONDS
