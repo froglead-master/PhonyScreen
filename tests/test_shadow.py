@@ -123,3 +123,86 @@ def test_shadow_window_is_owned_and_follows_moves():
         assert s.win is None and not minimize.POS_HOOKS
     finally:
         W.u.DestroyWindow(owner)
+
+
+def test_the_tray_animation_gets_the_window_with_its_shadow():
+    """Owner 2026-12-14: out of the tray, the shadow came a moment after the window (a hitch at the end). The
+    animation's picture is the window with its shadow and hairlines, as on screen."""
+    bz = viewer.bezel_width(*DISP)
+    lay = chrome.compute(DISP, bz, UI)
+
+    class FakeWin:
+        def set_picture(self, pic, margin_px):
+            self.pic, self.margin = pic, margin_px
+
+    s = shadow.Shadow(None)
+    assert s.framed(pygame.Surface(lay.size, pygame.SRCALPHA)) is None  # no shadow window: the window alone
+    s.win = FakeWin()
+    s.update(lay, placement.screen_radius(*DISP), "dark")
+    win_pic = pygame.Surface(lay.size, pygame.SRCALPHA)
+    win_pic.fill((200, 10, 10, 255), lay.frame)  # the phone, opaque
+    framed, m = s.framed(win_pic)
+    assert m == shadow.margin(UI) and framed.get_size() == (lay.size[0] + 2 * m, lay.size[1] + 2 * m)
+    c = framed.get_at((lay.frame.centerx + m, lay.frame.centery + m))
+    assert (c[0], c[3]) == (200, 255)  # the phone's picture, untouched (the shadow is cut out there)
+    below = framed.get_at((lay.frame.centerx + m, lay.frame.bottom + m + round(4 * UI)))
+    assert 0 < below[3] < 255 and below[0] < 60  # the soft shadow under it
+    on_edge = framed.get_at((lay.frame.centerx + m, lay.frame.top + m))
+    assert on_edge[:3] != (200, 10, 10)  # the hairline over the edge
+    assert s.win.pic.get_size() == framed.get_size()  # the same picture the shadow window shows
+    assert s.framed(pygame.Surface((10, 10), pygame.SRCALPHA)) is None  # not for another size
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_the_shadow_fades_around_morphs_and_restores():
+    """Owner 2026-12-14: the shadow mustn't pop in any animation. The resize morph fades it out (a new picture waits
+    meanwhile: the new layout's shadow never shows early) and back in; a minimized window's shadow comes back
+    see-through and fades in; a show during a fade-out ends it. Off every screen: nothing flashes on the desktop."""
+    import time
+
+    from phonyscreen import minimize
+
+    W = minimize._W
+    owner = W.u.CreateWindowExW(0, "STATIC", None, minimize.WS_POPUP, -3000, -3000, 200, 400, None, None, W.hinst, None)
+    assert owner
+    try:
+        W.u.ShowWindow(owner, 4)
+        s = shadow.Shadow(owner)
+        lay = chrome.compute(DISP, 14, 1.0)
+        s.update(lay, 40.0, "dark")
+        w = s.win
+        assert w.shown and w.alpha == 255
+
+        def pump(seconds):  # the window thread: hides from a fade's thread arrive as messages
+            end = time.perf_counter() + seconds
+            while time.perf_counter() < end:
+                pygame.event.pump()
+                time.sleep(0.01)
+
+        s.hide(fade=0.5)  # (long: checked in the middle, on a busy test machine too)
+        pump(0.05)
+        assert w.shown and 0 < w.alpha < 255  # fading
+        s.update(chrome.compute(DISP, 14, 1.0, panel_open=True), 40.0, "dark")
+        assert w._pending is not None  # waits for the fade
+        pump(0.8)
+        assert not w.shown and w.alpha == 255 and w._pending is None  # hidden, the new picture in
+        s.show(fade=0.5)
+        assert w.shown
+        pump(0.05)
+        assert 0 < w.alpha < 255
+        pump(0.8)
+        assert w.alpha == 255
+        s.clear()  # minimized
+        assert w.alpha == 0
+        s.restored(0.12)
+        pump(0.2)
+        assert w.alpha == 255
+        s.restored(0.12)  # not see-through: nothing to do
+        assert w.alpha == 255
+        s.hide(fade=0.08)
+        s.show()  # the morph ended early: shown at once, the fade-out ended
+        pump(0.15)
+        assert w.shown and w.alpha == 255
+        s.close()
+    finally:
+        W.u.DestroyWindow(owner)
