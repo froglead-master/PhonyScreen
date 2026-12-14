@@ -466,6 +466,60 @@ def test_tray_pause_and_camera_pause_share_one_stop_and_start():
     asyncio.run(main())
 
 
+def _first_start(m, full, video_s=0.01):
+    """The connection's own start of the streams, recorded ("video", "audio")."""
+    import asyncio
+
+    async def video():
+        full.append("video")
+        await asyncio.sleep(video_s)
+
+    async def audio():
+        full.append("audio")
+
+    m._start_video, m._start_lean_audio, m.sound_wanted = video, audio, True
+
+
+def test_a_connection_made_while_hidden_starts_no_stream():
+    """Owner's log 2026-12-14: reconnected while hidden with "Pause", the tray's pause came first, then the
+    connection started video and sound anyway; they ran hidden, and the camera's pause found nothing to stop (the
+    Camera app stayed black). Now the first start waits for the resume."""
+    import asyncio
+
+    m, full = _pausable()
+    _first_start(m, full)
+    log = _StopStart(full)
+
+    async def main():
+        await m._set_tray_paused(True)  # the window is hidden: the new connection is paused at once
+        await m._first_streams()
+        assert "video" not in log and "audio" not in log and m._streams_stopped
+        await m._pause_for_camera()  # the Camera app opens: nothing runs, nothing to stop
+        await m._resume_after_camera("camera off")
+        assert "video" not in log and "start" not in log
+        await m._set_tray_paused(False)  # shown again: now they start
+        assert log[-1] == "start" and not m._streams_stopped
+
+    asyncio.run(main())
+
+
+def test_hidden_during_the_first_start_stops_them():
+    """The tray's pause arriving while the connection is starting its streams: it waits for the start, then
+    stops them (one at a time, under one lock)."""
+    import asyncio
+
+    m, full = _pausable()
+    _first_start(m, full, video_s=0.05)
+    log = _StopStart(full)
+
+    async def main():
+        await asyncio.gather(m._first_streams(), m._set_tray_paused(True))
+        assert log._items() in (["video", "audio", "stop"], [])  # started then stopped, or never started
+        assert m._streams_stopped and m.streams_paused
+
+    asyncio.run(main())
+
+
 def test_quick_hide_and_show_ends_running():
     """Hide and show at once (a double press of the hotkey): one after the other, and the streams end up on."""
     import asyncio
