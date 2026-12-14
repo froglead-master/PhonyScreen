@@ -1056,6 +1056,9 @@ the public page and the foundations come before agent mode. One branch and PR ea
   noting where each stops (SmartScreen, Developer Mode). Devices the owner's setup can't cover: an x64 PC,
   Windows 10, 125 % / 150 % scaling, a second monitor, another iPhone shape. A one-page tester brief from Claude;
   the testers from the owner. What they hit decides code signing (R1, in the ideas).
+  - Brief and observer's sheet written 2026-12-14 (the owner's review drafted them): docs/TESTER-BRIEF.md (for each
+    tester; it doesn't mention SmartScreen, so that stage stays a real test) and docs/TEST-OBSERVATION.md (rules, the
+    17 stages, the tally and the decision rules: two or more of five stopping at SmartScreen = sign the installer).
 
 ## 11. Public page ⏳
 
