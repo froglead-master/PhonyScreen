@@ -77,6 +77,8 @@ DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this
 FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
 TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the window lands and settles before the
 # phone's picture and sound start again, which also lights the iPhone's screen (owner 2026-12-14: it felt off at once)
+SHADOW_FADE_OUT = 0.08  # s: the window's shadow fades as a resize morph starts (it popped off and on: owner 2026-12-14)
+SHADOW_FADE_IN = 0.12  # s: and back as the window lands, or comes back from the taskbar
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
@@ -1039,7 +1041,7 @@ def main(
         if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
             if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts()):
                 box["morph_t"] = time.perf_counter()
-                win_shadow.hide()  # (back with the new shape once the morph is over)
+                win_shadow.hide(fade=SHADOW_FADE_OUT)  # (back with the new shape once the morph is over)
 
     def end_resize() -> None:
         """The window takes the size it is going to have now (not when the decoder's next frame comes)."""
@@ -1127,7 +1129,7 @@ def main(
         DEV["mirror"] = mirror
         if minimizer.morphing and now - box.get("morph_t", now) > 1.0:  # never left invisible
             minimizer.finish_morph(hwnd, None, shaped_snapshot)
-            win_shadow.show()
+            win_shadow.show(fade=SHADOW_FADE_IN)
         if minimizer.morphing:
             redraw = True
         idle = is_idle(mirror)
@@ -1934,16 +1936,27 @@ def main(
                 return taskbar.locate_tray(rect)
             return None
 
+        def tray_picture() -> tuple[Optional[tuple[int, int, int, int]], Callable[[], pygame.Surface]]:
+            """Where the tray animation starts or lands and its picture: the window with its shadow and hairlines
+            (owner 2026-12-14: out of the tray, the shadow came a moment after the window: a hitch at the end).
+            Without a shadow, the window alone."""
+            wr = winwindow.window_rect(hwnd)
+            framed = win_shadow.framed(shaped_snapshot()) if wr is not None else None
+            if framed is None:
+                return wr, shaped_snapshot
+            pic, m = framed
+            return (wr[0] - m, wr[1] - m, wr[2] + m, wr[3] + m), lambda: pic
+
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
             nonlocal window_hidden, menu_on, settings_on, photos_on
             menu_on = False
             bar.hover = None
             pill_fader.finish()
-            win_shadow.hide()  # (before the tray animation's picture of the window shows)
-            minimizer.hide(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
-                           lambda: winwindow.hide_window(hwnd),  # Settings > Tray and mini mode > Animation into the tray
-                           arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)
+            rect, picture = tray_picture()  # (with the shadow: it goes with the window, under the animation)
+            minimizer.hide(rect, tray_target(), picture,
+                           lambda: (winwindow.hide_window(hwnd), win_shadow.hide()),  # Settings > Tray and mini mode >
+                           arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)  # Animation
             window_hidden = True
             logger.info("hidden in the tray")
             if settings_on or photos_on:  # it comes back without them (owner 2026-12-14). The window is hidden now
@@ -1991,9 +2004,10 @@ def main(
                     photos_on = False
                     relayout()
                 paint_hello_cover()
-            minimizer.show(winwindow.window_rect(hwnd), tray_target(), shaped_snapshot,
-                           lambda: winwindow.show_window(hwnd))
-            win_shadow.show()
+            rect, picture = tray_picture()
+            minimizer.show(rect, tray_target(), picture,  # the window and its shadow land together
+                           lambda: (winwindow.show_window(hwnd), win_shadow.show()))
+            win_shadow.show()  # (no animation: shown with the window already)
             window_hidden = False
             tray_back["until"] = time.perf_counter() + TRAY_RESUME_AFTER  # then the phone's picture and sound
             apply_tray_pause()
@@ -2323,6 +2337,10 @@ def main(
                 # its own size back if nothing else changed
                 dpi_checked = 0.0
                 size_fix = True  # checked against the window's real size below
+            elif ev.type == getattr(pygame, "WINDOWMINIMIZED", -1):
+                win_shadow.clear()  # (Windows hid it with the window; it shows it again on a restore: see-through)
+            elif ev.type == getattr(pygame, "WINDOWRESTORED", -1):
+                win_shadow.restored(SHADOW_FADE_IN)  # back from the taskbar: the shadow fades in, no pop
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
                 focus.update(on=False, lost_t=time.perf_counter())
                 if mirror is not None:
@@ -3042,7 +3060,7 @@ def main(
         if minimizer.morphing:  # drawn at the new size: morph into it, then show the window
             minimizer.finish_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts())
             pygame.display.flip()  # (it isn't layered any more: Windows repaints it)
-            win_shadow.show()
+            win_shadow.show(fade=SHADOW_FADE_IN)
         if not upd_marked:  # the window is up: an update helper waiting for this version can stop waiting
             upd_marked = True
             start_line.mark("window", time.time())
