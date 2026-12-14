@@ -1073,6 +1073,12 @@ the public page and the foundations come before agent mode. One branch and PR ea
 
 - **After 0.7.3** (small, noted in review): Settings › General, "Copy photos as" sits tight under the screenshots
   folder's path, with less room above it than other rows have.
+- **After 0.7.3** (seen once in the hand pass, 2026-12-14): a dropped PDF on the iPhone's clipboard was replaced by
+  Windows' clipboard text (658 characters) within ~20 s, so Files pasted a "text" file. The first drop after a start,
+  just after the Windows Hello prompt; the monitor logged no change after that drop (it did after the next two), then
+  "phone clipboard changed (658 chars of text)" 30 s later. Two more drops with the same steps (Open Files, wait,
+  right-click, Paste) pasted the PDF. Find which write put the text back (start-up push, the pull on focus lost, a
+  late SET).
 
 ## 11. Public page ⏳
 
