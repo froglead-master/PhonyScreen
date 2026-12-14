@@ -188,7 +188,7 @@ def plan(old_origin: tuple[int, int], old: dict, new_origin: tuple[int, int], ne
         parts.append(Part("panel", "new", _int(new["panel"]), panel_m, clip=panel_clip))
     elif po is not None:
         parts.append(Part("panel", "old", _int(old["panel"]), follow(po, (cox, coy)),
-                          alpha=lambda t: 1 - smooth(0.0, 0.45, settle(t))))
+                          alpha=lambda t: 1 - smooth(0.0, 0.25, settle(t))))  # gone in 0.05 s, as a new one comes in
     elif pn is not None:
         parts.append(Part("panel", "new", _int(new["panel"]), follow(pn, (cnx, cny)),  # fades in from the start
                           alpha=lambda t: smooth(0.0, 0.25, settle(t))))  # there in 0.05 s (owner 2026-12-14)
