@@ -487,6 +487,17 @@ def test_two_presets_never_share_a_sharp_size(monkeypatch):
     assert hs == sorted(hs)
 
 
+def test_segments_are_sized_by_their_labels():
+    """0.7.3: in equal thirds "In mini mode" filled its segment edge to edge. Each choice gets its label plus padding,
+    the rest shared equally; labels that can't fit that way get equal parts."""
+    spans = setpanel.seg_spans([20, 80, 40], 240, 16)
+    assert spans[0][0] == 0 and sum(w for _x, w in spans) == 240  # the whole bar, no gap
+    assert all(b[0] == a[0] + a[1] for a, b in zip(spans, spans[1:]))  # side by side
+    room = [w - t for (_x, w), t in zip(spans, [20, 80, 40])]
+    assert max(room) - min(room) <= 1 and min(room) >= 16  # the same room round each label, at least the padding
+    assert setpanel.seg_spans([200, 200], 240, 16) == [(0, 120), (120, 120)]  # too wide: equal parts
+
+
 def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "sharp2"})["size_mode"] == "large"
     assert viewer.load_settings({"size_mode": "sharp3"})["size_mode"] == "medium"
