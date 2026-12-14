@@ -191,7 +191,7 @@ def plan(old_origin: tuple[int, int], old: dict, new_origin: tuple[int, int], ne
                           alpha=lambda t: 1 - smooth(0.0, 0.45, settle(t))))
     elif pn is not None:
         parts.append(Part("panel", "new", _int(new["panel"]), follow(pn, (cnx, cny)),  # fades in from the start
-                          alpha=lambda t: smooth(0.0, 0.6, settle(t))))  # (owner 2026-12-14: it came in slowly)
+                          alpha=lambda t: smooth(0.0, 0.25, settle(t))))  # there in 0.05 s (owner 2026-12-14)
 
     # the pill bar: a capsule stretching from the old size to the new, the icons fading across
     def bar_m(b: Box) -> Callable[[Any], Any]:
