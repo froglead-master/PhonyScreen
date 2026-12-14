@@ -986,6 +986,8 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     the window 4.1 s (the first start after an install), the tunnel through the service 2.1 s (0.6.0: 3.9-4.2 s), but
     3 s finding the iPhone: the 1.5 s check of its saved address got no answer, the next try did at once. Fixed
     (branch `wifi-wake-knock`): `discovery.knock` tries again every 0.4 s.
+  - The installed 0.7.1's first start (same day, iPhone asleep): 12.7 s. The knock got no answer in 2 s, the scan
+    found the iPhone at the same address 5.3 s later. Knocking now lasts up to 4.5 s (`KNOCK_SECONDS`).
 
 ## 10. Agent mode: AI agents drive the phone, supervised 💤
 

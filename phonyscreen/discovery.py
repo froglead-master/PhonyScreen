@@ -101,13 +101,16 @@ async def find_phone_async(udid: Optional[str], last_ip: Optional[str],
 
 
 KNOCK_EVERY = 0.4  # a fresh connection attempt this often while knocking
+KNOCK_SECONDS = 4.5  # how long to knock: an asleep iPhone answered after 1.5-3 s once, after 2-4 s the next time
+# (2026-12-14; 2 s missed it and the scan found it 5 s later). If the address has changed, the scan starts this late
 
 
-async def knock(host: str, port: int = LOCKDOWN_PORT, timeout: float = 2.0, every: float = KNOCK_EVERY) -> bool:
+async def knock(host: str, port: int = LOCKDOWN_PORT, timeout: float = KNOCK_SECONDS,
+                every: float = KNOCK_EVERY) -> bool:
     """Whether ``host`` answers, trying again with a new connection every ``every`` s until ``timeout``. An asleep
     iPhone's Wi-Fi misses the first try (2026-12-14, the owner's installed copy: a 1.5 s try failed, the next one
     right after answered at once), and Windows sends that try's SYN again only after 3 s: the first knock wakes it,
-    a later one gets in."""
+    a later one gets in. How long it takes to wake varies (0.7.1's first start: no answer within 2 s): ``KNOCK_SECONDS``."""
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout
     tries: list[asyncio.Future] = []
@@ -127,7 +130,7 @@ async def knock(host: str, port: int = LOCKDOWN_PORT, timeout: float = 2.0, ever
             t.cancel()
 
 
-def answers(host: str, timeout: float = 2.0) -> bool:
+def answers(host: str, timeout: float = KNOCK_SECONDS) -> bool:
     """Whether ``host`` answers on the lockdown port (no session: v0.7 R6), knocking until it does (``knock``)."""
     return asyncio.run(knock(host, timeout=timeout))
 
