@@ -128,19 +128,26 @@ def test_no_passcode_no_card_no_pad(monkeypatch, tmp_path):
     assert not seen["card"] and seen["keypad"] == 0
 
 
-def test_a_no_only_counts_for_an_iphone_never_seen_with_a_passcode():
-    """The owner's iPhone (a passcode, used all day) read "no" on two of seven connections (log 2026-12-14);
-    a "no" turns the passcode card and the number pad off."""
-    from phonyscreen.mirror import passcode_from
+def test_a_no_counts_only_after_three_in_a_row():
+    """The owner's iPhone (a passcode, used all day) read "no" on two of seven connections (log 2026-12-14). A "no"
+    hides the passcode card and the number pad: an iPhone with a passcode then can't be unlocked from the PC,
+    while a card shown to one without a passcode goes away by itself. So "no" counts after three in a row only
+    (review of #212); until then it's unknown and the card shows."""
+    from phonyscreen.mirror import NO_PASSCODE_AFTER, passcode_from
 
-    assert passcode_from(True, False) is True
-    assert passcode_from(False, False) is False  # an iPhone with no passcode: no card, as before
-    assert passcode_from(None, False) is None  # unknown: they show
-    assert passcode_from(False, True) is True  # had one before: an odd "no" doesn't take the card away
-    assert passcode_from(None, True) is True
+    assert NO_PASSCODE_AFTER == 3
+    assert passcode_from(True, False, 0) == (True, True, 0)
+    assert passcode_from(False, False, 0) == (None, False, 1)  # a first "no" (a tester's first connection): card
+    assert passcode_from(False, False, 1) == (None, False, 2)
+    assert passcode_from(False, False, 2) == (False, False, 3)  # three in a row: no passcode, no card
+    assert passcode_from(None, False, 3) == (False, False, 3)  # an unknown reading changes nothing
+    assert passcode_from(False, True, 0) == (True, True, 1)  # had one: an odd "no" doesn't take the card away
+    assert passcode_from(True, True, 1) == (True, True, 0)  # (the run of "no" starts over)
+    assert passcode_from(False, True, 2) == (False, False, 3)  # three in a row after a "yes": the passcode was removed
+    assert passcode_from(None, False, 0) == (None, False, 0) and passcode_from(None, True, 0) == (True, True, 0)
 
 
-def test_the_mirror_remembers_an_iphone_with_a_passcode(monkeypatch):
+def test_the_mirror_keeps_what_each_iphone_said(monkeypatch):
     import asyncio
 
     from phonyscreen import config
@@ -165,12 +172,13 @@ def test_the_mirror_remembers_an_iphone_with_a_passcode(monkeypatch):
         asyncio.run(m._read_passcode_set())
         return m.has_passcode
 
-    assert read(False) is False and "passcode_phones" not in cfg  # never seen with one: "no" counts
-    assert read(True) is True and cfg["passcode_phones"] == ["00008150-TEST"]  # remembered
-    assert read(False) is True  # the next connection's odd "no": kept
+    assert [read(False), read(False)] == [None, None]  # the card shows on a first and second "no"
+    assert read(True) is True and cfg["passcode_seen"]["00008150-TEST"] == [True, 0]
+    assert [read(False), read(False)] == [True, True]  # the owner's day: odd "no"s, the card stays
+    assert read(False) is False  # a third in a row: the passcode was removed
     for i in range(12):  # only the last few iPhones are kept
-        mirror_mod.remember_passcode(f"u{i}")
-    assert len(cfg["passcode_phones"]) == mirror_mod.PASSCODE_PHONES and cfg["passcode_phones"][-1] == "u11"
+        mirror_mod.save_passcode_seen(f"u{i}", True, 0)
+    assert len(cfg["passcode_seen"]) == mirror_mod.PASSCODE_PHONES and "u11" in cfg["passcode_seen"]
 
 
 def test_the_mirror_reads_whether_a_passcode_is_set(monkeypatch):
@@ -191,7 +199,8 @@ def test_the_mirror_reads_whether_a_passcode_is_set(monkeypatch):
                 raise self.value
             return self.value
 
-    for value, want in ((True, True), (False, False), (OSError("no answer"), None), ("odd", None)):
+    # (an iPhone with no UDID can't be counted: a "no" stays unknown, the card shows)
+    for value, want in ((True, True), (False, None), (OSError("no answer"), None), ("odd", None)):
         m = mirror_mod.LeanMirror.__new__(mirror_mod.LeanMirror)
         m._rsd, m.has_passcode = Rsd(value), None
         asyncio.run(m._read_passcode_set())

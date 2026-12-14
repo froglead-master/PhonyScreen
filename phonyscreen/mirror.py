@@ -254,33 +254,47 @@ def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
     update_config(phone_muted=(udid or True) if muted else None)
 
 
-PASSCODE_PHONES = 8  # iPhones remembered as having a passcode (config "passcode_phones", their UDIDs)
+PASSCODE_PHONES = 8  # iPhones whose passcode readings are kept (config "passcode_seen", by UDID)
+NO_PASSCODE_AFTER = 3  # "no" this many connections in a row (and never a "yes" since): no passcode
 
 
-def known_passcode(cfg: dict, udid: Optional[str]) -> bool:
-    """Has this iPhone reported a passcode before (config.json "passcode_phones")?"""
-    return bool(udid) and udid in (cfg.get("passcode_phones") or [])
+def passcode_seen(cfg: dict, udid: Optional[str]) -> tuple[bool, int]:
+    """What this iPhone said before (config.json "passcode_seen"): (a "yes" since the last run of "no"s that
+    counted, how many "no" in a row)."""
+    got = (cfg.get("passcode_seen") or {}).get(udid or "") if udid else None
+    if isinstance(got, list) and len(got) == 2:
+        return bool(got[0]), int(got[1] or 0)
+    return False, 0
 
 
-def remember_passcode(udid: Optional[str]) -> None:
+def save_passcode_seen(udid: Optional[str], yes: bool, no_run: int) -> None:
     from phonyscreen.config import load_config, update_config
 
     if not udid:
         return
-    phones = [u for u in (load_config().get("passcode_phones") or []) if u != udid]
-    update_config(passcode_phones=(phones + [udid])[-PASSCODE_PHONES:])
+    seen = {u: v for u, v in (load_config().get("passcode_seen") or {}).items() if u != udid}
+    seen[udid] = [yes, no_run]
+    update_config(passcode_seen=dict(list(seen.items())[-PASSCODE_PHONES:]))
 
 
-def passcode_from(value: object, known: bool) -> Optional[bool]:
-    """``has_passcode`` from lockdown's PasswordProtected and whether this iPhone had one before. The reading isn't
-    steady: the owner's iPhone (a passcode, used all day) read "no" on two of seven connections on 2026-12-14, and
-    since 0.7.2 a "no" means neither the passcode card nor the number pad. So a "no" only counts for an iPhone
-    never seen with a passcode; unknown stays unknown (they show), unless it had one before."""
-    if value is True or (known and value is not None):
-        return True
+def passcode_from(value: Optional[bool], yes: bool, no_run: int) -> tuple[Optional[bool], bool, int]:
+    """``has_passcode`` from lockdown's PasswordProtected and what this iPhone said before, and what to keep:
+    (has_passcode, yes, no_run). The reading isn't steady: the owner's iPhone (a passcode, used all day) read "no"
+    on two of seven connections on 2026-12-14, and a "no" means neither the passcode card nor the number pad,
+    which leaves an iPhone with a passcode impossible to unlock from the PC; a card shown to one without a
+    passcode only goes away by itself. So "no" counts only after NO_PASSCODE_AFTER connections in a row said it
+    (review of #212): until then it's unknown, and the card shows. A "yes" holds until such a run (the passcode
+    removed); unknown readings change nothing."""
+    if value is True:
+        return True, True, 0
     if value is False:
-        return False
-    return True if known else None
+        no_run += 1
+        if no_run >= NO_PASSCODE_AFTER:
+            return False, False, no_run
+        return (True if yes else None), yes, no_run
+    if no_run >= NO_PASSCODE_AFTER:
+        return False, yes, no_run
+    return (True if yes else None), yes, no_run
 
 
 def camera_streaming(props: Any) -> Optional[bool]:
@@ -1486,7 +1500,7 @@ class LeanMirror(vs.VncStreamServer):
         from phonyscreen.config import load_config
 
         udid = getattr(self._rsd, "udid", None)
-        known = known_passcode(await asyncio.to_thread(load_config), udid)
+        yes, no_run = passcode_seen(await asyncio.to_thread(load_config), udid)
         value: object = None
         try:
             value = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
@@ -1495,12 +1509,13 @@ class LeanMirror(vs.VncStreamServer):
         except Exception as e:  # noqa: BLE001
             logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
         value = value if isinstance(value, bool) else None
-        self.has_passcode = passcode_from(value, known)
+        has, yes2, no_run2 = passcode_from(value, yes, no_run)
+        self.has_passcode = has
         if value is not None:
-            logger.info("passcode set: %s%s", "yes" if value else "no",
-                        " (this iPhone had one before: kept)" if value is False and known else "")
-        if value is True and not known:
-            await asyncio.to_thread(remember_passcode, udid)
+            logger.info("passcode set: %s -> %s", "yes" if value else f"no ({no_run2} in a row)",
+                        {True: "yes", False: "no", None: "unknown: the card shows"}[has])
+        if (yes2, no_run2) != (yes, no_run):
+            await asyncio.to_thread(save_passcode_seen, udid, yes2, no_run2)
 
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),

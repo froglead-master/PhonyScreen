@@ -273,7 +273,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         # Safari on the iPhone goes to tab 1 .. 8 with Cmd + 1 .. 8, the last with Cmd + 9 (phone test 2026-12-14):
         # only "F keys only" lets them through, so say so where people choose (second review)
         keys19 = "Ctrl\u00a0+\u00a01\u00a0to\u00a09"  # (kept on one line)
-        rows.append(Row("note", hint=f"F keys always work. F keys only lets {keys19} switch Safari's tabs."
+        rows.append(Row("note", hint=f"F keys always work. Choose F keys only to use {keys19} for Safari's tabs."
                         if mode != "fkeys" else f"Ctrl + numbers go to the iPhone: {keys19} switch Safari's tabs."))
         rows.append(Row("seg", "right_click", "Right-click",
                         options=(("hold", "Touch and hold", True), ("home", "Home", True))))
