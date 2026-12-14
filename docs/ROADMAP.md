@@ -1071,6 +1071,9 @@ the public page and the foundations come before agent mode. One branch and PR ea
     tester; it doesn't mention SmartScreen, so that stage stays a real test) and docs/TEST-OBSERVATION.md (rules, the
     17 stages, the tally and the decision rules: two or more of five stopping at SmartScreen = sign the installer).
 
+- **After 0.7.3** (small, noted in review): Settings › General, "Copy photos as" sits tight under the screenshots
+  folder's path, with less room above it than other rows have.
+
 ## 11. Public page ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
