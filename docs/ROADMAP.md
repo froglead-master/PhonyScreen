@@ -1016,8 +1016,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
 - [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
   default (the case it was built for). An available update also shows on the tray icon and as "Update available"
   in the tray menu, since a faded bar hides the settings button's dot.
-- [ ] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
+- [x] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
   (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with dividers.
+  - Built 2026-12-14 (branch `menu-groups`): `chrome.MENU_GROUPS`, a 9 px gap with a hairline before each group
+    but the first (`menu_dividers`).
 - [ ] **Small things** [N10]: "Your iPhone is locked" gets its own short section in SETUP.md for Get help (it opened
   the Trust section); no support card in a session that had a connection failure.
 - [ ] **Animated gesture tiles** (owner 2026-12-14): in Settings › Input, the tile under the pointer plays its

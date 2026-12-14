@@ -226,34 +226,53 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
 
 
 # -- the "⋯" menu --------------------------------------------------------------------------------
+# In groups with dividers (v0.7.3, review 2 N6; until then in the order they were added): places on the iPhone,
+# PhonyScreen's tools, then help
+MENU_GROUPS = (("apps", "control_center", "notification_center"), ("screenshot", "record", "rotate", "mini"),
+               ("gestures",))
+MENU_DIVIDER = 9  # px x ui between two groups, a hairline in its middle
+
+
 def menu_items(st: BarState) -> list[tuple[str, str, str]]:
-    """(key, label, icon)."""
+    """(key, label, icon), group after group (``MENU_GROUPS``)."""
     k = st.keys
-    return [
+    items = {key: (key, label, icon) for key, label, icon in (
+        ("apps", "Open an app  ·  Ctrl+Space", "apps"),
+        ("control_center", with_key("Control Center", "control_center", k), "control_center"),
+        ("notification_center", with_key("Notification Center", "notification_center", k), "notification_center"),
         ("screenshot", with_key("Screenshot", "screenshot", k), "screenshot"),
         ("record", with_key("Stop recording" if st.recording else "Record screen", "record", k),
          "stop" if st.recording else "record"),
         ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
         ("mini", with_key("Mini mode", "mini", k), "mini"),
-        ("apps", "Open an app  ·  Ctrl+Space", "apps"),
-        ("control_center", with_key("Control Center", "control_center", k), "control_center"),
-        ("notification_center", with_key("Notification Center", "notification_center", k), "notification_center"),
         ("gestures", "Gestures and keys", "dev_keyboard"),  # Settings > Input (v0.6 R22)
-    ]
+    )}
+    return [items[key] for group in MENU_GROUPS for key in group]
+
+
+def menu_dividers(st: BarState) -> list[str]:
+    """The items a divider comes before: each group's first but the first group's."""
+    keys = [key for key, _l, _i in menu_items(st)]
+    return [g[0] for g in MENU_GROUPS[1:] if g[0] in keys]
 
 
 def menu_rects(lay: Layout, st: BarState) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
     ui = lay.ui
     more = bar_rects(lay, st)["more"]
     items = menu_items(st)
-    row_h, w = px(36, ui), min(px(220, ui), lay.screen.w - px(12, ui))
-    h = row_h * len(items) + px(12, ui)
+    starts = set(menu_dividers(st))
+    row_h, w, gap = px(36, ui), min(px(220, ui), lay.screen.w - px(12, ui)), px(MENU_DIVIDER, ui)
+    h = row_h * len(items) + gap * len(starts) + px(12, ui)
     scr = lay.screen
     x = min(max(scr.left + px(6, ui), more.centerx - w // 2), scr.right - w - px(6, ui))
     y = scr.top + px(6, ui)
     box = pygame.Rect(x, y, w, h)
-    rows = {key: pygame.Rect(x + px(6, ui), y + px(6, ui) + i * row_h, w - px(12, ui), row_h)
-            for i, (key, _label, _icon) in enumerate(items)}
+    rows, top = {}, y + px(6, ui)
+    for key, _label, _icon in items:
+        if key in starts:
+            top += gap
+        rows[key] = pygame.Rect(x + px(6, ui), top, w - px(12, ui), row_h)
+        top += row_h
     return box, rows
 
 
@@ -271,6 +290,10 @@ def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[s
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("MENU_BG")), box.topleft)  # opaque: nothing shows through
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("PANEL_EDGE"), 1), box.topleft)
     fs = max(12, round(13 * ui))
+    for key in menu_dividers(st):  # a hairline in the gap above each group
+        r = rows[key]
+        ly = r.top - px(MENU_DIVIDER, ui) // 2 - 1
+        pygame.draw.line(surf, dark("PANEL_EDGE"), (r.x + px(8, ui), ly), (r.right - px(8, ui), ly), max(1, round(ui)))
     for key, label, icon in menu_items(st):
         r = rows[key]
         if hover == key:

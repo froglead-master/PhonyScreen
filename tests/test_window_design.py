@@ -103,8 +103,14 @@ def test_pill_items_and_keypad_only_while_locked():
         assert name in items
     for name in ("keypad", "battery", "screenshot", "record", "rotate", "grip"):
         assert name not in items  # keypad only while locked; no battery, no grip; the rest in the "⋯" menu
-    assert [k for k, _l, _i in chrome.menu_items(st)] == ["screenshot", "record", "rotate", "mini", "apps", "control_center",
-                                                         "notification_center", "gestures"]
+    # in groups (v0.7.3, review 2 N6): places on the iPhone, tools, help; a divider before each group but the first
+    assert [k for k, _l, _i in chrome.menu_items(st)] == ["apps", "control_center", "notification_center", "screenshot",
+                                                         "record", "rotate", "mini", "gestures"]
+    assert chrome.menu_dividers(st) == ["screenshot", "gestures"]
+    box, rows = chrome.menu_rects(lay, st)
+    gaps = [rows[b].top - rows[a].bottom for a, b in zip(list(rows), list(rows)[1:])]
+    assert gaps == [0, 0, chrome.MENU_DIVIDER, 0, 0, 0, chrome.MENU_DIVIDER]  # (ui 1)
+    assert box.contains(rows["gestures"])
     st.locked = True
     assert "keypad" in chrome.bar_items(st)
     rects = chrome.bar_rects(lay, st)
@@ -142,7 +148,7 @@ def test_menu_has_screenshot_record_rotate():
     for key in ("screenshot", "record", "rotate"):
         assert chrome.menu_hit(lay, st, rows[key].center) == key
     st.recording = True
-    assert "Stop recording" in chrome.menu_items(st)[1][1]
+    assert "Stop recording" in dict((k, label) for k, label, _i in chrome.menu_items(st))["record"]
 
 
 # -- settings panel ---------------------------------------------------------------------------------
