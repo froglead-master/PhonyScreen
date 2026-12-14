@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Settings › Input › Shortcut keys says what F keys only is for**: with it, Ctrl + 1 to 9 reach the iPhone, where they switch Safari's tabs (tab 1 to 8, and 9 = the last one)
 - **The passcode card no longer goes missing after a reconnect**: the iPhone sometimes reports, wrongly, that it has no passcode, and then a click on the locked iPhone showed neither the passcode card nor the number pad. PhonyScreen now remembers an iPhone that has a passcode
 - **The iPhone's camera works while PhonyScreen is hidden in the tray**: when the Wi-Fi connection dropped and came back while PhonyScreen was hidden (with Pause or Lock chosen for the tray), the iPhone's picture and sound started again anyway and kept running hidden, which left the Camera app black. A connection made while PhonyScreen is paused now waits until it is shown again
 - **The gesture pictures play**: in Settings › Input, the picture you point at shows its gesture moving: the finger or pointer on its path, the mouse button or touchpad fingers, and then what happens on the iPhone (the page scrolls, the app shrinks Home, the App Switcher's cards fan out). The mouse and touchpad pictures now show the iPhone beside them. On a touchscreen, tap a picture to play it. With Windows' animation effects off they stay still
