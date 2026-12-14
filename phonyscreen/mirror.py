@@ -254,6 +254,55 @@ def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
     update_config(phone_muted=(udid or True) if muted else None)
 
 
+PASSCODE_PHONES = 8  # iPhones whose passcode readings are kept (config "passcode_seen", by UDID)
+# "no" this many connections in a row (and never a "yes" since): no passcode. Review of #212: at the owner's
+# rate of wrong "no" (2 of 7, as if independent) a run of 3 comes within 20 connections 28 % of the time; with 10,
+# under 0.1 % within 200. Only iPhones without a passcode pay for it: the card on their first 10 connections
+NO_PASSCODE_AFTER = 10
+# a connection that reads "no" reads again this many seconds after its start: any "yes" wins (both wrong "no" in
+# the owner's log came right after an asleep iPhone was woken for the reconnect)
+PASSCODE_REREAD = (5.0, 30.0)
+
+
+def passcode_seen(cfg: dict, udid: Optional[str]) -> tuple[bool, int]:
+    """What this iPhone said before (config.json "passcode_seen"): (a "yes" since the last run of "no"s that
+    counted, how many "no" in a row)."""
+    got = (cfg.get("passcode_seen") or {}).get(udid or "") if udid else None
+    if isinstance(got, list) and len(got) == 2:
+        return bool(got[0]), int(got[1] or 0)
+    return False, 0
+
+
+def save_passcode_seen(udid: Optional[str], yes: bool, no_run: int) -> None:
+    from phonyscreen.config import load_config, update_config
+
+    if not udid:
+        return
+    seen = {u: v for u, v in (load_config().get("passcode_seen") or {}).items() if u != udid}
+    seen[udid] = [yes, no_run]
+    update_config(passcode_seen=dict(list(seen.items())[-PASSCODE_PHONES:]))
+
+
+def passcode_from(value: Optional[bool], yes: bool, no_run: int) -> tuple[Optional[bool], bool, int]:
+    """``has_passcode`` from lockdown's PasswordProtected and what this iPhone said before, and what to keep:
+    (has_passcode, yes, no_run). The reading isn't steady: the owner's iPhone (a passcode, used all day) read "no"
+    on two of seven connections on 2026-12-14, and a "no" means neither the passcode card nor the number pad,
+    which leaves an iPhone with a passcode impossible to unlock from the PC; a card shown to one without a
+    passcode only goes away by itself. So "no" counts only after NO_PASSCODE_AFTER connections in a row said it
+    (review of #212): until then it's unknown, and the card shows. A "yes" holds until such a run (the passcode
+    removed); unknown readings change nothing."""
+    if value is True:
+        return True, True, 0
+    if value is False:
+        no_run += 1
+        if no_run >= NO_PASSCODE_AFTER:
+            return False, False, no_run
+        return (True if yes else None), yes, no_run
+    if no_run >= NO_PASSCODE_AFTER:
+        return False, yes, no_run
+    return (True if yes else None), yes, no_run
+
+
 def camera_streaming(props: Any) -> Optional[bool]:
     """From the camera driver's IORegistry entry (AppleH16CamIn on an iPhone 17): is any camera streaming?
     Keys like BackCameraStreaming, BackSuperWideCameraStreaming, FrontCameraStreaming. Face ID's infrared
@@ -1454,16 +1503,43 @@ class LeanMirror(vs.VncStreamServer):
     async def _read_passcode_set(self) -> None:
         """Whether the phone has a passcode (lockdown's PasswordProtected, through the tunnel), read once: with none,
         waking it shows no passcode card or number pad (owner 2026-12-14). Unknown on any failure: they show."""
+        from phonyscreen.config import load_config
+
+        udid = getattr(self._rsd, "udid", None)
+        yes, no_run = passcode_seen(await asyncio.to_thread(load_config), udid)
+        self.has_passcode = passcode_from(None, yes, no_run)[0]  # meanwhile: what it said before
+        t0 = time.perf_counter()
+        value: Optional[bool] = None
+        for wait in (0.0, *PASSCODE_REREAD):
+            await asyncio.sleep(max(0.0, t0 + wait - time.perf_counter()))
+            if self.lost is not None:
+                return
+            got = await self._read_password_protected()
+            if got is None:  # a reading failed: this connection says nothing (unknown changes nothing)
+                value = None
+                break
+            value = got
+            if got:  # any "yes" wins
+                break
+            logger.info("passcode set: no (%.0f s after the start)%s", time.perf_counter() - t0,
+                        "" if wait == PASSCODE_REREAD[-1] else ": reading again")
+        has, yes2, no_run2 = passcode_from(value, yes, no_run)
+        self.has_passcode = has
+        if value is not None:
+            logger.info("passcode set: %s -> %s", "yes" if value else f"no ({no_run2} in a row)",
+                        {True: "yes", False: "no", None: "unknown: the card shows"}[has])
+        if (yes2, no_run2) != (yes, no_run):
+            await asyncio.to_thread(save_passcode_seen, udid, yes2, no_run2)
+
+    async def _read_password_protected(self) -> Optional[bool]:
         try:
-            value = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
+            v = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
             logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
-            return
-        if isinstance(value, bool):
-            self.has_passcode = value
-            logger.info("passcode set: %s", "yes" if value else "no")
+            return None
+        return v if isinstance(v, bool) else None
 
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
