@@ -128,10 +128,58 @@ def test_no_passcode_no_card_no_pad(monkeypatch, tmp_path):
     assert not seen["card"] and seen["keypad"] == 0
 
 
-def test_the_mirror_reads_whether_a_passcode_is_set():
+def test_a_no_only_counts_for_an_iphone_never_seen_with_a_passcode():
+    """The owner's iPhone (a passcode, used all day) read "no" on two of seven connections (log 2026-12-14);
+    a "no" turns the passcode card and the number pad off."""
+    from phonyscreen.mirror import passcode_from
+
+    assert passcode_from(True, False) is True
+    assert passcode_from(False, False) is False  # an iPhone with no passcode: no card, as before
+    assert passcode_from(None, False) is None  # unknown: they show
+    assert passcode_from(False, True) is True  # had one before: an odd "no" doesn't take the card away
+    assert passcode_from(None, True) is True
+
+
+def test_the_mirror_remembers_an_iphone_with_a_passcode(monkeypatch):
     import asyncio
 
+    from phonyscreen import config
     from phonyscreen import mirror as mirror_mod
+
+    cfg: dict = {}
+    monkeypatch.setattr(config, "load_config", lambda: dict(cfg))
+    monkeypatch.setattr(config, "update_config", lambda **kw: cfg.update(kw))
+
+    class Rsd:
+        udid = "00008150-TEST"
+
+        def __init__(self, value):
+            self.value = value
+
+        async def get_value(self, domain=None, key=None):
+            return self.value
+
+    def read(value):
+        m = mirror_mod.LeanMirror.__new__(mirror_mod.LeanMirror)
+        m._rsd, m.has_passcode = Rsd(value), None
+        asyncio.run(m._read_passcode_set())
+        return m.has_passcode
+
+    assert read(False) is False and "passcode_phones" not in cfg  # never seen with one: "no" counts
+    assert read(True) is True and cfg["passcode_phones"] == ["00008150-TEST"]  # remembered
+    assert read(False) is True  # the next connection's odd "no": kept
+    for i in range(12):  # only the last few iPhones are kept
+        mirror_mod.remember_passcode(f"u{i}")
+    assert len(cfg["passcode_phones"]) == mirror_mod.PASSCODE_PHONES and cfg["passcode_phones"][-1] == "u11"
+
+
+def test_the_mirror_reads_whether_a_passcode_is_set(monkeypatch):
+    import asyncio
+
+    from phonyscreen import config
+    from phonyscreen import mirror as mirror_mod
+
+    monkeypatch.setattr(config, "load_config", lambda: {})  # (no iPhone remembered: as before)
 
     class Rsd:
         def __init__(self, value):

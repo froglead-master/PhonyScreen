@@ -254,6 +254,35 @@ def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
     update_config(phone_muted=(udid or True) if muted else None)
 
 
+PASSCODE_PHONES = 8  # iPhones remembered as having a passcode (config "passcode_phones", their UDIDs)
+
+
+def known_passcode(cfg: dict, udid: Optional[str]) -> bool:
+    """Has this iPhone reported a passcode before (config.json "passcode_phones")?"""
+    return bool(udid) and udid in (cfg.get("passcode_phones") or [])
+
+
+def remember_passcode(udid: Optional[str]) -> None:
+    from phonyscreen.config import load_config, update_config
+
+    if not udid:
+        return
+    phones = [u for u in (load_config().get("passcode_phones") or []) if u != udid]
+    update_config(passcode_phones=(phones + [udid])[-PASSCODE_PHONES:])
+
+
+def passcode_from(value: object, known: bool) -> Optional[bool]:
+    """``has_passcode`` from lockdown's PasswordProtected and whether this iPhone had one before. The reading isn't
+    steady: the owner's iPhone (a passcode, used all day) read "no" on two of seven connections on 2026-12-14, and
+    since 0.7.2 a "no" means neither the passcode card nor the number pad. So a "no" only counts for an iPhone
+    never seen with a passcode; unknown stays unknown (they show), unless it had one before."""
+    if value is True or (known and value is not None):
+        return True
+    if value is False:
+        return False
+    return True if known else None
+
+
 def camera_streaming(props: Any) -> Optional[bool]:
     """From the camera driver's IORegistry entry (AppleH16CamIn on an iPhone 17): is any camera streaming?
     Keys like BackCameraStreaming, BackSuperWideCameraStreaming, FrontCameraStreaming. Face ID's infrared
@@ -1430,16 +1459,24 @@ class LeanMirror(vs.VncStreamServer):
     async def _read_passcode_set(self) -> None:
         """Whether the phone has a passcode (lockdown's PasswordProtected, through the tunnel), read once: with none,
         waking it shows no passcode card or number pad (owner 2026-12-14). Unknown on any failure: they show."""
+        from phonyscreen.config import load_config
+
+        udid = getattr(self._rsd, "udid", None)
+        known = known_passcode(await asyncio.to_thread(load_config), udid)
+        value: object = None
         try:
             value = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
             logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
-            return
-        if isinstance(value, bool):
-            self.has_passcode = value
-            logger.info("passcode set: %s", "yes" if value else "no")
+        value = value if isinstance(value, bool) else None
+        self.has_passcode = passcode_from(value, known)
+        if value is not None:
+            logger.info("passcode set: %s%s", "yes" if value else "no",
+                        " (this iPhone had one before: kept)" if value is False and known else "")
+        if value is True and not known:
+            await asyncio.to_thread(remember_passcode, udid)
 
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),

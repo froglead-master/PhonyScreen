@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **The passcode card no longer goes missing after a reconnect**: the iPhone sometimes reports, wrongly, that it has no passcode, and then a click on the locked iPhone showed neither the passcode card nor the number pad. PhonyScreen now remembers an iPhone that has a passcode
 - **The gesture pictures play**: in Settings › Input, the picture you point at shows its gesture moving: the finger or pointer on its path, the mouse button or touchpad fingers, and then what happens on the iPhone (the page scrolls, the app shrinks Home, the App Switcher's cards fan out). The mouse and touchpad pictures now show the iPhone beside them. On a touchscreen, tap a picture to play it. With Windows' animation effects off they stay still
 - **"Your iPhone is locked" gets its own help**: Get help on that Couldn't connect screen opens a short section about it in the setup guide (it opened Trust this computer). And the one-time Support PhonyScreen card no longer shows in a session where the connection failed or dropped; it waits for a better one
 - **The ⋯ menu in groups**: places on the iPhone (Open an app, Control Center, Notification Center), then PhonyScreen's tools (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with a line between them
