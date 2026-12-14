@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Settings › Input: the Mouse / Touchpad / Touchscreen choices** have the same rounded corners as the page list, and each is as wide as its name ("Touchscreen" touched its edge)
 - **About 2 seconds faster to connect over Wi-Fi when the iPhone is asleep**: PhonyScreen knocks on its address again every 0.4 seconds, so the iPhone's Wi-Fi, woken by the first knock, answers the next one
 
 ## 0.7.0 (2026-12-14)
