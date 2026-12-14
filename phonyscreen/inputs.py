@@ -176,6 +176,16 @@ def on_bottom_frame(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> 
 
 
 PAD_HOME_ZONE = 0.08  # two-finger Home zone: the frame below the screen plus this much of the screen's bottom
+PAD_TOP_ZONE = 0.06  # two-finger top-edge zone: the frame above the screen plus this much of its top (~ the status bar)
+
+
+def in_pad_top_zone(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
+    """Where a two-finger touchpad swipe down starts at the top edge itself (window coordinates): the frame above
+    the screen plus the top PAD_TOP_ZONE of the screen. Notification Center (top left) and Control Center (top
+    right) start only there; a scroll's finger stays 28 pt from the edges, so they opened only now and then
+    (owner 2026-12-14). Sideways and upward two-finger moves there still scroll."""
+    top = phone_origin_y() + bezel
+    return 0 <= pos[0] < disp[0] + 2 * bezel and top - bezel <= pos[1] < top + disp[1] * PAD_TOP_ZONE
 
 
 def in_pad_home_zone(pos: tuple[int, int], disp: tuple[int, int], bezel: int) -> bool:
