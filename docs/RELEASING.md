@@ -3,6 +3,8 @@
 ## Publishing a release
 
 1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
+   - **The hand pass**, then: install that `main` build and go through [the checklist below](#the-hand-pass-before-a-tag),
+     and write its result into the version-bump PR. No tag without it.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
    (Actions › the run › Review deployments): nothing is signed or published before that.
 3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
@@ -25,6 +27,71 @@
 PhonyScreen checks `https://api.github.com/repos/froglead-master/PhonyScreen/releases/latest`
 about once a day (Settings › About). It ignores drafts, pre-releases and releases without a
 `.minisig`.
+
+## The hand pass before a tag
+
+Scripts check that a feature works; only use checks that it feels right (the second UX review, N2: 0.7.1 and 0.7.2
+mostly fixed how the release before them felt: the bar coming back on every click, the shadow popping in animations,
+an old picture back from the tray).
+
+- **Who:** the owner, by hand, with the iPhone. A scripted run of the same steps is a different check and doesn't
+  count as the hand pass.
+- **On what:** the **installed** copy of the build that will be tagged, never a run from source: the drag hint,
+  start-up time and the first-start checks only ever showed there. After the version bump has merged, install the
+  setup CI built for that `main` push over the current install (`PhonyScreen-Setup-arm64.exe` on an Arm PC,
+  `PhonyScreen-Setup.exe` on x64):
+
+  ```powershell
+  gh run download (gh run list --repo froglead-master/PhonyScreen --branch main --workflow build.yml --limit 1 --json databaseId --jq '.[0].databaseId') --repo froglead-master/PhonyScreen --name PhonyScreen-Setup-arm64
+  ```
+
+- **How long:** about ten minutes. Start with the iPhone asleep, on Wi-Fi.
+- **Each step has a pass condition** you can answer in a second. Anything else you notice goes into the result too.
+
+### New in this release
+
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.3**:
+
+- [ ] **Gesture tiles** (Settings › Input, at 100 % scaling): point at a Home, an App Switcher and a touchpad tile.
+  The motion and what it does on the phone can both be read (the Home grid, the pop-up menu, the phone beside the
+  touchpad), the tile's rounded corners stay soft while it plays, and it rests before it repeats. Point away: the
+  still picture at once. On a touchscreen, a tap on a tile plays it.
+- [ ] **The bar in mini mode:** in mini mode, the bar fades about 2 s after the pointer leaves it, and the first time
+  a note says how to bring it back; the second time no note. Pointing at the top of the phone brings the bar back.
+- [ ] **Privacy by moment** (Settings › Privacy): "When you step away" has one row per moment. When not used → Off:
+  "Lock as it pauses" and its note go and the rows below move up, with the pointer not landing on another control;
+  back to 15 min, they return. When hidden in the tray → Lock: hiding locks the iPhone (its screen was on), showing
+  brings the picture back.
+- [ ] **The "⋯" menu:** three groups with a line between them: the iPhone's places, the tools, Gestures and keys.
+- [ ] **Tray update dot:** can't be seen before a newer release exists. Check it when the next release is out (a
+  blue dot on the tray icon, "Update available" in its menu opening Settings › About) and note it in that pass.
+
+### Every release
+
+- [ ] **Start:** open PhonyScreen with the iPhone asleep. The three steps tick off and the picture comes within about
+  8 s over Wi-Fi. Note the log's "time to picture" line.
+- [ ] **Locked iPhone:** lock it, click the phone. A card asks for the passcode; typing it on the keyboard unlocks
+  the iPhone and the card closes.
+- [ ] **Tray and back:** the close button hides it in the tray, the shadow going with the window, nothing left
+  behind. Back from the tray: no old picture flashes, the shadow doesn't pop in after the window, the bar is as you
+  left it (shown or faded), same size and place.
+- [ ] **Mini mode** (Ctrl+0): small, in a corner, on top. Dragged elsewhere, it slides to the nearest corner. Back
+  to the full window: the same size and place as before.
+- [ ] **Settings:** every page opens, nothing is cut off or overlaps. Theme Auto / Dark / Light recolours the panel
+  at once; the phone's frame and bar stay dark.
+- [ ] **File drop:** drag a PDF from Explorer over the window: "Drop to send to iPhone". Drop it: the card with Open
+  Files and Paste; Paste in Files makes the file.
+- [ ] **A notification:** Settings › Notifications › Test notification: a card at the top right with the Messages
+  icon. Then a real one (a message to yourself): its card, and a click on it opens the app on the iPhone; Windows'
+  list (Win + N) has a silent copy.
+- [ ] **Quit** from the tray menu: the iPhone locks (if its screen was on), and no PhonyScreen process is left in
+  Task Manager.
+
+### The result
+
+One line in the version-bump PR before the tag, copied into the release notes: `Hand pass 2026-12-15, installed
+0.7.3 (Arm64): passed` or what was noticed (`… passed; the tray dot not checkable yet`). A tag with no such line is a
+skipped pass, and it shows.
 
 ## How updates are protected
 

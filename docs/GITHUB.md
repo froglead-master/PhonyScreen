@@ -75,7 +75,8 @@ owner and to every Claude Code session. How releases are built and signed is in 
 
 The steps are in [RELEASING.md](RELEASING.md). To keep the release list tidy too:
 
-1. Before tagging, in the version-bump PR: move `CHANGELOG.md`'s "Unreleased" lines under
+1. Before tagging, in the version-bump PR: the hand pass's result (RELEASING.md, "The hand pass before a tag"); move
+   `CHANGELOG.md`'s "Unreleased" lines under
    `## X.Y.Z (YYYY-MM-DD)`, and set the README's status line ("early preview (vX.Y)") to the new version.
 2. After the `release` job has published it, edit the release on GitHub: **title `PhonyScreen X.Y.Z`** (the workflow
    leaves the tag as the title), and notes that open with a one-line summary (the first lines show in the app's
