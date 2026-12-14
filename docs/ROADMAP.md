@@ -1029,7 +1029,7 @@ the public page and the foundations come before agent mode. One branch and PR ea
   the Trust section); no support card in a session that had a connection failure.
   - Built 2026-12-14: SETUP.md "iPhone is locked" (docs PR, branch `docs-setup-locked`), then Get help pointing at it
     and the support card skipped after an error or a reconnect before it showed (branch `locked-help-support`).
-- [ ] **Animated gesture tiles** (owner 2026-12-14): in Settings › Input, the tile under the pointer plays its
+- [x] **Animated gesture tiles** (owner 2026-12-14): in Settings › Input, the tile under the pointer plays its
   gesture on a loop (~1.5-2 s, a short rest): the fingertip or pointer on its real path with a fading trail, a
   ring for a press, the mouse button or touchpad fingers lit, and the effect on the phone (content scrolling, the
   app shrinking Home, the rest then the cards for App Switcher, the page sliding Back, content growing for Zoom).
@@ -1037,6 +1037,12 @@ the public page and the foundations come before agent mode. One branch and PR ea
   Animation effects off. Frames drawn once and kept, ~30 fps only while hovering, only the tile redrawn: the
   phone's frame rate must not change (measured). Three tiles first as clips for the owner's OK on the look
   (Scroll on the touchpad, Home with the mouse, App Switcher on the touchscreen), then the rest.
+  - Samples reviewed in two rounds (2026-12-14): the rest frame is the still; resets a plain cross-fade; the
+    guide arrow leaves once the motion has passed; countable cards; the phone beside the touchpad with one landmark
+    that travels most of its height (its still too). Built (branch `gesture-tile-animation`, `phonyscreen/tileanim.py`):
+    all 26 tiles; mouse and touchpad tiles show the phone beside the device. Measured on the owner's PC: 0.2-0.8 ms a
+    frame at 100 % (2.5 ms at 150 %) on a worker, the window thread's timing unchanged while it draws, 14 us to copy a
+    frame; the Input page's first drawing +8-13 ms (stills drawn ahead when Settings opens).
 - [ ] **Release checklist** [N2]: a fixed ten-minute hand pass in docs/RELEASING.md before each tag (open, lock,
   tray and back, mini mode, Settings, a file drop, a notification). Then 0.7.3.
 - [ ] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari
