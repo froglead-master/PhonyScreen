@@ -258,6 +258,24 @@ def test_when_hidden_choices(monkeypatch, tmp_path, fake_tray, when, paused, loc
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_no_lock_while_recording(monkeypatch, tmp_path, fake_tray):  # "Lock" = pause and lock together
+    got = {"locks": []}
+
+    def script(mirror):
+        mirror.request_lock = lambda why: got["locks"].append(why)
+        mirror.recorder = Recorder()  # a recording runs: no pause, and no lock under it
+        close_button(mirror)
+        time.sleep(0.4)
+        got["recording"] = (list(mirror.tray_calls), list(got["locks"]))
+        mirror.recorder = None  # recording over, still hidden: now it pauses and locks
+        time.sleep(0.4)
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"when_hidden": "lock"}})
+    assert got["recording"] == ([], [])
+    assert got["locks"] == ["hidden in the tray"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_no_pause_while_recording(monkeypatch, tmp_path, fake_tray):
     got = {}
 
