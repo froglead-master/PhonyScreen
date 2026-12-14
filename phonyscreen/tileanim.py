@@ -116,6 +116,20 @@ def ring(x: float, y: float, r: float, frac: float = 1.0, w: float = 1.0) -> Dra
     return lambda s, u: _stroke(s, _arc_pts(x, y, r, math.pi / 2, math.pi / 2 - 2 * math.pi * frac, 40), w, u)
 
 
+def pill_filling(points: list, pad: float, frac: float) -> Draw:
+    """A pill outline round ``points`` (side by side or one above the other), drawn ``frac`` of the way round from
+    its top middle, clockwise: a hold on two fingers."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    x0, x1, y0, y1 = min(xs) - pad, max(xs) + pad, min(ys) - pad, max(ys) + pad
+    r = min(x1 - x0, y1 - y0) / 2
+    pts = _rrect_pts(x0, y0, x1 - x0, y1 - y0, r)  # from the top right, anticlockwise
+    pts = pts[::-1]  # clockwise
+    top = min(range(len(pts)), key=lambda i: (abs(pts[i][1] - y0), abs(pts[i][0] - (x0 + x1) / 2)))
+    pts = pts[top:] + pts[:top] + [pts[top]]
+    n = max(2, round(len(pts) * frac))
+    return lambda s, u: _stroke(s, pts[:n], 0.9, u)
+
+
 def dot(x: float, y: float, r: float = 1.6) -> Draw:
     return lambda s, u: _dot(s, u, x, y, r)
 
@@ -188,10 +202,15 @@ def grid(st: Stage) -> Draw:
 
 
 class Effect:
-    """What the phone shows: ``rest`` (t before the gesture) and ``draw(c, t)`` (its progress over time)."""
+    """What the phone shows: ``draw(c, t)``, its progress over time."""
 
     def __init__(self, st: Stage, start: float, end: float) -> None:
         self.st, self.start, self.end = st, start, end
+
+    def landmark(self) -> tuple[tuple, float]:
+        """The page's one picture: blue beside a device; light grey where the finger is on the phone itself, so it
+        never merges with the blue finger and its path (review of #206: Scroll and Pinch on the touchscreen)."""
+        return (style.ACCENT, 0.85) if self.st.dev is not None else (style.TEXT_SOFT, 0.7)
 
     def draw(self, c: Canvas, t: float) -> None:
         raise NotImplementedError
@@ -243,7 +262,7 @@ class Scroll(Effect):  # the page moves up, its one picture (the landmark) from 
         py = y + h * 0.6 - off * h  # the picture's top: fully visible in the lower third at rest
         ph = h * 0.2
         c.add(page_lines(st, off, skip=(py - h * 0.05, py + ph + h * 0.04)), style.MUTED, 0.9)
-        c.add(clipped(rect(x + w * 0.12, py, w * 0.76, ph, 0.6), st.screen), style.ACCENT, 0.85)
+        c.add(clipped(rect(x + w * 0.12, py, w * 0.76, ph, 0.6), st.screen), *self.landmark())
 
 
 class Home(Effect):  # the app shrinks away, the Home Screen comes
@@ -304,7 +323,7 @@ class Zoom(Effect):  # the picture grows
         cx, cy = st.pt(0.5, 0.46)
         pw, ph = w * 0.56 * k, h * 0.26 * k
         c.add(page_lines(st, skip=(cy - ph / 2 - h * 0.05, cy + ph / 2 + h * 0.05)), style.MUTED, 0.9 * (1 - 0.6 * p))
-        c.add(clipped(rect(cx - pw / 2, cy - ph / 2, pw, ph, 0.6 * k), st.screen), style.ACCENT, 0.85)
+        c.add(clipped(rect(cx - pw / 2, cy - ph / 2, pw, ph, 0.6 * k), st.screen), *self.landmark())
 
 
 class Lock(Effect):  # the screen goes dark
@@ -417,12 +436,15 @@ def _scene(frame: str, motion: str, action: str) -> Scene:
             for (x0, y0), (x1, y1) in points:
                 x, y = x0 + (x1 - x0) * p, y0 + (y1 - y0) * p
                 c.add(dot(x, y, r), style.ACCENT, a)
-            if ring_on is not None:
-                h = seg(t, *ring_on)
+            if ring_on is not None:  # the hold: a ring filling round one finger, a pill round two (one ring round
+                h = seg(t, *ring_on)  # two dots read as a face: review of #206)
                 if h > 0:
-                    cx = sum(q[1][0] for q in points) / len(points)
-                    cy = sum(q[1][1] for q in points) / len(points)
-                    c.add(ring(cx, cy, 2.8 * (kk if st.dev else 1), h), style.ACCENT, a)
+                    sc = kk if st.dev else 1
+                    if len(points) == 1:
+                        (_x0, _y0), (x1, y1) = points[0]
+                        c.add(ring(x1, y1, 2.8 * sc, h), style.ACCENT, a)
+                    else:
+                        c.add(pill_filling([q[1] for q in points], 2.3 * sc, h), style.ACCENT, a)
         inputs.append(f)
 
     def pointer_drag(x0: float, y0: float, x1: float, y1: float, t0: float, t1: float, down: tuple,

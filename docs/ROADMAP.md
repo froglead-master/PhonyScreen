@@ -1046,6 +1046,8 @@ the public page and the foundations come before agent mode. One branch and PR ea
   - Review of #206: the cross-fade weights add up to one (unchanged parts dimmed by a quarter at each reset); the
     panel's pixels go under each frame (the tile's soft corners hardened while it played); frames released when
     Settings closes or leaves Input (~20-35 MB kept all session before); a touchscreen tap on a tile plays it.
+  - Review of all 26 clips: where the finger is on the phone itself (Scroll, Pinch) the page's picture is light grey,
+    not blue; a hold on two touchpad fingers fills a pill round both (one ring round two dots read as a face).
 - [ ] **Release checklist** [N2]: a fixed ten-minute hand pass in docs/RELEASING.md before each tag (open, lock,
   tray and back, mini mode, Settings, a file drop, a notification). Then 0.7.3.
 - [ ] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari
