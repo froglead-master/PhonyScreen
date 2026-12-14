@@ -489,3 +489,68 @@ def test_window_tells_the_tray_its_state(monkeypatch, tmp_path, fake_tray):
     run_window(monkeypatch, tmp_path, script)
     assert got["first"][-1][0] == "connected" and got["first"][-1][1].startswith("PhonyScreen · ")
     assert got["asleep"][0] == "asleep" and "asleep" in got["asleep"][1]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_back_from_the_tray_the_old_picture_is_blurred_until_a_new_one(monkeypatch, tmp_path, fake_tray):
+    """Owner 2026-12-14: coming back from the tray (Pause while hidden on), the iPhone's picture from before it went
+    there showed. It's blurred from the hide on, so the animation out of the tray shows it so too, until the phone
+    sends a new picture."""
+    from phonyscreen import inputs
+
+    marker = (255, 0, 255)
+
+    def fake_blur(picture):
+        s = pygame.Surface(picture.get_size())
+        s.fill(marker)
+        return s
+
+    monkeypatch.setattr(viewer, "privacy_blur", fake_blur)
+    got = {}
+
+    def phone_pixel():
+        bz = viewer.bezel_width(W, H)
+        return tuple(pygame.display.get_surface().get_at((bz + W // 2, inputs.phone_origin_y() + bz + H // 2)))[:3]
+
+    def script(mirror):
+        got["before"] = phone_pixel()
+        close_button(mirror)  # into the tray: the streams pause
+        time.sleep(0.1)
+        with mirror.slot_lock:  # the phone's last frames arrive as it stops (owner 2026-12-14: these lifted the blur)
+            mirror.slot = mirror.slot[:5] + (time.perf_counter(), mirror.slot[6] + 1)
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        time.sleep(0.3)
+        got["hidden"] = phone_pixel()
+        FakeTray.instances[0].on_event("toggle")  # back
+        time.sleep(0.2)
+        got["back"] = phone_pixel()
+        for _ in range(100):  # the streams start again (TRAY_RESUME_AFTER)
+            if mirror.tray_calls[-1:] == [False]:
+                break
+            time.sleep(0.02)
+        time.sleep(0.1)
+        got["resumed"] = phone_pixel()  # still the old picture: blurred
+        with mirror.slot_lock:  # the phone's first new picture
+            mirror.slot = mirror.slot[:5] + (time.perf_counter(), mirror.slot[6] + 1)
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        time.sleep(0.3)
+        got["new"] = phone_pixel()
+
+    run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
+    assert got["before"] != marker  # sharp
+    assert got["hidden"] == marker and got["back"] == marker  # blurred in the tray and as it comes back
+    assert got["resumed"] == marker  # until a picture comes after the streams start again
+    assert got["new"] != marker  # the new picture, sharp
+
+
+def test_no_blur_without_the_pause(monkeypatch, tmp_path, fake_tray):
+    """Without Pause while hidden, the picture keeps coming while hidden: nothing old to hide."""
+    monkeypatch.setattr(viewer, "privacy_blur", lambda p: (_ for _ in ()).throw(AssertionError("blurred")))
+
+    def script(mirror):
+        close_button(mirror)
+        time.sleep(0.3)
+        FakeTray.instances[0].on_event("toggle")
+        time.sleep(0.3)
+
+    run_window(monkeypatch, tmp_path, script)

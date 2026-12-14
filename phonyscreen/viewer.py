@@ -729,6 +729,7 @@ def main(
                 session_watch = None
     window_hidden = False  # hidden in the tray
     tray_back = {"until": 0.0}  # back from the tray: the streams wait until then (TRAY_RESUME_AFTER)
+    tray_stale = {"seq": None}  # the frame shown as it went to the tray (Pause while hidden): blurred until a new one
     focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
     # Windows Hello before the phone's picture shows (v0.7 R13): the gate's timing, Windows asked on a thread
     from phonyscreen import hello as hellomod
@@ -1959,6 +1960,12 @@ def main(
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)  # Animation
             window_hidden = True
             logger.info("hidden in the tray")
+            if settings["tray_pause"] and mirror is not None and mirror.recorder is None:
+                # its streams stop: back from the tray, that picture would be an old one (owner 2026-12-14). Blurred
+                # from now on (drawn so while hidden, so the animation out of the tray shows it so too), until the
+                # phone sends a new one
+                tray_stale["seq"] = last_seq
+                pygame.event.post(pygame.event.Event(NEWFRAME))
             if settings_on or photos_on:  # it comes back without them (owner 2026-12-14). The window is hidden now
                 settings_on = photos_on = False  # (the animation took its picture first): it changes size unseen,
                 relayout()  # and is drawn again at that size before it comes back
@@ -2932,9 +2939,15 @@ def main(
         fail_hits.clear()
         hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
         resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
+        if tray_stale["seq"] is not None and show is not None:
+            if window_hidden or getattr(mirror, "tray_paused", False):
+                tray_stale["seq"] = show[6]  # the last frames arrive as the streams stop: old too by the time it's back
+            elif show[6] != tray_stale["seq"]:
+                tray_stale["seq"] = None  # the phone's first picture since it came back
+        stale = tray_stale["seq"] is not None and picture is not None
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
             draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
-        elif picture is not None and (idle or reconnecting or camera_on or resting):
+        elif picture is not None and (idle or reconnecting or camera_on or resting or stale):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
                 blur_cache.update(key=key, surf=privacy_blur(picture))

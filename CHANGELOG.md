@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **No old picture when coming back from the tray**: with Pause while hidden in the tray on, the iPhone's last picture is blurred while PhonyScreen is hidden and as it comes back, until the iPhone sends a new one
 - **Back from the tray, the window settles first**: with Pause while hidden in the tray on, the iPhone's picture and sound (which also wake its screen) start half a second after the window is back, not at the same moment
 - **The window's shadow no longer pops in and out during animations**: it flies with the window into and out of the tray, and fades out and back in when the window changes size (Settings, Photos, the size presets, mini mode, Rotate) and when it comes back from the taskbar
 - **Back from the tray without Settings or Photos open**: a panel that was open when PhonyScreen went to the tray is closed when it comes back
