@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+## 0.7.1 (2026-12-14)
+
 - **Settings › Input: the Mouse / Touchpad / Touchscreen choices** have the same rounded corners as the page list, and each is as wide as its name ("Touchscreen" touched its edge)
 - **Settings and Photos fade in and out beside the phone**, and the iPhone's picture no longer goes black for a moment when they open or close
 - **The faded bar above the phone stays away when you click or swipe on the phone**: a click, a tap or a swipe at the bottom brought it back for two seconds. It comes back as the pointer gets near the top, as before
