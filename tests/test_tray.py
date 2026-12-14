@@ -33,7 +33,8 @@ class FakeTray:
     def notify(self, title, text):
         self.notes.append(title)
 
-    def set_state(self, state, tip):
+    def set_state(self, state, tip, update=False):
+        self.update = update
         if not self.states or self.states[-1] != (state, tip):
             self.states.append((state, tip))
 
@@ -565,6 +566,44 @@ def test_tray_state_icons():
     assert top == 255 and top2 < 160 and top3 < 130  # faded, more so when not connected
     assert (r2, g2, b2) == (r, g, b)  # asleep keeps its colours
     assert r3 == g3 == b3  # not connected: grey
+
+
+def test_update_dot_on_any_state():  # v0.7.3 (review 2, N5): distinct from the connection's three looks
+    from io import BytesIO
+
+    from PIL import Image
+
+    def img(state, dot):
+        return Image.open(BytesIO(tray.state_icon_png(32, state, dot))).convert("RGBA")
+
+    for state in tray.STATES:
+        plain, dotted = img(state, False), img(state, True)
+        assert dotted.getpixel((16, 16)) == plain.getpixel((16, 16))  # the state's look is untouched
+        r, g, b, a = dotted.getpixel((29, 3))  # the dot, top right: the accent blue, opaque on any state
+        assert a >= 240 and b > 200 and r < 60  # (smoothed edges)
+        assert plain.getpixel((29, 3)) != dotted.getpixel((29, 3))
+    assert tray.icon_key("asleep", True) == "asleep+update" and tray.icon_key("asleep", False) == "asleep"
+    assert tray.tip_with_update("PhonyScreen · iPhone", True) == "PhonyScreen · iPhone\nUpdate available"
+    assert tray.tip_with_update("PhonyScreen · iPhone", False) == "PhonyScreen · iPhone"
+    assert len(tray.tip_with_update("x" * 200, True)) <= 127
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_tray_update_item_opens_settings(monkeypatch, tmp_path, fake_tray):
+    """The tray menu's "Update available" opens Settings (on About, where it installs), also from mini mode."""
+    got = {}
+
+    def script(mirror):
+        t = FakeTray.instances[0]
+        _until(lambda: t.states, 5.0)
+        got["update"] = t.update  # no update known: no dot
+        before = pygame.display.get_surface().get_width()
+        t.on_event("update")
+        _until(lambda: pygame.display.get_surface().get_width() > before, 3.0)
+        got["wider"] = pygame.display.get_surface().get_width() > before  # the panel opened beside the phone
+
+    run_window(monkeypatch, tmp_path, script)
+    assert got == {"update": False, "wider": True}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

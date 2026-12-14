@@ -176,10 +176,42 @@ def test_zones():
 
 
 def test_setting_on_the_general_page():
-    rows = panel.page_rows("General", {})
-    keys = [r.key for r in rows]
-    assert "pill_autohide" in keys and keys.index("pill_autohide") == keys.index("on_top") + 1
-    assert viewer.DEFAULT_SETTINGS["pill_autohide"] is False  # off by default at first
+    rows = {r.key: r for r in panel.page_rows("General", {})}
+    keys = list(rows)
+    assert keys.index("hide_bar") == keys.index("on_top") + 1
+    assert [k for k, _l, _e in rows["hide_bar"].options] == list(viewer.HIDE_BAR) == ["off", "mini", "always"]
+    assert viewer.DEFAULT_SETTINGS["hide_bar"] == "mini"  # in mini mode by default (v0.7.3, review 2 N5)
+
+
+def test_where_the_bar_hides():
+    for setting, full, mini in (("off", False, False), ("mini", False, True), ("always", True, True)):
+        assert viewer.bar_hides({"hide_bar": setting}, False) is full
+        assert viewer.bar_hides({"hide_bar": setting}, True) is mini
+
+
+@pytest.mark.parametrize("old, new", [
+    ({}, "mini"),
+    ({"pill_autohide": True}, "always"),
+    ({"pill_autohide": False}, "mini"),  # off (the old default) becomes the new default
+    ({"hide_bar": "off", "pill_autohide": True}, "off"),  # the new setting wins
+    ({"hide_bar": "nonsense"}, "mini"),
+])
+def test_old_switch_carried_over(old, new):
+    s = viewer.load_settings(old)
+    assert s["hide_bar"] == new and "pill_autohide" not in s
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("mini, fades", [(True, True), (False, False)])
+def test_by_default_it_fades_only_in_mini_mode(monkeypatch, tmp_path, mini, fades):
+    monkeypatch.setattr(pillfade, "HIDE_AFTER", 0.3)
+    shapes = []
+    monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: shapes.append(bar))
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: None)  # the pointer is elsewhere
+
+    run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), cfg={"mini": mini})
+    assert (False in shapes) is fades
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -229,7 +261,7 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
         time.sleep(0.2)
         got["click"] = shapes[before:]
 
-    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"pill_autohide": True}})
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hide_bar": "always"}})
     assert got["away"][-1] is False and True not in got["away"][got["away"].index(False):]
     assert got["faded"] is False and got["click"] == []  # a click at the bottom of the phone doesn't bring it back (owner 2026-12-14)
     assert got["near"][-1] is True

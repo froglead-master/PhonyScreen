@@ -41,7 +41,7 @@ HOTKEY_ID = 1
 HOTKEY_TEXT = "Win + Shift + I"
 MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1000
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
-CMD_SHOW, CMD_MINI, CMD_QUIT, CMD_SETTINGS = 1, 2, 3, 4
+CMD_SHOW, CMD_MINI, CMD_QUIT, CMD_SETTINGS, CMD_UPDATE = 1, 2, 3, 4, 5
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -122,24 +122,59 @@ def icon_png(size: int) -> bytes:
 STATES = ("connected", "asleep", "off")
 
 
-def state_icon(img: Any, state: str) -> Any:
-    """The app icon (a PIL RGBA image) for a state."""
+# An update is available (v0.7.3, review 2 N5: a faded bar hides the settings button's dot): a blue dot in the
+# icon's top-right corner, like the settings button's, over whichever state it shows (never a colour of its own)
+UPDATE_DOT = (10, 132, 255)  # style.ACCENT
+DOT_SHARE, DOT_GAP = 0.42, 0.08  # the dot's size and the clear ring around it, as shares of the icon
+
+
+def state_icon(img: Any, state: str, dot: bool = False) -> Any:
+    """The app icon (a PIL RGBA image) for a state, with the update dot if ``dot``."""
     from PIL import Image
 
-    if state == "connected":
-        return img
-    r, g, b, a = img.split()
-    if state == "off":  # grey
-        r = g = b = img.convert("L")
-    return Image.merge("RGBA", (r, g, b, a.point(lambda v: v * (0.55 if state == "asleep" else 0.45))))
+    if state != "connected":
+        r, g, b, a = img.split()
+        if state == "off":  # grey
+            r = g = b = img.convert("L")
+        img = Image.merge("RGBA", (r, g, b, a.point(lambda v: v * (0.55 if state == "asleep" else 0.45))))
+    return with_dot(img) if dot else img
 
 
-def state_icon_png(size: int, state: str) -> bytes:
+def with_dot(img: Any) -> Any:
+    """The icon with the update dot, a clear ring around it so it reads on any taskbar. Drawn 4x, then smoothed."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    s = img.size[0]
+    big = s * 4
+    d, gap = DOT_SHARE * big, max(4.0, DOT_GAP * big)
+    cut, dot = Image.new("L", (big, big), 0), Image.new("L", (big, big), 0)
+    ImageDraw.Draw(cut).ellipse((big - d - gap, -gap, big + gap, d + gap), fill=255)
+    ImageDraw.Draw(dot).ellipse((big - d, 0, big, d), fill=255)
+    cut, dot = cut.resize((s, s), Image.LANCZOS), dot.resize((s, s), Image.LANCZOS)
+    r, g, b, a = img.convert("RGBA").split()
+    out = Image.merge("RGBA", (r, g, b, ImageChops.multiply(a, ImageChops.invert(cut))))
+    color = Image.new("RGBA", (s, s), UPDATE_DOT + (255,))
+    color.putalpha(dot)
+    out.alpha_composite(color)
+    return out
+
+
+def state_icon_png(size: int, state: str, dot: bool = False) -> bytes:
     from phonyscreen import appicon
 
     buf = io.BytesIO()
-    state_icon(appicon.render(size), state).save(buf, "PNG")
+    state_icon(appicon.render(size), state, dot).save(buf, "PNG")
     return buf.getvalue()
+
+
+def icon_key(state: str, update: bool) -> str:
+    """The key of an icon made for a state, with the update dot or not."""
+    return state + ("+update" if update else "")
+
+
+def tip_with_update(tip: str, update: bool) -> str:
+    """The tooltip, with "Update available" on a line of its own (Windows cuts tips at 127 characters)."""
+    return (tip[:110] + "\nUpdate available") if update else tip[:127]
 
 
 def state_and_tip(connected: bool, asleep: bool = False, paused: str = "", failed: bool = False,
@@ -211,6 +246,7 @@ class Tray:
         self._pulse_t: Optional[float] = None
         self._size = 16
         self._state, self._tip = "connected", "PhonyScreen"  # what the window last asked for
+        self._update = False  # an update is available: the dot, a tooltip line, a menu item (v0.7.3)
         self._shown_state = "connected"  # what the icon shows (the tray thread's)
         self._icons: dict[str, int] = {}  # per state, made when first needed
 
@@ -234,11 +270,13 @@ class Tray:
             u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
             u.PostMessageW(self.hwnd, WM_APP_TRAY + 1, 0, 0)
 
-    def set_state(self, state: str, tip: str) -> None:
-        """The connection's state on the icon and in its tooltip (any thread; only changes cost anything)."""
-        if (state, tip) == (self._state, self._tip):
+    def set_state(self, state: str, tip: str, update: bool = False) -> None:
+        """The connection's state on the icon and in its tooltip, and whether an update is available (any thread;
+        only changes cost anything)."""
+        tip = tip_with_update(tip, update)
+        if (state, tip, update) == (self._state, self._tip, self._update):
             return
-        self._state, self._tip = state, tip
+        self._state, self._tip, self._update = state, tip, update
         if self.hwnd and self.ok:
             u = ctypes.WinDLL("user32")
             u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
@@ -288,18 +326,19 @@ class Tray:
 
     def _apply_state(self, user32: ctypes.WinDLL, shell32: ctypes.WinDLL) -> None:
         state = self._state if self._state in STATES else "connected"
-        if state not in self._icons:
-            if state == "connected":
-                self._icons[state] = self._icon or 0
+        key = icon_key(state, self._update)
+        if key not in self._icons:
+            if key == "connected":
+                self._icons[key] = self._icon or 0
             else:
-                png = state_icon_png(self._size, state)
+                png = state_icon_png(self._size, state, dot=self._update)
                 buf = ctypes.create_string_buffer(png, len(png))
-                self._icons[state] = user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000,
-                                                                     self._size, self._size, 0) or 0
-        self._shown_state = state
+                self._icons[key] = user32.CreateIconFromResourceEx(buf, len(png), True, 0x00030000,
+                                                                   self._size, self._size, 0) or 0
+        self._shown_state = key
         nid = self._nid()
         nid.uFlags = NIF_TIP | NIF_SHOWTIP | (NIF_ICON if self._pulse_t is None else 0)  # a pulse ends on it
-        nid.hIcon = self._icons[state] or self._icon
+        nid.hIcon = self._icons[key] or self._icon
         nid.szTip = self._tip
         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
 
@@ -333,6 +372,8 @@ class Tray:
                            ("Hide PhonyScreen" if shown else "Show PhonyScreen") + f"\t{HOTKEY_TEXT}")
         user32.AppendMenuW(menu, MF_STRING | (MF_CHECKED if mini else 0), CMD_MINI, "Mini mode")
         user32.AppendMenuW(menu, MF_STRING, CMD_SETTINGS, "Settings")  # (v0.7 R7: the pill may have faded away)
+        if self._update:  # (v0.7.3) Settings › About, where it installs
+            user32.AppendMenuW(menu, MF_STRING, CMD_UPDATE, "Update available")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "Quit PhonyScreen")
         pt = wt.POINT()
@@ -342,7 +383,7 @@ class Tray:
         user32.PostMessageW(self.hwnd, WM_NULL, 0, 0)
         user32.DestroyMenu(menu)
         name = {CMD_SHOW: "hide" if shown else "show", CMD_MINI: "mini", CMD_SETTINGS: "settings",
-                CMD_QUIT: "quit"}.get(cmd)
+                CMD_UPDATE: "update", CMD_QUIT: "quit"}.get(cmd)
         if name:
             self.on_event(name)
 

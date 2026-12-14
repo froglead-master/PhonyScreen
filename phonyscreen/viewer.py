@@ -192,7 +192,10 @@ DEFAULT_SETTINGS = {
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
     "mini_size": sizing.MINI_SHARE,  # mini mode's phone: share of the monitor's height (Settings > Tray and mini mode)
     "mini_snap": True,  # mini mode sits in a corner of the screen (dropped elsewhere: moves to the nearest one)
-    "pill_autohide": False,  # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py)
+    # the pill fades away when the pointer leaves the top of the phone (v0.7 R7; pillfade.py): "off", "mini" (in mini
+    # mode only, the default since v0.7.3: the case it was built for; review 2, N5) or "always". Until v0.7.3 the
+    # switch "pill_autohide" (off by default), mapped in load_settings: on = "always", off = "mini"
+    "hide_bar": "mini",
     "hello": False,  # Windows Hello before the iPhone's screen shows: at start and back from the tray (v0.7 R13)
     # no input this many minutes ("off" = never): picture and sound stop, a click resumes (v0.7 R14; idlepause.py)
     "idle_pause": idlepause.DEFAULT, "lock_on_idle": False,
@@ -262,6 +265,12 @@ PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this lon
 
 
 WHEN_HIDDEN = ("mirror", "pause", "lock")  # setting "when_hidden" (Settings › Privacy)
+HIDE_BAR = ("off", "mini", "always")  # setting "hide_bar" (Settings › General)
+
+
+def bar_hides(settings: dict, mini: bool) -> bool:
+    """The pill fades away (pillfade.py): "Always", or "In mini mode" while in mini mode."""
+    return settings.get("hide_bar") == "always" or (settings.get("hide_bar") == "mini" and mini)
 
 
 def pauses_when_hidden(settings: dict) -> bool:
@@ -283,6 +292,10 @@ def load_settings(saved: Optional[dict]) -> dict:
         saved["shortcut_inputs"] = list(setpanel.shortcut_inputs(saved["shortcut_inputs"]))
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
+    if "hide_bar" not in saved and "pill_autohide" in saved:  # a switch until v0.7.3: off becomes the new default
+        saved["hide_bar"] = "always" if saved.get("pill_autohide") else "mini"
+    if saved.get("hide_bar") not in (None, *HIDE_BAR):
+        saved["hide_bar"] = DEFAULT_SETTINGS["hide_bar"]
     if "when_hidden" not in saved and ("tray_pause" in saved or "lock_on_hide" in saved):  # two switches until v0.7.3
         saved["when_hidden"] = ("lock" if saved.get("lock_on_hide") else "pause" if saved.get("tray_pause") else "mirror")
     if saved.get("when_hidden") not in (None, *WHEN_HIDDEN):
@@ -1139,7 +1152,7 @@ def main(
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         busy = busy or pill_fader.moving
         # the faded pill: where the pointer is, a few times a second (its place isn't our window then: no events)
-        events = waiter.wait(30 if busy else 60 if settings["pill_autohide"] and pill_fader.state == "hidden" else 250)
+        events = waiter.wait(30 if busy else 60 if bar_hides(settings, mini) and pill_fader.state == "hidden" else 250)
         # (winwindow.EventWaiter: no 1 ms polling)
         notify_pump()
         now = time.perf_counter()
@@ -1183,7 +1196,7 @@ def main(
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
             if tray is not None and tray.ok and hasattr(tray, "set_state"):
-                tray.set_state(*tray_state())
+                tray.set_state(*tray_state(), update=upd.notice is not None)  # the dot also on the tray (v0.7.3)
             if style.set_theme(style.resolve(settings.get("theme"))):  # Windows switched between light and dark
                 logger.info("theme: %s", style.theme)
                 _OVERLAYS.clear()
@@ -1620,7 +1633,7 @@ def main(
                     if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
                         mirror.set_pc_level(float(act[2]))
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
-                                  "notify_corner", "idle_pause", "when_hidden"):  # a click: saved now
+                                  "notify_corner", "idle_pause", "when_hidden", "hide_bar"):  # a click: saved now
                         update_config(settings=settings)
                     if act[1] == "notify_corner":
                         update_cards()  # the cards on screen move there
@@ -2378,12 +2391,14 @@ def main(
                 elif action == "mini":
                     set_mini(not mini)
                     show_from_tray()
-                elif action == "settings":  # (the pill may have faded away: v0.7 R7)
+                elif action in ("settings", "update"):  # (the pill may have faded away: v0.7 R7, v0.7.3)
                     show_from_tray()
                     if mini:
                         set_mini(False)
                     if not settings_on:
                         bar_action("settings")
+                    if action == "update":  # where it installs
+                        spanel.page, spanel.scroll = "About", 0.0
                 elif action == "click":  # the tray icon: hides it if it was in front, else brings it there
                     was_front = focus["on"] or time.perf_counter() - focus["lost_t"] < TRAY_CLICK_FOCUS
                     if not window_hidden and winwindow.is_on_screen(hwnd) and was_front:
@@ -2964,7 +2979,8 @@ def main(
         if protected != was_protected:
             logger.info("picture black while the sound plays: %s", "maybe a protected video, note shown"
                         if protected else "note gone")
-        if settings["pill_autohide"] or pill_fader.state != "shown":  # the pill fades away and comes back (v0.7 R7)
+        autohide = bar_hides(settings, mini)
+        if autohide or pill_fader.state != "shown":  # the pill fades away and comes back (v0.7 R7)
             if window_hidden or minimizer.morphing or not winwindow.is_on_screen(hwnd):
                 pill_fader.finish()
             else:
@@ -2974,7 +2990,7 @@ def main(
                         or hello_gate.covered or not got_picture or "error" in box or spanel.dragging is not None)
                 pressed = (touch_down or bool(fingers.down_ids) or bool(system.active)
                            or any(pygame.mouse.get_pressed()))  # (keeps it, never brings it back)
-                pill_fader.tick(now, bool(settings["pill_autohide"]), hold, near, pressed)
+                pill_fader.tick(now, autohide, hold, near, pressed)
             pill_tap = False
             pill_retire(now)
             if box.pop("pill_redraw", False):

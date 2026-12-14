@@ -29,6 +29,8 @@ NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                 "no bluetooth": "Turn Bluetooth on in Windows."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Privacy › When hidden in the tray (setting "when_hidden"; v0.7.3): "Lock" pauses too
+# General › Hide the bar above the phone (setting "hide_bar"; v0.7.3)
+HIDE_BAR = (("off", "Off", True), ("mini", "In mini mode", True), ("always", "Always", True))
 WHEN_HIDDEN = (("mirror", "Keep on", True), ("pause", "Pause", True), ("lock", "Lock", True))
 # Settings > Input by action (Shortcuts until v0.7; owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
@@ -237,7 +239,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                                                   ("light", "Light", True))),
             Row("note", hint="Auto follows Windows' light or dark mode."),
             Row("toggle", "on_top", "Keep PhonyScreen on top"),
-            Row("toggle", "pill_autohide", "Hide the bar above the phone", "It comes back near the top."),
+            Row("seg", "hide_bar", "Hide the bar above the phone", options=HIDE_BAR),  # (v0.7.3: was a switch)
+            Row("note", hint="It comes back near the top."),
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
             Row("header", label="Screenshots and photos"),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
