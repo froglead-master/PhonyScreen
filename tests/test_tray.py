@@ -96,6 +96,14 @@ def test_it_comes_back_from_the_tray_without_settings_or_photos(monkeypatch, tmp
     from phonyscreen import chrome
 
     got = {}
+    modes = []  # (hidden in the tray?, set_mode's HIDDEN flag): pygame's set_mode shows a hidden window
+    real_set_mode = pygame.display.set_mode
+
+    def set_mode(size, flags=0, *a, **kw):
+        modes.append((bool(fake_tray) and fake_tray[-1] == "hide", bool(flags & pygame.HIDDEN)))
+        return real_set_mode(size, flags, *a, **kw)
+
+    monkeypatch.setattr(pygame.display, "set_mode", set_mode)
 
     def script(mirror):
         bz = viewer.bezel_width(W, H)
@@ -119,6 +127,9 @@ def test_it_comes_back_from_the_tray_without_settings_or_photos(monkeypatch, tmp
     assert got["open"][0] > got["start"][0]  # the panel was open
     assert got["hidden"] == got["start"]  # closed while hidden (the window changed size unseen)
     assert got["back"] == (got["start"], ["hide", "show"])
+    assert (True, True) in modes and (True, False) not in modes  # resized in the tray: kept hidden (owner 2026-12-14:
+    # the window came straight back)
+    assert (False, True) not in modes
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

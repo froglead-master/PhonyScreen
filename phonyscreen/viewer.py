@@ -932,7 +932,8 @@ def main(
         y0 = lay.y0
         if lay.size != win_size:
             win_size = lay.size
-            screen = pygame.display.set_mode(win_size, pygame.NOFRAME)
+            # (pygame's set_mode shows a hidden window: in the tray it stays hidden, and is still drawn)
+            screen = pygame.display.set_mode(win_size, pygame.NOFRAME | (pygame.HIDDEN if window_hidden else 0))
         apply_window_shape(lay, bar=pill_fader.in_shape)
         set_always_on_top(on_top_now())
         minimizer.attach(hwnd)
