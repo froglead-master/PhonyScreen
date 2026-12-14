@@ -1013,9 +1013,13 @@ the public page and the foundations come before agent mode. One branch and PR ea
     `activeDimmed` while paused), so the lock presses when the screen is on.
   - Fix (branch `fix-idle-mini-hidden`): mini mode is exempt only while it shows; hidden in the tray with "Keep on"
     it paused never (the iPhone stayed awake), now after the idle time as before.
-- [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
+- [x] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
   default (the case it was built for). An available update also shows on the tray icon and as "Update available"
   in the tray menu, since a faded bar hides the settings button's dot.
+  - Built 2026-12-14 (branch `bar-and-update-signals`): setting `hide_bar` replaces `pill_autohide` (on -> Always,
+    off -> In mini mode: a change for everyone who never turned it on, said in the changelog). The tray: a blue dot
+    in the icon's top-right corner over whichever state it shows (a clear ring around it), "Update available" as a
+    tooltip line and a menu item opening Settings › About.
 - [x] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
   (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with dividers.
   - Built 2026-12-14 (branch `menu-groups`): `chrome.MENU_GROUPS`, a 9 px gap with a hairline before each group
