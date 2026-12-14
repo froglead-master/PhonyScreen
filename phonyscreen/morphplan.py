@@ -188,10 +188,10 @@ def plan(old_origin: tuple[int, int], old: dict, new_origin: tuple[int, int], ne
         parts.append(Part("panel", "new", _int(new["panel"]), panel_m, clip=panel_clip))
     elif po is not None:
         parts.append(Part("panel", "old", _int(old["panel"]), follow(po, (cox, coy)),
-                          alpha=lambda t: 1 - smooth(0.0, 0.45, settle(t))))
+                          alpha=lambda t: 1 - smooth(0.0, 0.45, settle(t))))  # half gone at 0.05 s, gone at 0.08 s
     elif pn is not None:
-        parts.append(Part("panel", "new", _int(new["panel"]), follow(pn, (cnx, cny)),
-                          alpha=lambda t: smooth(0.55, 1.0, settle(t))))
+        parts.append(Part("panel", "new", _int(new["panel"]), follow(pn, (cnx, cny)),  # fades in from the start
+                          alpha=lambda t: smooth(0.0, 0.45, settle(t))))  # half there at 0.05 s, all at 0.08 s (owner 2026-12-14)
 
     # the pill bar: a capsule stretching from the old size to the new, the icons fading across
     def bar_m(b: Box) -> Callable[[Any], Any]:
