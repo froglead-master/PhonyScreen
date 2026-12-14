@@ -1275,3 +1275,5 @@ simple documented protocol.
   v0.7.3 (the review's polish items plus animated gesture tiles, the owner's addition), the public page, and
   accessibility and languages moved up from after agent mode. Agent mode is now 13, the download page 14, the iOS
   companion app 15. A first-run test with outsiders runs alongside.
+- 2026-12-14: v0.7.3's items done (PRs #196-#214): the version bump waits for the owner's hand pass on the installed
+  build, then the tag. The public page (milestone 11) is next.
