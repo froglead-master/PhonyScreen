@@ -1004,8 +1004,13 @@ the public page and the foundations come before agent mode. One branch and PR ea
     setting `when_hidden` (Keep on / Pause / Lock; Lock pauses too: a locked iPhone needs no picture), mapped from
     saved settings; "Lock as it pauses" shows only while the idle pause is on. Checked as drawings in both themes
     at 100 % and 150 %, and with window tests for each choice.
-- [ ] **Idle pause and mini mode** [N4]: mini mode is for glancing, so no click arrives and a map or a timer went
+- [x] **Idle pause and mini mode** [N4]: mini mode is for glancing, so no click arrives and a map or a timer went
   blank after 15 minutes. The idle time doesn't count in mini mode (walking away is covered by Windows locking).
+  - Built 2026-12-14 (branch `idle-mini-mode`): no idle time in mini mode; a pause from the full window ends on
+    going into mini mode (the tray menu, which isn't input in the window); the hint says "Not in mini mode or
+    while sound plays". The review's open case (paused by "When not used", then hidden with "Lock"): the screen
+    state keeps coming during a pause (the display monitor isn't one of the streams; the R14 phone test logged
+    `activeDimmed` while paused), so the lock presses when the screen is on.
 - [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
   default (the case it was built for). An available update also shows on the tray icon and as "Update available"
   in the tray menu, since a faded bar hides the settings button's dot.
