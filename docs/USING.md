@@ -52,3 +52,23 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 - **locked phone**: PhonyScreen shows a blurred background with a lock; click to wake it. PhonyScreen swipes past Face ID to the passcode screen and shows a small card: type the code on your keyboard (dots show how many digits went in), or click **Number pad** for an on-screen pad (a tap on a touchscreen opens the pad directly; **Show passcode screen** on it brings the screen back if iOS timed out). An iPhone without a passcode just unlocks
 - **the iPhone's camera**: while the Camera (or another app using the camera) is open on the iPhone, PhonyScreen pauses and shows "iPhone camera is on", because iOS gives the camera a black picture while the screen is streamed. It comes back by itself when the camera closes.
 - **protected videos**: streaming apps such as Netflix play their videos black in the mirror (the iPhone blanks them itself; the sound still comes). When the picture stays all black while the sound plays, PhonyScreen says it may be a protected video: watch those on the iPhone.
+
+## Connection and updates
+
+- **connecting**: PhonyScreen shows its progress in its own window; no console window stays open. If the connection drops (a busy phone can briefly drop off USB or Wi-Fi), it shows "Reconnecting to your iPhone" over a blurred picture and connects again by itself. Starting PhonyScreen while it's already running closes the earlier window first.
+- **updates**: PhonyScreen checks for a new version about once a day (Settings › About; you can turn it off). When there is one, the settings button and the tray icon get a blue dot (the tray menu says Update available), and Settings › About shows what's new and an Install button. Nothing installs without your click. Every release is signed, and PhonyScreen refuses a download that doesn't verify. The installed copy updates through the signed setup: Windows asks once for administrator rights (the files are in Program Files). A zip copy replaces its folder, and if the new version doesn't start, it goes back to the previous one by itself. Details: [RELEASING.md](RELEASING.md).
+- **the log**: if something misbehaves, it's at `%APPDATA%\PhonyScreen\phonyscreen.log`. Each session starts with a `==== PhonyScreen` line.
+
+## Known limitations
+
+- iOS 27+ only. On iOS 26 the phone accepts the stream request but never sends video.
+- Built on an undocumented Apple service. An iOS update could change or break it at any time.
+- Developer Mode has to stay on: turned off, PhonyScreen stops working until it's on again. The developer disk image must be mounted again after every phone restart (PhonyScreen does this by itself).
+- Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
+- Landscape: PhonyScreen rotates when the phone reports a rotation; if it doesn't, **⋯ → Rotate to landscape** (it toggles between portrait and landscape and never turns the picture upside down).
+- Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
+- To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key while its sound plays on the PC, and gives the speaker back a few seconds after the sound stops. Phone calls aren't part of the mirrored sound, so you hear callers on the iPhone itself. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
+- A volume button pressed on the iPhone itself while its sound plays on the PC un-mutes the iPhone without PhonyScreen noticing, so its speaker can then play along with the PC.
+- Protected videos (Netflix and other streaming apps) are black in the mirror: the iPhone blanks them itself. Their sound still plays.
+- While the iPhone's camera is on, the mirror is paused (see above): you can't see or control the Camera app from the PC.
+- The shared clipboard handles text and pictures. Files go one way, PC to iPhone, by dropping them on the window, and arrive without their name.

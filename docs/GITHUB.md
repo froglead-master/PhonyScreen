@@ -121,5 +121,5 @@ deleting with `git branch -D`.
 - **Pull requests**: none forgotten open; Dependabot's handled.
 - **Branches on GitHub**: only `main` and the branches of open PRs.
 - **CHANGELOG**: "Unreleased" lists what merged since the last release.
-- **README**: the status line names the latest release; "What works" includes the newest features.
+- **README**: the status line names the latest release; "What it does" covers the newest features (in a few words: the details go in docs/USING.md).
 - **Security tab**: no open alerts from Dependabot or CodeQL.
