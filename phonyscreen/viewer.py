@@ -3078,6 +3078,9 @@ def main(
             start_line.picture(time.time(), str(getattr(prepare, "mode", None)
                                                 or ("wifi" if args.userspace_wifi else "usb" if args.userspace else "")))
         got_picture = got_picture or picture is not None
+        if support_on and ("error" in box or "reconnecting" in box) and not cfg.get("support_shown"):
+            support_on = False  # not in a session that had a connection failure (v0.7.3, review 2 N10): still due
+            logger.info("support card: not in this session (a connection failure)")  # for the next one
         if got_picture and not support_counted:  # a start that reached the picture counts toward the card
             support_counted = True
             with contextlib.suppress(Exception):

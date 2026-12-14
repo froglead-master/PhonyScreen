@@ -99,6 +99,25 @@ def test_support_on_the_card_opens_the_page_once_and_puts_it_away(monkeypatch, t
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("failure", [{"reconnecting": "the phone stopped answering"},
+                                     {"error": RuntimeError("No iPhone found")}])
+def test_no_card_in_a_session_with_a_connection_failure(monkeypatch, tmp_path, failure):
+    """Review 2, N10: a session that had a connection failure doesn't ask; the card stays due for the next one."""
+    seen = _card_rects(monkeypatch)
+    saved = []
+
+    def script(mirror):
+        time.sleep(0.4)
+        for key in failure:  # the connection is back: still not in this session
+            mirror.box.pop(key, None)
+        time.sleep(0.8)
+
+    run_window(monkeypatch, tmp_path, script, saved=saved, cfg=DUE, box_extra=failure)
+    assert "hits" not in seen
+    assert {"support_shown": True} not in saved  # still due next time
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_no_card_before_its_time_and_the_start_is_counted(monkeypatch, tmp_path):
     seen = _card_rects(monkeypatch)
     saved = []

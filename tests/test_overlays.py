@@ -15,7 +15,7 @@ from tests.test_lab_smoke import H, W, FakeMirror  # noqa: E402
 from tests.windowloop import deadline, post_quit, wait_until  # noqa: E402
 
 
-def run_window(monkeypatch, tmp_path, script, saved=None, cfg=None):
+def run_window(monkeypatch, tmp_path, script, saved=None, cfg=None, box_extra=None):
     """The real window loop with a fake phone; ``script(mirror)`` runs on a thread, then it quits.
     ``saved`` (a list) collects what the window writes to config.json; ``cfg`` is what it reads."""
     mirror = FakeMirror()
@@ -26,6 +26,8 @@ def run_window(monkeypatch, tmp_path, script, saved=None, cfg=None):
 
     def fake_backend(box, target_h, ready, rsd_addr, prepare):
         box["mirror"] = mirror
+        box.update(box_extra or {})  # e.g. "reconnecting" from the start
+        mirror.box = box  # (the script can change the backend's state)
         ready.set()
         pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
 
