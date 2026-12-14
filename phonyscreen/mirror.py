@@ -1385,11 +1385,35 @@ class LeanMirror(vs.VncStreamServer):
         self.idle_paused = on
         await self._apply_pause("not used for a while" if on else "used again")
 
+    def _pause_lock(self) -> asyncio.Lock:
+        """One stop / start of the streams at a time: the pauses' and the connection's own first start."""
+        lock: asyncio.Lock = self.__dict__.setdefault("_pause_lock_obj", asyncio.Lock())
+        return lock
+
+    async def _first_streams(self) -> None:
+        """The connection's own start of the video and the sound, under the pauses' lock, and not while a pause
+        already holds. Owner's log 2026-12-14: reconnected while hidden in the tray with "Pause", the tray's pause
+        came first (nothing to stop yet, ``_streams_stopped`` set), then this started both streams anyway; they
+        ran hidden for good (the PC played the phone's sound), and the camera's pause, finding them "stopped",
+        stopped nothing: the Camera app stayed black. Now they wait for the resume, which starts them."""
+        async with self._pause_lock():
+            if self.streams_paused:
+                self._streams_stopped = True
+                logger.info("streams not started: %s", "the phone's camera is on" if self.camera_paused
+                            else "hidden in the tray" if self.tray_paused else "not used for a while")
+                return
+            await self._start_video()  # (a failure here ends this connection's start, as before)
+            self._streams_stopped = False
+            if self.sound_wanted:
+                try:
+                    await self._start_lean_audio()
+                except Exception as e:  # sound is a nice-to-have; never block mirroring on it
+                    logger.warning("phone audio unavailable: %s", describe(e))
+
     async def _apply_pause(self, why: str) -> None:
         """Stop or start the streams to match ``streams_paused``. One at a time: a quick hide and show,
         or the camera closing while hidden, must not start and stop them at once."""
-        lock = self.__dict__.setdefault("_pause_lock", asyncio.Lock())
-        async with lock:
+        async with self._pause_lock():
             want = self.streams_paused
             if want == self._streams_stopped:
                 return
@@ -1583,14 +1607,9 @@ class LeanMirror(vs.VncStreamServer):
                 self._apply_display(display)
             except Exception as e:
                 logger.warning("couldn't query displays (%s); using display %d", describe(e), self._display_id)
-            await self._start_video()
+            await self._first_streams()
             self._clients.add(self.client)
             self._warm_hid()
-            if self.sound_wanted:
-                try:
-                    await self._start_lean_audio()
-                except Exception as e:  # sound is a nice-to-have; never block mirroring on it
-                    logger.warning("phone audio unavailable: %s", describe(e))
             self._clip_pull_evt = asyncio.Event()
             self._muted_from_before()
             with contextlib.suppress(Exception):
