@@ -225,12 +225,20 @@ def test_hiding_pauses_the_mirror_and_showing_resumes_it(monkeypatch, tmp_path, 
         close_button(mirror)
         time.sleep(0.4)
         got["hidden"] = list(mirror.tray_calls)
+        t0 = time.perf_counter()
         FakeTray.instances[0].on_event("toggle")
-        time.sleep(0.4)
+        time.sleep(0.2)
+        got["landed"] = list(mirror.tray_calls)  # the window is back; the phone's picture and sound wait a moment
+        while len(mirror.tray_calls) < 2 and time.perf_counter() - t0 < 3:
+            time.sleep(0.02)
+        got["after"] = time.perf_counter() - t0
         got["shown"] = list(mirror.tray_calls)
 
     run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
-    assert got == {"start": [], "hidden": [True], "shown": [True, False]}
+    after = got.pop("after")
+    assert got == {"start": [], "hidden": [True], "landed": [True], "shown": [True, False]}
+    assert viewer.TRAY_RESUME_AFTER - 0.05 <= after < viewer.TRAY_RESUME_AFTER + 1.0  # owner 2026-12-14: the window
+    # settles before the iPhone wakes
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

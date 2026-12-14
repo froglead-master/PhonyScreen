@@ -75,6 +75,8 @@ HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.k
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
+TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the window lands and settles before the
+# phone's picture and sound start again, which also lights the iPhone's screen (owner 2026-12-14: it felt off at once)
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
@@ -724,6 +726,7 @@ def main(
             if not session_watch.start():
                 session_watch = None
     window_hidden = False  # hidden in the tray
+    tray_back = {"until": 0.0}  # back from the tray: the streams wait until then (TRAY_RESUME_AFTER)
     focus = {"on": False, "lost_t": -1e9}  # whether the window had the focus just before a tray click
     # Windows Hello before the phone's picture shows (v0.7 R13): the gate's timing, Windows asked on a thread
     from phonyscreen import hello as hellomod
@@ -1915,7 +1918,8 @@ def main(
             m = mirror
             if m is None or not hasattr(m, "set_tray_paused"):
                 return
-            want = bool(window_hidden and settings["tray_pause"] and m.recorder is None)
+            back = time.perf_counter() < tray_back["until"]  # just back from the tray: the window settles first
+            want = bool((window_hidden or (back and m.tray_paused)) and settings["tray_pause"] and m.recorder is None)
             if want != m.tray_paused:
                 m.set_tray_paused(want)
 
@@ -1991,6 +1995,7 @@ def main(
                            lambda: winwindow.show_window(hwnd))
             win_shadow.show()
             window_hidden = False
+            tray_back["until"] = time.perf_counter() + TRAY_RESUME_AFTER  # then the phone's picture and sound
             apply_tray_pause()
 
         def set_mini(on: bool) -> None:
