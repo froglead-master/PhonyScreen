@@ -216,7 +216,10 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
         got["tap"] = list(shapes)
 
         pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 30, True)  # the bottom of the phone
-        time.sleep(0.6)
+        for _ in range(60):  # until it has faded again (the loop looks every 250 ms while it shows)
+            if shapes and shapes[-1] is False:
+                break
+            time.sleep(0.05)
         before = len(shapes)
         got["faded"] = shapes[-1]
         x, y = lay.screen.centerx, lay.screen.bottom - 30
