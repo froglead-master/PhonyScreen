@@ -47,6 +47,21 @@ def test_never_while_something_plays_or_when_off():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_never_in_mini_mode(monkeypatch, tmp_path):
+    """Mini mode is for glancing (review 2, N4): no input for longer than the time, no pause."""
+    got = {"calls": []}
+
+    def script(mirror):
+        mirror.idle_paused = False
+        mirror.set_idle_paused = lambda on: got["calls"].append(on)
+        mirror.audible_t = -1e9
+        time.sleep(4.5)  # longer than the pause time
+
+    run_window(monkeypatch, tmp_path, script, cfg={"mini": True, "settings": {"idle_pause": "0.05"}})  # 3 s
+    assert got["calls"] == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_window_pauses_and_the_first_click_only_resumes(monkeypatch, tmp_path):
     """The real window loop: no input for the time -> the mirror is paused; a click on the phone resumes it
     and reaches nothing; the next click is a touch again. The phone's sound keeps it from pausing."""

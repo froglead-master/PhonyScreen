@@ -308,7 +308,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "idle_pause", "When not used",  # v0.7 R14 (idlepause.py)
                 options=tuple((k, label, True) for k, label in idlepause.CHOICES)),
             # the lock goes with the pause: hidden (not greyed out) while it's off, like the tray's animation
-            *([Row("note", hint="Not while sound plays. A click resumes."),
+            *([Row("note", hint="Not in mini mode or while sound plays. A click resumes."),
                Row("toggle", "lock_on_idle", "Lock as it pauses")] if idle_on else []),
             Row("toggle", "lock_on_quit", "Lock when PhonyScreen quits"),
             Row("toggle", "hello", "Ask for Windows Hello", info.get("hello_hint", "") or HELLO_HINT),
