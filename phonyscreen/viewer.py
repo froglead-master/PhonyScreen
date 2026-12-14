@@ -2815,10 +2815,12 @@ def main(
             idle_resume("Pause when idle turned off")
         # Not in mini mode (v0.7.3, review 2 N4): it's for glancing while working elsewhere, so no click comes, and
         # a map or a timer went blank. Stepping away is Windows locking's case. Into mini mode while paused (the
-        # tray menu): it's to be watched, so the picture comes back
-        if mini and idle_timer.paused:
+        # tray menu): it's to be watched, so the picture comes back. Only while it shows: mini mode hidden in the
+        # tray is watched by no one, and with "Keep on" the idle pause is what lets the iPhone lock (review of #198)
+        glancing = mini and not window_hidden
+        if glancing and idle_timer.paused:
             idle_resume("mini mode")
-        idle_keep = (mini or mirror is None or mirror.recorder is not None or "error" in box
+        idle_keep = (glancing or mirror is None or mirror.recorder is not None or "error" in box
                      or now - getattr(mirror, "audible_t", -1e9) < SOUND_RECENT
                      or getattr(mirror, "camera_paused", False) or bool(window_hidden and pauses_when_hidden(settings)))
         if idle_timer.tick(now, idle_after, idle_keep):
