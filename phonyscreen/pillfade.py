@@ -101,10 +101,13 @@ class Fader:
             return 0.0
         return float(self._curve(min(max(now - self._t0, 0.0), self._duration)))
 
-    def tick(self, now: float, enabled: bool, hold: bool, near: bool) -> None:
+    def tick(self, now: float, enabled: bool, hold: bool, near: bool, pressed: bool = False) -> None:
+        """``pressed``: a button or finger is down on the phone. It keeps the pill from going, but never brings a
+        faded one back (owner 2026-12-14: a click or a swipe at the bottom of the phone made it come back and fade
+        again)."""
         stay = not enabled or hold or near
         if self.state == "shown":
-            if stay:
+            if stay or pressed:
                 self.away_since = None
             elif self.away_since is None:
                 self.away_since = now
