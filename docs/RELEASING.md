@@ -71,6 +71,11 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
   started: hidden in the tray" after "reconnected", and the Camera still works.
 - [ ] **Shortcut keys note** (Settings › Input): the note under Shortcut keys mentions Safari's tabs, on one line per
   phrase, and changes when F keys only is chosen.
+- [ ] **Notification Center sideways:** with an app in landscape (the iPhone on its side, Rotation Lock off), Ctrl+5
+  opens Notification Center. (The phone session tried Control Center both ways round, not this one: it shows your
+  notifications.)
+- [ ] **Optional, idle pause in mini mode:** set When not used to 5 min, leave mini mode on screen untouched for a
+  little longer: the picture stays (not paused). Set it back after. Skip it if there's no time; tests cover it.
 - [ ] **Tray update dot:** can't be seen before a newer release exists. Check it when the next release is out (a
   blue dot on the tray icon, "Update available" in its menu opening Settings › About) and note it in that pass.
 
