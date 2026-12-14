@@ -5,6 +5,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 ## Unreleased
 
 - **"Your iPhone is locked" gets its own help**: Get help on that Couldn't connect screen opens a short section about it in the setup guide (it opened Trust this computer). And the one-time Support PhonyScreen card no longer shows in a session where the connection failed or dropped; it waits for a better one
+- **The ⋯ menu in groups**: places on the iPhone (Open an app, Control Center, Notification Center), then PhonyScreen's tools (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with a line between them
 - **The bar above the phone fades away in mini mode by default**: Settings › General › Hide the bar above the phone is now Off / **In mini mode** / Always. If you never turned it on, the bar in mini mode now fades two seconds after the pointer leaves and comes back near the top: that's the new default, not a bug (choose Off to keep it). The first time it fades, a note says how to bring it back. If you had it on, it's Always
 - **An update shows on the tray icon too**: a small blue dot on the icon, like the one on the settings button, a line in its tooltip, and **Update available** in its menu, which opens Settings › About. A faded bar no longer hides that an update is there
 - **No pause in mini mode**: Pause when not used no longer blanks mini mode while it's on screen, which you watch without clicking (a map, a timer); hidden in the tray, it still pauses. Going into mini mode from a paused window brings the picture back

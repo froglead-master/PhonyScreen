@@ -1020,8 +1020,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
     off -> In mini mode: a change for everyone who never turned it on, said in the changelog). The tray: a blue dot
     in the icon's top-right corner over whichever state it shows (a clear ring around it), "Update available" as a
     tooltip line and a menu item opening Settings › About.
-- [ ] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
+- [x] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
   (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with dividers.
+  - Built 2026-12-14 (branch `menu-groups`): `chrome.MENU_GROUPS`, a 9 px gap with a hairline before each group
+    but the first (`menu_dividers`).
 - [x] **Small things** [N10]: "Your iPhone is locked" gets its own short section in SETUP.md for Get help (it opened
   the Trust section); no support card in a session that had a connection failure.
   - Built 2026-12-14: SETUP.md "iPhone is locked" (docs PR, branch `docs-setup-locked`), then Get help pointing at it
