@@ -156,6 +156,18 @@ The iPhone's own passcode isn't stored: you still type it on the iPhone or on Ph
   Hello** again.
 - If Windows Hello is removed later, PhonyScreen shows the iPhone without it and says so.
 
+## iPhone is locked
+
+"Your iPhone is locked. Unlock it to connect." on the **Couldn't connect** screen means the iPhone turned the
+connection down because it's locked. After it restarts, an iPhone accepts no connection from a computer until it
+has been unlocked once with its passcode.
+
+- Unlock the iPhone (right after a restart, with the passcode: Face ID and Touch ID work only after that) and leave
+  it on the Home Screen.
+- PhonyScreen tries again by itself; **Try again** does it right away.
+- Still the same with the iPhone unlocked: unplug the cable and plug it in again. If the iPhone asks whether to
+  trust this computer, see [Trust this computer](#trust-this-computer).
+
 ## Still stuck?
 
 The log is at `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen`
