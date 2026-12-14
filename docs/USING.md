@@ -28,7 +28,7 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 - **couldn't connect**: the window says why in a sentence and what to do (unlock the iPhone, join the same Wi-Fi, plug in the cable...), and counts down to the next try. **Try again** tries at once, **Open setup** opens the setup checklist (then connects), **Get help** opens the guide at that step.
 - **light or dark**: PhonyScreen follows Windows' light / dark app mode; pick one yourself in Settings › General › Theme
 
-<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open: Screenshot, Record screen, Rotate to landscape, Mini mode, Open an app, Control Center, Notification Center, Gestures and keys, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
+<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open, in three groups: Open an app, Control Center, Notification Center; Screenshot, Record screen, Rotate to landscape, Mini mode; Gestures and keys, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
 
 ## Phone content
 
