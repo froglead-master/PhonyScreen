@@ -416,6 +416,7 @@ class LeanMirror(vs.VncStreamServer):
         self.last_av_frame: Any = None  # newest decoded frame (screenshots)
         self.recorder: Optional[capture.Recorder] = None
         self.battery: Optional[tuple[int, bool]] = None  # (percent, charging), polled every BATTERY_EVERY s
+        self.has_passcode: Optional[bool] = None  # lockdown's PasswordProtected, read once (None: not known)
         self.last_frame_t = time.perf_counter()  # last picture handed to the window
         self.feed_since = self.last_frame_t  # when video data last started flowing after a pause
         self.backlight: Optional[str] = None  # the phone's screen state, once known (see _apply_display)
@@ -1426,6 +1427,20 @@ class LeanMirror(vs.VncStreamServer):
                 logger.warning("phone audio unavailable: %s", describe(e))
         self._push_input(("phone_mute_sync",))
 
+    async def _read_passcode_set(self) -> None:
+        """Whether the phone has a passcode (lockdown's PasswordProtected, through the tunnel), read once: with none,
+        waking it shows no passcode card or number pad (owner 2026-12-14). Unknown on any failure: they show."""
+        try:
+            value = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
+            return
+        if isinstance(value, bool):
+            self.has_passcode = value
+            logger.info("passcode set: %s", "yes" if value else "no")
+
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
         every BATTERY_EVERY s. Never essential: failures only leave it out."""
@@ -1597,6 +1612,7 @@ class LeanMirror(vs.VncStreamServer):
                 asyncio.create_task(self.pump.run()),
                 asyncio.create_task(self._health_loop()),
                 asyncio.create_task(self._battery_loop()),
+                asyncio.create_task(self._read_passcode_set()),
                 asyncio.create_task(self._phone_mute_loop()),
                 asyncio.create_task(self._keyboard_idle_loop()),
                 asyncio.create_task(self._clip_pull_loop()),  # not with the audio tasks: those stop with the sound
