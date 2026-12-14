@@ -179,6 +179,23 @@ def shortcut_inputs(saved: Any, found: Any = ()) -> tuple[str, ...]:
     return picked or tuple(i for i in known if i in (found or ())) or known
 
 
+def seg_spans(text_widths: list[int], width: int, pad: int) -> list[tuple[int, int]]:
+    """A segmented row's choices, (x, width) each, filling ``width``: each as wide as its label plus ``pad``, the room
+    left over shared out equally (0.7.3: in equal thirds, "In mini mode" filled its third edge to edge, its blue
+    selection hugging the text, while "Off" and "Always" had room to spare). Labels too wide for that: equal parts."""
+    n = max(1, len(text_widths))
+    need = [t + pad for t in text_widths]
+    extra = width - sum(need)
+    if extra < 0:
+        return [(i * width // n, (i + 1) * width // n - i * width // n) for i in range(n)]
+    out, x = [], 0
+    for i, nd in enumerate(need):
+        w = nd + extra * (i + 1) // n - extra * i // n
+        out.append((x, w))
+        x += w
+    return out
+
+
 def tile_layout(ui: float, width: int) -> tuple[int, int, int, int]:
     """Tiles of the actions, side by side, as wide as the page allows (the same size for every action):
     (width, height, gap, tiles per line)."""
@@ -568,17 +585,18 @@ class SettingsPanel:
             s.blit(style.text(row.label, fs, style.TEXT), (x, y + p(2)))
             bar = pygame.Rect(x, y + p(26), w, p(32))
             s.blit(style.round_rect(bar.w, bar.h, p(9), style.SEG_BG), bar.topleft)
-            n = max(1, len(row.options))
             cur = str(settings.get(row.key, ""))
-            for i, (key, label, enabled) in enumerate(row.options):
-                r = pygame.Rect(bar.x + p(3) + i * (bar.w - p(6)) // n, bar.y + p(3), (bar.w - p(6)) // n - p(2), bar.h - p(6))
+            sfs = max(11, round(12.5 * ui))
+            for (key, label, enabled), (sx, sw) in zip(row.options, seg_spans(
+                    [style.font(sfs, "semibold").size(label)[0] for _k, label, _e in row.options], bar.w - p(6), p(16))):
+                r = pygame.Rect(bar.x + p(3) + sx, bar.y + p(3), sw - p(2), bar.h - p(6))
                 hit_key = f"seg:{row.key}:{key}"
                 if key == cur:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)
                 elif self.hover == hit_key and enabled:
                     s.blit(style.round_rect(r.w, r.h, p(7), style.PILL_HOVER), r.topleft)
                 color = style.ON_ACCENT if key == cur else (style.TEXT_SOFT if enabled else style.TEXT_OFF)
-                img = style.text(label, max(11, round(12.5 * ui)), color, "semibold" if key == cur else "regular")
+                img = style.text(label, sfs, color, "semibold" if key == cur else "regular")
                 style.blit_center(s, img, r.center)
                 if enabled:
                     hit(hit_key, r)

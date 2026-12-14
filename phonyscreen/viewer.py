@@ -1777,11 +1777,13 @@ def main(
             support_hits.update({k: r.move(x, y) for k, r in hits.items()})
 
         def drop_card_press(pos: tuple[int, int]) -> bool:
-            """The card after a drop (v0.7 R17): Open Files, Paste (Cmd+V on the phone), ×."""
-            hit = next((k for k, r in drop_card_hits.items() if r.collidepoint(pos)), None)
+            """The card after a drop (v0.7 R17): Open Files, Paste (Cmd+V on the phone: text and pictures), ×."""
+            hit = next((k for k, r in drop_card_hits.items() if k != "card" and r.collidepoint(pos)), None)
             card = drop_state.get("card")
-            if hit is None or card is None:
+            if card is None:
                 return False
+            if hit is None:  # on the card but no button: used up, not a tap on the phone under it
+                return "card" in drop_card_hits and drop_card_hits["card"].collidepoint(pos)
             if hit == "files":
                 logger.info("file drop: opening Files")
                 card["opened"], card["until"] = True, time.perf_counter() + DROP_CARD_SECONDS
@@ -1838,7 +1840,7 @@ def main(
         def draw_drop_card() -> None:
             """After a drop, near the bottom of the phone, until used, closed or DROP_CARD_SECONDS."""
             mouse = pygame.mouse.get_pos()
-            hover = next((k for k, r in drop_card_hits.items() if r.collidepoint(mouse)), None)
+            hover = next((k for k, r in drop_card_hits.items() if k != "card" and r.collidepoint(mouse)), None)
             drop_card_hits.clear()
             card = drop_state.get("card")
             if card is not None and time.perf_counter() > card["until"]:
@@ -1851,6 +1853,7 @@ def main(
             y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))  # above the home bar
             screen.blit(surf, (x, y))
             drop_card_hits.update({k: r.move(x, y) for k, r in hits.items()})
+            drop_card_hits["card"] = surf.get_rect(topleft=(x, y))  # the rest of the card: no tap on the phone
 
         def old_copy_press(pos: tuple[int, int]) -> bool:
             hit = next((k for k, r in old_hits.items() if r.collidepoint(pos)), None)
@@ -2940,7 +2943,9 @@ def main(
                 card = res[2] if len(res) > 2 else None
                 if card is not None:  # on the phone: the card says what to do and does it (v0.7 R17)
                     toast = None
-                    drop_state["card"] = {"kind": card[0], "lines": list(card[1]), "opened": False,
+                    holds = settings["right_click"] == "hold"  # (else right-click is Home: "click and hold")
+                    lines = [dropfile.paste_where(holds) if ln == dropfile.PASTE_WHERE else ln for ln in card[1]]
+                    drop_state["card"] = {"kind": card[0], "lines": lines, "opened": False,
                                           "until": now + DROP_CARD_SECONDS}
                 else:
                     toast = (res[1], now + 5.0)

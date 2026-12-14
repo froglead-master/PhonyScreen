@@ -1071,6 +1071,15 @@ the public page and the foundations come before agent mode. One branch and PR ea
     tester; it doesn't mention SmartScreen, so that stage stays a real test) and docs/TEST-OBSERVATION.md (rules, the
     17 stages, the tally and the decision rules: two or more of five stopping at SmartScreen = sign the installer).
 
+- **After 0.7.3** (small, noted in review): Settings › General, "Copy photos as" sits tight under the screenshots
+  folder's path, with less room above it than other rows have.
+- **After 0.7.3** (seen once in the hand pass, 2026-12-14): a dropped PDF on the iPhone's clipboard was replaced by
+  Windows' clipboard text (658 characters) within ~20 s, so Files pasted a "text" file. The first drop after a start,
+  just after the Windows Hello prompt; the monitor logged no change after that drop (it did after the next two), then
+  "phone clipboard changed (658 chars of text)" 30 s later. Two more drops with the same steps (Open Files, wait,
+  right-click, Paste) pasted the PDF. Find which write put the text back (start-up push, the pull on focus lost, a
+  late SET).
+
 ## 11. Public page ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
@@ -1288,3 +1297,5 @@ simple documented protocol.
   v0.7.3 (the review's polish items plus animated gesture tiles, the owner's addition), the public page, and
   accessibility and languages moved up from after agent mode. Agent mode is now 13, the download page 14, the iOS
   companion app 15. A first-run test with outsiders runs alongside.
+- 2026-12-14: v0.7.3's items done (PRs #196-#214): the version bump waits for the owner's hand pass on the installed
+  build, then the tag. The public page (milestone 11) is next.

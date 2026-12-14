@@ -63,6 +63,19 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
   back to 15 min, they return. When hidden in the tray → Lock: hiding locks the iPhone (its screen was on), showing
   brings the picture back.
 - [ ] **The "⋯" menu:** three groups with a line between them: the iPhone's places, the tools, Gestures and keys.
+- [ ] **Passcode card with the iPhone asleep:** start PhonyScreen once with the iPhone asleep (the case that gave
+  wrong readings). Click the locked phone: the passcode card shows. The log's "passcode set:" lines say what each
+  reading was (a "no" is read again 5 s and 30 s later).
+- [ ] **Camera while hidden in the tray** (When hidden in the tray → Pause or Lock): hide PhonyScreen, open the
+  Camera app on the iPhone: its picture shows. If the Wi-Fi drops and comes back meanwhile, the log says "streams not
+  started: hidden in the tray" after "reconnected", and the Camera still works.
+- [ ] **Shortcut keys note** (Settings › Input): the note under Shortcut keys mentions Safari's tabs, on one line per
+  phrase, and changes when F keys only is chosen.
+- [ ] **Notification Center sideways:** with an app in landscape (the iPhone on its side, Rotation Lock off), Ctrl+5
+  opens Notification Center. (The phone session tried Control Center both ways round, not this one: it shows your
+  notifications.)
+- [ ] **Optional, idle pause in mini mode:** set When not used to 5 min, leave mini mode on screen untouched for a
+  little longer: the picture stays (not paused). Set it back after. Skip it if there's no time; tests cover it.
 - [ ] **Tray update dot:** can't be seen before a newer release exists. Check it when the next release is out (a
   blue dot on the tray icon, "Update available" in its menu opening Settings › About) and note it in that pass.
 

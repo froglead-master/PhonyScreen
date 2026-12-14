@@ -130,11 +130,25 @@ def what(drops: list[Dropped]) -> str:
     return f"{len(drops)} files"
 
 
+def paste_where(right_click_holds: bool = True) -> str:
+    """How a file gets into Files: Files' own Paste, in a folder's touch-and-hold menu. Not Cmd+V: in the 0.7.3 hand
+    pass Files ignored the card's Cmd+V ten times in a row in a folder (with the PC keyboard attached before or
+    after Files came forward, after a tap in the folder), while the menu's Paste pasted the same PDF at once; an
+    earlier phone test the same day had seen Cmd+V paste twice. Right-click is touch and hold unless the setting
+    makes it Home."""
+    how = "right-click" if right_click_holds else "click and hold"
+    return f"In a folder in Files, {how} an empty spot, then Paste."
+
+
+PASTE_WHERE = paste_where()
+
+
 def card(drops: list[Dropped]) -> tuple[str, list[str]]:
-    """After a drop (v0.7 R17): the card's kind ("files": Open Files and Paste; "paste": Paste) and its lines."""
+    """After a drop (v0.7 R17): the card's kind ("files": Open Files and how to paste there; "paste": Paste) and its
+    lines (a file's first line is ``PASTE_WHERE``: the viewer words it for its right-click setting)."""
     if {d.kind for d in drops} <= {"text", "picture"}:
         return "paste", ["Paste it where you want it."]
-    lines = ["Paste it in Files, in a folder."]
+    lines = [PASTE_WHERE]
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]
@@ -150,6 +164,6 @@ def done_message(drops: list[Dropped]) -> str:
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]
-        return ("On the iPhone's clipboard: open Files, Ctrl+V, then rename \"content\""
+        return ("On the iPhone's clipboard: Paste in Files, then rename \"content\""
                 + (f" to end in {ext}" if ext and len(ext) <= 8 else " to its real name"))
-    return "On the iPhone's clipboard: open Files, Ctrl+V"
+    return "On the iPhone's clipboard: Paste in Files"
