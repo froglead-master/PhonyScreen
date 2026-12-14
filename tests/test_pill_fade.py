@@ -77,6 +77,25 @@ def test_held_or_off_it_never_goes():
         assert f.state == "shown" and c.log == []
 
 
+def test_a_press_keeps_it_but_never_brings_it_back():
+    """Owner 2026-12-14: a click or a swipe at the bottom of the phone brought the faded pill back."""
+    f, c = fader()
+    for t in range(0, 10):
+        f.tick(float(t), True, False, False, pressed=True)  # a long drag on the phone: it stays meanwhile
+    assert f.state == "shown" and c.log == []
+    f.tick(10.0, True, False, False)  # let go
+    f.tick(10.0 + pillfade.HIDE_AFTER, True, False, False)
+    f.tick(13.0, True, False, False)
+    f.tick(14.0, True, False, False)
+    assert f.state == "hidden"
+    c.log.clear()
+    for t in (15.0, 15.2, 15.4):
+        f.tick(t, True, False, False, pressed=True)  # a click or a swipe at the bottom
+    assert f.state == "hidden" and c.log == []
+    f.tick(16.0, True, False, True, pressed=True)  # pressed near the top: back
+    assert f.state == "showing"
+
+
 def test_a_hold_during_the_fade_brings_it_back_from_where_it_was():
     f, c = fader()
     f.tick(0.0, True, False, False)
@@ -196,8 +215,20 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
         time.sleep(0.1)  # (it goes again HIDE_AFTER later: the pointer isn't near)
         got["tap"] = list(shapes)
 
+        pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 30, True)  # the bottom of the phone
+        time.sleep(0.6)
+        before = len(shapes)
+        got["faded"] = shapes[-1]
+        x, y = lay.screen.centerx, lay.screen.bottom - 30
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(x, y), button=1, touch=False))
+        time.sleep(0.15)
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=(x, y), button=1, touch=False))
+        time.sleep(0.2)
+        got["click"] = shapes[before:]
+
     run_window(monkeypatch, tmp_path, script, cfg={"settings": {"pill_autohide": True}})
     assert got["away"][-1] is False and True not in got["away"][got["away"].index(False):]
+    assert got["faded"] is False and got["click"] == []  # a click at the bottom of the phone doesn't bring it back (owner 2026-12-14)
     assert got["near"][-1] is True
     assert got["covered"][-1] is False  # a pointer over another window doesn't count
     assert got["tap"][-1] is True
