@@ -255,7 +255,13 @@ def save_phone_muted(muted: bool, udid: Optional[str]) -> None:
 
 
 PASSCODE_PHONES = 8  # iPhones whose passcode readings are kept (config "passcode_seen", by UDID)
-NO_PASSCODE_AFTER = 3  # "no" this many connections in a row (and never a "yes" since): no passcode
+# "no" this many connections in a row (and never a "yes" since): no passcode. Review of #212: at the owner's
+# rate of wrong "no" (2 of 7, as if independent) a run of 3 comes within 20 connections 28 % of the time; with 10,
+# under 0.1 % within 200. Only iPhones without a passcode pay for it: the card on their first 10 connections
+NO_PASSCODE_AFTER = 10
+# a connection that reads "no" reads again this many seconds after its start: any "yes" wins (both wrong "no" in
+# the owner's log came right after an asleep iPhone was woken for the reconnect)
+PASSCODE_REREAD = (5.0, 30.0)
 
 
 def passcode_seen(cfg: dict, udid: Optional[str]) -> tuple[bool, int]:
@@ -1501,14 +1507,22 @@ class LeanMirror(vs.VncStreamServer):
 
         udid = getattr(self._rsd, "udid", None)
         yes, no_run = passcode_seen(await asyncio.to_thread(load_config), udid)
-        value: object = None
-        try:
-            value = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:  # noqa: BLE001
-            logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
-        value = value if isinstance(value, bool) else None
+        self.has_passcode = passcode_from(None, yes, no_run)[0]  # meanwhile: what it said before
+        t0 = time.perf_counter()
+        value: Optional[bool] = None
+        for wait in (0.0, *PASSCODE_REREAD):
+            await asyncio.sleep(max(0.0, t0 + wait - time.perf_counter()))
+            if self.lost is not None:
+                return
+            got = await self._read_password_protected()
+            if got is None:  # a reading failed: this connection says nothing (unknown changes nothing)
+                value = None
+                break
+            value = got
+            if got:  # any "yes" wins
+                break
+            logger.info("passcode set: no (%.0f s after the start)%s", time.perf_counter() - t0,
+                        "" if wait == PASSCODE_REREAD[-1] else ": reading again")
         has, yes2, no_run2 = passcode_from(value, yes, no_run)
         self.has_passcode = has
         if value is not None:
@@ -1516,6 +1530,16 @@ class LeanMirror(vs.VncStreamServer):
                         {True: "yes", False: "no", None: "unknown: the card shows"}[has])
         if (yes2, no_run2) != (yes, no_run):
             await asyncio.to_thread(save_passcode_seen, udid, yes2, no_run2)
+
+    async def _read_password_protected(self) -> Optional[bool]:
+        try:
+            v = await asyncio.wait_for(self._rsd.get_value(key="PasswordProtected"), 10.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.info("passcode set: unknown (%s)", describe(e) or type(e).__name__)
+            return None
+        return v if isinstance(v, bool) else None
 
     async def _battery_loop(self) -> None:
         """The phone's battery for Settings > About: the diagnostics relay's IOPMPowerSource entry (~0.2 s),
