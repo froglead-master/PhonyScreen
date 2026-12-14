@@ -80,16 +80,18 @@ async def is_my_phone(host: str, udid: Optional[str]) -> Optional[str]:
             await lockdown.close()
 
 
-async def find_phone_async(udid: Optional[str], last_ip: Optional[str]) -> Optional[tuple[str, str]]:
-    """Return ``(ip, udid)`` of the paired phone, or None."""
-    if last_ip and await port_open(last_ip, timeout=1.5):
+async def find_phone_async(udid: Optional[str], last_ip: Optional[str],
+                            knocked: bool = False) -> Optional[tuple[str, str]]:
+    """Return ``(ip, udid)`` of the paired phone, or None. ``knocked``: ``last_ip`` was just knocked on with no
+    answer (the launcher's shortcut): not again, it's scanned with the rest."""
+    if last_ip and not knocked and await knock(last_ip):
         found = await is_my_phone(last_ip, udid)
         if found:
             return last_ip, found
     hosts: list[str] = []
     for net in local_subnets():
         hosts.extend(str(h) for h in net.hosts())
-    hosts = [h for h in dict.fromkeys(hosts) if h != last_ip]
+    hosts = [h for h in dict.fromkeys(hosts) if h != last_ip or knocked]
     logger.info("scanning %d addresses for the iPhone", len(hosts))
     for host in await responders(hosts):
         found = await is_my_phone(host, udid)
@@ -98,10 +100,37 @@ async def find_phone_async(udid: Optional[str], last_ip: Optional[str]) -> Optio
     return None
 
 
-def answers(host: str, timeout: float = 1.5) -> bool:
-    """Whether ``host`` answers on the lockdown port (no session: v0.7 R6)."""
-    return asyncio.run(port_open(host, timeout=timeout))
+KNOCK_EVERY = 0.4  # a fresh connection attempt this often while knocking
 
 
-def find_phone(udid: Optional[str], last_ip: Optional[str]) -> Optional[tuple[str, str]]:
-    return asyncio.run(find_phone_async(udid, last_ip))
+async def knock(host: str, port: int = LOCKDOWN_PORT, timeout: float = 2.0, every: float = KNOCK_EVERY) -> bool:
+    """Whether ``host`` answers, trying again with a new connection every ``every`` s until ``timeout``. An asleep
+    iPhone's Wi-Fi misses the first try (2026-12-14, the owner's installed copy: a 1.5 s try failed, the next one
+    right after answered at once), and Windows sends that try's SYN again only after 3 s: the first knock wakes it,
+    a later one gets in."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    tries: list[asyncio.Future] = []
+    try:
+        while True:
+            left = end - loop.time()
+            if left <= 0.05:
+                break
+            tries.append(asyncio.ensure_future(port_open(host, port, left)))
+            done, _ = await asyncio.wait(tries, timeout=min(every, left), return_when=asyncio.FIRST_COMPLETED)
+            if any(t.result() for t in done):
+                return True
+            tries = [t for t in tries if not t.done()]
+        return any(await asyncio.gather(*tries)) if tries else False
+    finally:
+        for t in tries:
+            t.cancel()
+
+
+def answers(host: str, timeout: float = 2.0) -> bool:
+    """Whether ``host`` answers on the lockdown port (no session: v0.7 R6), knocking until it does (``knock``)."""
+    return asyncio.run(knock(host, timeout=timeout))
+
+
+def find_phone(udid: Optional[str], last_ip: Optional[str], knocked: bool = False) -> Optional[tuple[str, str]]:
+    return asyncio.run(find_phone_async(udid, last_ip, knocked))

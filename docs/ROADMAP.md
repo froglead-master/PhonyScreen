@@ -982,6 +982,10 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     both targets met. One more Wi-Fi run took 26 s: the tunnel dropped 2 s in (the firewall change above, or the
     asleep iPhone) and the iPhone didn't answer on Wi-Fi until it was woken. The installed copy (through the
     Tunnel service) to be measured on the next release.
+  - The installed 0.7.0's first start (owner, 2026-12-14, right after the update, iPhone asleep): Wi-Fi 8.1 s:
+    the window 4.1 s (the first start after an install), the tunnel through the service 2.1 s (0.6.0: 3.9-4.2 s), but
+    3 s finding the iPhone: the 1.5 s check of its saved address got no answer, the next try did at once. Fixed
+    (branch `wifi-wake-knock`): `discovery.knock` tries again every 0.4 s.
 
 ## 10. Agent mode: AI agents drive the phone, supervised 💤
 

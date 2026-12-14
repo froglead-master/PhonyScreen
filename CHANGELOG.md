@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **About 2 seconds faster to connect over Wi-Fi when the iPhone is asleep**: PhonyScreen knocks on its address again every 0.4 seconds, so the iPhone's Wi-Fi, woken by the first knock, answers the next one
+
 ## 0.7.0 (2026-12-14)
 
 - **Faster starts**: connecting starts while the window loads, the connection's helper is loaded before it's needed, and the iPhone on USB and the developer disk image are checked in a fraction of a second instead of about a second and two. From opening PhonyScreen to the iPhone's picture in measured runs: about 5 seconds over Wi-Fi and USB, from 18 and 13

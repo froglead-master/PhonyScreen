@@ -715,12 +715,13 @@ class Tunnels:
                 if devs:  # plugged in meanwhile: use the cable
                     return self._open_usb(devs[0])
             last_ip = self.wifi_ip or cfg.get("wifi_ip")
-            if attempt == 1 and last_ip and cfg.get("udid") and answers(last_ip):
+            knocked = attempt == 1 and bool(last_ip and cfg.get("udid"))
+            if knocked and answers(str(last_ip)):
                 # the saved address answers: straight to the tunnel, which only works with our pairing (v0.7 R6:
                 # a separate lockdown session to check the UDID first took ~0.5 s); if it fails, the next try scans
-                found: Optional[tuple[str, str]] = (last_ip, cfg["udid"])
-            else:
-                found = find_phone(cfg.get("udid"), last_ip)
+                found: Optional[tuple[str, str]] = (str(last_ip), cfg["udid"])
+            else:  # (no second knock at an address that just didn't answer: it's scanned with the rest)
+                found = find_phone(cfg.get("udid"), last_ip, knocked=knocked)
             if found is not None:
                 ip, udid = found
                 if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):

@@ -98,7 +98,7 @@ def test_known_wifi_address_goes_straight_to_the_tunnel(monkeypatch):
     t.cfg.update(udid="u1", wifi_ip="10.0.0.7")
     monkeypatch.setattr(discovery, "answers", lambda host, timeout=1.5: host == "10.0.0.7")
     looked = []
-    monkeypatch.setattr(discovery, "find_phone", lambda udid, ip: looked.append(ip))
+    monkeypatch.setattr(discovery, "find_phone", lambda udid, ip, knocked=False: looked.append(ip))
     opened = []
 
     def wifi_tunnel(ip, job=None, on_line=None):
