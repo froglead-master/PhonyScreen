@@ -515,11 +515,21 @@ def test_back_from_the_tray_the_old_picture_is_blurred_until_a_new_one(monkeypat
     def script(mirror):
         got["before"] = phone_pixel()
         close_button(mirror)  # into the tray: the streams pause
-        time.sleep(0.4)
+        time.sleep(0.1)
+        with mirror.slot_lock:  # the phone's last frames arrive as it stops (owner 2026-12-14: these lifted the blur)
+            mirror.slot = mirror.slot[:5] + (time.perf_counter(), mirror.slot[6] + 1)
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        time.sleep(0.3)
         got["hidden"] = phone_pixel()
         FakeTray.instances[0].on_event("toggle")  # back
         time.sleep(0.2)
         got["back"] = phone_pixel()
+        for _ in range(100):  # the streams start again (TRAY_RESUME_AFTER)
+            if mirror.tray_calls[-1:] == [False]:
+                break
+            time.sleep(0.02)
+        time.sleep(0.1)
+        got["resumed"] = phone_pixel()  # still the old picture: blurred
         with mirror.slot_lock:  # the phone's first new picture
             mirror.slot = mirror.slot[:5] + (time.perf_counter(), mirror.slot[6] + 1)
         pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
@@ -529,6 +539,7 @@ def test_back_from_the_tray_the_old_picture_is_blurred_until_a_new_one(monkeypat
     run_window(monkeypatch, tmp_path, script, cfg=PAUSE_ON)
     assert got["before"] != marker  # sharp
     assert got["hidden"] == marker and got["back"] == marker  # blurred in the tray and as it comes back
+    assert got["resumed"] == marker  # until a picture comes after the streams start again
     assert got["new"] != marker  # the new picture, sharp
 
 

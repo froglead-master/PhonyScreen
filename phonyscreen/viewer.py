@@ -2939,8 +2939,11 @@ def main(
         fail_hits.clear()
         hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
         resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
-        if tray_stale["seq"] is not None and show is not None and show[6] != tray_stale["seq"]:
-            tray_stale["seq"] = None  # a new picture since the tray
+        if tray_stale["seq"] is not None and show is not None:
+            if window_hidden or getattr(mirror, "tray_paused", False):
+                tray_stale["seq"] = show[6]  # the last frames arrive as the streams stop: old too by the time it's back
+            elif show[6] != tray_stale["seq"]:
+                tray_stale["seq"] = None  # the phone's first picture since it came back
         stale = tray_stale["seq"] is not None and picture is not None
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
             draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
