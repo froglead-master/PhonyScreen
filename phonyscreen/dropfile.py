@@ -130,11 +130,17 @@ def what(drops: list[Dropped]) -> str:
     return f"{len(drops)} files"
 
 
+# where a file pastes: in a folder Files shows, not Recents or the Browse list (phone test 2026-12-14: Cmd+V pasted
+# into "On My iPhone" every time, even 0.8 s after Files opened, and nothing on Recents; Open Files brings Files back
+# where it was, which PhonyScreen can't choose)
+PASTE_WHERE = "Paste it in a folder in Files (Browse › On My iPhone)."
+
+
 def card(drops: list[Dropped]) -> tuple[str, list[str]]:
     """After a drop (v0.7 R17): the card's kind ("files": Open Files and Paste; "paste": Paste) and its lines."""
     if {d.kind for d in drops} <= {"text", "picture"}:
         return "paste", ["Paste it where you want it."]
-    lines = ["Paste it in Files, in a folder."]
+    lines = [PASTE_WHERE]
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]

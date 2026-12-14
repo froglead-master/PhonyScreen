@@ -42,7 +42,8 @@ def test_the_card_after_a_drop():
     pdf = dropfile.Dropped("file", "a.pdf", "com.adobe.pdf", b"%PDF")
     odd = dropfile.Dropped("file", "data.xyz", dropfile.OTHER, b"1")
     pic = dropfile.Dropped("picture", "p.png", "public.png", b"1")
-    assert dropfile.card([pdf]) == ("files", ["Paste it in Files, in a folder."])
+    assert dropfile.card([pdf]) == ("files", [dropfile.PASTE_WHERE])
+    assert "On My iPhone" in dropfile.PASTE_WHERE  # which folder, not just "a folder" (hand pass of 0.7.3)
     assert dropfile.card([odd])[1][-1] == "Then rename “content” to end in .xyz."
     assert dropfile.card([pic])[0] == "paste"
     pygame.init()
@@ -53,6 +54,11 @@ def test_the_card_after_a_drop():
     assert set(hits) == {"files", "paste", "close"} and hits["files"].right > hits["paste"].right  # next step at the right
     _s, hits = overlays.drop_card(380, 1.0, "files", ["Paste it in Files, in a folder."], True)
     assert hits["paste"].right > hits["files"].right  # Files is open: Paste is next
+    s_open, _h = overlays.drop_card(380, 1.0, "files", [dropfile.PASTE_WHERE], True)
+    s_pasted, hits = overlays.drop_card(380, 1.0, "files", [dropfile.PASTE_WHERE], True, pasted=True)
+    assert set(hits) == {"files", "paste", "close"} and hits["paste"].right > hits["files"].right  # Paste again
+    assert s_pasted.get_height() > s_open.get_height()  # (its words: where it went, and what to do if it's not)
+    assert "Paste again" in overlays.DROP_CARD_PASTED
     _s, hits = overlays.drop_card(380, 1.0, "paste", ["Paste it where you want it."], False)
     assert set(hits) == {"paste", "close"}
 
@@ -156,9 +162,16 @@ def test_window_hint_then_card_opens_files_and_pastes(monkeypatch, tmp_path):
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=hits["files"].move(x, y).center, button=1))
         time.sleep(0.4)
-        _s, hits2 = overlays.drop_card(w, 1.0, "files", dropfile.card(got["sent"][0])[1], True)
+        s2, hits2 = overlays.drop_card(w, 1.0, "files", dropfile.card(got["sent"][0])[1], True)
+        y2 = lay.screen.bottom - s2.get_height() - max(40, int(lay.screen.h * 0.06))
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
-            pygame.event.post(pygame.event.Event(t, pos=hits2["paste"].move(x, y).center, button=1))
+            pygame.event.post(pygame.event.Event(t, pos=hits2["paste"].move(x, y2).center, button=1))
+        time.sleep(0.4)
+        # the card stays after Paste (it lands only in a folder Files shows): Paste again works
+        s3, hits3 = overlays.drop_card(w, 1.0, "files", dropfile.card(got["sent"][0])[1], True, pasted=True)
+        y3 = lay.screen.bottom - s3.get_height() - max(40, int(lay.screen.h * 0.06))
+        for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            pygame.event.post(pygame.event.Event(t, pos=hits3["paste"].move(x, y3).center, button=1))
         time.sleep(0.4)
         got["posted"] = [e for _t, e in mirror.posted[n:]]
 
@@ -168,5 +181,5 @@ def test_window_hint_then_card_opens_files_and_pastes(monkeypatch, tmp_path):
     assert opened == [viewer.FILES_APP]
     keys = [e for e in got["posted"] if e[0] == "key"]
     assert keys == [("key", True, viewer.CMD_KEYSYM), ("key", True, pygame.K_v), ("key", False, pygame.K_v),
-                    ("key", False, viewer.CMD_KEYSYM)]
+                    ("key", False, viewer.CMD_KEYSYM)] * 2  # Paste, then Paste again on the card that stayed
     assert not [e for e in got["posted"] if e[0] == "touch"]  # the card's buttons are no taps on the phone

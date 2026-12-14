@@ -1800,7 +1800,10 @@ def main(
                 for e in (("key", True, CMD_KEYSYM), ("key", True, pygame.K_v), ("key", False, pygame.K_v),
                           ("key", False, CMD_KEYSYM)):  # (not Ctrl+V's path: that sends Windows' clipboard first)
                     mirror.post_input(*e)
-                drop_state["card"] = None
+                if card.get("kind") == "files":  # a file pastes only into a folder Files shows: the card stays, says
+                    card["pasted"], card["until"] = True, time.perf_counter() + DROP_CARD_SECONDS  # so, and retries
+                else:
+                    drop_state["card"] = None  # (text and pictures paste anywhere)
             elif hit == "close":
                 drop_state["card"] = None
             drop_card_hits.clear()
@@ -1846,7 +1849,7 @@ def main(
             if card is None or hello_gate.covered or apps_on or menu_on or keypad_on:
                 return
             w = lay.screen.w - px_ui(24)
-            surf, hits = drop_card(w, ui, card["kind"], card["lines"], card["opened"], hover)
+            surf, hits = drop_card(w, ui, card["kind"], card["lines"], card["opened"], hover, card.get("pasted", False))
             x = lay.screen.x + px_ui(12)
             y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))  # above the home bar
             screen.blit(surf, (x, y))

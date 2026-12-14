@@ -291,7 +291,9 @@ def draw_drag_hint(screen: pygame.Surface, y0: int, w: int, h: int, title: str, 
 
 
 DROP_CARD_TITLE = "On the iPhone's clipboard"
-DROP_CARD_OPENED = "Open a folder in Files, then Paste."
+DROP_CARD_OPENED = "In Files, open a folder (Browse › On My iPhone), then Paste."
+# after Paste: the card stays, a paste on Recents or the Browse list lands nowhere (hand pass of 0.7.3)
+DROP_CARD_PASTED = "Pasted into the folder Files shows. Not there? Open a folder (Browse › On My iPhone) and Paste again."
 
 
 PASSCODE_CARD_TITLE = "Enter your passcode"
@@ -336,16 +338,17 @@ def passcode_card(width: int, ui: float, typed: int = 0,
 
 
 def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
-              hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+              hover: Optional[str] = None, pasted: bool = False) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
     """After a drop (v0.7 R17): what to do with it, and buttons that do it. ``kind`` "files": Open Files and
-    Paste; "paste": Paste. ``opened``: Files was opened, the first line says to pick a folder."""
+    Paste; "paste": Paste. ``opened``: Files was opened, the first line says to pick a folder. ``pasted``: Paste was
+    pressed, the first line says where it went and how to try again (the card stays for that)."""
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
     fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
     pad, bh = p(14), p(30)
     head = style.text(DROP_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
-    shown = ([DROP_CARD_OPENED] + lines[1:]) if opened else lines
+    shown = ([DROP_CARD_PASTED] + lines[1:]) if pasted else ([DROP_CARD_OPENED] + lines[1:]) if opened else lines
     wrapped = [ln for t in shown for ln in style.wrap(t, small, width - 2 * pad)]
     line_h = small + p(5)
     h = pad + head.get_height() + p(6) + line_h * len(wrapped) + p(10) + bh + pad
@@ -366,7 +369,7 @@ def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
     y += p(10)
     right = width - pad
     # the next step is the blue one, at the right: Open Files first, then Paste
-    first_files = kind == "files" and not opened
+    first_files = kind == "files" and not opened and not pasted
     buttons = ([("files", "Open Files", True), ("paste", "Paste", False)] if first_files
                else [("paste", "Paste", True)] + ([("files", "Open Files", False)] if kind == "files" else []))
     for key, label, primary in buttons:
