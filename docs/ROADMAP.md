@@ -1075,8 +1075,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
   each release, so they can't go stale (window-settings.png showed pages 0.7.0 removed within a day).
-- [ ] **README's "What works" in four groups** [N8]: mirror and control, move things across, notifications and
-  calls, privacy and updates (21 bullets now).
+- [x] **README's "What works" in four groups** [N8]: mirror and control, move things across, notifications and
+  calls, privacy and updates (21 bullets now). Done 2026-12-14 with a shorter README (friends testing it: too long,
+  install steps should be first): Install right under the intro, "What it does" in those groups, the details
+  (updates, the log, known limitations) moved to docs/USING.md; 117 lines -> about 65.
 - [ ] **Demo clip on a Windows desktop** [N8] (the owner records it): what only this app does, a photo dragged into
   Explorer, a notification card arriving, a file dropped in.
 
