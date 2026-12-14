@@ -42,7 +42,7 @@ from pymobiledevice3.remote.core_device import vnc_server as vs
 from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support
+from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -562,6 +562,25 @@ def main(
     menu_on = False
     menu_hover: Optional[str] = None
     panel_cache: dict[str, Any] = {}
+    # Settings › Input: the gesture tile under the pointer plays its gesture (v0.7.3; tileanim.py). Its frames are
+    # drawn on a worker; the window copies them over the cached panel, alone to the screen when nothing else changes
+    tile_player = tileanim.Player(enabled=minimize.animations_enabled)
+
+    def show_tile_frame(t_now: float, update: bool = False) -> None:
+        if not tile_player.active or tile_player.rect is None or tile_player.clip is None:
+            return
+        f = tile_player.frame(t_now)
+        if f is None:
+            return
+        screen.set_clip(tile_player.clip)  # (a tile half scrolled out of the page: only its shown part)
+        if panel_cache.get("surf") is not None and lay.panel is not None:
+            # the panel's own pixels first: a frame over the last one would harden the tile's soft rounded edge
+            # within a few frames (review of #206)
+            screen.blit(panel_cache["surf"], lay.panel.topleft)
+        screen.blit(f, tile_player.rect.topleft)
+        screen.set_clip(None)
+        if update:
+            pygame.display.update(tile_player.clip)
     toast: Optional[tuple[str, float]] = None  # (message, until)
     upd = updater.Updater(on_quit=lambda: pygame.event.post(pygame.event.Event(pygame.QUIT)))
     upd_auto_at = time.perf_counter() + 20.0  # first automatic check: a little after the start
@@ -1152,6 +1171,7 @@ def main(
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until or vol_hud is not None
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
+        busy = busy or tile_player.active  # a gesture tile plays (~30 fps)
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         busy = busy or pill_fader.moving
@@ -2628,6 +2648,16 @@ def main(
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
+                if (ev.type == pygame.FINGERDOWN and settings_on and not photos_on and lay.panel is not None
+                        and lay.panel.collidepoint((wx, wy))):
+                    # no hover on a touchscreen: a tap on a gesture tile picks it (it plays and says its words
+                    # until a tap elsewhere); any other tap there drops it (v0.7.3, review of #206)
+                    hk = spanel.hit((wx, wy)) or ""
+                    picked = hk if hk.startswith("tile:") else None
+                    if picked != spanel.hover:
+                        spanel.hover, redraw = picked, True
+                    if picked:
+                        continue
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
                     redraw = True
                     continue
@@ -2999,6 +3029,8 @@ def main(
             pill_retire(now)
             if box.pop("pill_redraw", False):
                 redraw = True
+        if not redraw and settings_on and not window_hidden and tile_player.due(now):
+            show_tile_frame(now, update=True)  # only the tile changes: only the tile goes to the screen
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
@@ -3110,6 +3142,8 @@ def main(
         if lay.disp != disp or lay.bz != bz:
             relayout()
         chrome.draw_bar(screen, lay, bar)
+        if lay.panel is None or photos_on:  # no Settings on screen: no tile plays, its frames go
+            tile_player.release()
         if lay.panel is not None and photos_on:
             draw_photos()
         elif lay.panel is not None:
@@ -3125,6 +3159,16 @@ def main(
                 spanel.draw(surf, lay.panel, ui, settings, info)
                 panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
             screen.blit(panel_cache["surf"], lay.panel.topleft)
+            hov = spanel.hovered_tile() if not window_hidden else None
+            if spanel.page != "Input":
+                tile_player.release()  # (left the page: its frames go)
+            elif hov is not None:
+                t_rect, t_clip, (t_action, t_badge, t_frame, t_motion) = hov
+                tile_player.hover(tileanim.tile_key(t_action, t_frame, t_motion, t_badge, t_rect.size, ui),
+                                  t_rect, t_clip, now)
+            else:
+                tile_player.hover(None, None, None, now)
+            show_tile_frame(now)
         notes: list[tuple[str, tuple]] = []
         if mirror is not None and mirror.recorder is not None:
             secs = int(mirror.recorder.seconds)

@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 import pygame
 
-from phonyscreen import idlepause, shortcuts, style
+from phonyscreen import idlepause, shortcuts, style, tileanim
 
 NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # Regrouped in v0.7 (R19, R15): Touch and Shortcuts are Input (the two sliders on top: on Touch the gesture lists
@@ -392,6 +392,7 @@ class SettingsPanel:
             return max(1, round(v * ui))
 
         self._hits, self._sliders, self._tips = {}, {}, {}
+        self._tiles: dict[str, tuple[pygame.Rect, tuple]] = {}  # tile: (its window rect, (action, input, frame, motion))
         self._settings = settings
         radius = p(22)
         surf.blit(style.round_rect(rect.w, rect.h, radius, style.PANEL), rect.topleft)
@@ -429,6 +430,8 @@ class SettingsPanel:
         self._content = content
         canvas = pygame.Surface(content.size, pygame.SRCALPHA)
         cx, cw = p(20), content.w - p(40)
+        if self.page != "Input":  # the gesture tiles' pictures, drawn ahead on a worker (~0.1 s on this thread)
+            tileanim.warm(tileanim.glyph_size(tile_layout(ui, cw)[1]))
         head = style.text(self.page, max(16, round(19 * ui)), style.TEXT, "semibold")
         self.page = OLD_PAGES.get(self.page, self.page)
         rows = page_rows(self.page, {**info, "shortcut_inputs": settings.get("shortcut_inputs"),
@@ -642,13 +645,12 @@ class SettingsPanel:
                 r = pygame.Rect(x + (i % per) * (tw + gap), y + (i // per) * (th + gap), tw, th)
                 hk = f"tile:{row.key}:{i}"
                 s.blit(style.round_rect(r.w, r.h, p(12), style.PILL_HOVER if self.hover == hk else style.BUTTON), r.topleft)
-                gs = round(th * 0.86)
-                gx, gy = r.centerx - gs // 2, r.centery - gs // 2
-                s.blit(style.icon(frame, gs, style.MUTED), (gx, gy))
-                s.blit(style.icon(motion, gs, style.ACCENT), (gx, gy))
+                # its picture (tileanim.py: the phone alone, or beside the mouse / touchpad); hovered, it plays
+                style.blit_center(s, tileanim.still(row.key, frame, motion, tileanim.glyph_size(th)), r.center)
                 badge = style.icon(icon, p(16), style.MUTED)  # which input, in the corner
                 s.blit(badge, (r.right - badge.get_width() - p(6), r.bottom - badge.get_height() - p(6)))
                 hit(hk, r)
+                self._tiles[hk] = (r.move(content.x, content.y), (row.key, icon, frame, motion))
                 if hk in self._hits:
                     self._tips[hk] = (self._hits[hk], f"{names.get(icon, '')}: {how}")
         elif row.kind == "key":  # Shortcuts: the keys as keycaps
@@ -684,6 +686,14 @@ class SettingsPanel:
                 hint_at(r.bottom + p(4), w)
 
     # -- input ---------------------------------------------------------------------------------
+    def hovered_tile(self) -> Optional[tuple[pygame.Rect, pygame.Rect, tuple]]:
+        """The gesture tile under the pointer: (its window rect, the part of it shown, (action, input, frame,
+        motion)), for tileanim.Player."""
+        got = self._tiles.get(self.hover or "")
+        if got is None or (self.hover or "") not in self._hits:
+            return None
+        return got[0], self._hits[self.hover or ""], got[1]
+
     def hit(self, pos: tuple[int, int]) -> Optional[str]:
         for key, r in self._hits.items():
             if r.collidepoint(pos):
