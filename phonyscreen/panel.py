@@ -29,7 +29,7 @@ NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                 "no bluetooth": "Turn Bluetooth on in Windows."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Privacy › When hidden in the tray (setting "when_hidden"; v0.7.3): "Lock" pauses too
-WHEN_HIDDEN = (("mirror", "Mirror", True), ("pause", "Pause", True), ("lock", "Lock", True))
+WHEN_HIDDEN = (("mirror", "Keep on", True), ("pause", "Pause", True), ("lock", "Lock", True))
 # Settings > Input by action (Shortcuts until v0.7; owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
 # A picture is (frame, motion), two style icons: the frame muted, the motion over it in the accent colour.
@@ -304,6 +304,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("note", hint="Mirroring keeps the iPhone awake. Paused, it can lock itself."),
             Row("toggle", "lock_on_windows_lock", "Lock when Windows locks"),
             Row("seg", "when_hidden", "When hidden in the tray", options=WHEN_HIDDEN),
+            Row("note", hint="Lock also pauses."),
             Row("seg", "idle_pause", "When not used",  # v0.7 R14 (idlepause.py)
                 options=tuple((k, label, True) for k, label in idlepause.CHOICES)),
             # the lock goes with the pause: hidden (not greyed out) while it's off, like the tray's animation

@@ -1982,6 +1982,11 @@ def main(
             want = bool((window_hidden or (back and m.tray_paused)) and pauses_when_hidden(settings)
                         and m.recorder is None)
             if want != m.tray_paused:
+                # "Lock" = pause and lock together (v0.7.3): pressed as the pause starts, so never over a recording
+                # that runs on (it pauses, and locks, once the recording ends), and before the streams stop (it
+                # needs the screen state)
+                if want and window_hidden and settings["when_hidden"] == "lock":
+                    m.request_lock("hidden in the tray")
                 m.set_tray_paused(want)
 
         apply_tray_pause()
@@ -2028,9 +2033,7 @@ def main(
                 settings_on = photos_on = False  # (the animation took its picture first): it changes size unseen,
                 relayout()  # and is drawn again at that size before it comes back
                 pygame.event.post(pygame.event.Event(NEWFRAME))
-            if settings["when_hidden"] == "lock" and mirror is not None:  # before the streams pause (it needs the screen state)
-                mirror.request_lock("hidden in the tray")
-            apply_tray_pause()
+            apply_tray_pause()  # (with "Lock": the lock too)
             if tray is not None and not load_config().get("tray_hint_shown"):
                 tray.notify("PhonyScreen is still running",
                             f"It's in the tray, next to the clock. {traymod.HOTKEY_TEXT} shows it again. "

@@ -1001,7 +1001,7 @@ the public page and the foundations come before agent mode. One branch and PR ea
   mirroring / pause / pause and lock), when not used (off / 5 / 15 / 60 min, and lock), when PhonyScreen quits
   (lock), Windows Hello. Saved settings carried over.
   - Built 2026-12-14 (branch `privacy-by-moment`): the two switches `tray_pause` and `lock_on_hide` became one
-    setting `when_hidden` (Mirror / Pause / Lock; Lock pauses too: a locked iPhone needs no picture), mapped from
+    setting `when_hidden` (Keep on / Pause / Lock; Lock pauses too: a locked iPhone needs no picture), mapped from
     saved settings; "Lock as it pauses" shows only while the idle pause is on. Checked as drawings in both themes
     at 100 % and 150 %, and with window tests for each choice.
 - [ ] **Idle pause and mini mode** [N4]: mini mode is for glancing, so no click arrives and a map or a timer went
