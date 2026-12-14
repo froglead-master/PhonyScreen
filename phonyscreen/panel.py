@@ -28,6 +28,8 @@ NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                                            "Share System Notifications on.",
                 "no bluetooth": "Turn Bluetooth on in Windows."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
+# Privacy › When hidden in the tray (setting "when_hidden"; v0.7.3): "Lock" pauses too
+WHEN_HIDDEN = (("mirror", "Mirror", True), ("pause", "Pause", True), ("lock", "Lock", True))
 # Settings > Input by action (Shortcuts until v0.7; owner 2026-12-10: what it does first, then how on each kind of input, each
 # with a picture; a list per input before that): (action, its picture, its key, ((input icon, how, picture), ...)).
 # A picture is (frame, motion), two style icons: the frame muted, the motion over it in the accent colour.
@@ -291,23 +293,24 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                    options=tuple((k, label, True) for k, label in (("off", "Off"), ("scale", "Scale"), ("genie", "Genie"))))]
               if info.get("close_to_tray", True) else []),
         ]
-    if page == "Privacy":  # what leaves the iPhone, what stays on screen, when it locks (v0.7 R15, R19)
+    if page == "Privacy":  # what leaves the iPhone, then what happens when you step away (v0.7 R15, R19)
+        # By moment since v0.7.3 (review 2, N3: a pause group and a lock group named "when hidden" and "when not
+        # used" twice each). Mirroring keeps the iPhone awake (v0.6 R12), the reason for all of it: said first
+        idle_on = str(info.get("idle_pause", idlepause.DEFAULT)) != "off"
         return [
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
             Row("toggle", "notify_text", "Show message text", "In notifications. Off: only the app and sender."),
-            # the camera works while connected anyway (it pauses by itself, docs/FINDINGS.md #22, #24); the owner
-            # found the old text wrong (2026-12-10)
-            Row("toggle", "tray_pause", "Pause while hidden in the tray", "No picture or sound while it's hidden."),
-            Row("toggle", "hello", "Windows Hello to show the iPhone", info.get("hello_hint", "") or HELLO_HINT),
-            Row("seg", "idle_pause", "Pause when not used",  # v0.7 R14 (idlepause.py)
+            Row("header", label="When you step away"),
+            Row("note", hint="Mirroring keeps the iPhone awake. Paused, it can lock itself."),
+            Row("toggle", "lock_on_windows_lock", "Lock when Windows locks"),
+            Row("seg", "when_hidden", "When hidden in the tray", options=WHEN_HIDDEN),
+            Row("seg", "idle_pause", "When not used",  # v0.7 R14 (idlepause.py)
                 options=tuple((k, label, True) for k, label in idlepause.CHOICES)),
-            Row("note", hint="Not while sound plays. A click resumes."),
-            Row("header", label="Lock the iPhone"),  # v0.6 R12: mirroring keeps it awake
-            Row("toggle", "lock_on_windows_lock", "When Windows locks"),
-            Row("toggle", "lock_on_quit", "When PhonyScreen quits"),
-            Row("toggle", "lock_on_hide", "When hidden in the tray"),
-            Row("toggle", "lock_on_idle", "When not used", "As it pauses."),
-            Row("note", hint="Mirroring keeps the iPhone awake."),
+            # the lock goes with the pause: hidden (not greyed out) while it's off, like the tray's animation
+            *([Row("note", hint="Not while sound plays. A click resumes."),
+               Row("toggle", "lock_on_idle", "Lock as it pauses")] if idle_on else []),
+            Row("toggle", "lock_on_quit", "Lock when PhonyScreen quits"),
+            Row("toggle", "hello", "Ask for Windows Hello", info.get("hello_hint", "") or HELLO_HINT),
         ]
     if page == "Notifications":  # v0.4: iPhone notifications and calls over Bluetooth (notify.py)
         state = info.get("notify_state", "")

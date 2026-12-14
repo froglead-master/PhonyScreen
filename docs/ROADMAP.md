@@ -995,11 +995,15 @@ Added 2026-12-14 from the owner's second UX review (of v0.7.2: findings N1-N10).
 caught up, the evidence hasn't (one user, one PC, one iPhone; four releases in ~15 hours). So a small polish release,
 the public page and the foundations come before agent mode. One branch and PR each, in this order.
 
-- [ ] **Privacy page by moment** [N3]: one row per moment instead of a pause group and a lock group (where "when
+- [x] **Privacy page by moment** [N3]: one row per moment instead of a pause group and a lock group (where "when
   hidden" and "when not used" each showed twice). Share clipboard and message text first, then "When you step
   away" under "Mirroring keeps the iPhone awake": when Windows locks (lock), when hidden in the tray (keep
   mirroring / pause / pause and lock), when not used (off / 5 / 15 / 60 min, and lock), when PhonyScreen quits
   (lock), Windows Hello. Saved settings carried over.
+  - Built 2026-12-14 (branch `privacy-by-moment`): the two switches `tray_pause` and `lock_on_hide` became one
+    setting `when_hidden` (Mirror / Pause / Lock; Lock pauses too: a locked iPhone needs no picture), mapped from
+    saved settings; "Lock as it pauses" shows only while the idle pause is on. Checked as drawings in both themes
+    at 100 % and 150 %, and with window tests for each choice.
 - [ ] **Idle pause and mini mode** [N4]: mini mode is for glancing, so no click arrives and a map or a timer went
   blank after 15 minutes. The idle time doesn't count in mini mode (walking away is covered by Windows locking).
 - [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the

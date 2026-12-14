@@ -213,7 +213,7 @@ def _quit_pygame():
 
 
 # -- "Pause while hidden in the tray" (owner 2026-12-09): streams stop, the connection stays -----------
-PAUSE_ON = {"settings": {"tray_pause": True}}
+PAUSE_ON = {"settings": {"when_hidden": "pause"}}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -239,6 +239,22 @@ def test_hiding_pauses_the_mirror_and_showing_resumes_it(monkeypatch, tmp_path, 
     assert got == {"start": [], "hidden": [True], "landed": [True], "shown": [True, False]}
     assert viewer.TRAY_RESUME_AFTER - 0.05 <= after < viewer.TRAY_RESUME_AFTER + 1.0  # owner 2026-12-14: the window
     # settles before the iPhone wakes
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("when, paused, locked", [
+    ("mirror", [], []), ("pause", [True], []), ("lock", [True], ["hidden in the tray"])])
+def test_when_hidden_choices(monkeypatch, tmp_path, fake_tray, when, paused, locked):
+    got = {"locks": []}
+
+    def script(mirror):
+        mirror.request_lock = lambda why: got["locks"].append(why)
+        close_button(mirror)
+        time.sleep(0.4)
+        got["paused"] = list(mirror.tray_calls)
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"when_hidden": when}})
+    assert got == {"locks": locked, "paused": paused}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -273,8 +289,24 @@ def test_no_pause_unless_the_setting_is_on(monkeypatch, tmp_path, fake_tray):
 
 
 def test_tray_pause_setting():
-    assert viewer.DEFAULT_SETTINGS["tray_pause"] is False  # optional (owner, 2026-12-09)
-    assert any(r.key == "tray_pause" for r in panel.page_rows("Privacy", {}))  # (Window until v0.7)
+    assert viewer.DEFAULT_SETTINGS["when_hidden"] == "mirror"  # pausing is optional (owner, 2026-12-09)
+    assert any(r.key == "when_hidden" for r in panel.page_rows("Privacy", {}))  # (Window until v0.7)
+    assert viewer.pauses_when_hidden({"when_hidden": "pause"}) and viewer.pauses_when_hidden({"when_hidden": "lock"})
+    assert not viewer.pauses_when_hidden({"when_hidden": "mirror"})
+
+
+@pytest.mark.parametrize("old, new", [
+    ({}, "mirror"),
+    ({"tray_pause": False, "lock_on_hide": False}, "mirror"),
+    ({"tray_pause": True}, "pause"),
+    ({"tray_pause": True, "lock_on_hide": True}, "lock"),
+    ({"lock_on_hide": True}, "lock"),  # locking without pausing is gone: a locked iPhone needs no picture
+    ({"when_hidden": "pause", "tray_pause": False}, "pause"),  # the new setting wins
+    ({"when_hidden": "nonsense"}, "mirror"),
+])
+def test_two_old_switches_become_one_setting(old, new):  # v0.7.3: Privacy by moment (review 2, N3)
+    s = viewer.load_settings(old)
+    assert s["when_hidden"] == new and "tray_pause" not in s and "lock_on_hide" not in s
 
 
 def _pausable():

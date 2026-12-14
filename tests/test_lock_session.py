@@ -37,9 +37,10 @@ def test_lock_only_while_the_screen_is_on(light, locks):
 
 def test_defaults_and_settings_rows():
     d = viewer.DEFAULT_SETTINGS
-    assert d["lock_on_windows_lock"] is True and d["lock_on_quit"] is True and d["lock_on_hide"] is False
-    keys = [r.key for r in panel.page_rows("Privacy", {}) if r.kind == "toggle"]  # (General until v0.7)
-    assert {"lock_on_windows_lock", "lock_on_quit", "lock_on_hide"} <= set(keys)
+    assert d["lock_on_windows_lock"] is True and d["lock_on_quit"] is True and d["when_hidden"] == "mirror"
+    rows = {r.key: r for r in panel.page_rows("Privacy", {})}  # (General until v0.7)
+    assert rows["lock_on_windows_lock"].kind == rows["lock_on_quit"].kind == "toggle"
+    assert [k for k, _l, _e in rows["when_hidden"].options] == list(viewer.WHEN_HIDDEN)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

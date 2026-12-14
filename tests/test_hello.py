@@ -109,7 +109,7 @@ def test_asker_reports_from_its_thread():
 def test_privacy_page_has_the_switch():
     rows = panel.page_rows("Privacy", {})
     keys = [r.key for r in rows]
-    assert keys.index("hello") == keys.index("tray_pause") + 1
+    assert keys[-1] == "hello"  # last: when you come back (v0.7.3, by moment)
     assert viewer.DEFAULT_SETTINGS["hello"] is False  # offered, never forced
     assert panel.hello_hint("not_set_up", False).startswith("Set it up")
     assert panel.hello_hint("not_set_up", True) == panel.HELLO_HINT  # on already: what it does

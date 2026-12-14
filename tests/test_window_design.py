@@ -435,8 +435,8 @@ def test_settings_pages_regrouped_and_long_switch_labels_wrap():
     assert all(len(pages) == 1 for pages in seen.values()), seen
     assert set(viewer.DEFAULT_SETTINGS) - set(seen) == {"size"}  # (a free size from older versions: no row)
     assert {k for k, (p,) in seen.items() if p == "Privacy"} == {
-        "clipboard", "notify_text", "tray_pause", "hello", "idle_pause", "lock_on_windows_lock", "lock_on_quit",
-        "lock_on_hide", "lock_on_idle"}
+        "clipboard", "notify_text", "when_hidden", "hello", "idle_pause", "lock_on_windows_lock", "lock_on_quit",
+        "lock_on_idle"}
     assert seen["stats"] == ["About"]  # a developer thing (owner 2026-12-10), folded away
     assert {"on_top", "theme", "autostart", "size_mode"} <= {k for k, (p,) in seen.items() if p == "General"}
     for old, new in panel.OLD_PAGES.items():  # a page name from before v0.7 opens its new page
