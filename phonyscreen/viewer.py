@@ -916,6 +916,11 @@ def main(
         if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
             lay = new
             return
+        if opening or closing:
+            # Settings / Photos open or close through the resize morph (owner 2026-12-14: the phone's picture went
+            # black for a frame each time the window changed size; the morph hides the window while it does, and
+            # fades the panel in or out, morphplan.py). Before ``lay`` changes: the morph starts from the old one.
+            begin_resize_morph()
         lay = new
         set_phone_origin_y(lay.y0)
         y0 = lay.y0
