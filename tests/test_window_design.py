@@ -488,7 +488,7 @@ def test_old_sharp_setting_is_mapped():
     assert viewer.load_settings({"size_mode": "actual"})["size_mode"] == "actual"
     # one row of phone sizes (the sharp row is gone); the other choices on General: theme, how photos are copied
     assert [r.label for r in setpanel.page_rows("General", {"actual_ok": True}) if r.kind == "seg"] == [
-        "Phone size", "Theme", "Copy photos as"]
+        "Phone size", "Theme", "Hide the bar above the phone", "Copy photos as"]
 
 
 def test_speed_sliders_say_slower_faster_and_normal():
