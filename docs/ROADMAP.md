@@ -1011,6 +1011,8 @@ the public page and the foundations come before agent mode. One branch and PR ea
     while sound plays". The review's open case (paused by "When not used", then hidden with "Lock"): the screen
     state keeps coming during a pause (the display monitor isn't one of the streams; the R14 phone test logged
     `activeDimmed` while paused), so the lock presses when the screen is on.
+  - Fix (branch `fix-idle-mini-hidden`): mini mode is exempt only while it shows; hidden in the tray with "Keep on"
+    it paused never (the iPhone stayed awake), now after the idle time as before.
 - [ ] **Bar and update signals** [N5]: "Hide the bar" becomes Off / In mini mode / Always, "In mini mode" the
   default (the case it was built for). An available update also shows on the tray icon and as "Update available"
   in the tray menu, since a faded bar hides the settings button's dot.

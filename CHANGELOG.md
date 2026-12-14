@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **No pause in mini mode**: Pause when not used no longer blanks mini mode, which you watch without clicking (a map, a timer). Going into mini mode from a paused window brings the picture back
+- **No pause in mini mode**: Pause when not used no longer blanks mini mode while it's on screen, which you watch without clicking (a map, a timer); hidden in the tray, it still pauses. Going into mini mode from a paused window brings the picture back
 - **Settings › Privacy by moment**: under "When you step away", one row for each moment: when Windows locks, when hidden in the tray (**Keep on**, **Pause**, or **Lock**, which pauses and locks the iPhone, not while a recording runs), when not used (with **Lock as it pauses**, shown only while the pause is on), when PhonyScreen quits, and Windows Hello. Before, a pause group and a lock group each had their own "when hidden" and "when not used". Your choices are kept; a lock when hidden now also pauses the picture
 
 ## 0.7.2 (2026-12-14)

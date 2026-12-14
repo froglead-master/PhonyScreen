@@ -275,6 +275,53 @@ def test_no_lock_while_recording(monkeypatch, tmp_path, fake_tray):  # "Lock" = 
     assert got["locks"] == ["hidden in the tray"]
 
 
+def _idle_calls(mirror, got):
+    mirror.idle_paused = False
+    mirror.audible_t = -1e9
+
+    def set_idle_paused(on):
+        got.append(on)
+        mirror.idle_paused = on
+    mirror.set_idle_paused = set_idle_paused
+
+
+def _until(cond, seconds):
+    end = time.perf_counter() + seconds
+    while not cond() and time.perf_counter() < end:
+        time.sleep(0.05)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_mini_mode_hidden_in_the_tray_still_pauses_when_idle(monkeypatch, tmp_path, fake_tray):
+    """Mini mode is exempt from the idle pause only while it shows (review of #198): hidden with "Keep on", the
+    idle pause is what lets the iPhone lock."""
+    got: list = []
+
+    def script(mirror):
+        _idle_calls(mirror, got)
+        FakeTray.instances[0].on_event("hide")
+        _until(lambda: True in got, 8.0)
+
+    run_window(monkeypatch, tmp_path, script, cfg={"mini": True, "settings": {"idle_pause": "0.05"}})  # 3 s
+    assert got == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_mini_mode_from_the_tray_menu_resumes_an_idle_pause(monkeypatch, tmp_path, fake_tray):
+    """Paused by the idle time in the full window, then Mini mode from the tray menu (no input in the window):
+    mini mode is to be watched, so the picture comes back."""
+    got: list = []
+
+    def script(mirror):
+        _idle_calls(mirror, got)
+        _until(lambda: True in got, 8.0)
+        FakeTray.instances[0].on_event("mini")
+        _until(lambda: got[-1:] == [False], 3.0)
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"idle_pause": "0.05"}})  # 3 s
+    assert got == [True, False]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_no_pause_while_recording(monkeypatch, tmp_path, fake_tray):
     got = {}
