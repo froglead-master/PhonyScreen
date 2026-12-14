@@ -546,6 +546,13 @@ def _icon_folder(s, u):
     _stroke(s, [(3, 7), (3, 19), (21, 19), (21, 9), (11, 9), (9, 6), (3, 6), (3, 7)], 1.7, u)
 
 
+def _icon_coffee(s, u):  # Support PhonyScreen (support.py; owner's pick 2026-12-14): a cup with steam
+    _stroke(s, [(4.5, 9), (16.5, 9), (16.5, 15), (14, 19), (7, 19), (4.5, 15)], 1.7, u, closed=True)
+    _stroke(s, _arc_pts(17, 12.5, 2.6, -math.pi / 2, math.pi / 2, 16), 1.6, u)
+    _stroke(s, [(8.5, 3.5), (8, 5), (8.5, 6.5)], 1.4, u)
+    _stroke(s, [(12.5, 3.5), (12, 5), (12.5, 6.5)], 1.4, u)
+
+
 # -- Settings > Input (owner 2026-12-10: pictures, and mouse / touchpad / touchscreen apart) ----------------
 # A frame (the phone, or the mouse) drawn muted, and the motion over it in the accent colour. The phone frame
 # ends at 19.5 so a swipe can start below it.
@@ -799,7 +806,7 @@ _ICONS = {
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
-    "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder,
+    "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder, "coffee": _icon_coffee,
     "photos": _icon_photos, "play": _icon_play, "pause": _icon_pause, "drop": _icon_drop, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
     "control_center": _icon_control_center, "notification_center": _icon_notification_center,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,

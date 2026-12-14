@@ -108,6 +108,10 @@ Use 64-bit (x64) Python 3.13. On Windows on Arm, some dependencies have no ARM64
 
 See [docs/FINDINGS.md](docs/FINDINGS.md) for what was tested and why the viewer is built the way it is. In short: pymobiledevice3 opens an iOS 17+ tunnel (USB or Wi-Fi) and starts the phone's HEVC screen stream. PhonyScreen decodes it with FFmpeg (PyAV) in software, scales it inside the decoder, and draws only the newest frame. Touch and keys go back through the phone's HID services.
 
+## Support
+
+PhonyScreen is free and open source, and stays that way. If it saves you time, you can support its development through [GitHub Sponsors](https://github.com/sponsors/froglead-master): once or monthly, any amount. It's entirely optional and unlocks nothing; the app works the same either way.
+
 ## License
 
 GPL-3.0-or-later (see [LICENSE](LICENSE)), as required by pymobiledevice3. Contributions welcome.

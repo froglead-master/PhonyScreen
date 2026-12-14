@@ -42,7 +42,7 @@ from pymobiledevice3.remote.core_device import vnc_server as vs
 from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
-from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime
+from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -54,7 +54,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
     draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
-    tips_card, volume_hud, volume_step)
+    support_card, tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
     saved_position, screen_radius, set_always_on_top, start_window_drag, window_position)
@@ -309,6 +309,10 @@ def main(
         keys_note = False
     tips_on = not cfg.get("tips_shown")  # the first session's tips (v0.6 R22), until "Got it" or ×
     tips_hits: dict[str, pygame.Rect] = {}
+    # the one-time support card (support.py): due now, shown in this session only; counted once a picture came
+    support_on = support.due(cfg, time.time())
+    support_hits: dict[str, pygame.Rect] = {}
+    support_counted = False
     # files dragged over the window and the card after a drop (v0.7 R17): "hint" = dropin.Hint while over it,
     # "card" = {"kind", "lines", "opened", "until"} after a drop reached the phone
     drop_state: dict[str, Any] = {"hint": None, "card": None}
@@ -1631,6 +1635,9 @@ def main(
                 elif act[0] == "button" and act[1] == "notify_test_call":
                     center.test_call()
                     update_cards()
+                elif act[0] == "button" and act[1] == "support":
+                    support.open_page()
+                    logger.info("support: page opened from Settings")
                 elif act[0] == "button" and act[1] == "release_notes" and upd.release is not None:
                     import webbrowser
 
@@ -1661,6 +1668,39 @@ def main(
             x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
             screen.blit(card, (x, y))
             tips_hits.update({k: r.move(x, y) for k, r in hits.items()})
+
+        def support_press(pos: tuple[int, int]) -> bool:
+            """The support card: Support opens the page; Support, Not now and × all put it away."""
+            nonlocal support_on
+            hit = next((k for k, r in support_hits.items() if r.collidepoint(pos)), None)
+            if hit is None:
+                return False
+            support_on = False
+            support_hits.clear()
+            if hit == "support":
+                support.open_page()
+            logger.info("support card: %s", "page opened" if hit == "support" else "put away")
+            return True
+
+        def draw_support() -> None:
+            """Where the tips card goes, never with it: after the first picture, with nothing else open."""
+            mouse = pygame.mouse.get_pos()
+            hover = next((k for k, r in support_hits.items() if r.collidepoint(mouse)), None)
+            support_hits.clear()
+            if (not support_on or tips_on or not got_picture or mini or keypad_on or idle or apps_on or menu_on
+                    or settings_on or photos_on or hello_gate.covered or box.get("old_copy") is not None
+                    or box.get("offer_install") or drop_state.get("card") is not None):
+                return
+            if not cfg.get("support_shown"):  # once: whatever happens to it, this session is its only one
+                cfg["support_shown"] = True
+                with contextlib.suppress(Exception):
+                    update_config(support_shown=True)
+                logger.info("support card: shown")
+            w = lay.screen.w - px_ui(24)
+            card, hits = support_card(w, ui, hover)
+            x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
+            screen.blit(card, (x, y))
+            support_hits.update({k: r.move(x, y) for k, r in hits.items()})
 
         def drop_card_press(pos: tuple[int, int]) -> bool:
             """The card after a drop (v0.7 R17): Open Files, Paste (Cmd+V on the phone), ×."""
@@ -2296,6 +2336,8 @@ def main(
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and tips_press(ev.pos):
                 redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and support_press(ev.pos):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and drop_card_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
@@ -2882,6 +2924,10 @@ def main(
             start_line.picture(time.time(), str(getattr(prepare, "mode", None)
                                                 or ("wifi" if args.userspace_wifi else "usb" if args.userspace else "")))
         got_picture = got_picture or picture is not None
+        if got_picture and not support_counted:  # a start that reached the picture counts toward the card
+            support_counted = True
+            with contextlib.suppress(Exception):
+                update_config(**support.count_run(load_config(), time.time()))
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
             toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
             update_config(keys_note_shown=True)
@@ -2940,6 +2986,7 @@ def main(
                                lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         draw_old_copy_card()
         draw_tips()
+        draw_support()
         draw_drop_card()
         hint = drop_state.get("hint")
         if hint is not None:  # over everything on the phone while files are dragged over the window
