@@ -32,7 +32,7 @@ Free and open source (GPL-3.0), built on the screen-streaming service in iOS 27,
 - Shared clipboard: copy text or a picture on the phone, paste it in Windows, and the other way round
 - Screenshots at the phone's full resolution (saved and copied) and screen recordings with sound (MP4)
 - The window takes your iPhone's real shape: its screen's proportions and corner radius
-- Locked phone: wake it and enter your passcode from the laptop with the built-in keypad (iOS hides its own number pad from screen capture)
+- Locked phone: wake it and type your passcode on the keyboard, or open the built-in number pad (iOS hides its own from screen capture)
 - The iPhone's notifications and calls on the PC over Bluetooth, also while PhonyScreen is hidden: Answer, Decline and Hang Up from the PC (the call's sound stays on the iPhone)
 - Drop a file on the window to send it to the iPhone (a PDF, a picture, any document)
 - Browse the iPhone's photos and videos and drag them into any folder or app on Windows (HEIC photos arrive as JPG)

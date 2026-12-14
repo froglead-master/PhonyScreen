@@ -53,7 +53,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, passcode_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     support_card, tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -256,6 +256,7 @@ def frame_is_black(data: bytes) -> bool:
 
 
 PASSCODE_IDLE = 8.0  # seconds after which iOS has probably left the passcode screen
+PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this long without a digit
 
 
 def load_settings(saved: Optional[dict]) -> dict:
@@ -495,6 +496,9 @@ def main(
     keypad_on = False
     keypad_last = 0.0
     keypad_digits = 0
+    pass_card = {"on": False, "t": 0.0}  # after a click woke the phone: type the passcode, or open the number pad
+    pass_hits: dict[str, pygame.Rect] = {}  # the card's buttons and its rect ("card"), as last drawn
+    last_pass_hits: dict[str, pygame.Rect] = {}  # (for the hover: pass_hits is cleared before each draw)
     bar = chrome.BarState()
     spanel = setpanel.SettingsPanel()
     ppanel = photopanel.PhotoPanel()
@@ -1203,7 +1207,10 @@ def main(
             mirror.post_input("key", True, keysym)  # type: ignore[union-attr]
             mirror.post_input("key", False, keysym)  # type: ignore[union-attr]
 
-        def wake() -> None:
+        def wake(touch: bool = False) -> None:
+            """A click or a tap on the locked phone. Owner 2026-12-14: the number pad only on request: a click shows
+            a card (type the passcode on the keyboard, or open the pad); a touchscreen tap opens the pad (no
+            keyboard in reach)."""
             nonlocal keypad_on, keypad_last, keypad_digits
             nonlocal passcode_swipe_t
             mirror.post_input("button", vs._BTN_HOME)  # type: ignore[union-attr]
@@ -1213,7 +1220,13 @@ def main(
             # (if Face ID unlocks first, the same swipe just opens the Home Screen)
             mirror.post_input("swipe_up", 0.9)  # type: ignore[union-attr]
             passcode_swipe_t = now
-            keypad_on, keypad_last, keypad_digits = True, now, 0
+            keypad_last, keypad_digits = now, 0
+            if getattr(mirror, "has_passcode", None) is False:
+                return  # no passcode: the swipe up unlocks it, nothing to type
+            if touch:
+                keypad_on = True
+            else:
+                pass_card.update(on=True, t=now)
 
         def system_decide(what: Optional[str], src: str) -> None:
             """A drag from the bottom frame ended (no touches were sent): press what it asked for."""
@@ -1741,6 +1754,35 @@ def main(
             drop_card_hits.clear()
             return True
 
+        def pass_card_press(pos: tuple[int, int]) -> bool:
+            """The passcode card: Number pad, ×; anywhere else on it does nothing."""
+            nonlocal keypad_on, keypad_last
+            if not pass_card["on"] or "card" not in pass_hits or not pass_hits["card"].collidepoint(pos):
+                return False
+            hit = next((k for k, r in pass_hits.items() if k != "card" and r.collidepoint(pos)), None)
+            if hit == "pad":
+                keypad_on, keypad_last = True, now
+                pass_card["on"] = False
+            elif hit == "close":
+                pass_card["on"] = False
+            return True
+
+        def draw_pass_card() -> None:
+            """Near the bottom of the phone (above the home bar), after a click woke it."""
+            pass_hits.clear()
+            if not pass_card["on"] or keypad_on or hello_gate.covered or apps_on or menu_on:
+                return
+            mouse = pygame.mouse.get_pos()
+            surf, hits = passcode_card(lay.screen.w - px_ui(24), ui, keypad_digits,
+                                       next((k for k, r in last_pass_hits.items() if r.collidepoint(mouse)), None))
+            x = lay.screen.x + px_ui(12)
+            y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))
+            screen.blit(surf, (x, y))
+            pass_hits.update({k: r.move(x, y) for k, r in hits.items()})
+            pass_hits["card"] = pygame.Rect(x, y, surf.get_width(), surf.get_height())
+            last_pass_hits.clear()
+            last_pass_hits.update(pass_hits)
+
         def draw_drop_card() -> None:
             """After a drop, near the bottom of the phone, until used, closed or DROP_CARD_SECONDS."""
             mouse = pygame.mouse.get_pos()
@@ -2085,6 +2127,7 @@ def main(
                 minimizer.minimize(hwnd)
             elif hit == "keypad":
                 keypad_on, keypad_last, keypad_digits = not keypad_on, now, 0
+                pass_card["on"] = False
             elif hit == "photos":
                 photos_on = not photos_on
                 settings_on = False
@@ -2256,7 +2299,7 @@ def main(
             return False
 
         if lab.REC is not None:
-            lab.REC.paused = keypad_on  # never record passcode taps
+            lab.REC.paused = keypad_on or pass_card["on"]  # never record passcode taps (or typed digits)
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
@@ -2397,6 +2440,9 @@ def main(
                     if ev.button == 1 and not idle and not touch_down:
                         bezel.press("mouse", ev.pos, to_fb(ev.pos), system=on_bottom_frame(ev.pos, disp, bz))
                     continue
+                if ev.button == 1 and pass_card_press(ev.pos):
+                    redraw = True
+                    continue
                 k = keypad_hit(ev.pos) if ev.button == 1 else None
                 if k:
                     if k != "panel":
@@ -2410,6 +2456,8 @@ def main(
                     continue
                 if keypad_on and ev.button == 1:
                     keypad_on = False  # tapping elsewhere dismisses the pad
+                if pass_card["on"] and ev.button == 1:
+                    pass_card["on"] = False  # (and the card)
                 if ev.button == 3 and not right_hold:
                     mirror.post_input("button", vs._BTN_HOME)  # right-click: Home (the setting)
                 elif ev.button == 2:
@@ -2554,6 +2602,9 @@ def main(
                     if menu_on:
                         menu_on, redraw = False, True
                         continue
+                    if pass_card_press((wx, wy)):
+                        redraw = True
+                        continue
                     k = keypad_hit((wx, wy))
                     if k:
                         if k != "panel":
@@ -2561,7 +2612,7 @@ def main(
                         redraw = True
                         continue
                     if idle:
-                        wake()
+                        wake(touch=True)
                         redraw = True
                         continue
                     if wy < y0 or not in_phone((wx, wy)):
@@ -2612,6 +2663,14 @@ def main(
                     mirror.post_input("app_switcher", 0.12)
             elif ev.type == pygame.KEYDOWN:
                 typed.key_down(ev.unicode, now)
+                if (pass_card["on"] and not keypad_on and mirror is not None
+                        and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT | pygame.KMOD_META)
+                        and (ev.unicode.isdigit() or ev.key == pygame.K_BACKSPACE)):
+                    # the passcode, typed: as the number pad's keys (they bring the passcode screen back if iOS went
+                    # back to the lock screen, and count the digits); its TEXTINPUT repeats this KEYDOWN: not sent
+                    keypad_press("del" if ev.key == pygame.K_BACKSPACE else ev.unicode)
+                    redraw = True
+                    continue
                 # Windows reports AltGr as Ctrl+Alt: AltGr+Q (@ on Turkish Q) is a character, not Ctrl+Q
                 altgr = bool(ev.unicode) and ev.unicode.isprintable() and bool(
                     ev.mod & (pygame.KMOD_RALT | pygame.KMOD_MODE)
@@ -2639,6 +2698,9 @@ def main(
                         and lay.panel.collidepoint(pygame.mouse.get_pos()):
                     ppanel.select_all()  # Ctrl+A over the Photos panel picks every photo of the tab
                     redraw = True
+                    continue
+                if ev.key == pygame.K_ESCAPE and pass_card["on"] and not (menu_on or settings_on or keypad_on or photos_on):
+                    pass_card["on"], redraw = False, True
                     continue
                 if ev.key == pygame.K_ESCAPE and (menu_on or settings_on or keypad_on or photos_on):
                     # Esc closes what PhonyScreen has open; otherwise it goes to the phone (dismisses
@@ -2855,6 +2917,9 @@ def main(
         bar.landscape = rot_shown in (90, 270)
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
+        if pass_card["on"] and ((keypad_digits >= 4 and now - keypad_last > 2.0)
+                                or now - max(pass_card["t"], keypad_last) > PASS_CARD_SECONDS):
+            pass_card["on"], redraw = False, True
 
         rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_flip)
         if rot != rot_shown:
@@ -3031,6 +3096,7 @@ def main(
         draw_tips()
         draw_support()
         draw_drop_card()
+        draw_pass_card()
         hint = drop_state.get("hint")
         if hint is not None:  # over everything on the phone while files are dragged over the window
             draw_drag_hint(view, y0, disp[0], disp[1], hint.title, hint.sub, hint.ok, ui)

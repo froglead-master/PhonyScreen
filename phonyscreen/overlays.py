@@ -294,6 +294,47 @@ DROP_CARD_TITLE = "On the iPhone's clipboard"
 DROP_CARD_OPENED = "Open a folder in Files, then Paste."
 
 
+PASSCODE_CARD_TITLE = "Enter your passcode"
+PASSCODE_CARD_LINE = "Type it on your keyboard."
+
+
+def passcode_card(width: int, ui: float, typed: int = 0,
+                  hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """After a click woke the phone (owner 2026-12-14: the number pad only on request): type the passcode on the
+    keyboard, or open the number pad. ``typed``: digits typed so far (dots, never the digits)."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, bh = p(14), p(30)
+    head = style.text(PASSCODE_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
+    words = style.text(PASSCODE_CARD_LINE, small, style.ON_DARK_SOFT)
+    dots = style.text(" ".join("\u2022" * max(1, typed)), fs + 6, style.ON_DARK)  # as on the iPhone
+    line = dots if typed else words
+    line_h = max(words.get_height(), dots.get_height())  # the same height either way: the card doesn't jump
+    h = pad + head.get_height() + p(6) + line_h + p(12) + bh + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    hits: dict[str, pygame.Rect] = {}
+    s.blit(head, (pad, pad))
+    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y = pad + head.get_height() + p(6)
+    s.blit(line, (pad, y + (line_h - line.get_height()) // 2))
+    y += line_h + p(12)
+    img = style.text("Number pad", small, style.ON_DARK, "semibold")
+    r = pygame.Rect(0, y, img.get_width() + p(28), bh)
+    r.right = width - pad
+    s.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 60 if hover == "pad" else 36)), r.topleft)
+    style.blit_center(s, img, r.center)
+    hits["pad"] = r
+    return s, hits
+
+
 def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
               hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
     """After a drop (v0.7 R17): what to do with it, and buttons that do it. ``kind`` "files": Open Files and
