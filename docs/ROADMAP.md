@@ -1053,8 +1053,16 @@ the public page and the foundations come before agent mode. One branch and PR ea
   - Written 2026-12-14 (branch `docs-hand-pass`): docs/RELEASING.md "The hand pass before a tag": by the owner, on
     the installed build of the version bump (CI's setup artifact), a pass condition per step, a "new in this release"
     block rewritten per version, the result as one line in the version-bump PR and the release notes.
-- [ ] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari
+- [x] **Phone checks** (in the phone tests above, asked first): do Cmd+1 to 9 do anything in iPhone apps (Safari
   first); Ctrl+4 (Control Center) in a landscape app.
+  - Phone test 2026-12-14 (owner's OK, Wi-Fi, iOS 27, the test driver; two Safari tabs of our own on example.com
+    and iana.org, the owner's tabs never looked at, ours closed again): **Safari uses them**: Cmd+1 .. Cmd+8 go to
+    that tab, Cmd+9 to the last one. With the default shortcut keys Ctrl + numbers are PhonyScreen's own, so Safari's
+    tab keys need Settings › Input › Shortcut keys: F keys only. Cmd+T opens a tab and Cmd+W closes one; a new tab
+    doesn't focus the address field by itself (Cmd+L does).
+  - **Ctrl+4 opens Control Center in a landscape app, both ways round** (Safari, the iPhone lying on either side):
+    its swipe down from the top right in portrait coordinates is enough. The picture stays in the panel's portrait
+    shape, the app turned inside it. Notification Center (Ctrl+5) not tried: it shows the owner's notifications.
 - **Alongside: first-run test with outsiders** [N1]: five people, no help, from the GitHub page to a picture,
   noting where each stops (SmartScreen, Developer Mode). Devices the owner's setup can't cover: an x64 PC,
   Windows 10, 125 % / 150 % scaling, a second monitor, another iPhone shape. A one-page tester brief from Claude;
