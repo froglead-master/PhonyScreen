@@ -1182,6 +1182,19 @@ simple documented protocol.
   the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
   back to the app that was open. Setting, off by default.
 
+- **Linux** (owner 2026-12-14: an idea, after friends testing it asked about other platforms). The iPhone side is
+  cross-platform (pymobiledevice3 with Linux's open-source usbmuxd, PyAV, pygame, numpy; the in-process tunnel
+  needs no root), so the picture, touch, keys and sound would likely run. But 34 of 67 modules (~17,000 of ~28,000
+  lines) call Windows directly: the window's shape, shadow and animations (DirectComposition), tray and global
+  hotkey, notifications and calls (WinRT Bluetooth; BlueZ there), Windows Hello, clipboard, raw touchpad, drag out,
+  session lock, installer / updater / tunnel service / start at login. On top: X11 vs Wayland (shaped windows,
+  always on top and global hotkeys are limited on Wayland; trays differ by desktop), packaging (Flatpak's sandbox vs
+  USB and the tunnel) and no Linux PC to test on. Nothing mirrors an iPhone on Linux today (no Phone Link there).
+  A cheap first step if ever: the Windows-free core from source as an unsupported preview, to see how far it gets.
+- **macOS in the EU** (same day): Apple doesn't offer iPhone Mirroring in the EU, so EU Mac users have nothing.
+  The same Windows-only parts would need Mac versions (AppKit / Core Animation, notifications, Touch ID), and a Mac
+  build needs signing and notarization to open without warnings. Homebrew (a friend's suggestion) would fit there.
+
 ## Change log
 
 - 2026-12-01: roadmap written; milestone 1 marked done (PR #3).
