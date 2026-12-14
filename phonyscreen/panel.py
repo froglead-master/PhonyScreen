@@ -587,17 +587,27 @@ class SettingsPanel:
             pygame.draw.lines(s, color, False, pts, max(1, round(1.5 * ui)))
             hit("fold:" + row.key, pygame.Rect(x, y + p(6), w, p(32)))
         elif row.kind == "filters":  # Shortcuts: which inputs to show; a click turns one on / off
-            n, gap = len(row.options), p(6)
-            for k, (icon, name, on) in enumerate(row.options):  # equal shares of the width
-                t = style.text(name, max(10, round(10.5 * ui)), style.TEXT if on else style.MUTED)
-                cw_, ch_ = (w - (n - 1) * gap) // n, p(28)
-                r = pygame.Rect(x + k * (cw_ + gap), y + p(4), cw_, ch_)
+            n, gap, ch_ = len(row.options), p(6), p(28)
+            rad = p(8)  # the nav's selected page has the same corners (owner 2026-12-14: capsules didn't match)
+            texts = [style.text(name, max(10, round(10.5 * ui)), style.TEXT if on else style.MUTED)
+                     for _icon, name, on in row.options]
+            # each as wide as its words (owner 2026-12-14: "Touchscreen" touched its edge in an equal share),
+            # the room left shared out evenly; narrower than that only if they can't all fit
+            need = [p(14) + p(3) + t.get_width() + 2 * p(10) for t in texts]
+            room = w - (n - 1) * gap
+            extra = (room - sum(need)) / n
+            widths = [max(1, round(nd + extra)) if extra >= 0 else max(1, room * nd // sum(need)) for nd in need]
+            cx_ = x
+            for k, (icon, name, on) in enumerate(row.options):
+                t = texts[k]
+                r = pygame.Rect(cx_, y + p(4), widths[k], ch_)
+                cx_ += widths[k] + gap
                 hk = f"filter:{icon}"
                 if on:
-                    s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.BUTTON), r.topleft)
+                    s.blit(style.round_rect(r.w, r.h, rad, style.BUTTON), r.topleft)
                 elif self.hover == hk:
-                    s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.PILL_HOVER), r.topleft)
-                s.blit(style.round_rect(r.w, r.h, ch_ / 2, style.ACCENT if on else style.TRACK, p(1)), r.topleft)
+                    s.blit(style.round_rect(r.w, r.h, rad, style.PILL_HOVER), r.topleft)
+                s.blit(style.round_rect(r.w, r.h, rad, style.ACCENT if on else style.TRACK, p(1)), r.topleft)
                 ic = style.icon(icon, p(14), style.ACCENT if on else style.MUTED)
                 left = r.centerx - (ic.get_width() + p(3) + t.get_width()) // 2
                 s.blit(ic, (left, r.centery - ic.get_height() // 2))
