@@ -1022,8 +1022,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
     tooltip line and a menu item opening Settings › About.
 - [ ] **"⋯" menu in groups** [N6]: on the iPhone (Open an app, Control Center, Notification Center), tools
   (Screenshot, Record, Rotate, Mini mode), then Gestures and keys, with dividers.
-- [ ] **Small things** [N10]: "Your iPhone is locked" gets its own short section in SETUP.md for Get help (it opened
+- [x] **Small things** [N10]: "Your iPhone is locked" gets its own short section in SETUP.md for Get help (it opened
   the Trust section); no support card in a session that had a connection failure.
+  - Built 2026-12-14: SETUP.md "iPhone is locked" (docs PR, branch `docs-setup-locked`), then Get help pointing at it
+    and the support card skipped after an error or a reconnect before it showed (branch `locked-help-support`).
 - [ ] **Animated gesture tiles** (owner 2026-12-14): in Settings › Input, the tile under the pointer plays its
   gesture on a loop (~1.5-2 s, a short rest): the fingertip or pointer on its real path with a fading trail, a
   ring for a press, the mouse button or touchpad fingers lit, and the effect on the phone (content scrolling, the

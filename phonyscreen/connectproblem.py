@@ -23,7 +23,7 @@ class Problem:
 NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected")
 NO_WIFI = Problem("Your iPhone didn't answer on Wi-Fi. Unlock it and check it's on the same Wi-Fi as this PC, "
                   "or plug it in with USB.", "wi-fi-access")
-LOCKED = Problem("Your iPhone is locked. Unlock it to connect.", "trust-this-computer")
+LOCKED = Problem("Your iPhone is locked. Unlock it to connect.", "iphone-is-locked")  # (its own section since v0.7.3)
 TRUST_PENDING = Problem("Your iPhone asks whether to trust this PC. Tap Trust on it.", "trust-this-computer")
 NOT_TRUSTED = Problem("Your iPhone doesn't trust this PC any more. Open setup to pair them again.",
                       "trust-this-computer", setup=True)
