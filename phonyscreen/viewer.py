@@ -186,7 +186,7 @@ DEFAULT_SETTINGS = {
     # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
     "shortcut_keys": shortcuts.DEFAULT_MODE,
     # Lock the iPhone when... (v0.6 R12; the video stream keeps it awake, so a session left it unlocked)
-    "lock_on_windows_lock": True, "lock_on_quit": True, "lock_on_hide": False,
+    "lock_on_windows_lock": True, "lock_on_quit": True,
     "right_click": "hold",  # touch and hold at the pointer (like Apple's Control-click), or "home" (before v0.6)
     "middle_click_lock": False,  # middle-click locks / wakes the iPhone (before v0.6 always on)
     "tray_effect": "off",  # hiding in the tray: off / scale / genie into the tray icon (minimize is Windows' own)
@@ -196,8 +196,10 @@ DEFAULT_SETTINGS = {
     "hello": False,  # Windows Hello before the iPhone's screen shows: at start and back from the tray (v0.7 R13)
     # no input this many minutes ("off" = never): picture and sound stop, a click resumes (v0.7 R14; idlepause.py)
     "idle_pause": idlepause.DEFAULT, "lock_on_idle": False,
-    # hidden in the tray: no picture or sound from the phone, the connection stays (owner 2026-12-09: optional)
-    "tray_pause": False,
+    # hidden in the tray: keep mirroring ("mirror"), "pause" (no picture or sound from the phone, the connection stays;
+    # owner 2026-12-09: optional), or "lock" (pause and lock the iPhone). One row since v0.7.3 (review 2, N3): until
+    # then two switches, "tray_pause" and "lock_on_hide" (mapped in load_settings)
+    "when_hidden": "mirror",
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > General)
@@ -259,6 +261,14 @@ PASSCODE_IDLE = 8.0  # seconds after which iOS has probably left the passcode sc
 PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this long without a digit
 
 
+WHEN_HIDDEN = ("mirror", "pause", "lock")  # setting "when_hidden" (Settings › Privacy)
+
+
+def pauses_when_hidden(settings: dict) -> bool:
+    """Hidden in the tray, the phone's picture and sound stop ("Pause" or "Lock" in Settings › Privacy)."""
+    return settings.get("when_hidden") in ("pause", "lock")
+
+
 def load_settings(saved: Optional[dict]) -> dict:
     saved = dict(saved or {})
     if "scroll" not in saved and "scroll_speed" in saved:  # older builds stored the raw factor
@@ -273,6 +283,10 @@ def load_settings(saved: Optional[dict]) -> dict:
         saved["shortcut_inputs"] = list(setpanel.shortcut_inputs(saved["shortcut_inputs"]))
     if saved.get("size_mode") in sizing.OLD_SHARP:  # the Sharp row is gone (2026-12-10)
         saved["size_mode"] = sizing.OLD_SHARP[saved["size_mode"]]
+    if "when_hidden" not in saved and ("tray_pause" in saved or "lock_on_hide" in saved):  # two switches until v0.7.3
+        saved["when_hidden"] = ("lock" if saved.get("lock_on_hide") else "pause" if saved.get("tray_pause") else "mirror")
+    if saved.get("when_hidden") not in (None, *WHEN_HIDDEN):
+        saved["when_hidden"] = DEFAULT_SETTINGS["when_hidden"]
     return {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
 
 
@@ -1396,6 +1410,7 @@ def main(
                                            "starting": "Starting the setup…", "error": upd.move_message,
                                            }.get(upd.move_phase, "Into Program Files and the Start menu."),
                     "autostart_hint": autostart_hint(), "close_to_tray": bool(settings["close_to_tray"]),
+                    "idle_pause": settings["idle_pause"],
                     "hello_hint": setpanel.hello_hint(hello_state["availability"], bool(settings["hello"])),
                     "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"],
                     "right_click": settings["right_click"], "middle_click_lock": bool(settings["middle_click_lock"])}
@@ -1605,7 +1620,7 @@ def main(
                     if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
                         mirror.set_pc_level(float(act[2]))
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
-                                  "notify_corner", "idle_pause"):  # a click: saved now
+                                  "notify_corner", "idle_pause", "when_hidden"):  # a click: saved now
                         update_config(settings=settings)
                     if act[1] == "notify_corner":
                         update_cards()  # the cards on screen move there
@@ -1964,7 +1979,8 @@ def main(
             if m is None or not hasattr(m, "set_tray_paused"):
                 return
             back = time.perf_counter() < tray_back["until"]  # just back from the tray: the window settles first
-            want = bool((window_hidden or (back and m.tray_paused)) and settings["tray_pause"] and m.recorder is None)
+            want = bool((window_hidden or (back and m.tray_paused)) and pauses_when_hidden(settings)
+                        and m.recorder is None)
             if want != m.tray_paused:
                 m.set_tray_paused(want)
 
@@ -2002,7 +2018,7 @@ def main(
                            arrived=tray.pulse if tray is not None and hasattr(tray, "pulse") else None)  # Animation
             window_hidden = True
             logger.info("hidden in the tray")
-            if settings["tray_pause"] and mirror is not None and mirror.recorder is None:
+            if pauses_when_hidden(settings) and mirror is not None and mirror.recorder is None:
                 # its streams stop: back from the tray, that picture would be an old one (owner 2026-12-14). Blurred
                 # from now on (drawn so while hidden, so the animation out of the tray shows it so too), until the
                 # phone sends a new one
@@ -2012,7 +2028,7 @@ def main(
                 settings_on = photos_on = False  # (the animation took its picture first): it changes size unseen,
                 relayout()  # and is drawn again at that size before it comes back
                 pygame.event.post(pygame.event.Event(NEWFRAME))
-            if settings["lock_on_hide"] and mirror is not None:  # before the streams pause (it needs the screen state)
+            if settings["when_hidden"] == "lock" and mirror is not None:  # before the streams pause (it needs the screen state)
                 mirror.request_lock("hidden in the tray")
             apply_tray_pause()
             if tray is not None and not load_config().get("tray_hint_shown"):
@@ -2796,7 +2812,7 @@ def main(
             idle_resume("Pause when idle turned off")
         idle_keep = (mirror is None or mirror.recorder is not None or "error" in box
                      or now - getattr(mirror, "audible_t", -1e9) < SOUND_RECENT
-                     or getattr(mirror, "camera_paused", False) or bool(window_hidden and settings["tray_pause"]))
+                     or getattr(mirror, "camera_paused", False) or bool(window_hidden and pauses_when_hidden(settings)))
         if idle_timer.tick(now, idle_after, idle_keep):
             logger.info("not used for %.4g min: mirror paused (a click resumes it)", idle_after / 60)
             if settings["lock_on_idle"] and mirror is not None:  # before the streams stop (it needs the screen state)

@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Settings › Privacy by moment**: under "When you step away", one row for each moment: when Windows locks, when hidden in the tray (**Mirror**, **Pause**, or **Lock**, which pauses and locks the iPhone), when not used (with **Lock as it pauses**, shown only while the pause is on), when PhonyScreen quits, and Windows Hello. Before, a pause group and a lock group each had their own "when hidden" and "when not used". Your choices are kept; a lock when hidden now also pauses the picture
+
 ## 0.7.2 (2026-12-14)
 
 - **The number pad only when you ask for it**: a click that wakes the locked iPhone shows a small card instead. Type the passcode on your keyboard (dots show how many digits went in), or click **Number pad**. A tap on a touchscreen still opens the pad, and an iPhone without a passcode gets neither

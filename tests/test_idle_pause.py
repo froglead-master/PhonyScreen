@@ -23,6 +23,8 @@ def test_the_setting():
     rows = {r.key: r for r in panel.page_rows("Privacy", {})}
     assert [k for k, _l, _e in rows["idle_pause"].options] == [k for k, _l in idlepause.CHOICES]
     assert "lock_on_idle" in rows
+    # the lock goes with the pause: gone while it's off
+    assert "lock_on_idle" not in {r.key for r in panel.page_rows("Privacy", {"idle_pause": "off"})}
 
 
 def test_pauses_after_the_time_without_input():
