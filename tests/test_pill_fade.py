@@ -210,8 +210,21 @@ def test_by_default_it_fades_only_in_mini_mode(monkeypatch, tmp_path, mini, fade
     monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
     monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: None)  # the pointer is elsewhere
 
-    run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), cfg={"mini": mini})
+    saved: list = []
+    run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), saved, cfg={"mini": mini})
     assert (False in shapes) is fades
+    # the first fade in mini mode says how to get the bar back, once (v0.7.3)
+    assert ({"bar_note_shown": True} in saved) is fades
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_the_bar_note_shows_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(pillfade, "HIDE_AFTER", 0.3)
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: None)
+    saved: list = []
+    run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), saved, cfg={"mini": True, "bar_note_shown": True})
+    assert not any("bar_note_shown" in kw for kw in saved)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

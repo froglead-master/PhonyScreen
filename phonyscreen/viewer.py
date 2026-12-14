@@ -266,6 +266,7 @@ PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this lon
 
 WHEN_HIDDEN = ("mirror", "pause", "lock")  # setting "when_hidden" (Settings › Privacy)
 HIDE_BAR = ("off", "mini", "always")  # setting "hide_bar" (Settings › General)
+BAR_NOTE = "The bar hides in mini mode. Point at the top of the phone to bring it back."  # once (config bar_note_shown)
 
 
 def bar_hides(settings: dict, mini: bool) -> bool:
@@ -336,6 +337,9 @@ def main(
     cfg = load_config()
     # the shortcut keys changed in v0.6 (shortcuts.py): say so once to someone who used the old ones
     keys_note = not cfg.get("keys_note_shown")
+    # the first time the bar fades in mini mode, a note says how to get it back (v0.7.3: fading there is the new
+    # default, and in mini mode the bar is the visible way back to the full window); new users too
+    bar_note = not cfg.get("bar_note_shown")
     if keys_note and not cfg.get("udid"):  # a first run: nothing to unlearn
         update_config(keys_note_shown=True)
         keys_note = False
@@ -3081,6 +3085,9 @@ def main(
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
             toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
             update_config(keys_note_shown=True)
+        if bar_note and mini and pill_fader.state in ("hiding", "hidden") and toast is None:
+            toast, bar_note = (BAR_NOTE, now + 6.0), False
+            update_config(bar_note_shown=True)
         if hello_cover:
             pass
         elif reconnecting and picture is not None:
