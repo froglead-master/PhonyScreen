@@ -82,11 +82,30 @@ ACTIONS = (
 KEYS = (
     "spotlight", "control_center", "notification_center", "siri", "screenshot", "record", "mini",
     ("Ctrl + Space", "Open an iPhone app"),
-    ("Ctrl + Shift + 3", "iPhone's own screenshot"),
+    ("Ctrl + Shift + 3", "iPhone's screenshot"),
     ("F11, F12", "iPhone volume down, up"),
     ("Media keys", "Play / pause, next, previous"),
 )
 KEY_WORDS = {"spotlight": "Spotlight search", "screenshot": "Screenshot", "record": "Record the screen"}
+# Settings › Input: the least room between key caps and the words beside them (owner 2026-12-15: in 0.7.3 at 150 %
+# "Ctrl + Shift + 3" ran into its label and "Copy, paste" touched its first cap). The narrowest of the other rows
+# showed 28 px at 100 %; this keeps under that, so none of them moves. Words that don't fit wrap, caps that don't
+# fit go under the name: the text never shrinks.
+CAPS_GAP = 24
+# a labelled choice's label: the room above it, wherever it follows (after a note: 22 px at 100 %; under a key row
+# it was 8, under a button's hint 13): extra room after those rows
+SPACE_BEFORE_SEG = {"key": 14, "button": 9}
+
+
+def space_before(prev: Optional["Row"], row: "Row", ui: float) -> int:
+    """Extra room above a row: a labelled choice under a key row or a button's hint gets as much as it has under a
+    note (SPACE_BEFORE_SEG; owner 2026-12-15)."""
+    if prev is None or row.kind != "seg":
+        return 0
+    extra = SPACE_BEFORE_SEG.get(prev.kind, 0)
+    if prev.kind == "button" and not prev.hint:
+        extra = 0
+    return max(0, round(extra * ui)) if extra else 0
 
 
 def _shown_with(when: str, info: dict[str, Any]) -> bool:
@@ -413,6 +432,7 @@ class SettingsPanel:
     _content_h: int = 0
     _tips: dict[str, tuple[pygame.Rect, str]] = field(default_factory=dict)  # Shortcuts: a picture's words
     _settings: dict = field(default_factory=dict)
+    placed: list = field(default_factory=list)  # (row, {part: rect}) as last drawn (tests check the layout)
     _shown: tuple = ()  # Shortcuts: the inputs shown now
     open_folds: set = field(default_factory=set)  # folded sections opened (About › Developer)
 
@@ -468,14 +488,18 @@ class SettingsPanel:
                                      "open_folds": self.open_folds})
         self._shown = shortcut_inputs(settings.get("shortcut_inputs"), info.get("inputs_found"))
         # lay out once to know the height, then clamp the scroll
-        total = p(20) + head.get_height() + p(14) + sum(self._row_h(r, ui, cw) for r in rows) + p(16)
+        total = (p(20) + head.get_height() + p(14) + sum(self._row_h(r, ui, cw) for r in rows) + p(16)
+                 + sum(space_before(a, b, ui) for a, b in zip([None, *rows], rows)))
         self._content_h = total
         self.scroll = max(0.0, min(self.scroll, max(0, total - content.h)))
         oy = -int(self.scroll)
         canvas.blit(head, (cx, oy + p(20)))
         y = oy + p(20) + head.get_height() + p(14)
-        for row in rows:
+        self.placed = []  # (row, {part: its rect in ``surf``}) as drawn: what tests check the layout with
+        for prev, row in zip([None, *rows], rows):
+            y += space_before(prev, row, ui)
             h = self._row_h(row, ui, cw)
+            self.placed.append((row, {}))
             self._draw_row(canvas, content, row, cx, y, cw, h, ui, settings, info)
             y += h
         surf.blit(canvas, content.topleft)
@@ -498,6 +522,21 @@ class SettingsPanel:
         lines = -(-len(row.options) // per)
         return lines * th + (lines - 1) * gap + max(1, round(10 * ui))
 
+    @staticmethod
+    def _key_lines(row: Row, ui: float, cw: int) -> list[str]:
+        """A More keys row's words in the room its caps leave (CAPS_GAP between): one line, or wrapped."""
+        room = cw - key_caps_surface(row.label, ui).get_width() - max(1, round(CAPS_GAP * ui))
+        return style.wrap(row.value, max(11, round(12.5 * ui)), max(1, room)) or [""]
+
+    @staticmethod
+    def _action_caps_below(row: Row, ui: float, cw: int) -> bool:
+        """Whether an action's keys go on a line under its name (name and caps with CAPS_GAP don't fit beside)."""
+        if not row.value:
+            return False
+        name_w = style.font(max(12, round(13.5 * ui)), "semibold").size(row.label)[0]
+        return (max(1, round(34 * ui)) + name_w + max(1, round(CAPS_GAP * ui))
+                + key_caps_surface(row.value, ui).get_width() > cw)
+
     def _row_h(self, row: Row, ui: float, cw: int) -> int:
         def p(v: float) -> int:
             return max(1, round(v * ui))
@@ -518,9 +557,9 @@ class SettingsPanel:
             "fold": p(38),
             "filters": p(40),
             "tiles": self._tiles_h(row, ui, cw),
-            "action": p(46),
+            "action": p(46) + (self._action_caps_below(row, ui, cw) and p(28)),
             "how": max(p(32), len(style.wrap(row.label, small, cw - p(58))) * (small + p(5)) + p(8)),
-            "key": p(32),
+            "key": max(p(32), len(self._key_lines(row, ui, cw)) * (max(11, round(12.5 * ui)) + p(5)) + p(12)),
             "info": p(28),
             "button": p(44) + hint_h,
         }.get(row.kind, p(30))
@@ -536,6 +575,10 @@ class SettingsPanel:
             wr = r.move(content.x, content.y)
             if wr.clip(content).h > 0:
                 self._hits[key] = wr.clip(content)
+
+        def mark(part: str, r: pygame.Rect) -> None:  # what was drawn where (``placed``), in ``surf``
+            if self.placed:
+                self.placed[-1][1][part] = r.move(content.x, content.y)
 
         def hint_at(top: int, width: int) -> None:
             for line in style.wrap(row.hint, small, width):
@@ -591,7 +634,9 @@ class SettingsPanel:
             if row.hint:
                 hint_at(ly + label.get_height() + p(4), w - p(56))
         elif row.kind == "seg":
-            s.blit(style.text(row.label, fs, style.TEXT), (x, y + p(2)))
+            lab = style.text(row.label, fs, style.TEXT)
+            s.blit(lab, (x, y + p(2)))
+            mark("label", lab.get_rect(topleft=(x, y + p(2))))
             bar = pygame.Rect(x, y + p(26), w, p(32))
             s.blit(style.round_rect(bar.w, bar.h, p(9), style.SEG_BG), bar.topleft)
             cur = str(settings.get(row.key, ""))
@@ -666,9 +711,15 @@ class SettingsPanel:
             s.blit(style.icon(motion, gs, style.ACCENT), (x - p(1), top))
             a = style.text(row.label, fs, style.TEXT, "semibold")
             s.blit(a, (x + p(34), top + (gs - a.get_height()) // 2))
+            mark("label", a.get_rect(topleft=(x + p(34), top + (gs - a.get_height()) // 2)))
             if row.value:
                 caps = key_caps_surface(row.value, ui)
-                s.blit(caps, (x + w - caps.get_width(), top + (gs - caps.get_height()) // 2))
+                if self._action_caps_below(row, ui, w):  # no room beside the name: on a line under it
+                    at = (x + p(34), top + gs + p(4))
+                else:
+                    at = (x + w - caps.get_width(), top + (gs - caps.get_height()) // 2)
+                s.blit(caps, at)
+                mark("caps", caps.get_rect(topleft=at))
         elif row.kind == "tiles":  # Shortcuts: a picture per input, side by side; its words show on hover
             tw, th, gap, per = tile_layout(ui, w)
             names = dict(INPUTS)
@@ -684,12 +735,24 @@ class SettingsPanel:
                 self._tiles[hk] = (r.move(content.x, content.y), (row.key, icon, frame, motion))
                 if hk in self._hits:
                     self._tips[hk] = (self._hits[hk], f"{names.get(icon, '')}: {how}")
-        elif row.kind == "key":  # Shortcuts: the keys as keycaps
-            rh = p(32)
+        elif row.kind == "key":  # Shortcuts: the keys as keycaps, the words right-aligned in the room left
+            rh = h
             caps = key_caps_surface(row.label, ui)
             s.blit(caps, (x, y + (rh - caps.get_height()) // 2))
-            b = style.text(row.value, max(11, round(12.5 * ui)), style.MUTED)
-            s.blit(b, (x + w - b.get_width(), y + (rh - b.get_height()) // 2))
+            mark("caps", caps.get_rect(topleft=(x, y + (rh - caps.get_height()) // 2)))
+            kfs = max(11, round(12.5 * ui))
+            lines = self._key_lines(row, ui, w)
+            line_h = kfs + p(5)
+            ly = y + (rh - (len(lines) * line_h - p(5))) // 2 - p(1)
+            area = None
+            for line in lines:
+                b = style.text(line, kfs, style.MUTED)
+                r = b.get_rect(topleft=(x + w - b.get_width(), ly))
+                s.blit(b, r.topleft)
+                area = r if area is None else area.union(r)
+                ly += line_h
+            if area is not None:
+                mark("label", area)
             pygame.draw.line(s, style.ROW_LINE, (x, y + rh - 1), (x + w, y + rh - 1))
         elif row.kind == "info":
             fs = max(11, round(12.5 * ui))
