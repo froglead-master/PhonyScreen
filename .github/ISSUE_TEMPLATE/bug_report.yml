@@ -5,7 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. A security problem? Please don't post it here: see [SECURITY.md](https://github.com/froglead-master/PhonyScreen/blob/main/SECURITY.md).
+        Thanks for taking the time. Please check the [known issues](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+issue%22) first: if yours is there, add a comment to it instead.
+
+        A security problem? Please don't post it here: see [SECURITY.md](https://github.com/froglead-master/PhonyScreen/blob/main/SECURITY.md).
 
         Connection trouble? The [setup guide](https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md) covers the usual causes.
   - type: textarea

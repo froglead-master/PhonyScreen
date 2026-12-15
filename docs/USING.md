@@ -62,6 +62,8 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 
 ## Known limitations
 
+Problems we know about and are working on are listed as [known issues](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+issue%22) on GitHub: follow one to hear when it's fixed, or add your case to it.
+
 - iOS 27+ only. On iOS 26 the phone accepts the stream request but never sends video.
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.
 - Developer Mode has to stay on: turned off, PhonyScreen stops working until it's on again. The developer disk image must be mounted again after every phone restart (PhonyScreen does this by itself).
