@@ -33,6 +33,8 @@ import threading
 import time
 from typing import Any, Callable, Iterable, Optional
 
+from phonyscreen.keep import keep
+
 log = logging.getLogger("phonyscreen.photos")
 
 DCIM = "/DCIM"
@@ -346,7 +348,7 @@ class Library:
             f: concurrent.futures.Future = concurrent.futures.Future()
             f.set_exception(PhoneGone("not connected"))
             return f
-        return asyncio.run_coroutine_threadsafe(coro, got[0])
+        return keep(asyncio.run_coroutine_threadsafe(coro, got[0]))
 
     def refresh(self) -> None:
         """(Re)list the camera roll, unless a scan is under way."""
@@ -369,7 +371,7 @@ class Library:
         got = self.provider()
         if got is not None and self._afc is not None:
             with contextlib.suppress(Exception):
-                asyncio.run_coroutine_threadsafe(self._drop_afc(), got[0])
+                keep(asyncio.run_coroutine_threadsafe(self._drop_afc(), got[0]))
 
     # ---- reading files (any thread but the loop's)
     async def read_range(self, path: str, offset: int, size: int) -> bytes:

@@ -995,7 +995,7 @@ class LeanMirror(vs.VncStreamServer):
             loop.call_soon_threadsafe(self._start_drop, drops)
 
     def _start_drop(self, drops: list["dropfile.Dropped"]) -> None:
-        self._drop_task = asyncio.ensure_future(self._send_drop(drops))
+        self._drop_task = self._spawn(self._send_drop(drops))  # (a second drop replaces the attribute)
 
     async def _send_drop(self, drops: list["dropfile.Dropped"]) -> None:
         from pymobiledevice3.remote.core_device import pasteboard_service as pb
@@ -1098,7 +1098,7 @@ class LeanMirror(vs.VncStreamServer):
             logger.info("typed %d character(s) through the phone clipboard%s", len(text),
                         f" (the word again, over the last {erase} character(s))" if erase else "")
         finally:
-            self._clip_restore_task = asyncio.create_task(self._restore_phone_clipboard())
+            self._clip_restore_task = self._spawn(self._restore_phone_clipboard())
 
     async def _type_keys(self, text: str) -> None:
         """Type ``text`` key by key on the virtual keyboard (only what keyable_text allows). For a copy
@@ -1227,7 +1227,7 @@ class LeanMirror(vs.VncStreamServer):
             with contextlib.suppress(Exception):
                 await self._ensure_hid()
 
-        self._warm_task = asyncio.ensure_future(warm())
+        self._warm_task = self._spawn(warm())  # (each call replaces the attribute)
 
     # -- connection health -------------------------------------------------------
     def note_link_error(self, where: str, e: BaseException) -> None:

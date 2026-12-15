@@ -24,6 +24,7 @@ from typing import Any, Callable, Optional
 import pygame
 
 from phonyscreen import style
+from phonyscreen.keep import keep
 
 log = logging.getLogger("phonyscreen.appsearch")
 
@@ -95,7 +96,7 @@ class AppList:
             f: concurrent.futures.Future = concurrent.futures.Future()
             f.set_exception(ConnectionError("not connected"))
             return f
-        return asyncio.run_coroutine_threadsafe(coro, got[0])
+        return keep(asyncio.run_coroutine_threadsafe(coro, got[0]))
 
     def _rsd(self) -> Any:
         got = self.provider()
@@ -193,7 +194,7 @@ def open_on_phone(provider: Provider, bundle: str) -> concurrent.futures.Future:
         async with AppServiceService(rsd) as svc:
             await asyncio.wait_for(svc.launch_application(bundle, kill_existing=False), OP_TIMEOUT)
 
-    return asyncio.run_coroutine_threadsafe(go(), loop)
+    return keep(asyncio.run_coroutine_threadsafe(go(), loop))  # callers only add a callback
 
 
 @dataclasses.dataclass
