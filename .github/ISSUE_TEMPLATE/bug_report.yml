@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in PhonyScreen doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A security problem? Please don't post it here: see [SECURITY.md](https://github.com/froglead-master/PhonyScreen/blob/main/SECURITY.md).
+
+        Connection trouble? The [setup guide](https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md) covers the usual causes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected instead.
+      placeholder: |
+        I clicked Home in the bar while the iPhone was on Wi-Fi. The picture froze for a few seconds, then …
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: If you know. "Only once" is a useful answer too.
+      placeholder: |
+        1. Start PhonyScreen over Wi-Fi
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: PhonyScreen version
+      description: Settings › About.
+      placeholder: "0.7.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB cable
+        - Wi-Fi
+        - Both / not sure
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows
+      description: Windows version and the kind of PC (Settings › System › About shows both).
+      placeholder: "Windows 11 24H2, x64 laptop / Arm (Snapdragon) / …"
+    validations:
+      required: true
+  - type: input
+    id: iphone
+    attributes:
+      label: iPhone
+      description: Model and iOS version (iPhone Settings › General › About).
+      placeholder: "iPhone 16, iOS 27.2"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drop the log file here: `%APPDATA%\PhonyScreen\phonyscreen.log` (paste that into the Explorer address bar). If there is a `crash.log` in the same folder, add it too.
+
+        The log never holds what you type, your clipboard, notification text or photos. It does hold your Windows user name and your iPhone's ID (UDID): replace them before you attach it if you'd rather not share them here, where everyone can read it.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots or a short screen recording help a lot (no private messages or photos in them, please).
