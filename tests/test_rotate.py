@@ -164,27 +164,34 @@ def test_turn_in_the_window(monkeypatch, tmp_path):
 
     monkeypatch.setattr(chrome, "bar_rects", rects)
 
+    def settled(want: int, timeout: float = 5.0) -> int:
+        """The turn the window shows once it gets there (GitHub's runners can take longer than a fixed wait)."""
+        deadline = time.time() + timeout
+        while time.time() < deadline and not (turns and turns[-1][1] == want):
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))  # a loop turn
+            time.sleep(0.05)
+        return turns[-1][1] if turns else -1
+
     def script(mirror):
         deadline = time.time() + 5
         while time.time() < deadline and "rotate_at" not in got:
             time.sleep(0.05)
         click_rotate()
-        got["after_one"] = turns[-1][1]
+        got["after_one"] = settled(90)
         click_rotate()
-        got["after_two"] = turns[-1][1]
+        got["after_two"] = settled(270)
         mirror._rotation = 90  # the iPhone turns by itself
-        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
-        time.sleep(0.4)
-        got["after_phone"] = turns[-1][1]
+        got["after_phone"] = settled(0)
         mirror._rotation = 0
-        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
-        time.sleep(0.3)
+        deadline = time.time() + 5  # the window has seen the iPhone upright again before the next turn
+        while time.time() < deadline and not (turns and turns[-1][0] == 0):
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+            time.sleep(0.05)
+        time.sleep(0.2)
         click_rotate()
-        got["turned_again"] = turns[-1][1]
+        got["turned_again"] = settled(90)
         mirror.backlight = "off"  # locks
-        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
-        time.sleep(0.4)
-        got["after_lock"] = turns[-1][1]
+        got["after_lock"] = settled(0)
 
     run_window(monkeypatch, tmp_path, script, cfg={"mini": True, "tips_shown": True, "keys_note_shown": True,
                                                     "bar_note_shown": True})
