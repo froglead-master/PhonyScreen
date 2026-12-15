@@ -48,7 +48,7 @@ from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
     TypedText, bezel_width, in_pad_home_zone, in_pad_top_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
-    scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, text_input_events, touchpad_up_sign,
+    scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, next_turn, turned, text_input_events, touchpad_up_sign,
     window_to_picture)
 from phonyscreen.mirror import (  # moved out of this file; still importable from here
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
@@ -540,7 +540,10 @@ def main(
     got_picture = False  # until the first frame, the connecting screen shows (with a spinner)
     bright: Optional[tuple] = None  # last frame with the screen on, shown while locked
     disp = placeholder  # size of the phone picture as shown
-    rot_flip = False  # Rotate in the "⋯" menu: portrait <-> landscape
+    rot_turn = 0  # the user's turn (#224; inputs.TURNS): the mini bar's button, the "⋯" menu's Rotate left / right
+    # what it was set against: cleared when the iPhone turns by itself, locks, or a new connection comes (never kept
+    # across starts); (mirror, the iPhone's own rotation) when the turn was last looked at
+    turn_seen: dict[str, Any] = {"mirror": None, "phone_rot": None}
     rot_shown = 0
     # The window was minimized when its size had to change (2026-12-15, the owner's crash: the iPhone locked and
     # turned to portrait while the window sat in the taskbar): the new size waits for it to come back
@@ -1141,7 +1144,7 @@ def main(
         m = box.get("mirror")
         if m is None:
             return
-        rot = shown_rotation(getattr(m, "_rotation", 0), rot_flip)
+        rot = shown_rotation(getattr(m, "_rotation", 0), rot_turn)
         new = predicted_disp(m, rot)
         if new is not None and (new != disp or rot != rot_shown):
             adopt_disp(new, rot)
@@ -2337,9 +2340,22 @@ def main(
                 snap_after_drag()
             elif hit == "expand":
                 set_mini(False)
+            elif hit == "rotate":  # mini mode: upright -> right -> left -> upright
+                set_turn(next_turn(rot_turn), "mini bar")
+
+        def set_turn(turn: int, why: str) -> None:
+            """The picture turned by the user (or put back upright): the window changes shape like Rotate always
+            did (the resize morph)."""
+            nonlocal rot_turn
+            if turn == rot_turn:
+                return
+            begin_resize_morph()
+            rot_turn = turn
+            end_resize()
+            logger.info("rotate: %s by the %s", {0: "upright", 90: "turned right", 270: "turned left"}[turn], why)
 
         def menu_action(hit: Optional[str]) -> None:
-            nonlocal menu_on, rot_flip, settings_on, photos_on
+            nonlocal menu_on, settings_on, photos_on
             menu_on = False
             if hello_gate.covered and hit in HELLO_PHONE_HITS:
                 hello_ask()
@@ -2349,10 +2365,8 @@ def main(
                 spanel.page, spanel.scroll = "Input", 0.0
                 relayout()
                 return
-            if hit == "rotate":
-                begin_resize_morph()
-                rot_flip = not rot_flip
-                end_resize()
+            if hit in ("rotate_left", "rotate_right"):
+                set_turn(turned(rot_turn, hit[len("rotate_"):]), "menu")
             elif hit == "mini":
                 set_mini(True)
             elif hit == "screenshot":
@@ -2409,6 +2423,8 @@ def main(
                 h = chrome.menu_hit(lay, bar, pos)
                 if h != "box":
                     menu_action(h)
+                if h is None and chrome.bar_hit(lay, bar, pos) == "more":
+                    return True  # the "⋯" again: closed (until 2026-12-15 the same click went on and opened it again)
                 if h is not None or not lay.bar.collidepoint(pos):
                     return True
             h = chrome.bar_hit(lay, bar, pos)
@@ -3128,13 +3144,25 @@ def main(
         bar.keys = settings["shortcut_keys"]
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
         bar.landscape = rot_shown in (90, 270)
+        bar.turn = rot_turn
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
         if pass_card["on"] and ((keypad_digits >= 4 and now - keypad_last > 2.0)
                                 or now - max(pass_card["t"], keypad_last) > PASS_CARD_SECONDS):
             pass_card["on"], redraw = False, True
 
-        rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_flip)
+        if rot_turn:  # the turn ends when the iPhone turns by itself, locks, or a new connection comes (#224)
+            phone_rot = getattr(mirror, "_rotation", 0) if mirror is not None else None
+            why = ("a new connection" if mirror is not turn_seen["mirror"] else
+                   "the iPhone's own rotation" if phone_rot != turn_seen["phone_rot"] else
+                   "the iPhone locking" if mirror is not None and getattr(mirror, "backlight", None) is not None
+                   and not str(mirror.backlight).startswith("active") else None)
+            if why is not None:
+                rot_turn, redraw = 0, True
+                logger.info("rotate: upright again (%s)", why)
+        turn_seen["mirror"] = mirror
+        turn_seen["phone_rot"] = getattr(mirror, "_rotation", 0) if mirror is not None else None
+        rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_turn)
         if rot != rot_shown:
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")

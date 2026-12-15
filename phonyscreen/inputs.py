@@ -136,15 +136,31 @@ BEZEL_DRAG = 6  # a press on the frame becomes a touch at the nearest screen edg
 _ORIGIN_Y = chrome.origin_y(1.0)  # top of the phone frame in the window: below the pill bar (x Windows' scaling)
 
 
-def shown_rotation(phone_rot: int, flipped: bool) -> int:
-    """Clockwise degrees to turn the picture: the phone's own orientation, never upside down
-    (180 is shown upright); ``flipped`` (Rotate in the "⋯" menu) swaps portrait and landscape."""
+# A turn the user adds to the iPhone's own rotation (#224, UX review 2026-12-15): upright, a quarter turn right or
+# left; never upside down. The mini bar's button cycles them in this order; the "⋯" menu turns left / right.
+TURNS = (0, 90, 270)
+
+
+def shown_rotation(phone_rot: int, turn: int = 0) -> int:
+    """Clockwise degrees to turn the picture: the phone's own orientation plus the user's ``turn`` (``TURNS``),
+    never upside down (180 is shown upright)."""
     base = int(phone_rot) % 360
     if base == 180:
         base = 0
-    if not flipped:
-        return base
-    return 90 if base == 0 else 0
+    shown = (base + int(turn)) % 360
+    return 0 if shown == 180 else shown
+
+
+def next_turn(turn: int) -> int:
+    """The mini bar's rotate button: upright -> right -> left -> upright (every position within two clicks)."""
+    return TURNS[(TURNS.index(turn) + 1) % len(TURNS)] if turn in TURNS else 0
+
+
+def turned(turn: int, way: str) -> int:
+    """The "⋯" menu's Rotate right / Rotate left: a quarter turn that way, never past upright to upside down."""
+    if way == "right":
+        return {270: 0, 0: 90}.get(turn, turn)
+    return {90: 0, 0: 270}.get(turn, turn)
 
 
 def phone_origin_y() -> int:

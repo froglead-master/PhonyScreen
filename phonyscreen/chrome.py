@@ -47,8 +47,9 @@ MINI_DRAG = 28
 TIPS = {
     "home": "Home", "switcher": "App Switcher", "keypad": "Passcode keypad", "settings": "Settings",
     "photos": "iPhone photos",
-    "more": "Screenshot, record, Control Center, mini mode", "minimize": "Minimize", "close": "Close",
-    "expand": "Back to full size",
+    # (no-break spaces: a tooltip too wide for the phone wraps, never inside these names; UX review of #231)
+    "more": "Screenshot, record, Control\u00a0Center, mini\u00a0mode", "minimize": "Minimize", "close": "Close",
+    "expand": "Back to full size", "rotate": "Rotate",
 }
 TIP_KEYS = {"home": "home", "switcher": "switcher", "expand": "mini"}  # pill item -> its shortcut (shortcuts.py)
 
@@ -94,8 +95,8 @@ def compute(disp: tuple[int, int], bz: int, ui: float, panel_open: bool = False,
     fw, fh = disp[0] + 2 * bz, disp[1] + 2 * bz
     lay.y0 = origin_y(ui, mini)
     lay.frame = pygame.Rect(0, lay.y0, fw, fh)
-    if mini:  # room for 4 buttons (home, keypad, expand, close) and a bit to drag it by
-        pw = min(fw, px(4 * MINI_BUTTON + MINI_DRAG + 8, ui))
+    if mini:  # room for 5 buttons (home, keypad, rotate, expand, close) and a bit to drag it by
+        pw = min(fw, px(5 * MINI_BUTTON + MINI_DRAG + 8, ui))
         lay.bar = pygame.Rect((fw - pw) // 2, 0, pw, px(MINI_BAR_H, ui))
     else:
         pw = min(fw, max(px(PILL_W, ui), round(fw * 0.62)))
@@ -126,6 +127,7 @@ class BarState:
     recording: bool = False
     update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
+    turn: int = 0  # the user's turn (inputs.TURNS): the mini bar's rotate button / the "⋯" in the accent colour
     mini: bool = False  # mini mode: the slim pill
     keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
@@ -134,7 +136,7 @@ class BarState:
 def bar_items(st: BarState) -> list[str]:
     """Left to right; "~" is the empty part that moves the window, "|" a divider."""
     if st.mini:
-        return ["home"] + (["keypad"] if st.locked else []) + ["~", "expand", "close"]
+        return ["home"] + (["keypad"] if st.locked else []) + ["~", "rotate", "expand", "close"]
     return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "photos", "settings", "more", "|", "minimize", "close"]
 
 
@@ -198,6 +200,11 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
         on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
+        if st.turn and (name == "rotate" or (name == "more" and not st.recording and not st.menu_on)):
+            # a turn is on: the cause of a sideways picture is in sight (#224), in mini mode on its button, at full
+            # size on the "⋯" that has Rotate left / right (UX review of #231): blue on hover too (grey under it);
+            # not while its menu is open (that background is blue) nor with a recording's red dot, which comes first
+            on = style.ACCENT
         style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
             dot = px(7, ui)
@@ -212,24 +219,62 @@ def tip_pos(lay: Layout, rect: pygame.Rect, img: pygame.Surface) -> tuple[int, i
     return x, scr.top + round(min(scr.w, scr.h) * 0.12)
 
 
-def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
+def tip_text(st: BarState) -> Optional[str]:
+    """The hovered pill item's tooltip, with what its mark means (an update, a turned picture) and its key."""
     if not st.hover or st.menu_on:
-        return
+        return None
     text = "Settings  ·  Update available" if st.hover == "settings" and st.update else TIPS.get(st.hover)
+    if text and st.hover == "more" and st.turn:  # the blue dots' words (UX review of #231), like the update's
+        text = f"{text}  ·  Picture turned"
     if text and st.hover in TIP_KEYS:
         text = with_key(text, TIP_KEYS[st.hover], st.keys)
-    rect = bar_rects(lay, st).get(st.hover)
+    return text
+
+
+def tip_lines(text: str, size: int, inner: int) -> list[str]:
+    """A tooltip too wide for one line: its " · " parts on lines of their own, each in lines of about equal length
+    (no one-word last line); never split at a no-break space."""
+    lines: list[str] = []
+    for part in text.split("  ·  "):
+        w = style.font(size).size(part)[0]
+        n = -(-w // inner)
+        lines += style.wrap(part, size, min(inner, -(-w // n) + size * 2) if n > 1 else inner)
+    return lines
+
+
+def tip_image(text: str, size: int, max_w: int) -> pygame.Surface:
+    """The tooltip's bubble: one line, or, wider than ``max_w`` (the phone's picture), its " · " parts on lines of
+    their own, each wrapped if need be (#231's "… · Picture turned" was cut off at the phone's left edge; the plain
+    "⋯" tooltip already was on the smallest phone at 150 %)."""
+    one = style.toast(text, size, bg=style.NOTE_BG)
+    if one.get_width() <= max_w:
+        return one
+    pad_x, pad_y = int(size * 0.9), int(size * 0.35)
+    imgs = [style.text(ln, size, style.ON_DARK) for ln in tip_lines(text, size, max(1, max_w - 2 * pad_x))]
+    w = max(im.get_width() for im in imgs) + 2 * pad_x
+    h = sum(im.get_height() for im in imgs) + 2 * pad_y
+    out = style.round_rect(w, h, min(h / 2, size * 0.9), style.NOTE_BG).copy()
+    y = pad_y
+    for im in imgs:
+        out.blit(im, (pad_x, y))
+        y += im.get_height()
+    return out
+
+
+def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
+    text = tip_text(st)
+    rect = bar_rects(lay, st).get(st.hover) if st.hover else None
     if not text or rect is None:
         return
-    img = style.toast(text, max(12, round(12.5 * lay.ui)), bg=style.NOTE_BG)
+    img = tip_image(text, max(12, round(12.5 * lay.ui)), lay.screen.w - 2 * px(8, lay.ui))
     surf.blit(img, tip_pos(lay, rect, img))
 
 
 # -- the "⋯" menu --------------------------------------------------------------------------------
 # In groups with dividers (v0.7.3, review 2 N6; until then in the order they were added): places on the iPhone,
 # PhonyScreen's tools, then help
-MENU_GROUPS = (("apps", "control_center", "notification_center"), ("screenshot", "record", "rotate", "mini"),
-               ("gestures",))
+MENU_GROUPS = (("apps", "control_center", "notification_center"),
+               ("screenshot", "record", "rotate_left", "rotate_right", "mini"), ("gestures",))
 MENU_DIVIDER = 9  # px x ui between two groups, a hairline in its middle
 
 
@@ -243,11 +288,13 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
         ("screenshot", with_key("Screenshot", "screenshot", k), "screenshot"),
         ("record", with_key("Stop recording" if st.recording else "Record screen", "record", k),
          "stop" if st.recording else "record"),
-        ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
+        ("rotate_left", "Rotate left", "rotate_left"),  # (#224: until then one switch, portrait / landscape)
+        ("rotate_right", "Rotate right", "rotate"),
         ("mini", with_key("Mini mode", "mini", k), "mini"),
         ("gestures", "Gestures and keys", "dev_keyboard"),  # Settings > Input (v0.6 R22)
     )}
-    return [items[key] for group in MENU_GROUPS for key in group]
+    hidden = {90: "rotate_right", 270: "rotate_left"}.get(st.turn)  # the way to upside down: not offered
+    return [items[key] for group in MENU_GROUPS for key in group if key != hidden]
 
 
 def menu_dividers(st: BarState) -> list[str]:

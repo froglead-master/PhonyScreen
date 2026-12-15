@@ -357,6 +357,12 @@ def _icon_rotate(s, u):
     pygame.draw.polygon(s, _WHITE, [((tip[0] - 1) * u, (tip[1] - 4) * u), ((tip[0] + 4.2) * u, tip[1] * u), ((tip[0] - 1) * u, (tip[1] + 4) * u)])
 
 
+def _icon_rotate_left(s, u):  # the rotate arrow, mirrored (UX review: a single arrow, never two chasing ones)
+    m = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+    _icon_rotate(m, u)
+    s.blit(pygame.transform.flip(m, True, False), (0, 0))
+
+
 def _icon_keypad(s, u):
     for gx in (6.5, 12, 17.5):
         for gy in (6.5, 12, 17.5):
@@ -807,7 +813,7 @@ def _p_pinch(s, u):
 
 
 _ICONS = {
-    "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "keypad": _icon_keypad,
+    "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "rotate_left": _icon_rotate_left, "keypad": _icon_keypad,
     "speaker": _icon_speaker, "speaker_low": _icon_speaker_low, "speaker_off": _icon_speaker_off,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
