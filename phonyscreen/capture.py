@@ -52,6 +52,11 @@ def videos_dir() -> Path:
     return _shell_folder("My Video", "Videos") / "PhonyScreen"
 
 
+def downloads_dir() -> Path:
+    """The user's Downloads folder (where Report a problem saves its zip)."""
+    return _shell_folder("{374DE290-123F-4565-9164-39C4925E467B}", "Downloads")
+
+
 def stamp() -> str:
     return time.strftime("PhonyScreen %Y-%m-%d %H.%M.%S")
 

@@ -170,5 +170,7 @@ has been unlocked once with its passcode.
 
 ## Still stuck?
 
-The log is at `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen`
-line). [Report the problem](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub and attach it.
+In PhonyScreen, open Settings › About and click **Report a problem**. It saves the log to your Downloads folder,
+without your Windows user name, your PC's name, your iPhone's ID or your network addresses, and opens the
+[bug report form](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub: attach the zip there. If PhonyScreen doesn't start at all, the log is at
+`%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen` line).

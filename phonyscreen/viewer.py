@@ -43,6 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
+from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -1361,6 +1362,23 @@ def main(
             threading.Thread(target=send_picture, daemon=True, name="clipboard-picture").start()
             return then_paste
 
+        def make_report() -> None:
+            """Settings › About › Report a problem (report.py): the cleaned log zip in Downloads, shown in Explorer,
+            and the bug report form in the browser. On a thread: it reads a few MB of log."""
+            rows, snapshot = list(panel_info()["connection"]), dict(settings)
+            box["toast"] = "Saving a report…"
+
+            def work() -> None:
+                try:
+                    problem_report.report_now(rows, snapshot)
+                except Exception:  # noqa: BLE001
+                    logger.exception("report: not saved")
+                    box["toast"] = "Couldn't save the report"
+                    return
+                box["toast"] = ("Report saved in Downloads: attach it to the form", 8.0)
+
+            threading.Thread(target=work, daemon=True, name="report").start()
+
         def send_dropped(paths: list[str]) -> None:
             """Files dropped on the window: read on another thread (big ones take a moment), then onto
             the phone's clipboard as what they are (dropfile.py)."""
@@ -1709,6 +1727,8 @@ def main(
                 elif act[0] == "button" and act[1] == "notify_test_call":
                     center.test_call()
                     update_cards()
+                elif act[0] == "button" and act[1] == "report":
+                    make_report()
                 elif act[0] == "button" and act[1] == "support":
                     support.open_page()
                     logger.info("support: page opened from Settings")

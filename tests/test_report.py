@@ -1,0 +1,144 @@
+"""Report a problem (report.py): the log zip is safe to post in a public issue."""
+
+from __future__ import annotations
+
+import zipfile
+from urllib.parse import parse_qs, urlparse
+
+from phonyscreen import panel, report
+
+HOME = r"C:\Users\jdoe"
+UDID = "00008150-001A2C3E0E12345F"
+
+
+def scrubber() -> report.Scrubber:
+    return report.Scrubber([("jdoe", "<user>"), ("DESKTOP-AB12CD", "<pc>"), ("admin", "<user>")], HOME, [UDID])
+
+
+def test_scrubber_removes_who_and_where() -> None:
+    text = (f"==== PhonyScreen 0.7.3 (pid 1, parent 2, not admin, user jdoe, frozen)\n"
+            f"log: {HOME}\\AppData\\Roaming\\PhonyScreen\\phonyscreen.log and C:/Users/jdoe/x\n"
+            f"udid {UDID} another 00008110-000C11223344556E legacy 0123456789abcdef0123456789abcdef01234567\n"
+            "wifi 192.168.1.42 10.0.0.7 172.20.1.1 169.254.3.4 public 8.8.8.8 local 127.0.0.1\n"
+            "Opening a Wi-Fi tunnel to 192.168.50.115...\n"
+            "tunnel fd7a:1b2c:3d4e::1 link fe80::1c2d:3e4f:5a6b:7c8d%12 full 2001:db8:1:2:3:4:5:6\n"
+            "bt 11:22:33:aa:bb:cc mail jane.doe@example.com pc DESKTOP-AB12CD JDOE\n")
+    out = scrubber()(text)
+    for secret in ("jdoe", "JDOE", "Users", UDID, "00008110", "0123456789abcdef", "192.168.1", "10.0.0.7",
+                   "172.20.1", "169.254.3", "50.115", "8.8.8.8", "fd7a", "1c2d", "2001:db8", "11:22:33", "jane", "example.com",
+                   "AB12CD"):
+        assert secret not in out, secret
+    assert "%USERPROFILE%\\AppData\\Roaming" in out
+    assert "192.168.x.x" in out and "10.x.x.x" in out and "127.0.0.1" in out
+    assert "<udid>" in out and "<mac>" in out and "<email>" in out and "<pc>" in out and "<user>" in out
+
+
+def test_scrubber_keeps_ordinary_text() -> None:
+    """Times, versions, words that are also common user names, and C++ names stay as they are."""
+    text = ("2026-12-15 12:28:57,354 [123] INFO phonyscreen: not admin, pymobiledevice3 11.61.1, "
+            "std::vector, ::1, 1206 x 2622 at 30 fps, Windows 10.0.26100.1234\n")
+    assert scrubber()(text) == text
+    short = report.Scrubber([("me", "<user>")])
+    assert short("the frame came") == "the frame came"  # too short to replace safely
+
+
+def test_tail_keeps_whole_lines_from_both_files(tmp_path) -> None:
+    old, new = tmp_path / "phonyscreen.log.1", tmp_path / "phonyscreen.log"
+    old.write_bytes("".join(f"old {i}\n" for i in range(100)).encode())
+    new.write_bytes(b"new 1\nnew 2\n")
+    text = report.tail_text([old, new], 40)
+    assert text.endswith("new 1\nnew 2\n")
+    assert all(line.startswith(("old ", "new ")) for line in text.splitlines())  # cut at a line start
+    assert report.tail_text([tmp_path / "missing.log"], 10) == ""
+
+
+def test_make_report_zip(tmp_path) -> None:
+    logs = tmp_path / "PhonyScreen"
+    logs.mkdir()
+    log = logs / "phonyscreen.log"
+    log.write_text(f"user jdoe at {HOME}\\x udid {UDID} wifi 192.168.1.42\n", encoding="utf-8")
+    (logs / "crash.log").write_text(f'File "{HOME}\\app\\x.py", line 1\n', encoding="utf-8")
+    out = tmp_path / "Downloads"
+    path = report.make_report(log, [("Connection", "Wi-Fi"), ("iPhone", "iPhone 17")], {"theme": "system"},
+                              folder=out, scrub=scrubber())
+    assert path.parent == out and path.name.startswith("PhonyScreen report ") and path.suffix == ".zip"
+    with zipfile.ZipFile(path) as z:
+        assert sorted(z.namelist()) == ["about.txt", "crash.log", "phonyscreen.log"]
+        everything = "".join(z.read(n).decode("utf-8") for n in z.namelist())
+        about = z.read("about.txt").decode("utf-8")
+    for secret in ("jdoe", UDID, "192.168.1.42"):
+        assert secret not in everything
+    assert "Wi-Fi" in about and "iPhone 17" in about and '"theme": "system"' in about and "Version:" in about
+    second = report.make_report(log, folder=out, scrub=scrubber())  # same minute: a new name
+    assert second != path and second.exists()
+
+
+def test_issue_url_fills_the_form() -> None:
+    url = report.issue_url({"version": "0.7.3", "windows": "Windows 11 24H2 (build 26100.1)",
+                            "build": "installed, x64 build on an x64 PC"},
+                           [("Status", "Connected"), ("iPhone", "iPhone 17"), ("iOS", "27.2")])
+    parsed = urlparse(url)
+    assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == report.ISSUE_URL
+    q = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+    assert q == {"template": "bug_report.yml", "version": "0.7.3",
+                 "windows": "Windows 11 24H2 (build 26100.1), installed, x64 build on an x64 PC",
+                 "iphone": "iPhone 17, iOS 27.2"}
+    assert "iphone" not in parse_qs(urlparse(report.issue_url({"version": "1"})).query)
+
+
+def test_form_fields_match_the_url() -> None:
+    """The ids the URL fills are the bug report form's own."""
+    from pathlib import Path
+
+    form = (Path(__file__).parent.parent / ".github" / "ISSUE_TEMPLATE" / report.TEMPLATE).read_text(encoding="utf-8")
+    for field in ("version", "windows", "iphone"):
+        assert f"id: {field}\n" in form
+
+
+def test_about_has_the_button() -> None:
+    rows = panel.page_rows("About", {"version": "0.7.3"})
+    assert any(r.kind == "button" and r.key == "report" for r in rows)
+
+
+def test_the_button_saves_a_report_from_the_window(monkeypatch, tmp_path) -> None:
+    """Settings' "report" action reaches report_now with the connection's rows and the settings, off the window
+    thread, and a toast says where it went."""
+    import threading
+    import time
+
+    import pygame
+
+    from phonyscreen import chrome, minimize, viewer, winwindow
+    from tests.test_lab_smoke import H, W
+    from tests.test_overlays import run_window
+
+    monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
+    monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: True)
+    calls = []
+    done = threading.Event()
+
+    def report_now(rows, settings):
+        calls.append((threading.current_thread().name, rows, settings))
+        done.set()
+        return tmp_path / "PhonyScreen report.zip"
+
+    monkeypatch.setattr(viewer.problem_report, "report_now", report_now)
+    monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: [("button", "report")])
+
+    def click(pos):
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=False))
+        time.sleep(0.05)
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=pos, button=1, touch=False))
+        time.sleep(0.4)
+
+    def script(mirror):
+        lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+        click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)  # open Settings
+        w, _h = pygame.display.get_surface().get_size()
+        click((w - 30, 200))  # in the panel: its press says "report"
+        done.wait(5)
+
+    run_window(monkeypatch, tmp_path, script)
+    assert len(calls) == 1
+    thread, rows, settings = calls[0]
+    assert thread == "report" and ("Status", rows[0][1]) == rows[0] and "theme" in settings

@@ -376,6 +376,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows.append(Row("button", "release_notes", "Release notes on GitHub"))
         rows.append(Row("toggle", "auto_update", "Check for updates automatically",
                         "About once a day; never installs on its own."))
+        rows.append(Row("button", "report", "Report a problem",
+                        "Saves a log without your name, opens the form."))
         # voluntary, unlocks nothing (support.py; owner 2026-12-14)
         rows.append(Row("button", "support", "Support PhonyScreen", "Optional, through GitHub Sponsors."))
         connection = info.get("connection") or []
