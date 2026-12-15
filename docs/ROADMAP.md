@@ -1071,8 +1071,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
     tester; it doesn't mention SmartScreen, so that stage stays a real test) and docs/TEST-OBSERVATION.md (rules, the
     17 stages, the tally and the decision rules: two or more of five stopping at SmartScreen = sign the installer).
 
-- **After 0.7.3** (small, noted in review): Settings › General, "Copy photos as" sits tight under the screenshots
-  folder's path, with less room above it than other rows have.
+- [x] **After 0.7.3** (small, noted in review): Settings › General, "Copy photos as" sits tight under the screenshots
+  folder's path, with less room above it than other rows have. Done 2026-12-15 with Settings › Input's layout slips:
+  a labelled choice gets the same room above it under a button's hint or a key row as under a note
+  (`panel.space_before`; `tests/test_settings_layout.py`).
 - **After 0.7.3** (seen once in the hand pass, 2026-12-14): a dropped PDF on the iPhone's clipboard was replaced by
   Windows' clipboard text (658 characters) within ~20 s, so Files pasted a "text" file. The first drop after a start,
   just after the Windows Hello prompt; the monitor logged no change after that drop (it did after the next two), then

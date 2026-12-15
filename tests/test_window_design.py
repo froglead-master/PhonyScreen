@@ -223,7 +223,7 @@ def test_shortcuts_page_by_action():
     assert keys["Home"] == "Ctrl + 1, F1" and keys["App Switcher"] == "Ctrl + 2, F2" and keys["Lock / wake"] == "Ctrl + 7, F7"
     assert keys["Copy, paste"] == "Ctrl + C, Ctrl + V"
     more = {r.label: r.value for r in rows if r.kind == "key"}
-    assert more["Ctrl + 4, F4"] == "Control Center" and more["Ctrl + Shift + 3"] == "iPhone's own screenshot"
+    assert more["Ctrl + 4, F4"] == "Control Center" and more["Ctrl + Shift + 3"] == "iPhone's screenshot"
     assert not any(r.kind == "key" and "F1" in r.label.split(", ") for r in rows)  # with their action
     fk = {r.label: r.value for r in setpanel.page_rows("Input", {"shortcut_keys": "fkeys"}) if r.kind == "action"}
     assert fk["Home"] == "F1"
