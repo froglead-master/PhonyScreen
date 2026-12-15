@@ -350,6 +350,8 @@ def set_restored_rect(hwnd: Optional[int], x: int, y: int, w: int, h: int) -> bo
     if _user32 is None or not hwnd:
         return False
     with contextlib.suppress(Exception):
+        if not _user32.IsWindowVisible(hwnd):  # SetWindowPlacement can show a hidden window (hidden in the tray)
+            return False
         wp = WINDOWPLACEMENT()
         wp.length = ctypes.sizeof(WINDOWPLACEMENT)
         if not _user32.GetWindowPlacement(hwnd, ctypes.byref(wp)):
@@ -357,7 +359,11 @@ def set_restored_rect(hwnd: Optional[int], x: int, y: int, w: int, h: int) -> bo
         dx, dy = _workspace_offset()
         wp.rcNormalPosition = wintypes.RECT(int(x) - dx, int(y) - dy, int(x + w) - dx, int(y + h) - dy)
         wp.flags = 0
-        return bool(_user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))  # (showCmd as it is: stays minimized)
+        if _user32.IsIconic(hwnd):
+            # minimized, and never activated: GetWindowPlacement reports SW_SHOWMINIMIZED, which Windows defines as
+            # activating; SW_SHOWMINNOACTIVE is documented not to (review of #233: typing elsewhere goes on)
+            wp.showCmd = 7
+        return bool(_user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))
     return False
 
 

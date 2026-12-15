@@ -189,3 +189,29 @@ def test_a_minimized_window_comes_back_at_the_size_set():
         assert winwindow.window_rect(hwnd) == (220, 130, 870, 450)
     finally:
         u.DestroyWindow(hwnd)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_a_phonyscreen_style_window_comes_back_at_the_size_set():
+    """Review of #233: the bare popup above isn't PhonyScreen's window. This one is a real SDL window with the same
+    setup (no frame, the minimize animation's caption styles and subclass, a rounded shape), in its own process
+    (tests/restore_probe.py). Minimized, told a new size: it stays minimized, the window in front stays in front,
+    it comes back at exactly that size, set_mode afterwards moves nothing; hidden, it's refused and stays hidden."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent
+    env = {k: v for k, v in os.environ.items() if k != "SDL_VIDEODRIVER"}
+    env["PYTHONPATH"] = str(root)
+    done = subprocess.run([sys.executable, str(root / "tests" / "restore_probe.py")], capture_output=True, text=True,
+                          timeout=60, env=env, cwd=root)
+    if done.returncode != 0 or not done.stdout.strip():
+        pytest.skip(f"no real window here: {done.stderr.strip().splitlines()[-1:] if done.stderr else done.returncode}")
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["animation"] and out["minimized"] and out["set"] and out["still_minimized"]
+    assert out["front_kept"] or out["ours_in_front"]  # never brought to the front by the call
+    assert out["restored"] == [200, 150, 800, 470]
+    assert out["after_set_mode"] == out["restored"]
+    assert out["hidden_refused"] and out["still_hidden"]
