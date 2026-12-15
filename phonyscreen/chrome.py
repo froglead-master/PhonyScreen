@@ -230,12 +230,37 @@ def tip_text(st: BarState) -> Optional[str]:
     return text
 
 
+def tip_image(text: str, size: int, max_w: int) -> pygame.Surface:
+    """The tooltip's bubble: one line, or, wider than ``max_w`` (the phone's picture), its " · " parts on lines of
+    their own, each wrapped if need be (#231's "… · Picture turned" was cut off at the phone's left edge; the plain
+    "⋯" tooltip already was on the smallest phone at 150 %)."""
+    one = style.toast(text, size, bg=style.NOTE_BG)
+    if one.get_width() <= max_w:
+        return one
+    pad_x, pad_y = int(size * 0.9), int(size * 0.35)
+    inner = max(1, max_w - 2 * pad_x)
+    lines: list[str] = []
+    for part in text.split("  ·  "):  # each part on lines of about equal length (no one-word last line)
+        n = -(-style.font(size).size(part)[0] // inner)
+        target = min(inner, -(-style.font(size).size(part)[0] // n) + size * 2) if n > 1 else inner
+        lines += style.wrap(part, size, target)
+    imgs = [style.text(ln, size, style.ON_DARK) for ln in lines]
+    w = max(im.get_width() for im in imgs) + 2 * pad_x
+    h = sum(im.get_height() for im in imgs) + 2 * pad_y
+    out = style.round_rect(w, h, min(h / 2, size * 0.9), style.NOTE_BG).copy()
+    y = pad_y
+    for im in imgs:
+        out.blit(im, (pad_x, y))
+        y += im.get_height()
+    return out
+
+
 def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
     text = tip_text(st)
     rect = bar_rects(lay, st).get(st.hover) if st.hover else None
     if not text or rect is None:
         return
-    img = style.toast(text, max(12, round(12.5 * lay.ui)), bg=style.NOTE_BG)
+    img = tip_image(text, max(12, round(12.5 * lay.ui)), lay.screen.w - 2 * px(8, lay.ui))
     surf.blit(img, tip_pos(lay, rect, img))
 
 

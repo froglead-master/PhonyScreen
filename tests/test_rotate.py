@@ -103,6 +103,23 @@ def test_the_more_tooltip_says_the_picture_is_turned():
     assert chrome.tip_text(chrome.BarState(hover="home")).startswith("Home")
 
 
+@pytest.mark.parametrize("disp,ui", [((402, 874), 1.5), ((302, 656), 1.5), ((280, 608), 1.0)])
+def test_tooltips_stay_on_the_phone(disp, ui):
+    """A tooltip never runs off the phone's picture: the long "⋯" one (and its "Picture turned") goes onto more lines
+    on a narrow phone."""
+    from phonyscreen import style
+
+    pygame.init()
+    style.reset()
+    lay = chrome.compute(disp, 15, ui)
+    for st in (chrome.BarState(hover="more"), chrome.BarState(hover="more", turn=90),
+               chrome.BarState(hover="settings", update=True), chrome.BarState(hover="home")):
+        rect = chrome.bar_rects(lay, st)[st.hover]
+        img = chrome.tip_image(chrome.tip_text(st), max(12, round(12.5 * ui)), lay.screen.w - 2 * chrome.px(8, ui))
+        x, y = chrome.tip_pos(lay, rect, img)
+        assert lay.screen.contains(pygame.Rect(x, y, *img.get_size())), (disp, ui, st.hover, st.turn)
+
+
 def test_turn_in_the_window(monkeypatch, tmp_path):
     """The real window in mini mode: the button turns the picture right, then left; the iPhone's own rotation puts
     it upright; turned again, the iPhone locking puts it upright. (A new connection is a new mirror object: the same
