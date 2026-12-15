@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/froglead-master/PhonyScreen/security/advisories/new
+    about: Report it privately, not in a public issue (see SECURITY.md).
+  - name: Setup and connection help
+    url: https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md
+    about: The setup guide, with fixes for the usual connection problems.

@@ -171,4 +171,4 @@ has been unlocked once with its passcode.
 ## Still stuck?
 
 The log is at `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen`
-line). Open an issue at <https://github.com/froglead-master/PhonyScreen/issues> and attach it.
+line). [Report the problem](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub and attach it.

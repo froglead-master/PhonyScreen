@@ -47,7 +47,7 @@ Just trying it? The zip on the [releases page](https://github.com/froglead-maste
 
 Click and drag on the phone as on its own screen. Swipe up from the frame below the screen for Home. **Ctrl+1** Home · **Ctrl+2** App Switcher · **Ctrl+Space** open an app.
 
-Every gesture, key and setting, and the known limitations: **[docs/USING.md](docs/USING.md)**. Something wrong? The log is at `%APPDATA%\PhonyScreen\phonyscreen.log`.
+Every gesture, key and setting, and the known limitations: **[docs/USING.md](docs/USING.md)**. Something wrong? [Report it](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) with the log, `%APPDATA%\PhonyScreen\phonyscreen.log`.
 
 ## Running from source
 
