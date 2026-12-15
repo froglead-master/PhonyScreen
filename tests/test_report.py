@@ -1,4 +1,4 @@
-"""Send feedback (report.py): the log zip is safe to post in a public issue."""
+"""Report a bug (report.py): the log zip is safe to post in a public issue."""
 
 from __future__ import annotations
 
@@ -95,10 +95,11 @@ def test_form_fields_match_the_url() -> None:
 
 
 def test_help_is_its_own_page_before_about() -> None:
-    """Owner 2026-12-15: apart from Support, on a page of its own, with friendlier words than "Report a problem"."""
+    """Owner 2026-12-15: apart from Support, on a page of its own, named "Report a bug" ("Report a problem" felt
+    intimidating; "Send feedback" came between)."""
     assert panel.PAGES[-2:] == ("Help", "About")
     rows = panel.page_rows("Help", {})
-    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "report", "Send feedback"),
+    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "report", "Report a bug"),
                                                         ("button", "known_issues", "Known issues"),
                                                         ("button", "setup_guide", "Setup guide")]
     assert not any(r.key in ("report", "known_issues", "setup_guide") for r in panel.page_rows("About", {}))

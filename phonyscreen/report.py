@@ -1,4 +1,4 @@
-"""Send feedback (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
+"""Report a bug (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
 
 ``make_report`` writes ``PhonyScreen report YYYY-MM-DD HH.MM.zip`` to the user's Downloads: the end of the log
 (``LOG_BYTES``, over ``phonyscreen.log.1`` and ``phonyscreen.log``), the end of ``crash.log`` and ``about.txt``
@@ -7,8 +7,8 @@ Windows user name and home folder, the PC's name, the iPhone's ID (UDID), IP and
 addresses become placeholders. The log never holds typed text, clipboard contents, notification text or photos
 (SECURITY.md), so what's left is timings, kinds and errors. Nothing is sent anywhere: ``open_report`` shows the
 zip in Explorer, for the user to look at, and opens the bug report form (``issue_url``) in the browser, with the
-version, Windows and iPhone filled in. Settings › Help's "Send feedback" (Report a problem on About until
-2026-12-15; the owner found it intimidating) and the "PhonyScreen stopped" box use it.
+version, Windows and iPhone filled in. Settings › Help's "Report a bug" (Report a problem on About, then Send
+feedback, earlier on 2026-12-15; renamed by the owner) and the "PhonyScreen stopped" box use it.
 
 The addresses are fixed here, never read from outside.
 """

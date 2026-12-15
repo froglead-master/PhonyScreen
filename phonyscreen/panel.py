@@ -362,7 +362,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
         return rows
     if page == "Help":  # its own page, apart from Support (owner 2026-12-15); the pages it opens: report.py
-        return [Row("button", "report", "Send feedback", "Opens a form and saves a log to attach."),
+        return [Row("button", "report", "Report a bug", "Opens a form and saves a log to attach."),
                 Row("button", "known_issues", "Known issues", "Problems we're already working on."),
                 Row("button", "setup_guide", "Setup guide", "Connecting, Wi-Fi and fixes.")]
     if page == "About":  # also the connection's details (Connection until v0.7) and, folded, Developer

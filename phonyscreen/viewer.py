@@ -1363,7 +1363,7 @@ def main(
             return then_paste
 
         def make_report() -> None:
-            """Settings › Help › Send feedback (report.py): the cleaned log zip in Downloads, shown in Explorer,
+            """Settings › Help › Report a bug (report.py): the cleaned log zip in Downloads, shown in Explorer,
             and the bug report form in the browser. On a thread: it reads a few MB of log."""
             rows, snapshot = list(panel_info()["connection"]), dict(settings)
             box["toast"] = "Saving a report…"
