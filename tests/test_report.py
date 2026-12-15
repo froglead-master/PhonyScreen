@@ -1,8 +1,9 @@
-"""Report a problem (report.py): the log zip is safe to post in a public issue."""
+"""Report a bug (report.py): the log zip is safe to post in a public issue."""
 
 from __future__ import annotations
 
 import zipfile
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from phonyscreen import panel, report
@@ -88,21 +89,32 @@ def test_issue_url_fills_the_form() -> None:
 
 def test_form_fields_match_the_url() -> None:
     """The ids the URL fills are the bug report form's own."""
-    from pathlib import Path
-
     form = (Path(__file__).parent.parent / ".github" / "ISSUE_TEMPLATE" / report.TEMPLATE).read_text(encoding="utf-8")
     for field in ("version", "windows", "iphone"):
         assert f"id: {field}\n" in form
 
 
-def test_about_has_the_button() -> None:
-    rows = panel.page_rows("About", {"version": "0.7.3"})
-    assert any(r.kind == "button" and r.key == "report" for r in rows)
+def test_help_is_its_own_page_before_about() -> None:
+    """Owner 2026-12-15: apart from Support, on a page of its own, named "Report a bug" ("Report a problem" felt
+    intimidating; "Send feedback" came between)."""
+    assert panel.PAGES[-2:] == ("Help", "About")
+    rows = panel.page_rows("Help", {})
+    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "report", "Report a bug"),
+                                                        ("button", "known_issues", "Known issues"),
+                                                        ("button", "setup_guide", "Setup guide")]
+    assert not any(r.key in ("report", "known_issues", "setup_guide") for r in panel.page_rows("About", {}))
 
 
-def test_the_button_saves_a_report_from_the_window(monkeypatch, tmp_path) -> None:
+def test_help_pages_are_the_projects_own() -> None:
+    assert report.KNOWN_ISSUES_URL.startswith("https://github.com/froglead-master/PhonyScreen/issues?")
+    assert "label%3A%22known+issue%22" in report.KNOWN_ISSUES_URL
+    assert report.SETUP_GUIDE_URL == "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
+    assert (Path(__file__).parent.parent / "docs" / "SETUP.md").exists()
+
+
+def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
     """Settings' "report" action reaches report_now with the connection's rows and the settings, off the window
-    thread, and a toast says where it went."""
+    thread; Known issues and Setup guide open their pages."""
     import threading
     import time
 
@@ -123,7 +135,10 @@ def test_the_button_saves_a_report_from_the_window(monkeypatch, tmp_path) -> Non
         return tmp_path / "PhonyScreen report.zip"
 
     monkeypatch.setattr(viewer.problem_report, "report_now", report_now)
-    monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: [("button", "report")])
+    opened = []
+    monkeypatch.setattr(viewer.problem_report, "open_page", opened.append)
+    actions = [[("button", "report")], [("button", "known_issues")], [("button", "setup_guide")]]
+    monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: actions.pop(0) if actions else [])
 
     def click(pos):
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=False))
@@ -135,10 +150,13 @@ def test_the_button_saves_a_report_from_the_window(monkeypatch, tmp_path) -> Non
         lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
         click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)  # open Settings
         w, _h = pygame.display.get_surface().get_size()
-        click((w - 30, 200))  # in the panel: its press says "report"
+        click((w - 30, 200))  # in the panel: its presses say "report", then the other two
         done.wait(5)
+        click((w - 30, 200))
+        click((w - 30, 200))
 
     run_window(monkeypatch, tmp_path, script)
     assert len(calls) == 1
     thread, rows, settings = calls[0]
     assert thread == "report" and ("Status", rows[0][1]) == rows[0] and "theme" in settings
+    assert opened == [report.KNOWN_ISSUES_URL, report.SETUP_GUIDE_URL]

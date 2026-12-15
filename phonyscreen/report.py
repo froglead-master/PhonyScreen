@@ -1,4 +1,4 @@
-"""Report a problem (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
+"""Report a bug (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
 
 ``make_report`` writes ``PhonyScreen report YYYY-MM-DD HH.MM.zip`` to the user's Downloads: the end of the log
 (``LOG_BYTES``, over ``phonyscreen.log.1`` and ``phonyscreen.log``), the end of ``crash.log`` and ``about.txt``
@@ -7,10 +7,10 @@ Windows user name and home folder, the PC's name, the iPhone's ID (UDID), IP and
 addresses become placeholders. The log never holds typed text, clipboard contents, notification text or photos
 (SECURITY.md), so what's left is timings, kinds and errors. Nothing is sent anywhere: ``open_report`` shows the
 zip in Explorer, for the user to look at, and opens the bug report form (``issue_url``) in the browser, with the
-version, Windows and iPhone filled in. Settings › About's "Report a problem" and the "PhonyScreen stopped" box
-use it.
+version, Windows and iPhone filled in. Settings › Help's "Report a bug" (Report a problem on About, then Send
+feedback, earlier on 2026-12-15; renamed by the owner) and the "PhonyScreen stopped" box use it.
 
-The form's address is fixed here, never read from outside.
+The addresses are fixed here, never read from outside.
 """
 
 from __future__ import annotations
@@ -34,6 +34,10 @@ from phonyscreen import __version__
 logger = logging.getLogger(__name__)
 
 ISSUE_URL = "https://github.com/froglead-master/PhonyScreen/issues/new"
+# Settings › Help's other two buttons
+KNOWN_ISSUES_URL = ("https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen"
+                    "+label%3A%22known+issue%22")
+SETUP_GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 TEMPLATE = "bug_report.yml"
 LOG_BYTES = 3_000_000  # the end of the log: a few sessions (zipped ~10 % of that)
 CRASH_BYTES = 300_000
@@ -228,6 +232,13 @@ def issue_url(facts: dict[str, str], connection: Iterable[tuple[str, str]] = ())
     if phone:
         params["iphone"] = phone
     return ISSUE_URL + "?" + urlencode(params)
+
+
+def open_page(url: str) -> None:
+    import webbrowser
+
+    with contextlib.suppress(Exception):
+        webbrowser.open(url)
 
 
 def open_report(path: Path, url: str) -> None:

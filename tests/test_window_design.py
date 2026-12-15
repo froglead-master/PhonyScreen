@@ -432,7 +432,8 @@ def test_settings_pages_regrouped_and_long_switch_labels_wrap():
 
     from phonyscreen import panel, style
 
-    assert panel.PAGES == ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "About")
+    assert panel.PAGES == ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "Help",
+                           "About")
     seen: dict = {}
     for page in panel.PAGES:
         for r in panel.page_rows(page, {"open_folds": {"developer"}}):
