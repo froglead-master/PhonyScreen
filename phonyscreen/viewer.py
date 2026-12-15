@@ -76,6 +76,22 @@ HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.k
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
+REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on the smallest phone at 150 % it
+# was taller than the room above the "Couldn't connect" screen's buttons
+
+
+def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float) -> tuple[int, int]:
+    """Where the report card goes: near the bottom of the phone (the drop card's place), or near the top when there
+    it would cover one of ``avoid`` (the "Couldn't connect" screen's buttons: Try again, Open setup, Get help; UX
+    review of #228, the screen where people most need to report)."""
+    def px(v: float) -> int:
+        return max(1, round(v * ui))
+
+    x = screen_rect.x + px(12)
+    y = screen_rect.bottom - size[1] - max(px(40), int(screen_rect.h * 0.06))  # above the home bar
+    if any(pygame.Rect(x, y, *size).colliderect(r) for r in avoid):
+        y = screen_rect.y + max(px(52), int(screen_rect.h * 0.07))
+    return x, y
 FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
 TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the window lands and settles before the
 # phone's picture and sound start again, which also lights the iPhone's screen (owner 2026-12-14: it felt off at once)
@@ -1436,11 +1452,11 @@ def main(
             card = report_state["card"]
             if card is not None and time.perf_counter() > card["until"]:
                 report_state["card"] = card = None
-            if card is None or hello_gate.covered or apps_on or menu_on or keypad_on:
-                return
-            surf, hits = report_card(lay.screen.w - px_ui(24), ui, hover)
-            x = lay.screen.x + px_ui(12)
-            y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))
+            if card is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
+                return  # (mini mode: too small for it; it's back when the window is full size again)
+            k = min(ui, lay.screen.w / REPORT_CARD_PX)
+            surf, hits = report_card(lay.screen.w - max(1, round(24 * k)), k, hover)
+            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k)
             screen.blit(surf, (x, y))
             report_hits.update({k: r.move(x, y) for k, r in hits.items()})
             report_hits["card"] = surf.get_rect(topleft=(x, y))

@@ -182,6 +182,13 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
         return surf, hits
 
     monkeypatch.setattr(viewer, "report_card", card)
+    real_place = viewer.report_card_place
+
+    def place(*a):
+        seen["at"] = real_place(*a)
+        return seen["at"]
+
+    monkeypatch.setattr(viewer, "report_card_place", place)
     actions = [[("button", "known_issues")], [("button", "setup_guide")], [("button", "report")]]
     monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: actions.pop(0) if actions else [])
 
@@ -201,9 +208,7 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
         deadline = time.time() + 5
         while time.time() < deadline and "hits" not in seen:
             time.sleep(0.05)
-        scr = chrome.compute((W, H), bz, 1.0, panel_open=True).screen
-        cw, ch = seen["size"]
-        x, y = scr.x + 12, scr.bottom - ch - max(40, int(scr.h * 0.06))
+        x, y = seen["at"]
         for key in ("form", "file", "email", "close"):
             click(seen["hits"][key].move(x, y).center)
         seen["after_close"] = dict(seen["hits"])
@@ -216,3 +221,59 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
     assert opened[2].startswith(report.ISSUE_URL + "?template=bug_report.yml")
     assert opened[3].startswith("mailto:" + report.SUPPORT_EMAIL) and len(opened) == 4
     assert shown == [zip_path]
+
+
+def test_report_card_fits_narrow_phones() -> None:
+    """The smallest phone at 150 %: the title and the e-mail line wrap, the buttons stack; nothing leaves the card."""
+    import pygame
+
+    from phonyscreen import overlays, style
+
+    style.init_pygame()
+    style.reset()
+    for width, ui in ((560, 1.5), (230, 1.0), (180, 0.8)):
+        surf, hits = overlays.report_card(width, ui)
+        box = surf.get_rect()
+        assert all(box.contains(r) for r in hits.values()), (width, ui)
+        assert not hits["form"].colliderect(hits["file"])
+        assert hits["email"].top >= max(hits["form"].bottom, hits["file"].bottom)
+    wide = overlays.report_card(560, 1.5)[1]
+    assert wide["form"].top == wide["file"].top  # side by side when there's room
+    narrow = overlays.report_card(180, 0.8)[1]
+    assert narrow["form"].bottom <= narrow["file"].top  # stacked, the blue one first
+    pygame.quit()
+
+
+def test_report_card_keeps_off_the_couldnt_connect_buttons() -> None:
+    """UX review of #228: on the "Couldn't connect" screen the card must not cover Try again / Open setup / Get help
+    (it would take their clicks). It goes to the top of the phone instead."""
+    import pygame
+
+    from phonyscreen import viewer
+
+    screen = pygame.Rect(20, 60, 400, 870)
+    size = (376, 280)
+    bottom = viewer.report_card_place(screen, size, [], 1.0)
+    assert bottom[1] + size[1] < screen.bottom and bottom[1] > screen.centery  # the drop card's place
+    buttons = [pygame.Rect(150, bottom[1] + 40, 100, 40)]
+    top = viewer.report_card_place(screen, size, buttons, 1.0)
+    assert top[1] < screen.centery and not pygame.Rect(*top, *size).colliderect(buttons[0])
+
+
+def test_every_get_help_section_points_to_report_an_issue() -> None:
+    """UX review of #228: the "Couldn't connect" screen's Get help opens a section of docs/SETUP.md; someone still
+    stuck there should find the way to report without knowing about Settings › Help."""
+    import re
+
+    from phonyscreen import connectproblem
+
+    guide = (Path(__file__).parent.parent / "docs" / "SETUP.md").read_text(encoding="utf-8")
+    sections = {re.sub(r"[^a-z0-9 -]", "", m.group(1).lower()).replace(" ", "-"): m.start()
+                for m in re.finditer(r"^## (.+)$", guide, re.M)}
+    starts = sorted(sections.values()) + [len(guide)]
+    anchors = {p.guide for p in vars(connectproblem).values() if isinstance(p, connectproblem.Problem)}
+    anchors |= set(re.findall(r'"([a-z]+(?:-[a-z]+)+)"', (Path(connectproblem.__file__)).read_text(encoding="utf-8")))
+    for anchor in anchors:
+        start = sections[anchor]
+        body = guide[start:next(s for s in starts if s > start)]
+        assert "Report an issue" in body, anchor

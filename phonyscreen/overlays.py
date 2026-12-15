@@ -390,37 +390,55 @@ REPORT_CARD_EMAIL = "No GitHub account? Send it by email"
 def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
     """After Settings › Help › Report an issue saved its zip (UX review 2026-12-15: two windows at once, the browser
     and Explorer, with no word on how they relate, confused): what it is, that GitHub is public, what the log leaves
-    out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account."""
+    out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account. On a narrow
+    phone (the smallest size at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top."""
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
     fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, bh = p(14), p(30)
-    head = style.text(REPORT_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
-    wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, width - 2 * pad)]
+    pad, bh, gap = p(14), p(30), p(8)
+    inner = width - 2 * pad
+    close_w = p(22)
+    heads = [style.text(t, fs + 1, style.ON_DARK, "semibold")
+             for t in style.wrap(REPORT_CARD_TITLE, fs + 1, inner - close_w - p(6))]
+    head_h = sum(im.get_height() for im in heads)
+    wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, inner)]
     line_h = small + p(5)
-    email = style.text(REPORT_CARD_EMAIL, small, style.ACCENT if hover == "email" else style.ON_DARK_SOFT)
-    h = pad + head.get_height() + p(6) + line_h * len(wrapped) + p(10) + bh + p(12) + email.get_height() + pad
+    labels = (("form", "Open the form", True), ("file", "Show the file", False))
+    imgs = {k: style.text(t, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold") for k, t, primary in labels}
+    side_by_side = sum(im.get_width() + p(28) for im in imgs.values()) + gap <= inner
+    buttons_h = bh if side_by_side else 2 * bh + gap
+    email_lines = style.wrap(REPORT_CARD_EMAIL, small, inner)
+    email_h = len(email_lines) * line_h
+    h = pad + head_h + p(6) + line_h * len(wrapped) + p(10) + buttons_h + p(12) + email_h + pad
     s = pygame.Surface((width, h), pygame.SRCALPHA)
     s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
     s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
     hits: dict[str, pygame.Rect] = {}
-    s.blit(head, (pad, pad))
-    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    y = pad
+    for im in heads:
+        s.blit(im, (pad, y))
+        y += im.get_height()
+    close = pygame.Rect(width - pad - close_w, pad - p(3), close_w, close_w)
     if hover == "close":
         s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
     style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
     hits["close"] = close
-    y = pad + head.get_height() + p(6)
+    y += p(6)
     for ln in wrapped:
         s.blit(style.text(ln, small, style.ON_DARK_SOFT), (pad, y))
         y += line_h
     y += p(10)
     right = width - pad
-    for key, label, primary in (("form", "Open the form", True), ("file", "Show the file", False)):
-        img = style.text(label, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold")
-        r = pygame.Rect(0, y, img.get_width() + p(28), bh)
-        r.right = right
+    for key, _label, primary in labels:
+        img = imgs[key]
+        if side_by_side:
+            r = pygame.Rect(0, y, img.get_width() + p(28), bh)
+            r.right = right
+            right = r.left - gap
+        else:  # stacked, full width
+            r = pygame.Rect(pad, y, inner, bh)
+            y += bh + gap
         if primary:
             color = style.ACCENT_HOVER if hover == key else style.ACCENT
         else:
@@ -428,13 +446,18 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
         s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
         style.blit_center(s, img, r.center)
         hits[key] = r
-        right = r.left - p(8)
-    y += bh + p(12)
-    er = email.get_rect(topleft=(pad, y))
-    s.blit(email, er.topleft)
-    pygame.draw.line(s, style.ACCENT if hover == "email" else style.ON_DARK_SOFT, (er.left, er.bottom),
-                     (er.right, er.bottom))
-    hits["email"] = er.inflate(p(8), p(8))
+    y = (y + bh if side_by_side else y - gap) + p(12)
+    color = style.ACCENT if hover == "email" else style.ON_DARK_SOFT
+    area = None
+    for ln in email_lines:
+        im = style.text(ln, small, color)
+        er = im.get_rect(topleft=(pad, y))
+        s.blit(im, er.topleft)
+        pygame.draw.line(s, color, (er.left, er.bottom), (er.right, er.bottom))
+        area = er if area is None else area.union(er)
+        y += line_h
+    if area is not None:
+        hits["email"] = area.inflate(p(8), p(8))
     return s, hits
 
 
