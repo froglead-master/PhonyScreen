@@ -1161,8 +1161,9 @@ class LeanMirror(vs.VncStreamServer):
             self.phone_image = (self._clip_seq, image, bool(getattr(content, "concealed", False)))
             return
         concealed = bool(getattr(content, "concealed", False))  # a password manager's copy on the phone
-        logger.info("phone clipboard changed (%s%s)", f"{len(text)} chars of text" if text else "no text",
-                    ", marked private" if concealed else "")
+        types = None if text else getattr(content, "types", None)  # which kinds, never the content
+        logger.info("phone clipboard changed (%s%s%s)", f"{len(text)} chars of text" if text else "no text",
+                    ", marked private" if concealed else "", f"; types: {', '.join(types)}" if types else "")
         if text:
             self._clip_known = text
         if text:
