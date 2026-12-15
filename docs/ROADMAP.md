@@ -1088,7 +1088,7 @@ the public page and the foundations come before agent mode. One branch and PR ea
   folder's path, with less room above it than other rows have. Done 2026-12-15 with Settings › Input's layout slips:
   a labelled choice gets the same room above it under a button's hint or a key row as under a note
   (`panel.space_before`; `tests/test_settings_layout.py`).
-- **After 0.7.3** (seen once in the hand pass, 2026-12-14): a dropped PDF on the iPhone's clipboard was replaced by
+- **After 0.7.3** (seen once in the hand pass, 2026-12-14; known issue #241): a dropped PDF on the iPhone's clipboard was replaced by
   Windows' clipboard text (658 characters) within ~20 s, so Files pasted a "text" file. The first drop after a start,
   just after the Windows Hello prompt; the monitor logged no change after that drop (it did after the next two), then
   "phone clipboard changed (658 chars of text)" 30 s later. Two more drops with the same steps (Open Files, wait,
@@ -1099,13 +1099,13 @@ the public page and the foundations come before agent mode. One branch and PR ea
   Settings › Input's layout slips (#230), and fixes: the crash when the iPhone turned while minimized (#226, #233),
   phone copies with their text further down (#229), background tasks ended mid-way (#227), the "⋯" menu reopening and
   its tooltip running off the phone (#231).
-- **After 0.7.4** (the 0.7.4 hand pass): a connection that drops while PhonyScreen runs and can't come back (the
+- **After 0.7.4** (the 0.7.4 hand pass; known issue #240): a connection that drops while PhonyScreen runs and can't come back (the
   iPhone's Wi-Fi turned off) stays on "Reconnecting to your iPhone" for good, retrying every 15 s: no reason, no Try
   again, Get help or Report an issue (the "Couldn't connect" screen only shows before the first picture). After
   ~30 s of failed tries, show why and those buttons over the blurred picture.
 - **After 0.7.4** (owner): log the iPhone's model and iOS version once per connection ("connected: iPhone 17, iOS
   27.3 (24C69)"): it would have answered on the spot whether the iPhone had updated.
-- **After 0.7.4** (owner, 2026-12-15): Windows Hello's prompt ended in an error (`0x80098044`) after the window went
+- **After 0.7.4** (owner, 2026-12-15; known issue #239): Windows Hello's prompt ended in an error (`0x80098044`) after the window went
   into the tray and came back within ~50 ms while the prompt was up, and the iPhone showed with "Couldn't ask Windows
   Hello, so the iPhone shows without it". Hiding to the tray doesn't cancel an open request, and any error uncovers
   the phone (`hello.Gate.result`). Fix: hiding cancels the request (covered, asked again on the return); a one-off
