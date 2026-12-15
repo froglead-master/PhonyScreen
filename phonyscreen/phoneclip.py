@@ -4,8 +4,10 @@ WebKit-based apps (Gmail, browsers, mail) offer about eight types per copy, in a
 from copy to copy: HTML, a web archive, plain text, RTF, ... pymobiledevice3 asks only for each item's
 first (primary) type, because asking for more can stall the phone's pasteboard daemon for a minute,
 so the plain-text version often doesn't arrive. When the primary type is HTML or a web archive (which
-wraps the HTML), the text is extracted here. Other primary types fall through to the full pull
-(LeanMirror enables allow_full_pull).
+wraps the HTML), the text is extracted here. A copy whose primary types give neither text nor a picture
+but that offers a text type further down (a link, RTF first, an attributed string) is pulled in full
+(`promises_text`; LeanMirror enables allow_full_pull): pymobiledevice3 pulls in full only for a promised
+picture, so such copies never reached Windows (owner 2026-12-15: a phone copy that wouldn't paste).
 """
 
 from __future__ import annotations
@@ -117,6 +119,83 @@ def snapshot_html_text(snapshot: dict[str, Any]) -> Optional[str]:
     return None
 
 
+UTI_URL = "public.url"
+UTI_UTF16 = ("public.utf16-plain-text", "public.utf16-external-plain-text")
+# Types that carry text or turn into it. Any other type with "text" in its name counts too
+# (public.utf8-tab-separated-values-text, ...).
+TEXT_UTIS = frozenset({
+    "public.utf8-plain-text", "public.plain-text", "public.text", *UTI_UTF16, UTI_URL, "public.rtf",
+    "public.rtfd", "com.apple.flat-rtfd", UTI_HTML, *UTI_WEB_ARCHIVES, "com.apple.uikit.attributedstring",
+})
+
+
+def is_text_type(uti: str) -> bool:
+    return uti in TEXT_UTIS or "text" in uti.lower()
+
+
+def _items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    pasteboard = snapshot.get("pasteboard")
+    if isinstance(pasteboard, dict):
+        snapshot = pasteboard
+    return [item for item in snapshot.get("items") or [] if isinstance(item, dict)]
+
+
+def promises_text(snapshot: dict[str, Any]) -> bool:
+    """Whether a copy offers a text type it didn't carry: the primary-type read left it out, a full pull
+    brings it."""
+    for item in _items(snapshot):
+        data_map = item.get("data") or {}
+        for uti in item.get("types") or []:
+            if isinstance(uti, str) and is_text_type(uti) and _inline(data_map, uti) is None:
+                return True
+    return False
+
+
+def _url_text(raw: bytes) -> Optional[str]:
+    """A link's address: plain UTF-8, or an archived NSURL (a binary plist)."""
+    if raw.startswith(b"bplist"):
+        try:
+            value = plistlib.loads(raw)
+        except Exception:
+            return None
+        objects = value.get("$objects") if isinstance(value, dict) else value if isinstance(value, list) else []
+        found = [o for o in objects or [] if isinstance(o, str) and "://" in o]
+        return found[0] if found else None
+    text = _decode(raw, "utf-8").strip("\x00")
+    return text or None
+
+
+def snapshot_other_text(snapshot: dict[str, Any]) -> Optional[str]:
+    """Text of the first item that carries UTF-16 text or a link inline, or None (pymobiledevice3 reads
+    UTF-8 text only)."""
+    for item in _items(snapshot):
+        data_map = item.get("data") or {}
+        for uti in UTI_UTF16:
+            raw = _inline(data_map, uti)
+            if raw is not None:
+                text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-16-le", errors="replace")
+                if text.strip("\x00"):
+                    return text.strip("\x00")
+        raw = _inline(data_map, UTI_URL)
+        text = _url_text(raw) if raw is not None else None
+        if text:
+            return text
+    return None
+
+
+def snapshot_types(snapshot: dict[str, Any]) -> list[str]:
+    """The types a copy offers, for the log when it gave no text: Apple's and public ones by name, the rest
+    (an app's own, which name the app) only counted."""
+    seen: list[str] = []
+    for item in _items(snapshot):
+        for uti in item.get("types") or []:
+            if isinstance(uti, str) and uti not in seen:
+                seen.append(uti)
+    named = [u for u in seen if u.startswith(("public.", "com.apple.")) or u in UTI_WEB_ARCHIVES]
+    others = len(seen) - len(named)
+    return named[:10] + ([f"{others} other(s)"] if others else [])
+
+
 # Types a copy carries to say "don't keep or show this" (nspasteboard.org; password managers on Apple's
 # platforms add them). Such a phone copy is marked private on Windows too (winclip.private_formats).
 CONCEALED_UTIS = frozenset({
@@ -153,10 +232,19 @@ def install() -> None:
     original = pb.snapshot_text
 
     def snapshot_text(snapshot: dict[str, Any]) -> Optional[str]:
-        return original(snapshot) or snapshot_html_text(snapshot)
+        return original(snapshot) or snapshot_html_text(snapshot) or snapshot_other_text(snapshot)
 
     snapshot_text._phonyscreen_html = True  # type: ignore[attr-defined]
     pb.snapshot_text = snapshot_text
+
+    # read_pasteboard pulls every representation (with allow_full_pull) only when this says a picture is
+    # out of reach: a text type out of reach counts too. It looks the name up in its module at each call.
+    original_promises = pb._promises_an_image
+
+    def promises_something(snapshot: dict[str, Any]) -> bool:
+        return original_promises(snapshot) or promises_text(snapshot)
+
+    pb._promises_an_image = promises_something
 
     # every content read from the phone says whether the copy is private (``concealed``)
     original_from = pb.PasteboardContent.from_snapshot.__func__
@@ -164,6 +252,7 @@ def install() -> None:
     def from_snapshot(cls, snapshot: dict[str, Any]):
         content = original_from(cls, snapshot)
         object.__setattr__(content, "concealed", snapshot_concealed(snapshot))  # a frozen dataclass
+        object.__setattr__(content, "types", snapshot_types(snapshot))  # for the log when it gave no text
         return content
 
     pb.PasteboardContent.from_snapshot = classmethod(from_snapshot)
