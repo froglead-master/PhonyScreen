@@ -825,6 +825,11 @@ the `viewer.py` split.
     going on in picture in picture, nor across a stream restart, nor at the close. Only a "viewed remotely"
     banner at the close (sound playing; the close without sound earlier that day showed none). Nothing for
     USING.md; if the icon comes back, note what was on screen.
+  - Came back 2026-12-15, after the owner's iPhone updated to iOS 27.3 (between ~15:40 and 16:08 that day): the
+    screen-sharing icon (a screen with a person, inside the Dynamic Island on its left) showed the whole time the
+    picture streamed, in every way tried: the in-process tunnel over USB and over Wi-Fi, and the installed 0.7.3
+    started normally. Since iOS 27.3, as far as we can tell (one iPhone, one day; the owner saw it once on 27.2):
+    iOS's choice, PhonyScreen can't turn it on or off. USING.md now says so, and there is a known issue for it.
 
 ## 8. Split `viewer.py` ✅
 
@@ -1081,6 +1086,14 @@ the public page and the foundations come before agent mode. One branch and PR ea
   "phone clipboard changed (658 chars of text)" 30 s later. Two more drops with the same steps (Open Files, wait,
   right-click, Paste) pasted the PDF. Find which write put the text back (start-up push, the pull on focus lost, a
   late SET).
+- [x] **0.7.4** (2026-12-15, the review's follow-ups and known issues): Settings › Help (Report an issue with a cleaned
+  log and a card, Known issues, Setup guide, Gestures and keys; #219-#228), rotate in mini mode both ways (#224, #231),
+  Settings › Input's layout slips (#230), and fixes: the crash when the iPhone turned while minimized (#226, #233),
+  phone copies with their text further down (#229), background tasks ended mid-way (#227), the "⋯" menu reopening and
+  its tooltip running off the phone (#231).
+- **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
+  minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
+  is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
 
 ## 11. Public page ⏳
 
@@ -1116,16 +1129,17 @@ version. Opt-in, off by default.
 **Supervised, no guarantees** (owner: "like Tesla's self-driving"): the owner is at the PC and
 watching. Confirmation before irreversible actions and the app allowlist are best effort, and the
 docs say so. Nothing is designed to hide from apps or from the user that an agent is in control.
-There is no indicator on the phone (undocumented Apple service, no iOS app): everything the user
-sees and controls is on Windows.
+There is no indicator of an agent on the phone (undocumented Apple service, no iOS app): everything the
+user sees and controls is on Windows. (Since iOS 27.3, as far as we can tell, the iPhone shows its own
+screen-sharing icon while the picture streams, agent or not: it says the screen is shared, not who drives.)
 
 - [ ] **Phone spike first**, one session. Questions to answer:
   - Do the developer services' app-state notifications name the foreground app, and do they work
     over PhonyScreen's own tunnel?
   - Does CoreDevice open a third-party app over that tunnel (system apps are refused)?
   - Does injected input keep the phone from auto-locking?
-  - Does anything lasting show on the phone during a session? So far only the "viewed remotely"
-    banner at each stream start is known.
+  - Does anything lasting show on the phone during a session? The "viewed remotely" banner at a
+    stream start, and since iOS 27.3 the screen-sharing icon in the Dynamic Island while it streams.
 - [ ] MCP server inside the viewer process, reached by a small `phonyscreen mcp` stdio relay over a
   named pipe that only the user's own processes can open. A second process with its own tunnel
   would knock the viewer's off the phone. The relay skips the admin relaunch and instance takeover.

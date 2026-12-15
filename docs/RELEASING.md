@@ -46,38 +46,37 @@ an old picture back from the tray).
   ```
 
 - **How long:** about ten minutes. Start with the iPhone asleep, on Wi-Fi.
+- **After an iOS update** on the test iPhone: the next release gets the whole pass, "Every release" included, even
+  if little changed. PhonyScreen sits on an undocumented Apple service, and iOS 27.3 was the first update that
+  visibly changed something (the screen-sharing icon in the Dynamic Island, 2026-12-15).
 - **Each step has a pass condition** you can answer in a second. Anything else you notice goes into the result too.
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.3**:
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.4** (the first full pass on iOS
+27.3: almost everything before was tested on 27.2, so "Every release" below in full):
 
-- [ ] **Gesture tiles** (Settings › Input, at 100 % scaling): point at a Home, an App Switcher and a touchpad tile.
-  The motion and what it does on the phone can both be read (the Home grid, the pop-up menu, the phone beside the
-  touchpad), the tile's rounded corners stay soft while it plays, and it rests before it repeats. Point away: the
-  still picture at once. On a touchscreen, a tap on a tile plays it.
-- [ ] **The bar in mini mode:** in mini mode, the bar fades about 2 s after the pointer leaves it, and the first time
-  a note says how to bring it back; the second time no note. Pointing at the top of the phone brings the bar back.
-- [ ] **Privacy by moment** (Settings › Privacy): "When you step away" has one row per moment. When not used → Off:
-  "Lock as it pauses" and its note go and the rows below move up, with the pointer not landing on another control;
-  back to 15 min, they return. When hidden in the tray → Lock: hiding locks the iPhone (its screen was on), showing
-  brings the picture back.
-- [ ] **The "⋯" menu:** three groups with a line between them: the iPhone's places, the tools, Gestures and keys.
-- [ ] **Passcode card with the iPhone asleep:** start PhonyScreen once with the iPhone asleep (the case that gave
-  wrong readings). Click the locked phone: the passcode card shows. The log's "passcode set:" lines say what each
-  reading was (a "no" is read again 5 s and 30 s later).
-- [ ] **Camera while hidden in the tray** (When hidden in the tray → Pause or Lock): hide PhonyScreen, open the
-  Camera app on the iPhone: its picture shows. If the Wi-Fi drops and comes back meanwhile, the log says "streams not
-  started: hidden in the tray" after "reconnected", and the Camera still works.
-- [ ] **Shortcut keys note** (Settings › Input): the note under Shortcut keys mentions Safari's tabs, on one line per
-  phrase, and changes when F keys only is chosen.
-- [ ] **Notification Center sideways:** with an app in landscape (the iPhone on its side, Rotation Lock off), Ctrl+5
-  opens Notification Center. (The phone session tried Control Center both ways round, not this one: it shows your
-  notifications.)
-- [ ] **Optional, idle pause in mini mode:** set When not used to 5 min, leave mini mode on screen untouched for a
-  little longer: the picture stays (not paused). Set it back after. Skip it if there's no time; tests cover it.
-- [ ] **Tray update dot:** can't be seen before a newer release exists. Check it when the next release is out (a
-  blue dot on the tray icon, "Update available" in its menu opening Settings › About) and note it in that pass.
+- [ ] **Settings › Help:** Gestures and keys, Setup guide, Known issues, Report an issue, in that order. Gestures and
+  keys opens Settings › Input; Setup guide and Known issues show a small arrow and open their GitHub pages.
+- [ ] **Report an issue:** a card over the iPhone says the report is in Downloads, that GitHub is public and what the
+  log leaves out. **Open the form** opens GitHub's bug form with the version, Windows and iPhone filled in (don't
+  submit it); **Show the file** selects the zip in Explorer. Open the zip: `about.txt` lists the keyboard layouts and
+  nothing you'd mind in a public issue. "No GitHub account? Send it by email" opens a mail to support@froglead.com
+  with its subject and text filled in, naming the zip.
+- [ ] **Report from "Couldn't connect":** turn off the iPhone's Wi-Fi (no cable) until "Couldn't connect" shows,
+  then Report an issue: the card sits above the warning mark, and Try again, Open setup and Get help still work.
+- [ ] **Rotate in mini mode:** in an app that stays upright (a camera feed if you have one), Ctrl+0, then the rotate
+  button: right, left, upright, blue while turned, and a tap lands where you point. Back to full size while turned:
+  the "⋯" is blue and its tooltip ends in "Picture turned". Lock the iPhone: upright again.
+- [ ] **The "⋯" button:** a second click closes its menu. Its tooltip at 150 % stays on the phone.
+- [ ] **Settings › Input at 150 %:** in More keys, "Ctrl + Shift + 3" doesn't touch "iPhone's screenshot"; "Copy,
+  paste" has its keys on a line under its name. "Shortcut keys" has as much room above it as "Right-click".
+- [ ] **Back from the taskbar after a turn:** play a landscape video, minimize PhonyScreen, lock the iPhone, wait a
+  few seconds, click the taskbar button, and watch: it opens straight at the portrait size, with no jump after. Black
+  inside the new shape while it opens (about 0.3 s) is expected; anything longer or an old picture, write it down.
+- [ ] **A link copied on the iPhone** (in Safari: touch and hold a link, Copy) pastes on Windows with Ctrl+V.
+- [ ] **The iPhone's screen-sharing icon** (iOS 27.3): in the Dynamic Island while the picture shows; gone while
+  paused (hidden in the tray with Pause) and after Quit.
 
 ### Every release
 
@@ -100,10 +99,21 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
 - [ ] **Quit** from the tray menu: the iPhone locks (if its screen was on), and no PhonyScreen process is left in
   Task Manager.
 
+### After publishing
+
+Once the release is on GitHub, the way every existing user will take (it can't be seen before a newer release
+exists; the 0.7.3 pass left the tray dot for "when the next release is out"):
+
+- [ ] **The update from the release before:** put the previous release back once (its setup from its GitHub release
+  page, installed over this one), start it, and Settings › About › Check for updates. The settings button and the
+  tray icon get a blue dot, the tray menu says "Update available" and opens Settings › About; Install restarts it
+  as the new version, which then shows its own number in About.
+
 ### The result
 
 One line in the version-bump PR before the tag, copied into the release notes: `Hand pass 2026-12-15, installed
-0.7.3 (Arm64): passed` or what was noticed (`… passed; the tray dot not checkable yet`). A tag with no such line is a
+0.7.4 (Arm64): passed` or what was noticed (`… passed; the screen-sharing icon stayed after Quit`). The after-publishing
+check goes into the release notes once it's done (`Update from 0.7.3: passed`). A tag with no such line is a
 skipped pass, and it shows.
 
 ## How updates are protected
