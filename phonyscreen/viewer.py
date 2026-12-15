@@ -1014,9 +1014,19 @@ def main(
         if winwindow.is_minimized(hwnd):
             # pygame's set_mode on a minimized window gives a surface the size of the minimized window (237 x 39)
             # and Windows restores the old size, so the next frame drew past the surface's edge and the window
-            # ended ("subsurface rectangle outside surface area"). Nothing changes now: the loop lays the window
-            # out again once it's back, and draws nothing until then.
+            # ended ("subsurface rectangle outside surface area"). pygame's surface waits: the loop lays the window
+            # out again once it's back, and draws nothing until then. But Windows is told the size and shape it
+            # comes back with now, so it opens to them (UX review: it came back at the old size, then jumped).
             layout_waits = True
+            ahead = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
+            back = winwindow.restored_rect(hwnd)
+            if back is not None and (back[2] - back[0], back[3] - back[1]) != ahead.size:
+                x, y = back[0], back[1]
+                if mini and settings["mini_snap"]:  # in its corner, as relayout puts it
+                    x, y = corner_position(mini_corner, ahead.size, winwindow.work_area(hwnd, screen_wh), px_ui(16))
+                if winwindow.set_restored_rect(hwnd, x, y, *ahead.size):
+                    apply_window_shape(ahead, bar=pill_fader.in_shape)
+                    logger.info("window: back from the taskbar at %d x %d", *ahead.size)
             return
         new = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
         opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None

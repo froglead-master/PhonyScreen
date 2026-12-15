@@ -20,12 +20,23 @@ if sys.platform == "win32":
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
                     ("dwFlags", wintypes.DWORD)]
 
+    class WINDOWPLACEMENT(ctypes.Structure):
+        _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                    ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                    ("rcNormalPosition", wintypes.RECT)]
+
     with contextlib.suppress(OSError):
         _user32 = ctypes.WinDLL("user32", use_last_error=True)
         _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
         _user32.GetDpiForWindow.argtypes = [wintypes.HWND]
         _user32.GetDpiForWindow.restype = wintypes.UINT
         _user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        _user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        _user32.MonitorFromPoint.restype = wintypes.HMONITOR
+        _user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
+        _user32.GetWindowPlacement.restype = wintypes.BOOL
+        _user32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
+        _user32.SetWindowPlacement.restype = wintypes.BOOL
         _user32.MonitorFromWindow.restype = wintypes.HMONITOR
         _user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
         _user32.GetMonitorInfoW.restype = wintypes.BOOL
@@ -304,6 +315,50 @@ def show_window(hwnd: Optional[int]) -> None:
         else:
             _user32.ShowWindow(hwnd, 5)  # SW_SHOW
         _user32.SetForegroundWindow(hwnd)  # allowed: the hotkey / tray click gave this process the foreground
+
+
+def _workspace_offset() -> tuple[int, int]:
+    """Where workspace coordinates (a window placement's) start in screen coordinates: the primary monitor's work
+    area (they differ only with a taskbar at its top or left)."""
+    with contextlib.suppress(Exception):
+        mon = _user32.MonitorFromPoint(wintypes.POINT(0, 0), 1)  # MONITOR_DEFAULTTOPRIMARY
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if mon and _user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            return mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top
+    return 0, 0
+
+
+def restored_rect(hwnd: Optional[int]) -> Optional[Rect]:
+    """Where a minimized window comes back to (screen coordinates; its own rect while not minimized)."""
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        wp = WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+        if _user32.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+            dx, dy = _workspace_offset()
+            r = wp.rcNormalPosition
+            return (r.left + dx, r.top + dy, r.right + dx, r.bottom + dy)
+    return None
+
+
+def set_restored_rect(hwnd: Optional[int], x: int, y: int, w: int, h: int) -> bool:
+    """While minimized: the size and place it comes back to (Windows' restore animation then opens to it), without
+    showing it. pygame can't resize a minimized window: its set_mode gives a surface the minimized window's size
+    (2026-12-15)."""
+    if _user32 is None or not hwnd:
+        return False
+    with contextlib.suppress(Exception):
+        wp = WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+        if not _user32.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+            return False
+        dx, dy = _workspace_offset()
+        wp.rcNormalPosition = wintypes.RECT(int(x) - dx, int(y) - dy, int(x + w) - dx, int(y + h) - dy)
+        wp.flags = 0
+        return bool(_user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))  # (showCmd as it is: stays minimized)
+    return False
 
 
 def move_window(hwnd: Optional[int], x: int, y: int) -> None:
