@@ -89,12 +89,25 @@ def no_console() -> bool:
         return False
 
 
-def show_error_box(msg: str) -> None:
-    if sys.platform == "win32":
-        with contextlib.suppress(Exception):
-            import ctypes
+def offer_report(msg: str) -> None:
+    """The "PhonyScreen stopped" box, with an offer to save a report (report.py): Yes saves the cleaned log to
+    Downloads, shows it and opens the bug report form."""
+    if sys.platform != "win32":
+        return
+    text = (f"{msg}\n\nSave a report for the developer? It saves the log to Downloads (without your user name or "
+            "your iPhone's ID) and opens the bug report form on GitHub.")
+    answer = 0
+    with contextlib.suppress(Exception):
+        import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, msg, "PhonyScreen", 0x10)  # MB_ICONERROR
+        answer = ctypes.windll.user32.MessageBoxW(None, text, "PhonyScreen", 0x10 | 0x4)  # MB_ICONERROR | MB_YESNO
+    if answer == 6:  # IDYES
+        try:
+            from phonyscreen import report
+
+            report.report_now()
+        except Exception:
+            logger.exception("report: not saved")
 
 
 def pmd3_cmd(*args: str) -> list[str]:
@@ -1066,7 +1079,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     except Exception as e:
         logger.exception("PhonyScreen stopped")
         if CONSOLE_HIDDEN:
-            show_error_box(f"PhonyScreen stopped: {e}")
+            offer_report(f"PhonyScreen stopped: {e}")
         raise
     finally:
         from phonyscreen import updater as _updater

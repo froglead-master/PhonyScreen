@@ -64,9 +64,11 @@ body:
     attributes:
       label: Log
       description: |
-        Drop the log file here: `%APPDATA%\PhonyScreen\phonyscreen.log` (paste that into the Explorer address bar). If there is a `crash.log` in the same folder, add it too.
+        In recent versions: Settings › About › **Report a problem** saves `PhonyScreen report ….zip` in your Downloads folder, with your user name, PC name, iPhone ID and network addresses taken out. Drop that zip here.
 
-        The log never holds what you type, your clipboard, notification text or photos. It does hold your Windows user name and your iPhone's ID (UDID): replace them before you attach it if you'd rather not share them here, where everyone can read it.
+        Older versions, or if PhonyScreen doesn't start: drop `%APPDATA%\PhonyScreen\phonyscreen.log` here (paste that into the Explorer address bar), and `crash.log` from the same folder if there is one. That file holds your Windows user name and your iPhone's ID (UDID): replace them before you attach it if you'd rather not share them here, where everyone can read it.
+
+        The log never holds what you type, your clipboard, notification text or photos.
   - type: textarea
     id: more
     attributes:
