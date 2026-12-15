@@ -277,3 +277,76 @@ def test_every_get_help_section_points_to_report_an_issue() -> None:
         start = sections[anchor]
         body = guide[start:next(s for s in starts if s > start)]
         assert "Report an issue" in body, anchor
+
+
+def test_report_card_on_the_couldnt_connect_screen(monkeypatch, tmp_path) -> None:
+    """The real window on "Couldn't connect" with the card up: the card stays off the buttons and the explanation,
+    with a gap above the warning mark, and nothing of the app's name shows under it (UX review of #228)."""
+    import threading
+    import time
+
+    import pygame
+
+    from phonyscreen import config, minimize, overlays, viewer
+    from tests.windowloop import deadline, post_quit, wait_until
+
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "load_config", lambda: {})
+    monkeypatch.setattr(config, "update_config", lambda **kw: None)
+    monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
+    monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
+    boxes: dict = {}
+
+    def fake_backend(box, target_h, ready, rsd_addr, prepare):
+        boxes["box"] = box
+        box["error"] = RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
+        box["status"] = "Couldn't connect"
+        box["retry_at"] = time.perf_counter() + 600
+        ready.set()
+        while not box.get("quit"):
+            time.sleep(0.02)
+
+    monkeypatch.setattr(viewer, "run_backend", fake_backend)
+    seen: dict = {}
+    real_place = viewer.report_card_place
+
+    def place(screen_rect, size, avoid, ui, keep=()):
+        seen.update(screen=pygame.Rect(screen_rect), size=size, avoid=[pygame.Rect(r) for r in avoid],
+                    keep=[pygame.Rect(r) for r in keep], ui=ui)
+        seen["at"] = real_place(screen_rect, size, avoid, ui, keep)
+        return seen["at"]
+
+    monkeypatch.setattr(viewer, "report_card_place", place)
+    errors = []
+
+    def body():
+        try:
+            wait_until(lambda: "box" in boxes, what="the backend")
+            time.sleep(0.5)
+            boxes["box"]["report_saved"] = (tmp_path / "r.zip", [("Status", "Couldn't connect")], {"version": "1"})
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+            wait_until(lambda: "at" in seen, what="the report card")
+            time.sleep(0.3)
+            seen["pixels"] = pygame.display.get_surface().copy()
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+        finally:
+            post_quit()
+
+    threading.Thread(target=body, daemon=True).start()
+    with deadline():
+        assert viewer.main([]) == 0
+    assert not errors
+    assert seen["avoid"] and seen["keep"], "the Couldn't connect screen with its buttons"
+    card = pygame.Rect(*seen["at"], *seen["size"])
+    assert not any(card.colliderect(r) for r in seen["avoid"] + seen["keep"])
+    keep = seen["keep"][0]
+    if card.bottom < keep.top:  # at the top: a clear gap, and only background between the card and the mark
+        assert keep.top - card.bottom >= round(16 * seen["ui"])
+        scr = seen["screen"]
+        bg = overlays.connecting_background(scr.w, scr.h)
+        for y in range(card.bottom + 2, keep.top - round(6 * seen["ui"])):
+            for x in range(scr.x + 20, scr.right - 20, 7):
+                got = seen["pixels"].get_at((x, y))[:3]
+                want = bg.get_at((x - scr.x, y - scr.y))[:3]
+                assert max(abs(a - b) for a, b in zip(got, want)) < 12, (x, y, got, want)

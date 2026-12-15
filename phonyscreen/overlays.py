@@ -412,8 +412,8 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
     email_h = len(email_lines) * line_h
     h = pad + head_h + p(6) + line_h * len(wrapped) + p(10) + buttons_h + p(12) + email_h + pad
     s = pygame.Surface((width, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
-    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 255)), (0, 0))  # opaque: over the "Couldn't connect"
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))  # screen the app's name showed through
     hits: dict[str, pygame.Rect] = {}
     y = pad
     for im in heads:
@@ -579,14 +579,22 @@ def draw_start_steps(screen: pygame.Surface, cx: int, y: int, w: int, step: int,
     return y
 
 
+def connecting_background(w: int, h: int) -> pygame.Surface:
+    """The connecting / "Couldn't connect" screen's background (the report card clears the app's name with it)."""
+    return style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16))
+
+
 def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float,
                     body: bool = True, problem: Optional[connectproblem.Problem] = None,
                     retry_in: Optional[float] = None, ui: float = 1.0,
-                    mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None) -> dict[str, pygame.Rect]:
+                    mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None,
+                    keep: Optional[list] = None) -> dict[str, pygame.Rect]:
     """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
-    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``)."""
+    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``); ``keep`` (a
+    list) gets the rect that must stay readable: the warning mark down to the buttons (the report card keeps
+    clear of it)."""
     hits: dict[str, pygame.Rect] = {}
-    screen.blit(style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16)), (0, y0))
+    screen.blit(connecting_background(w, h), (0, y0))
     if not body:
         return hits
     cx, cy = w // 2, y0 + int(h * (0.28 if failed else 0.36))
@@ -609,6 +617,7 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
             y += img.get_height() + 2
         return hits
     problem = problem or connectproblem.UNKNOWN
+    explained_top = y
     style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
     y += 42
     head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
@@ -627,6 +636,8 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
         img = style.text(line, ts - 1, style.ON_DARK_MUTED)
         screen.blit(img, (cx - img.get_width() // 2, y))
         y += img.get_height() + 2
+    if keep is not None:
+        keep.append(pygame.Rect(32, explained_top, max(1, w - 64), y - explained_top))
     # the buttons: the way out first (filled), the others beside / under it
     fs = max(12, round(text_size(h) * 0.95))
     bh = max(30, round(34 * ui))

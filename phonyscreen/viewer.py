@@ -54,7 +54,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     support_card, tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -80,17 +80,23 @@ REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on
 # was taller than the room above the "Couldn't connect" screen's buttons
 
 
-def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float) -> tuple[int, int]:
+def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float,
+                      keep: Any = ()) -> tuple[int, int]:
     """Where the report card goes: near the bottom of the phone (the drop card's place), or near the top when there
-    it would cover one of ``avoid`` (the "Couldn't connect" screen's buttons: Try again, Open setup, Get help; UX
-    review of #228, the screen where people most need to report)."""
+    it would cover one of ``avoid`` or ``keep`` (the "Couldn't connect" screen's buttons, and its warning mark and
+    explanation; UX review of #228, the screen where people most need to report). At the top it keeps a gap above
+    ``keep``, moving up as far as the phone's rounded corners allow."""
     def px(v: float) -> int:
         return max(1, round(v * ui))
 
     x = screen_rect.x + px(12)
     y = screen_rect.bottom - size[1] - max(px(40), int(screen_rect.h * 0.06))  # above the home bar
-    if any(pygame.Rect(x, y, *size).colliderect(r) for r in avoid):
+    blocked = list(avoid) + list(keep)
+    if any(pygame.Rect(x, y, *size).colliderect(r) for r in blocked):
         y = screen_rect.y + max(px(52), int(screen_rect.h * 0.07))
+        tops = [r.top for r in keep]
+        if tops:  # a clear gap above the warning mark (UX review: a few px read as one object)
+            y = max(screen_rect.y + px(24), min(y, min(tops) - px(20) - size[1]))
     return x, y
 FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
 TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the window lands and settles before the
@@ -547,6 +553,7 @@ def main(
     touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
     hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
+    fail_keep: list[pygame.Rect] = []  # and the part of it the report card keeps clear of
     mouse_home = tc.HomeSwipe()
     keypad_on = False
     keypad_last = 0.0
@@ -1456,7 +1463,13 @@ def main(
                 return  # (mini mode: too small for it; it's back when the window is full size again)
             k = min(ui, lay.screen.w / REPORT_CARD_PX)
             surf, hits = report_card(lay.screen.w - max(1, round(24 * k)), k, hover)
-            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k)
+            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k, fail_keep)
+            if fail_keep and y < fail_keep[0].top:  # at the top of "Couldn't connect": the app's icon and name
+                # would peek out under it (UX review of #228); the card stands in for them
+                strip = pygame.Rect(lay.screen.x, lay.screen.y, lay.screen.w, fail_keep[0].top - px_ui(4) - lay.screen.y)
+                if strip.h > 0:
+                    screen.blit(connecting_background(lay.screen.w, lay.screen.h), strip.topleft,
+                                strip.move(-lay.screen.x, -lay.screen.y))
             screen.blit(surf, (x, y))
             report_hits.update({k: r.move(x, y) for k, r in hits.items()})
             report_hits["card"] = surf.get_rect(topleft=(x, y))
@@ -3212,6 +3225,7 @@ def main(
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         fail_hits.clear()
+        fail_keep.clear()
         hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
         resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
         if tray_stale["seq"] is not None and show is not None:
@@ -3236,8 +3250,9 @@ def main(
             hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
-                                   step=start_line.see(status, time.time()))
+                                   step=start_line.see(status, time.time()), keep=(kept := []))
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
+            fail_keep.extend(r.move(ox, oy) for r in kept)
         if picture is not None and not got_picture:  # time to picture (v0.7 R6): one log line per start
             start_line.picture(time.time(), str(getattr(prepare, "mode", None)
                                                 or ("wifi" if args.userspace_wifi else "usb" if args.userspace else "")))
