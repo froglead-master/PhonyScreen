@@ -381,6 +381,86 @@ def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
     return s, hits
 
 
+REPORT_CARD_TITLE = "Report saved in Downloads"
+REPORT_CARD_LINES = ("Attach it to the form on GitHub. Issues there are public.",
+                     "The log leaves out your name, iPhone ID, what you type, the clipboard, notifications and photos.")
+REPORT_CARD_EMAIL = "No GitHub account? Send it by email"
+
+
+def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """After Settings › Help › Report an issue saved its zip (UX review 2026-12-15: two windows at once, the browser
+    and Explorer, with no word on how they relate, confused): what it is, that GitHub is public, what the log leaves
+    out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account. On a narrow
+    phone (the smallest size at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, bh, gap = p(14), p(30), p(8)
+    inner = width - 2 * pad
+    close_w = p(22)
+    heads = [style.text(t, fs + 1, style.ON_DARK, "semibold")
+             for t in style.wrap(REPORT_CARD_TITLE, fs + 1, inner - close_w - p(6))]
+    head_h = sum(im.get_height() for im in heads)
+    wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, inner)]
+    line_h = small + p(5)
+    labels = (("form", "Open the form", True), ("file", "Show the file", False))
+    imgs = {k: style.text(t, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold") for k, t, primary in labels}
+    side_by_side = sum(im.get_width() + p(28) for im in imgs.values()) + gap <= inner
+    buttons_h = bh if side_by_side else 2 * bh + gap
+    email_lines = style.wrap(REPORT_CARD_EMAIL, small, inner)
+    email_h = len(email_lines) * line_h
+    h = pad + head_h + p(6) + line_h * len(wrapped) + p(10) + buttons_h + p(12) + email_h + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 255)), (0, 0))  # opaque: over the "Couldn't connect"
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))  # screen the app's name showed through
+    hits: dict[str, pygame.Rect] = {}
+    y = pad
+    for im in heads:
+        s.blit(im, (pad, y))
+        y += im.get_height()
+    close = pygame.Rect(width - pad - close_w, pad - p(3), close_w, close_w)
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y += p(6)
+    for ln in wrapped:
+        s.blit(style.text(ln, small, style.ON_DARK_SOFT), (pad, y))
+        y += line_h
+    y += p(10)
+    right = width - pad
+    for key, _label, primary in labels:
+        img = imgs[key]
+        if side_by_side:
+            r = pygame.Rect(0, y, img.get_width() + p(28), bh)
+            r.right = right
+            right = r.left - gap
+        else:  # stacked, full width
+            r = pygame.Rect(pad, y, inner, bh)
+            y += bh + gap
+        if primary:
+            color = style.ACCENT_HOVER if hover == key else style.ACCENT
+        else:
+            color = (255, 255, 255, 60 if hover == key else 36)
+        s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
+        style.blit_center(s, img, r.center)
+        hits[key] = r
+    y = (y + bh if side_by_side else y - gap) + p(12)
+    color = style.ACCENT if hover == "email" else style.ON_DARK_SOFT
+    area = None
+    for ln in email_lines:
+        im = style.text(ln, small, color)
+        er = im.get_rect(topleft=(pad, y))
+        s.blit(im, er.topleft)
+        pygame.draw.line(s, color, (er.left, er.bottom), (er.right, er.bottom))
+        area = er if area is None else area.union(er)
+        y += line_h
+    if area is not None:
+        hits["email"] = area.inflate(p(8), p(8))
+    return s, hits
+
+
 def volume_step(level: float, direction: int) -> float:
     """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
     steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
@@ -499,14 +579,22 @@ def draw_start_steps(screen: pygame.Surface, cx: int, y: int, w: int, step: int,
     return y
 
 
+def connecting_background(w: int, h: int) -> pygame.Surface:
+    """The connecting / "Couldn't connect" screen's background (the report card clears the app's name with it)."""
+    return style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16))
+
+
 def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, failed: bool, t: float,
                     body: bool = True, problem: Optional[connectproblem.Problem] = None,
                     retry_in: Optional[float] = None, ui: float = 1.0,
-                    mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None) -> dict[str, pygame.Rect]:
+                    mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None,
+                    keep: Optional[list] = None) -> dict[str, pygame.Rect]:
     """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
-    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``)."""
+    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``); ``keep`` (a
+    list) gets the rect that must stay readable: the warning mark down to the buttons (the report card keeps
+    clear of it)."""
     hits: dict[str, pygame.Rect] = {}
-    screen.blit(style.vertical_gradient(w, h, (36, 36, 40), (14, 14, 16)), (0, y0))
+    screen.blit(connecting_background(w, h), (0, y0))
     if not body:
         return hits
     cx, cy = w // 2, y0 + int(h * (0.28 if failed else 0.36))
@@ -529,6 +617,7 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
             y += img.get_height() + 2
         return hits
     problem = problem or connectproblem.UNKNOWN
+    explained_top = y
     style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
     y += 42
     head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
@@ -547,6 +636,8 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
         img = style.text(line, ts - 1, style.ON_DARK_MUTED)
         screen.blit(img, (cx - img.get_width() // 2, y))
         y += img.get_height() + 2
+    if keep is not None:
+        keep.append(pygame.Rect(32, explained_top, max(1, w - 64), y - explained_top))
     # the buttons: the way out first (filled), the others beside / under it
     fs = max(12, round(text_size(h) * 0.95))
     bh = max(30, round(34 * ui))

@@ -21,6 +21,8 @@ NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # the connection's details into About
 PAGES = ("General", "Input", "Sound", "Notifications", "Tray and mini mode", "Privacy", "Help", "About")
 BUTTON_ICONS = {"open_captures": "folder", "support": "coffee"}  # a button's picture before its words
+# buttons that open a page in the browser: a small arrow at their right end (UX review 2026-12-15)
+OPENS_BROWSER = {"setup_guide", "known_issues", "support", "release_notes"}
 OLD_PAGES = {"Touch": "Input", "Shortcuts": "Input", "Window": "General", "Connection": "About"}
 # Settings > Notifications: what to do for each state of the Bluetooth link (ancs statuses)
 NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
@@ -362,9 +364,12 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows += [Row("toggle", "notify_app:" + aid, name, value="off" if muted else "on") for aid, name, muted in apps]
         return rows
     if page == "Help":  # its own page, apart from Support (owner 2026-12-15); the pages it opens: report.py
-        return [Row("button", "report", "Report a bug", "Opens a form and saves a log to attach."),
-                Row("button", "known_issues", "Known issues", "What we're already working on."),
-                Row("button", "setup_guide", "Setup guide", "Connecting, Wi-Fi and fixes.")]
+        # UX review 2026-12-15 (owner: adopt all): the way someone in trouble goes, the fix first, then whether it's
+        # known, then telling us; "issue" pairs with Known issues and says neither "bug" nor "problem"
+        return [Row("button", "gestures", "Gestures and keys", "Every gesture and shortcut key."),
+                Row("button", "setup_guide", "Setup guide", "Connecting, Wi-Fi and fixes."),
+                Row("button", "known_issues", "Known issues", "What we already know about."),
+                Row("button", "report", "Report an issue", "Saves a log for GitHub's form. Nothing is sent for you.")]
     if page == "About":  # also the connection's details (Connection until v0.7) and, folded, Developer
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
         if info.get("can_install_app"):  # a zip copy (v0.4)
@@ -707,6 +712,8 @@ class SettingsPanel:
                 style.blit_center(s, style.icon(glyph, p(16), style.TEXT), (r.x + p(18), r.centery))
             img = style.text(row.label, fs, style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
             s.blit(img, (r.x + (p(34) if glyph else p(14)), r.centery - img.get_height() // 2))
+            if row.key in OPENS_BROWSER:
+                style.blit_center(s, style.icon("external", p(13), style.MUTED), (r.right - p(18), r.centery))
             hit("button:" + row.key, r)
             if row.hint:
                 hint_at(r.bottom + p(4), w)

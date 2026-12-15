@@ -54,6 +54,8 @@ afterwards PhonyScreen also finds the iPhone on your Wi-Fi.
 - **"PhonyScreen needs iOS 27 or later":** update the iPhone in **Settings › General › Software
   Update**, then start setup again (`PhonyScreen.exe setup`).
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Trust this computer
 
 The iPhone asks whether to trust this computer. Tap **Trust** and enter the iPhone's passcode.
@@ -64,6 +66,8 @@ The iPhone asks whether to trust this computer. Tap **Trust** and enter the iPho
 - **You tapped Don't Trust:** the question comes back the next time you plug in. If it doesn't, reset
   the choice in **Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy**
   (this also resets location permissions of apps), then plug in again.
+
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 
 ## Developer Mode
 
@@ -87,6 +91,8 @@ first: the Developer Mode switch only appears once a trusted PC asks for it).
 Developer Mode has to stay on: if you turn it off (in the same place), PhonyScreen stops working
 until it's on again.
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Developer disk image
 
 Nothing to do but keep the iPhone unlocked and the cable in. PhonyScreen downloads Apple's developer
@@ -100,6 +106,8 @@ noticed and it starts over by itself; no need to unplug the cable.
 - **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
   again**.
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Wi-Fi access
 
 Nothing to do while the cable is in: PhonyScreen asks the iPhone to accept connections over Wi-Fi, so
@@ -108,6 +116,8 @@ the cable is optional from now on.
 - **Later, PhonyScreen doesn't find the iPhone on Wi-Fi:** the PC and the iPhone must be on the same
   network, and the iPhone awake (an asleep iPhone doesn't answer on Wi-Fi: wake it). Plugging the
   cable in always works.
+
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 
 ## Windows Firewall
 
@@ -168,11 +178,14 @@ has been unlocked once with its passcode.
 - Still the same with the iPhone unlocked: unplug the cable and plug it in again. If the iPhone asks whether to
   trust this computer, see [Trust this computer](#trust-this-computer).
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Still stuck?
 
 Check the [known issues](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+issue%22) first: yours may be there already.
 
-In PhonyScreen, open Settings › Help and click **Report a bug**. It saves the log to your Downloads folder,
-without your Windows user name, your PC's name, your iPhone's ID or your network addresses, and opens the
-[bug report form](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub: attach the zip there. If PhonyScreen doesn't start at all, the log is at
+In PhonyScreen, open Settings › Help and click **Report an issue**. It saves the log to your Downloads folder,
+without your Windows user name, your PC's name, your iPhone's ID or your network addresses. Then **Open the form**
+on the card opens the [bug report form](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub: attach the zip there. No GitHub account? The card's
+email line writes to support@froglead.com instead. If PhonyScreen doesn't start at all, the log is at
 `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen` line).

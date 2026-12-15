@@ -1,7 +1,8 @@
-"""Report a bug (report.py): the log zip is safe to post in a public issue."""
+"""Report an issue (report.py): the log zip is safe to post in a public issue."""
 
 from __future__ import annotations
 
+import sys
 import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -95,13 +96,17 @@ def test_form_fields_match_the_url() -> None:
 
 
 def test_help_is_its_own_page_before_about() -> None:
-    """Owner 2026-12-15: apart from Support, on a page of its own, named "Report a bug" ("Report a problem" felt
-    intimidating; "Send feedback" came between)."""
+    """Owner 2026-12-15: apart from Support, on a page of its own. Order and words from the UX review the same day:
+    the way someone in trouble goes (the fix, whether it's known, then telling us), "Report an issue"."""
     assert panel.PAGES[-2:] == ("Help", "About")
     rows = panel.page_rows("Help", {})
-    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "report", "Report a bug"),
+    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "gestures", "Gestures and keys"),
+                                                        ("button", "setup_guide", "Setup guide"),
                                                         ("button", "known_issues", "Known issues"),
-                                                        ("button", "setup_guide", "Setup guide")]
+                                                        ("button", "report", "Report an issue")]
+    hints = {r.key: r.hint for r in rows}
+    assert "Nothing is sent for you" in hints["report"] and "problem" not in " ".join(hints.values()).lower()
+    assert {"setup_guide", "known_issues"} <= panel.OPENS_BROWSER and "report" not in panel.OPENS_BROWSER
     assert not any(r.key in ("report", "known_issues", "setup_guide") for r in panel.page_rows("About", {}))
 
 
@@ -112,9 +117,41 @@ def test_help_pages_are_the_projects_own() -> None:
     assert (Path(__file__).parent.parent / "docs" / "SETUP.md").exists()
 
 
+def test_report_card_words() -> None:
+    """What the card must say before anything is attached (UX review): GitHub is public, what the log leaves out."""
+    from phonyscreen import overlays
+
+    text = " ".join(overlays.REPORT_CARD_LINES)
+    assert "public" in text
+    for left_out in ("name", "iPhone ID", "type", "clipboard", "notifications", "photos"):
+        assert left_out in text
+
+
+def test_email_link_fills_what_we_know() -> None:
+    from urllib.parse import unquote
+
+    url = report.email_url({"version": "0.7.3", "windows": "Windows 11 24H2", "build": "installed"},
+                           [("iPhone", "iPhone 17"), ("iOS", "27.2")], Path("PhonyScreen report 2026-12-15 14.00.zip"))
+    assert url.startswith("mailto:support@froglead.com?subject=") and "+" not in url
+    body = unquote(url)
+    assert "PhonyScreen 0.7.3" in body and "iPhone 17, iOS 27.2" in body
+    assert "PhonyScreen report 2026-12-15 14.00.zip" in body
+
+
+def test_keyboard_layouts_are_named() -> None:
+    names = {"0000041F": "Turkish Q", "00000409": "US", "@0011": "Turkish F"}
+    assert report.layout_name(0x041F041F, names).endswith(": Turkish Q")
+    assert report.layout_name(0x04090409, names).endswith(": US")
+    assert report.layout_name(0xF011041F, names).endswith(": Turkish F")  # a layout given by its Layout Id
+    assert report.layout_name(0x12340409, {}).endswith(": 12340409")  # no name: the handle, never nothing
+    text = report.about_text({"version": "1"})
+    if sys.platform == "win32":
+        assert "Keyboard layouts: " in text  # ("(in use)" only with a window in front: none on CI's runners)
+
+
 def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
-    """Settings' "report" action reaches report_now with the connection's rows and the settings, off the window
-    thread; Known issues and Setup guide open their pages."""
+    """Report an issue saves the zip off the window thread and shows the card; its buttons open the form, the file
+    and the e-mail. Known issues and Setup guide open their pages."""
     import threading
     import time
 
@@ -126,18 +163,33 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
 
     monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
     monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: True)
-    calls = []
-    done = threading.Event()
+    calls, shown, opened = [], [], []
+    zip_path = tmp_path / "PhonyScreen report.zip"
 
-    def report_now(rows, settings):
+    def save_report(rows, settings):
         calls.append((threading.current_thread().name, rows, settings))
-        done.set()
-        return tmp_path / "PhonyScreen report.zip"
+        return zip_path
 
-    monkeypatch.setattr(viewer.problem_report, "report_now", report_now)
-    opened = []
+    monkeypatch.setattr(viewer.problem_report, "save_report", save_report)
     monkeypatch.setattr(viewer.problem_report, "open_page", opened.append)
-    actions = [[("button", "report")], [("button", "known_issues")], [("button", "setup_guide")]]
+    monkeypatch.setattr(viewer.problem_report, "show_file", shown.append)
+    seen: dict = {}
+    real = viewer.report_card
+
+    def card(width, ui, hover=None):
+        surf, hits = real(width, ui, hover)
+        seen["size"], seen["hits"] = surf.get_size(), hits
+        return surf, hits
+
+    monkeypatch.setattr(viewer, "report_card", card)
+    real_place = viewer.report_card_place
+
+    def place(*a):
+        seen["at"] = real_place(*a)
+        return seen["at"]
+
+    monkeypatch.setattr(viewer, "report_card_place", place)
+    actions = [[("button", "known_issues")], [("button", "setup_guide")], [("button", "report")]]
     monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: actions.pop(0) if actions else [])
 
     def click(pos):
@@ -147,16 +199,154 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
         time.sleep(0.4)
 
     def script(mirror):
-        lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+        bz = viewer.bezel_width(W, H)
+        lay = chrome.compute((W, H), bz, 1.0)
         click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)  # open Settings
         w, _h = pygame.display.get_surface().get_size()
-        click((w - 30, 200))  # in the panel: its presses say "report", then the other two
-        done.wait(5)
-        click((w - 30, 200))
-        click((w - 30, 200))
+        for _ in range(3):  # in the panel: Known issues, Setup guide, Report an issue
+            click((w - 30, 200))
+        deadline = time.time() + 5
+        while time.time() < deadline and "hits" not in seen:
+            time.sleep(0.05)
+        x, y = seen["at"]
+        for key in ("form", "file", "email", "close"):
+            click(seen["hits"][key].move(x, y).center)
+        seen["after_close"] = dict(seen["hits"])
 
     run_window(monkeypatch, tmp_path, script)
     assert len(calls) == 1
     thread, rows, settings = calls[0]
     assert thread == "report" and ("Status", rows[0][1]) == rows[0] and "theme" in settings
-    assert opened == [report.KNOWN_ISSUES_URL, report.SETUP_GUIDE_URL]
+    assert opened[:2] == [report.KNOWN_ISSUES_URL, report.SETUP_GUIDE_URL]
+    assert opened[2].startswith(report.ISSUE_URL + "?template=bug_report.yml")
+    assert opened[3].startswith("mailto:" + report.SUPPORT_EMAIL) and len(opened) == 4
+    assert shown == [zip_path]
+
+
+def test_report_card_fits_narrow_phones() -> None:
+    """The smallest phone at 150 %: the title and the e-mail line wrap, the buttons stack; nothing leaves the card."""
+    import pygame
+
+    from phonyscreen import overlays, style
+
+    style.init_pygame()
+    style.reset()
+    for width, ui in ((560, 1.5), (230, 1.0), (180, 0.8)):
+        surf, hits = overlays.report_card(width, ui)
+        box = surf.get_rect()
+        assert all(box.contains(r) for r in hits.values()), (width, ui)
+        assert not hits["form"].colliderect(hits["file"])
+        assert hits["email"].top >= max(hits["form"].bottom, hits["file"].bottom)
+    wide = overlays.report_card(560, 1.5)[1]
+    assert wide["form"].top == wide["file"].top  # side by side when there's room
+    narrow = overlays.report_card(180, 0.8)[1]
+    assert narrow["form"].bottom <= narrow["file"].top  # stacked, the blue one first
+    pygame.quit()
+
+
+def test_report_card_keeps_off_the_couldnt_connect_buttons() -> None:
+    """UX review of #228: on the "Couldn't connect" screen the card must not cover Try again / Open setup / Get help
+    (it would take their clicks). It goes to the top of the phone instead."""
+    import pygame
+
+    from phonyscreen import viewer
+
+    screen = pygame.Rect(20, 60, 400, 870)
+    size = (376, 280)
+    bottom = viewer.report_card_place(screen, size, [], 1.0)
+    assert bottom[1] + size[1] < screen.bottom and bottom[1] > screen.centery  # the drop card's place
+    buttons = [pygame.Rect(150, bottom[1] + 40, 100, 40)]
+    top = viewer.report_card_place(screen, size, buttons, 1.0)
+    assert top[1] < screen.centery and not pygame.Rect(*top, *size).colliderect(buttons[0])
+
+
+def test_every_get_help_section_points_to_report_an_issue() -> None:
+    """UX review of #228: the "Couldn't connect" screen's Get help opens a section of docs/SETUP.md; someone still
+    stuck there should find the way to report without knowing about Settings › Help."""
+    import re
+
+    from phonyscreen import connectproblem
+
+    guide = (Path(__file__).parent.parent / "docs" / "SETUP.md").read_text(encoding="utf-8")
+    sections = {re.sub(r"[^a-z0-9 -]", "", m.group(1).lower()).replace(" ", "-"): m.start()
+                for m in re.finditer(r"^## (.+)$", guide, re.M)}
+    starts = sorted(sections.values()) + [len(guide)]
+    anchors = {p.guide for p in vars(connectproblem).values() if isinstance(p, connectproblem.Problem)}
+    anchors |= set(re.findall(r'"([a-z]+(?:-[a-z]+)+)"', (Path(connectproblem.__file__)).read_text(encoding="utf-8")))
+    for anchor in anchors:
+        start = sections[anchor]
+        body = guide[start:next(s for s in starts if s > start)]
+        assert "Report an issue" in body, anchor
+
+
+def test_report_card_on_the_couldnt_connect_screen(monkeypatch, tmp_path) -> None:
+    """The real window on "Couldn't connect" with the card up: the card stays off the buttons and the explanation,
+    with a gap above the warning mark, and nothing of the app's name shows under it (UX review of #228)."""
+    import threading
+    import time
+
+    import pygame
+
+    from phonyscreen import config, minimize, overlays, viewer
+    from tests.windowloop import deadline, post_quit, wait_until
+
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "load_config", lambda: {})
+    monkeypatch.setattr(config, "update_config", lambda **kw: None)
+    monkeypatch.setenv("PHONYSCREEN_NO_RAW_TOUCHPAD", "1")
+    monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
+    boxes: dict = {}
+
+    def fake_backend(box, target_h, ready, rsd_addr, prepare):
+        boxes["box"] = box
+        box["error"] = RuntimeError("No iPhone found on USB. Plug it in, unlock it and tap Trust.")
+        box["status"] = "Couldn't connect"
+        box["retry_at"] = time.perf_counter() + 600
+        ready.set()
+        while not box.get("quit"):
+            time.sleep(0.02)
+
+    monkeypatch.setattr(viewer, "run_backend", fake_backend)
+    seen: dict = {}
+    real_place = viewer.report_card_place
+
+    def place(screen_rect, size, avoid, ui, keep=()):
+        seen.update(screen=pygame.Rect(screen_rect), size=size, avoid=[pygame.Rect(r) for r in avoid],
+                    keep=[pygame.Rect(r) for r in keep], ui=ui)
+        seen["at"] = real_place(screen_rect, size, avoid, ui, keep)
+        return seen["at"]
+
+    monkeypatch.setattr(viewer, "report_card_place", place)
+    errors = []
+
+    def body():
+        try:
+            wait_until(lambda: "box" in boxes, what="the backend")
+            time.sleep(0.5)
+            boxes["box"]["report_saved"] = (tmp_path / "r.zip", [("Status", "Couldn't connect")], {"version": "1"})
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+            wait_until(lambda: "at" in seen, what="the report card")
+            time.sleep(0.3)
+            seen["pixels"] = pygame.display.get_surface().copy()
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+        finally:
+            post_quit()
+
+    threading.Thread(target=body, daemon=True).start()
+    with deadline():
+        assert viewer.main([]) == 0
+    assert not errors
+    assert seen["avoid"] and seen["keep"], "the Couldn't connect screen with its buttons"
+    card = pygame.Rect(*seen["at"], *seen["size"])
+    assert not any(card.colliderect(r) for r in seen["avoid"] + seen["keep"])
+    keep = seen["keep"][0]
+    if card.bottom < keep.top:  # at the top: a clear gap, and only background between the card and the mark
+        assert keep.top - card.bottom >= round(16 * seen["ui"])
+        scr = seen["screen"]
+        bg = overlays.connecting_background(scr.w, scr.h)
+        for y in range(card.bottom + 2, keep.top - round(6 * seen["ui"])):
+            for x in range(scr.x + 20, scr.right - 20, 7):
+                got = seen["pixels"].get_at((x, y))[:3]
+                want = bg.get_at((x - scr.x, y - scr.y))[:3]
+                assert max(abs(a - b) for a, b in zip(got, want)) < 12, (x, y, got, want)

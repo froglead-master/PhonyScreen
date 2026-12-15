@@ -54,7 +54,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, run_backend)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, passcode_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
+    connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnecting, keypad_layout, privacy_blur,
     support_card, tips_card, volume_hud, volume_step)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
@@ -75,6 +75,29 @@ SESSION_EVENT = pygame.USEREVENT + 3  # Windows locked / unlocked (session.py): 
 HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.kind = "verify" / "available", event.result
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
+REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
+REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on the smallest phone at 150 % it
+# was taller than the room above the "Couldn't connect" screen's buttons
+
+
+def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float,
+                      keep: Any = ()) -> tuple[int, int]:
+    """Where the report card goes: near the bottom of the phone (the drop card's place), or near the top when there
+    it would cover one of ``avoid`` or ``keep`` (the "Couldn't connect" screen's buttons, and its warning mark and
+    explanation; UX review of #228, the screen where people most need to report). At the top it keeps a gap above
+    ``keep``, moving up as far as the phone's rounded corners allow."""
+    def px(v: float) -> int:
+        return max(1, round(v * ui))
+
+    x = screen_rect.x + px(12)
+    y = screen_rect.bottom - size[1] - max(px(40), int(screen_rect.h * 0.06))  # above the home bar
+    blocked = list(avoid) + list(keep)
+    if any(pygame.Rect(x, y, *size).colliderect(r) for r in blocked):
+        y = screen_rect.y + max(px(52), int(screen_rect.h * 0.07))
+        tops = [r.top for r in keep]
+        if tops:  # a clear gap above the warning mark (UX review: a few px read as one object)
+            y = max(screen_rect.y + px(24), min(y, min(tops) - px(20) - size[1]))
+    return x, y
 FILES_APP = "com.apple.DocumentsApp"  # the iPhone's Files app (CoreDevice opens system apps too: appsearch.py)
 TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the window lands and settles before the
 # phone's picture and sound start again, which also lights the iPhone's screen (owner 2026-12-14: it felt off at once)
@@ -353,6 +376,8 @@ def main(
     # files dragged over the window and the card after a drop (v0.7 R17): "hint" = dropin.Hint while over it,
     # "card" = {"kind", "lines", "opened", "until"} after a drop reached the phone
     drop_state: dict[str, Any] = {"hint": None, "card": None}
+    report_state: dict[str, Any] = {"card": None}  # after Report an issue: {"path", "rows", "facts", "until"}
+    report_hits: dict[str, pygame.Rect] = {}
     drop_card_hits: dict[str, pygame.Rect] = {}
     mini = bool(cfg.get("mini")) and not args.height  # closed in mini mode: open in it again
     normal_pos = saved_position(cfg.get("window_pos"))  # where the full-size window goes
@@ -528,6 +553,7 @@ def main(
     touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
     hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
+    fail_keep: list[pygame.Rect] = []  # and the part of it the report card keeps clear of
     mouse_home = tc.HomeSwipe()
     keypad_on = False
     keypad_last = 0.0
@@ -1386,21 +1412,67 @@ def main(
             return then_paste
 
         def make_report() -> None:
-            """Settings › Help › Report a bug (report.py): the cleaned log zip in Downloads, shown in Explorer,
-            and the bug report form in the browser. On a thread: it reads a few MB of log."""
+            """Settings › Help › Report an issue (report.py): the cleaned log zip in Downloads, then the report card
+            (Open the form, Show the file, e-mail). On a thread: it reads a few MB of log."""
             rows, snapshot = list(panel_info()["connection"]), dict(settings)
             box["toast"] = "Saving a report…"
 
             def work() -> None:
                 try:
-                    problem_report.report_now(rows, snapshot)
+                    path = problem_report.save_report(rows, snapshot)
+                    facts = problem_report.system_facts()
                 except Exception:  # noqa: BLE001
                     logger.exception("report: not saved")
                     box["toast"] = "Couldn't save the report"
                     return
-                box["toast"] = ("Report saved in Downloads: attach it to the form", 8.0)
+                box["report_saved"] = (path, rows, facts)
+                with contextlib.suppress(Exception):
+                    pygame.event.post(pygame.event.Event(NEWFRAME))
 
             threading.Thread(target=work, daemon=True, name="report").start()
+
+        def report_card_press(pos: tuple[int, int]) -> bool:
+            """The report card: Open the form, Show the file, the e-mail line, ×; the rest of it is used up."""
+            card = report_state["card"]
+            if card is None or "card" not in report_hits or not report_hits["card"].collidepoint(pos):
+                return False
+            hit = next((k for k, r in report_hits.items() if k != "card" and r.collidepoint(pos)), None)
+            if hit == "form":
+                problem_report.open_page(problem_report.issue_url(card["facts"], card["rows"]))
+                logger.info("report: form opened")
+            elif hit == "file":
+                problem_report.show_file(card["path"])
+            elif hit == "email":
+                problem_report.open_page(problem_report.email_url(card["facts"], card["rows"], card["path"]))
+                logger.info("report: e-mail opened")
+            elif hit == "close":
+                report_state["card"] = None
+            report_hits.clear()
+            return True
+
+        def draw_report_card() -> None:
+            """Near the bottom of the phone (the drop card's place: one of the two at a time), until × or
+            REPORT_CARD_SECONDS."""
+            mouse = pygame.mouse.get_pos()
+            hover = next((k for k, r in report_hits.items() if k != "card" and r.collidepoint(mouse)), None)
+            report_hits.clear()
+            card = report_state["card"]
+            if card is not None and time.perf_counter() > card["until"]:
+                report_state["card"] = card = None
+            if card is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
+                return  # (mini mode: too small for it; it's back when the window is full size again)
+            k = min(ui, lay.screen.w / REPORT_CARD_PX)
+            surf, hits = report_card(lay.screen.w - max(1, round(24 * k)), k, hover)
+            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k, fail_keep)
+            if fail_keep and y < fail_keep[0].top:  # at the top of "Couldn't connect": the app's icon and name
+                # would peek out under it (UX review of #228); the card stands in for them
+                strip = pygame.Rect(lay.screen.x, lay.screen.y, lay.screen.w, fail_keep[0].top - px_ui(4) - lay.screen.y)
+                if strip.h > 0:
+                    screen.blit(connecting_background(lay.screen.w, lay.screen.h), strip.topleft,
+                                strip.move(-lay.screen.x, -lay.screen.y))
+            screen.blit(surf, (x, y))
+            report_hits.update({k: r.move(x, y) for k, r in hits.items()})
+            report_hits["card"] = surf.get_rect(topleft=(x, y))
 
         def send_dropped(paths: list[str]) -> None:
             """Files dropped on the window: read on another thread (big ones take a moment), then onto
@@ -1752,6 +1824,8 @@ def main(
                     update_cards()
                 elif act[0] == "button" and act[1] == "report":
                     make_report()
+                elif act[0] == "button" and act[1] == "gestures":  # Settings › Help: the gestures' own page
+                    spanel.page, spanel.scroll = "Input", 0.0
                 elif act[0] == "button" and act[1] == "known_issues":
                     problem_report.open_page(problem_report.KNOWN_ISSUES_URL)
                 elif act[0] == "button" and act[1] == "setup_guide":
@@ -2530,6 +2604,8 @@ def main(
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and drop_card_press(ev.pos):
                 redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and report_card_press(ev.pos):
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and old_copy_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and qr_press(ev.pos):
@@ -2713,7 +2789,7 @@ def main(
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
                     redraw = True
                     continue
-                if ev.type == pygame.FINGERDOWN and drop_card_press((wx, wy)):
+                if ev.type == pygame.FINGERDOWN and (drop_card_press((wx, wy)) or report_card_press((wx, wy))):
                     redraw = True
                     continue
                 if mirror is None:
@@ -2983,6 +3059,11 @@ def main(
         msg = box.pop("toast", None)
         if msg:  # text, or (text, seconds)
             toast, redraw = ((msg[0], now + msg[1]) if isinstance(msg, tuple) else (msg, now + 2.5)), True
+        saved = box.pop("report_saved", None)
+        if saved is not None:  # Report an issue: its card takes the drop card's place
+            report_state["card"] = {"path": saved[0], "rows": saved[1], "facts": saved[2],
+                                    "until": time.perf_counter() + REPORT_CARD_SECONDS}
+            drop_state["card"], toast, redraw = None, None, True
         if box.get("dropping") is not None:  # a file drop on its way to the phone
             res = getattr(box["dropping"], "drop_result", None)
             if box["dropping"] is not mirror:  # the connection went away under it
@@ -2996,6 +3077,7 @@ def main(
                     lines = [dropfile.paste_where(holds) if ln == dropfile.PASTE_WHERE else ln for ln in card[1]]
                     drop_state["card"] = {"kind": card[0], "lines": lines, "opened": False,
                                           "until": now + DROP_CARD_SECONDS}
+                    report_state["card"] = None  # (one card at that place)
                 else:
                     toast = (res[1], now + 5.0)
         if "clip_seqno" in box:
@@ -3020,6 +3102,8 @@ def main(
             toast, redraw = None, True
         if drop_state["card"] is not None and now > drop_state["card"]["until"]:
             redraw = True  # (draw_drop_card puts it away)
+        if report_state["card"] is not None and time.perf_counter() > report_state["card"]["until"]:
+            redraw = True
         if vol_hud is not None:  # the volume pill shows, then fades
             redraw = True
             if now > vol_hud[1]:
@@ -3141,6 +3225,7 @@ def main(
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         fail_hits.clear()
+        fail_keep.clear()
         hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
         resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
         if tray_stale["seq"] is not None and show is not None:
@@ -3165,8 +3250,9 @@ def main(
             hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
-                                   step=start_line.see(status, time.time()))
+                                   step=start_line.see(status, time.time()), keep=(kept := []))
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
+            fail_keep.extend(r.move(ox, oy) for r in kept)
         if picture is not None and not got_picture:  # time to picture (v0.7 R6): one log line per start
             start_line.picture(time.time(), str(getattr(prepare, "mode", None)
                                                 or ("wifi" if args.userspace_wifi else "usb" if args.userspace else "")))
@@ -3253,6 +3339,7 @@ def main(
         draw_tips()
         draw_support()
         draw_drop_card()
+        draw_report_card()
         draw_pass_card()
         hint = drop_state.get("hint")
         if hint is not None:  # over everything on the phone while files are dragged over the window
