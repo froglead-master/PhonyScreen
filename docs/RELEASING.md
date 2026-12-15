@@ -48,7 +48,8 @@ an old picture back from the tray).
 - **How long:** about ten minutes. Start with the iPhone asleep, on Wi-Fi.
 - **After an iOS update** on the test iPhone: the next release gets the whole pass, "Every release" included, even
   if little changed. PhonyScreen sits on an undocumented Apple service, and iOS 27.3 was the first update that
-  visibly changed something (the screen-sharing icon in the Dynamic Island, 2026-12-15).
+  visibly changed something (the screen-sharing icon in the Dynamic Island for a while after a restart,
+  2026-12-15).
 - **Each step has a pass condition** you can answer in a second. Anything else you notice goes into the result too.
 
 ### New in this release
@@ -63,8 +64,9 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
   submit it); **Show the file** selects the zip in Explorer. Open the zip: `about.txt` lists the keyboard layouts and
   nothing you'd mind in a public issue. "No GitHub account? Send it by email" opens a mail to support@froglead.com
   with its subject and text filled in, naming the zip.
-- [ ] **Report from "Couldn't connect":** turn off the iPhone's Wi-Fi (no cable) until "Couldn't connect" shows,
-  then Report an issue: the card sits above the warning mark, and Try again, Open setup and Get help still work.
+- [ ] **Report from "Couldn't connect":** with the cable out, turn off the iPhone's Wi-Fi, then start PhonyScreen
+  (a connection that drops while it runs stays on "Reconnecting", see the roadmap): once "Couldn't connect" shows,
+  Report an issue: the card sits above the warning mark, and Try again, Open setup and Get help still work.
 - [ ] **Rotate in mini mode:** in an app that stays upright (a camera feed if you have one), Ctrl+0, then the rotate
   button: right, left, upright, blue while turned, and a tap lands where you point. Back to full size while turned:
   the "⋯" is blue and its tooltip ends in "Picture turned". Lock the iPhone: upright again.
@@ -75,8 +77,6 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
   few seconds, click the taskbar button, and watch: it opens straight at the portrait size, with no jump after. Black
   inside the new shape while it opens (about 0.3 s) is expected; anything longer or an old picture, write it down.
 - [ ] **A link copied on the iPhone** (in Safari: touch and hold a link, Copy) pastes on Windows with Ctrl+V.
-- [ ] **The iPhone's screen-sharing icon** (iOS 27.3): in the Dynamic Island while the picture shows; gone while
-  paused (hidden in the tray with Pause) and after Quit.
 
 ### Every release
 
