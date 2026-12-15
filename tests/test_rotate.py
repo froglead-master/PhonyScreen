@@ -89,6 +89,18 @@ def test_full_size_more_button_shows_the_turn():
     assert blue(chrome.BarState()) == 0
     assert blue(chrome.BarState(turn=90)) > 0 and blue(chrome.BarState(turn=270)) > 0  # (three small dots)
     assert blue(chrome.BarState(turn=90, recording=True)) == 0  # recording comes first
+    assert blue(chrome.BarState(turn=90, hover="more")) > 0  # hovered (grey under it): still blue
+    assert blue(chrome.BarState(turn=90, menu_on=True)) == 0  # its menu open (blue under it): white
+
+
+def test_the_more_tooltip_says_the_picture_is_turned():
+    """UX review of #231: the blue dots' words, as "Settings · Update available" says the settings button's dot."""
+    plain = chrome.tip_text(chrome.BarState(hover="more"))
+    assert plain == chrome.TIPS["more"]
+    assert chrome.tip_text(chrome.BarState(hover="more", turn=270)) == plain + "  ·  Picture turned"
+    assert chrome.tip_text(chrome.BarState(hover="more", turn=90, menu_on=True)) is None  # no tip over the menu
+    assert chrome.tip_text(chrome.BarState(hover="settings", update=True)) == "Settings  ·  Update available"
+    assert chrome.tip_text(chrome.BarState(hover="home")).startswith("Home")
 
 
 def test_turn_in_the_window(monkeypatch, tmp_path):

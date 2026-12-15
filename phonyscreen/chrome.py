@@ -199,9 +199,10 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
         on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
-        if st.turn and (name == "rotate" or (name == "more" and not st.recording and bg is None)):
+        if st.turn and (name == "rotate" or (name == "more" and not st.recording and not st.menu_on)):
             # a turn is on: the cause of a sideways picture is in sight (#224), in mini mode on its button, at full
-            # size on the "⋯" that has Rotate left / right (UX review of #231; a recording's red dot comes first)
+            # size on the "⋯" that has Rotate left / right (UX review of #231): blue on hover too (grey under it);
+            # not while its menu is open (that background is blue) nor with a recording's red dot, which comes first
             on = style.ACCENT
         style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
@@ -217,13 +218,21 @@ def tip_pos(lay: Layout, rect: pygame.Rect, img: pygame.Surface) -> tuple[int, i
     return x, scr.top + round(min(scr.w, scr.h) * 0.12)
 
 
-def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
+def tip_text(st: BarState) -> Optional[str]:
+    """The hovered pill item's tooltip, with what its mark means (an update, a turned picture) and its key."""
     if not st.hover or st.menu_on:
-        return
+        return None
     text = "Settings  ·  Update available" if st.hover == "settings" and st.update else TIPS.get(st.hover)
+    if text and st.hover == "more" and st.turn:  # the blue dots' words (UX review of #231), like the update's
+        text = f"{text}  ·  Picture turned"
     if text and st.hover in TIP_KEYS:
         text = with_key(text, TIP_KEYS[st.hover], st.keys)
-    rect = bar_rects(lay, st).get(st.hover)
+    return text
+
+
+def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
+    text = tip_text(st)
+    rect = bar_rects(lay, st).get(st.hover) if st.hover else None
     if not text or rect is None:
         return
     img = style.toast(text, max(12, round(12.5 * lay.ui)), bg=style.NOTE_BG)
