@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **No more crash when the iPhone turns while PhonyScreen is minimized**: if the iPhone turned between portrait and landscape (for example when it locked during a landscape video) while the window sat in the taskbar, PhonyScreen could stop with "subsurface rectangle outside surface area". The window now takes its new size when you bring it back. And when PhonyScreen does stop with an error, you get one message, not a second "Unhandled exception" box after it
 - **A Help page in Settings**: **Report a bug** saves a log for a bug report in your Downloads folder, with your Windows user name, PC name, iPhone ID and network addresses taken out, shows it, and opens the bug report form on GitHub with your version, Windows and iPhone filled in. Nothing is sent by itself. **Known issues** lists what's already being worked on, and **Setup guide** opens the guide for connecting and fixes. When PhonyScreen stops with an error, its message offers the same
 
 ## 0.7.3 (2026-12-14)
