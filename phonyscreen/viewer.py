@@ -2423,6 +2423,8 @@ def main(
                 h = chrome.menu_hit(lay, bar, pos)
                 if h != "box":
                     menu_action(h)
+                if h is None and chrome.bar_hit(lay, bar, pos) == "more":
+                    return True  # the "⋯" again: closed (until 2026-12-15 the same click went on and opened it again)
                 if h is not None or not lay.bar.collidepoint(pos):
                     return True
             h = chrome.bar_hit(lay, bar, pos)

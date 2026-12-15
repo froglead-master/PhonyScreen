@@ -191,3 +191,36 @@ def test_turn_in_the_window(monkeypatch, tmp_path):
     assert got["after_one"] == 90 and got["after_two"] == 270
     assert got["after_phone"] == 0
     assert got["turned_again"] == 90 and got["after_lock"] == 0
+
+
+def test_the_more_button_closes_its_menu(monkeypatch, tmp_path):
+    """A click on "⋯" while its menu is open closes it (the hand test of #231: the same click went on to the bar and
+    opened the menu again, since 0.6); a third click opens it again."""
+    from tests.test_lab_smoke import H, W
+    from tests.test_overlays import run_window
+
+    monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
+    monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: True)
+    states: list = []
+    real_bar = chrome.draw_bar
+    monkeypatch.setattr(chrome, "draw_bar", lambda surf, lay, st: (states.append(st.menu_on), real_bar(surf, lay, st)))
+    got: list = []
+
+    def click(pos):
+        for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            pygame.event.post(pygame.event.Event(t, pos=pos, button=1, touch=False))
+        n = len(states)
+        deadline = time.time() + 3
+        while time.time() < deadline and len(states) == n:  # until a frame after the click is drawn
+            time.sleep(0.02)
+        time.sleep(0.2)
+        got.append(states[-1])
+
+    def script(mirror):
+        lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+        more = chrome.bar_rects(lay, chrome.BarState())["more"].center
+        for _ in range(3):
+            click(more)
+
+    run_window(monkeypatch, tmp_path, script)
+    assert got == [True, False, True]
