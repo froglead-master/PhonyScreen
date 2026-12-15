@@ -126,7 +126,7 @@ class BarState:
     recording: bool = False
     update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
-    turn: int = 0  # the user's turn (inputs.TURNS): the mini bar's rotate button in the accent colour while not 0
+    turn: int = 0  # the user's turn (inputs.TURNS): the mini bar's rotate button / the "⋯" in the accent colour
     mini: bool = False  # mini mode: the slim pill
     keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
@@ -199,7 +199,9 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
         on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
-        if name == "rotate" and st.turn:  # a turn is on: the cause of a sideways picture is in sight (#224)
+        if st.turn and (name == "rotate" or (name == "more" and not st.recording and bg is None)):
+            # a turn is on: the cause of a sideways picture is in sight (#224), in mini mode on its button, at full
+            # size on the "⋯" that has Rotate left / right (UX review of #231; a recording's red dot comes first)
             on = style.ACCENT
         style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update

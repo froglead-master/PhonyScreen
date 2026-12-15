@@ -28,7 +28,7 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 - **couldn't connect**: the window says why in a sentence and what to do (unlock the iPhone, join the same Wi-Fi, plug in the cable...), and counts down to the next try. **Try again** tries at once, **Open setup** opens the setup checklist (then connects), **Get help** opens the guide at that step.
 - **light or dark**: PhonyScreen follows Windows' light / dark app mode; pick one yourself in Settings › General › Theme
 
-<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open, in three groups: Open an app, Control Center, Notification Center; Screenshot, Record screen, Rotate to landscape, Mini mode; Gestures and keys, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
+<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open, in three groups: Open an app, Control Center, Notification Center; Screenshot, Record screen, Rotate left, Rotate right, Mini mode; Gestures and keys, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
 
 ## Phone content
 
@@ -68,7 +68,7 @@ Problems we know about and are working on are listed as [known issues](https://g
 - Built on an undocumented Apple service. An iOS update could change or break it at any time.
 - Developer Mode has to stay on: turned off, PhonyScreen stops working until it's on again. The developer disk image must be mounted again after every phone restart (PhonyScreen does this by itself).
 - Wi-Fi: PhonyScreen finds the phone by scanning your local network for it (Bonjour discovery was unreliable), so the phone must be on the same network as the PC, and has to have been connected by USB once.
-- Landscape: PhonyScreen rotates when the phone reports a rotation. Some apps don't, such as baby monitors and other camera feeds: **⋯ → Rotate left / Rotate right**, or the rotate button on mini mode's bar, turn the picture a quarter turn (never upside down). The turn stays when you leave or enter mini mode and goes back to upright when the iPhone turns by itself, locks, or connects again, and when PhonyScreen starts.
+- Landscape: PhonyScreen rotates when the phone reports a rotation. Some apps don't, such as baby monitors and other camera feeds: **⋯ → Rotate left / Rotate right**, or the rotate button on mini mode's bar, turn the picture a quarter turn (never upside down). While it's turned, the rotate button in mini mode, or the **⋯** button at full size, shows in blue. The turn stays when you leave or enter mini mode and goes back to upright when the iPhone turns by itself, locks, or connects again, and when PhonyScreen starts.
 - Recordings keep the phone upright (a sideways app is recorded sideways). Recording sound needs "Sound on this PC" on.
 - To keep sound off the phone's speaker, PhonyScreen presses the phone's Mute key while its sound plays on the PC, and gives the speaker back a few seconds after the sound stops. Phone calls aren't part of the mirrored sound, so you hear callers on the iPhone itself. If PhonyScreen is closed unexpectedly, or while it's reconnecting, the phone can stay muted; press a volume button on the phone to bring the sound back.
 - A volume button pressed on the iPhone itself while its sound plays on the PC un-mutes the iPhone without PhonyScreen noticing, so its speaker can then play along with the PC.

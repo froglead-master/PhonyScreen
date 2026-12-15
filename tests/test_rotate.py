@@ -70,6 +70,27 @@ def test_mini_bar_has_the_button_lit_while_turned():
     assert pygame.Rect(r).collidepoint(r.center)
 
 
+def test_full_size_more_button_shows_the_turn():
+    """UX review of #231: back at full size a turned picture had no visible cause; the "⋯" (where Rotate left /
+    right are) shows in the accent colour while a turn is on, unless a recording's red dot is there."""
+    from phonyscreen import style
+
+    pygame.init()
+    style.reset()
+    lay = chrome.compute((420, 912), 15, 1.0)
+    r = chrome.bar_rects(lay, chrome.BarState())["more"]
+
+    def blue(st):
+        s = pygame.Surface(lay.size, pygame.SRCALPHA)
+        chrome.draw_bar(s, lay, st)
+        return sum(1 for x in range(r.left, r.right) for y in range(r.top, r.bottom)
+                   if (c := s.get_at((x, y)))[2] > 200 and c[0] < 80)
+
+    assert blue(chrome.BarState()) == 0
+    assert blue(chrome.BarState(turn=90)) > 0 and blue(chrome.BarState(turn=270)) > 0  # (three small dots)
+    assert blue(chrome.BarState(turn=90, recording=True)) == 0  # recording comes first
+
+
 def test_turn_in_the_window(monkeypatch, tmp_path):
     """The real window in mini mode: the button turns the picture right, then left; the iPhone's own rotation puts
     it upright; turned again, the iPhone locking puts it upright. (A new connection is a new mirror object: the same
