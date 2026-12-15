@@ -46,11 +46,15 @@ an old picture back from the tray).
   ```
 
 - **How long:** about ten minutes. Start with the iPhone asleep, on Wi-Fi.
+- **After an iOS update** on the test iPhone: the next release gets the whole pass, "Every release" included, even
+  if little changed. PhonyScreen sits on an undocumented Apple service, and iOS 27.3 was the first update that
+  visibly changed something (the screen-sharing icon in the Dynamic Island, 2026-12-15).
 - **Each step has a pass condition** you can answer in a second. Anything else you notice goes into the result too.
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.4**:
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.4** (the first full pass on iOS
+27.3: almost everything before was tested on 27.2, so "Every release" below in full):
 
 - [ ] **Settings › Help:** Gestures and keys, Setup guide, Known issues, Report an issue, in that order. Gestures and
   keys opens Settings › Input; Setup guide and Known issues show a small arrow and open their GitHub pages.
@@ -71,6 +75,8 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
   few seconds, click the taskbar button, and watch: it opens straight at the portrait size, with no jump after. Black
   inside the new shape while it opens (about 0.3 s) is expected; anything longer or an old picture, write it down.
 - [ ] **A link copied on the iPhone** (in Safari: touch and hold a link, Copy) pastes on Windows with Ctrl+V.
+- [ ] **The iPhone's screen-sharing icon** (iOS 27.3): in the Dynamic Island while the picture shows; gone while
+  paused (hidden in the tray with Pause) and after Quit.
 
 ### Every release
 
@@ -93,10 +99,21 @@ Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.
 - [ ] **Quit** from the tray menu: the iPhone locks (if its screen was on), and no PhonyScreen process is left in
   Task Manager.
 
+### After publishing
+
+Once the release is on GitHub, the way every existing user will take (it can't be seen before a newer release
+exists; the 0.7.3 pass left the tray dot for "when the next release is out"):
+
+- [ ] **The update from the release before:** put the previous release back once (its setup from its GitHub release
+  page, installed over this one), start it, and Settings › About › Check for updates. The settings button and the
+  tray icon get a blue dot, the tray menu says "Update available" and opens Settings › About; Install restarts it
+  as the new version, which then shows its own number in About.
+
 ### The result
 
 One line in the version-bump PR before the tag, copied into the release notes: `Hand pass 2026-12-15, installed
-0.7.4 (Arm64): passed` or what was noticed (`… passed; the tray dot not checkable yet`). A tag with no such line is a
+0.7.4 (Arm64): passed` or what was noticed (`… passed; the screen-sharing icon stayed after Quit`). The after-publishing
+check goes into the release notes once it's done (`Update from 0.7.3: passed`). A tag with no such line is a
 skipped pass, and it shows.
 
 ## How updates are protected
