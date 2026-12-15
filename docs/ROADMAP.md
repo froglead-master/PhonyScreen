@@ -828,8 +828,16 @@ the `viewer.py` split.
   - Came back 2026-12-15, after the owner's iPhone updated to iOS 27.3 (between ~15:40 and 16:08 that day): the
     screen-sharing icon (a screen with a person, inside the Dynamic Island on its left) showed the whole time the
     picture streamed, in every way tried: the in-process tunnel over USB and over Wi-Fi, and the installed 0.7.3
-    started normally. Since iOS 27.3, as far as we can tell (one iPhone, one day; the owner saw it once on 27.2):
-    iOS's choice, PhonyScreen can't turn it on or off. USING.md now says so, and there is a known issue for it.
+    started normally. Then from 18:15 none, in any session (0.7.4's start, back from the tray, two test runs with
+    the session started locked and unlocked, a video restart, a whole new session). The owner restarted the iPhone
+    at 18:38: the icon was back in every session, a new one included. So, as far as we can tell (one iPhone, one
+    day): after a restart iOS 27.3 shows the icon in every mirroring session; some time later it stops, in every
+    session, until the next restart. A lock (16:13) didn't end it; what does (a time limit, iOS's "This device was
+    viewed remotely from Mac" notice seen at 18:17, something else) is open. iOS's choice either way: nothing
+    PhonyScreen does at a session start brings it back. USING.md and known issue #235 say so.
+  - Later, optional: an hour-long watch (the Dynamic Island read every 30 s from a connected copy, with locks,
+    sleeps and notifications noted) to find what ends the window. The way to a sign PhonyScreen controls is the
+    companion app's "Connected" Live Activity (milestone 15).
 
 ## 8. Split `viewer.py` ✅
 
@@ -1091,6 +1099,12 @@ the public page and the foundations come before agent mode. One branch and PR ea
   Settings › Input's layout slips (#230), and fixes: the crash when the iPhone turned while minimized (#226, #233),
   phone copies with their text further down (#229), background tasks ended mid-way (#227), the "⋯" menu reopening and
   its tooltip running off the phone (#231).
+- **After 0.7.4** (the 0.7.4 hand pass): a connection that drops while PhonyScreen runs and can't come back (the
+  iPhone's Wi-Fi turned off) stays on "Reconnecting to your iPhone" for good, retrying every 15 s: no reason, no Try
+  again, Get help or Report an issue (the "Couldn't connect" screen only shows before the first picture). After
+  ~30 s of failed tries, show why and those buttons over the blurred picture.
+- **After 0.7.4** (owner): log the iPhone's model and iOS version once per connection ("connected: iPhone 17, iOS
+  27.3 (24C69)"): it would have answered on the spot whether the iPhone had updated.
 - **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
@@ -1130,8 +1144,8 @@ version. Opt-in, off by default.
 watching. Confirmation before irreversible actions and the app allowlist are best effort, and the
 docs say so. Nothing is designed to hide from apps or from the user that an agent is in control.
 There is no indicator of an agent on the phone (undocumented Apple service, no iOS app): everything the
-user sees and controls is on Windows. (Since iOS 27.3, as far as we can tell, the iPhone shows its own
-screen-sharing icon while the picture streams, agent or not: it says the screen is shared, not who drives.)
+user sees and controls is on Windows. (iOS 27.3 shows its own screen-sharing icon for a while after the iPhone
+restarts, agent or not: it says the screen is shared, not who drives, and PhonyScreen can't keep it on.)
 
 - [ ] **Phone spike first**, one session. Questions to answer:
   - Do the developer services' app-state notifications name the foreground app, and do they work
@@ -1139,7 +1153,7 @@ screen-sharing icon while the picture streams, agent or not: it says the screen 
   - Does CoreDevice open a third-party app over that tunnel (system apps are refused)?
   - Does injected input keep the phone from auto-locking?
   - Does anything lasting show on the phone during a session? The "viewed remotely" banner at a
-    stream start, and since iOS 27.3 the screen-sharing icon in the Dynamic Island while it streams.
+    stream start, and on iOS 27.3, for a while after a restart, the screen-sharing icon in the Dynamic Island.
 - [ ] MCP server inside the viewer process, reached by a small `phonyscreen mcp` stdio relay over a
   named pipe that only the user's own processes can open. A second process with its own tunnel
   would knock the viewer's off the phone. The relay skips the admin relaunch and instance takeover.
