@@ -1,7 +1,8 @@
-"""Report a bug (report.py): the log zip is safe to post in a public issue."""
+"""Report an issue (report.py): the log zip is safe to post in a public issue."""
 
 from __future__ import annotations
 
+import sys
 import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -95,13 +96,17 @@ def test_form_fields_match_the_url() -> None:
 
 
 def test_help_is_its_own_page_before_about() -> None:
-    """Owner 2026-12-15: apart from Support, on a page of its own, named "Report a bug" ("Report a problem" felt
-    intimidating; "Send feedback" came between)."""
+    """Owner 2026-12-15: apart from Support, on a page of its own. Order and words from the UX review the same day:
+    the way someone in trouble goes (the fix, whether it's known, then telling us), "Report an issue"."""
     assert panel.PAGES[-2:] == ("Help", "About")
     rows = panel.page_rows("Help", {})
-    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "report", "Report a bug"),
+    assert [(r.kind, r.key, r.label) for r in rows] == [("button", "gestures", "Gestures and keys"),
+                                                        ("button", "setup_guide", "Setup guide"),
                                                         ("button", "known_issues", "Known issues"),
-                                                        ("button", "setup_guide", "Setup guide")]
+                                                        ("button", "report", "Report an issue")]
+    hints = {r.key: r.hint for r in rows}
+    assert "Nothing is sent for you" in hints["report"] and "problem" not in " ".join(hints.values()).lower()
+    assert {"setup_guide", "known_issues"} <= panel.OPENS_BROWSER and "report" not in panel.OPENS_BROWSER
     assert not any(r.key in ("report", "known_issues", "setup_guide") for r in panel.page_rows("About", {}))
 
 
@@ -112,9 +117,41 @@ def test_help_pages_are_the_projects_own() -> None:
     assert (Path(__file__).parent.parent / "docs" / "SETUP.md").exists()
 
 
+def test_report_card_words() -> None:
+    """What the card must say before anything is attached (UX review): GitHub is public, what the log leaves out."""
+    from phonyscreen import overlays
+
+    text = " ".join(overlays.REPORT_CARD_LINES)
+    assert "public" in text
+    for left_out in ("name", "iPhone ID", "type", "clipboard", "notifications", "photos"):
+        assert left_out in text
+
+
+def test_email_link_fills_what_we_know() -> None:
+    from urllib.parse import unquote
+
+    url = report.email_url({"version": "0.7.3", "windows": "Windows 11 24H2", "build": "installed"},
+                           [("iPhone", "iPhone 17"), ("iOS", "27.2")], Path("PhonyScreen report 2026-12-15 14.00.zip"))
+    assert url.startswith("mailto:support@froglead.com?subject=") and "+" not in url
+    body = unquote(url)
+    assert "PhonyScreen 0.7.3" in body and "iPhone 17, iOS 27.2" in body
+    assert "PhonyScreen report 2026-12-15 14.00.zip" in body
+
+
+def test_keyboard_layouts_are_named() -> None:
+    names = {"0000041F": "Turkish Q", "00000409": "US", "@0011": "Turkish F"}
+    assert report.layout_name(0x041F041F, names).endswith(": Turkish Q")
+    assert report.layout_name(0x04090409, names).endswith(": US")
+    assert report.layout_name(0xF011041F, names).endswith(": Turkish F")  # a layout given by its Layout Id
+    assert report.layout_name(0x12340409, {}).endswith(": 12340409")  # no name: the handle, never nothing
+    text = report.about_text({"version": "1"})
+    if sys.platform == "win32":
+        assert "Keyboard layouts: " in text  # ("(in use)" only with a window in front: none on CI's runners)
+
+
 def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
-    """Settings' "report" action reaches report_now with the connection's rows and the settings, off the window
-    thread; Known issues and Setup guide open their pages."""
+    """Report an issue saves the zip off the window thread and shows the card; its buttons open the form, the file
+    and the e-mail. Known issues and Setup guide open their pages."""
     import threading
     import time
 
@@ -126,18 +163,26 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
 
     monkeypatch.setattr(minimize.Minimizer, "begin_morph", lambda self, *a, **k: False)
     monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: True)
-    calls = []
-    done = threading.Event()
+    calls, shown, opened = [], [], []
+    zip_path = tmp_path / "PhonyScreen report.zip"
 
-    def report_now(rows, settings):
+    def save_report(rows, settings):
         calls.append((threading.current_thread().name, rows, settings))
-        done.set()
-        return tmp_path / "PhonyScreen report.zip"
+        return zip_path
 
-    monkeypatch.setattr(viewer.problem_report, "report_now", report_now)
-    opened = []
+    monkeypatch.setattr(viewer.problem_report, "save_report", save_report)
     monkeypatch.setattr(viewer.problem_report, "open_page", opened.append)
-    actions = [[("button", "report")], [("button", "known_issues")], [("button", "setup_guide")]]
+    monkeypatch.setattr(viewer.problem_report, "show_file", shown.append)
+    seen: dict = {}
+    real = viewer.report_card
+
+    def card(width, ui, hover=None):
+        surf, hits = real(width, ui, hover)
+        seen["size"], seen["hits"] = surf.get_size(), hits
+        return surf, hits
+
+    monkeypatch.setattr(viewer, "report_card", card)
+    actions = [[("button", "known_issues")], [("button", "setup_guide")], [("button", "report")]]
     monkeypatch.setattr(panel.SettingsPanel, "press", lambda self, pos: actions.pop(0) if actions else [])
 
     def click(pos):
@@ -147,16 +192,27 @@ def test_the_help_buttons_from_the_window(monkeypatch, tmp_path) -> None:
         time.sleep(0.4)
 
     def script(mirror):
-        lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+        bz = viewer.bezel_width(W, H)
+        lay = chrome.compute((W, H), bz, 1.0)
         click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)  # open Settings
         w, _h = pygame.display.get_surface().get_size()
-        click((w - 30, 200))  # in the panel: its presses say "report", then the other two
-        done.wait(5)
-        click((w - 30, 200))
-        click((w - 30, 200))
+        for _ in range(3):  # in the panel: Known issues, Setup guide, Report an issue
+            click((w - 30, 200))
+        deadline = time.time() + 5
+        while time.time() < deadline and "hits" not in seen:
+            time.sleep(0.05)
+        scr = chrome.compute((W, H), bz, 1.0, panel_open=True).screen
+        cw, ch = seen["size"]
+        x, y = scr.x + 12, scr.bottom - ch - max(40, int(scr.h * 0.06))
+        for key in ("form", "file", "email", "close"):
+            click(seen["hits"][key].move(x, y).center)
+        seen["after_close"] = dict(seen["hits"])
 
     run_window(monkeypatch, tmp_path, script)
     assert len(calls) == 1
     thread, rows, settings = calls[0]
     assert thread == "report" and ("Status", rows[0][1]) == rows[0] and "theme" in settings
-    assert opened == [report.KNOWN_ISSUES_URL, report.SETUP_GUIDE_URL]
+    assert opened[:2] == [report.KNOWN_ISSUES_URL, report.SETUP_GUIDE_URL]
+    assert opened[2].startswith(report.ISSUE_URL + "?template=bug_report.yml")
+    assert opened[3].startswith("mailto:" + report.SUPPORT_EMAIL) and len(opened) == 4
+    assert shown == [zip_path]

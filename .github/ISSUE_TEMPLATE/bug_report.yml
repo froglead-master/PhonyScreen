@@ -66,7 +66,7 @@ body:
     attributes:
       label: Log
       description: |
-        In recent versions: Settings › Help › **Report a bug** saves `PhonyScreen report ….zip` in your Downloads folder, with your user name, PC name, iPhone ID and network addresses taken out. Drop that zip here.
+        In recent versions: Settings › Help › **Report an issue** saves `PhonyScreen report ….zip` in your Downloads folder, with your user name, PC name, iPhone ID and network addresses taken out. Drop that zip here.
 
         Older versions, or if PhonyScreen doesn't start: drop `%APPDATA%\PhonyScreen\phonyscreen.log` here (paste that into the Explorer address bar), and `crash.log` from the same folder if there is one. That file holds your Windows user name and your iPhone's ID (UDID): replace them before you attach it if you'd rather not share them here, where everyone can read it.
 

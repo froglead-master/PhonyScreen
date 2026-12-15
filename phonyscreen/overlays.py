@@ -381,6 +381,63 @@ def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
     return s, hits
 
 
+REPORT_CARD_TITLE = "Report saved in Downloads"
+REPORT_CARD_LINES = ("Attach it to the form on GitHub. Issues there are public.",
+                     "The log leaves out your name, iPhone ID, what you type, the clipboard, notifications and photos.")
+REPORT_CARD_EMAIL = "No GitHub account? Send it by email"
+
+
+def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """After Settings › Help › Report an issue saved its zip (UX review 2026-12-15: two windows at once, the browser
+    and Explorer, with no word on how they relate, confused): what it is, that GitHub is public, what the log leaves
+    out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account."""
+    def p(v: float) -> int:
+        return max(1, round(v * ui))
+
+    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
+    pad, bh = p(14), p(30)
+    head = style.text(REPORT_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
+    wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, width - 2 * pad)]
+    line_h = small + p(5)
+    email = style.text(REPORT_CARD_EMAIL, small, style.ACCENT if hover == "email" else style.ON_DARK_SOFT)
+    h = pad + head.get_height() + p(6) + line_h * len(wrapped) + p(10) + bh + p(12) + email.get_height() + pad
+    s = pygame.Surface((width, h), pygame.SRCALPHA)
+    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
+    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
+    hits: dict[str, pygame.Rect] = {}
+    s.blit(head, (pad, pad))
+    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
+    if hover == "close":
+        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
+    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
+    hits["close"] = close
+    y = pad + head.get_height() + p(6)
+    for ln in wrapped:
+        s.blit(style.text(ln, small, style.ON_DARK_SOFT), (pad, y))
+        y += line_h
+    y += p(10)
+    right = width - pad
+    for key, label, primary in (("form", "Open the form", True), ("file", "Show the file", False)):
+        img = style.text(label, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold")
+        r = pygame.Rect(0, y, img.get_width() + p(28), bh)
+        r.right = right
+        if primary:
+            color = style.ACCENT_HOVER if hover == key else style.ACCENT
+        else:
+            color = (255, 255, 255, 60 if hover == key else 36)
+        s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
+        style.blit_center(s, img, r.center)
+        hits[key] = r
+        right = r.left - p(8)
+    y += bh + p(12)
+    er = email.get_rect(topleft=(pad, y))
+    s.blit(email, er.topleft)
+    pygame.draw.line(s, style.ACCENT if hover == "email" else style.ON_DARK_SOFT, (er.left, er.bottom),
+                     (er.right, er.bottom))
+    hits["email"] = er.inflate(p(8), p(8))
+    return s, hits
+
+
 def volume_step(level: float, direction: int) -> float:
     """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
     steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction

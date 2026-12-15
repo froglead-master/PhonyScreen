@@ -553,6 +553,12 @@ def _icon_coffee(s, u):  # Support PhonyScreen (support.py; owner's pick 2026-12
     _stroke(s, [(12.5, 3.5), (12, 5), (12.5, 6.5)], 1.4, u)
 
 
+def _icon_external(s, u):  # opens in the browser (UX review 2026-12-15): a box with an arrow leaving its corner
+    _stroke(s, [(11, 5), (5, 5), (5, 19), (19, 19), (19, 13)], 1.7, u)
+    _stroke(s, [(11, 13), (19, 5)], 1.7, u)
+    _stroke(s, [(13.5, 5), (19, 5), (19, 10.5)], 1.7, u)
+
+
 # -- Settings > Input (owner 2026-12-10: pictures, and mouse / touchpad / touchscreen apart) ----------------
 # A frame (the phone, or the mouse) drawn muted, and the motion over it in the accent colour. The phone frame
 # ends at 19.5 so a swipe can start below it.
@@ -807,6 +813,7 @@ _ICONS = {
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder, "coffee": _icon_coffee,
+    "external": _icon_external,
     "photos": _icon_photos, "play": _icon_play, "pause": _icon_pause, "drop": _icon_drop, "qr": _icon_qr, "search": _icon_search, "apps": _icon_apps,
     "control_center": _icon_control_center, "notification_center": _icon_notification_center,
     "g_phone": _g_phone, "g_mouse": _g_mouse, "m_tap": _m_tap, "m_scroll": _m_scroll,

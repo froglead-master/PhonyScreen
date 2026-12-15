@@ -1,14 +1,16 @@
-"""Report a bug (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
+"""Report an issue (owner 2026-12-15): a log for a bug report, safe to post in a public GitHub issue.
 
 ``make_report`` writes ``PhonyScreen report YYYY-MM-DD HH.MM.zip`` to the user's Downloads: the end of the log
 (``LOG_BYTES``, over ``phonyscreen.log.1`` and ``phonyscreen.log``), the end of ``crash.log`` and ``about.txt``
 (version, build, Windows, the connection's details, the settings). Every text goes through ``Scrubber`` first: the
 Windows user name and home folder, the PC's name, the iPhone's ID (UDID), IP and MAC addresses and e-mail
 addresses become placeholders. The log never holds typed text, clipboard contents, notification text or photos
-(SECURITY.md), so what's left is timings, kinds and errors. Nothing is sent anywhere: ``open_report`` shows the
-zip in Explorer, for the user to look at, and opens the bug report form (``issue_url``) in the browser, with the
-version, Windows and iPhone filled in. Settings › Help's "Report a bug" (Report a problem on About, then Send
-feedback, earlier on 2026-12-15; renamed by the owner) and the "PhonyScreen stopped" box use it.
+(SECURITY.md), so what's left is timings, kinds and errors; ``about.txt`` adds the keyboard layouts (#223). Nothing
+is sent anywhere. Settings › Help's "Report an issue" (Report a problem on About, Send feedback, Report a bug, all
+on 2026-12-15; the last rename from the UX review) calls ``save_report``, and the window's report card offers the
+form (``issue_url``: version, Windows and iPhone filled in), the zip in Explorer (``show_file``) and an e-mail to
+``SUPPORT_EMAIL`` (``email_url``). The "PhonyScreen stopped" box has no window for the card: ``report_now`` shows
+the zip and opens the form at once.
 
 The addresses are fixed here, never read from outside.
 """
@@ -27,13 +29,14 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any, Iterable, Optional
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from phonyscreen import __version__
 
 logger = logging.getLogger(__name__)
 
 ISSUE_URL = "https://github.com/froglead-master/PhonyScreen/issues/new"
+SUPPORT_EMAIL = "support@froglead.com"  # the card's "No GitHub account?" line (owner 2026-12-15)
 # Settings › Help's other two buttons
 KNOWN_ISSUES_URL = ("https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen"
                     "+label%3A%22known+issue%22")
@@ -182,12 +185,84 @@ def about_text(facts: dict[str, str], connection: Iterable[tuple[str, str]] = ()
     lines = ["PhonyScreen report", time.strftime("Made %Y-%m-%d %H:%M"), "",
              f"Version: {facts.get('version', '')}", f"Build: {facts.get('build', '')}",
              f"Windows: {facts.get('windows', '')}"]
+    layouts = keyboard_layouts()
+    if layouts:  # #223: typing goes wrong with some layouts; the first thing to ask a reporter (UX review)
+        lines.append("Keyboard layouts: " + ", ".join(layouts))
     rows = list(connection)
     if rows:
         lines += ["", "Connection:"] + [f"  {k}: {v}" for k, v in rows]
     if settings:
         lines += ["", "Settings:", json.dumps(settings, indent=2, sort_keys=True, default=str)]
     return "\n".join(lines) + "\n"
+
+
+def _layout_names() -> dict[str, str]:
+    """Windows' keyboard layouts by KLID ("0000041F") and by their "Layout Id" ("@0011"): their English names."""
+    names: dict[str, str] = {}
+    with contextlib.suppress(Exception):
+        import winreg
+
+        root = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root) as k:
+            i = 0
+            while True:
+                try:
+                    klid = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                with contextlib.suppress(OSError), winreg.OpenKey(k, klid) as sub:
+                    text = str(winreg.QueryValueEx(sub, "Layout Text")[0])
+                    names[klid.upper()] = text
+                    with contextlib.suppress(OSError):
+                        names["@" + str(winreg.QueryValueEx(sub, "Layout Id")[0]).upper()] = text
+    return names
+
+
+def layout_name(hkl: int, names: dict[str, str]) -> str:
+    """A keyboard layout handle as "language: layout" ("tr-TR: Turkish Q"); its ids when Windows has no name."""
+    lang, dev = hkl & 0xFFFF, (hkl >> 16) & 0xFFFF
+    locale = f"{lang:04x}"
+    with contextlib.suppress(Exception):
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(85)
+        if ctypes.WinDLL("kernel32").LCIDToLocaleName(lang, buf, 85, 0):
+            locale = buf.value
+    if dev & 0xF000 == 0xF000:  # a layout id: the KLID whose "Layout Id" it is
+        name = names.get(f"@{dev & 0x0FFF:04X}")
+    else:
+        name = names.get(f"{dev:08X}") or names.get(f"{lang:08X}")
+    return f"{locale}: {name}" if name else f"{locale}: {hkl & 0xFFFFFFFF:08x}"
+
+
+def keyboard_layouts() -> list[str]:
+    """The PC's keyboard layouts, the one in use first ("(in use)"). Not what was typed: only which keyboard."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.GetKeyboardLayoutList.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
+        user32.GetKeyboardLayoutList.restype = ctypes.c_int
+        user32.GetKeyboardLayout.argtypes = (wintypes.DWORD,)
+        user32.GetKeyboardLayout.restype = ctypes.c_void_p
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        n = user32.GetKeyboardLayoutList(0, None)
+        arr = (ctypes.c_void_p * max(1, n))()
+        n = user32.GetKeyboardLayoutList(n, arr)
+        hkls = [int(h or 0) for h in arr[:n]]
+        active = int(user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None))
+                     or 0)
+    except Exception:
+        return []
+    names = _layout_names()
+    ordered = ([active] if active in hkls else []) + [h for h in hkls if h != active]
+    return [layout_name(h, names) + (" (in use)" if h == active else "") for h in ordered]
 
 
 def downloads_dir() -> Path:
@@ -243,26 +318,47 @@ def open_page(url: str) -> None:
 
 def open_report(path: Path, url: str) -> None:
     """Shows the zip in Explorer (selected) and opens the form in the browser."""
+    show_file(path)
+    open_page(url)
+
+
+def email_url(facts: dict[str, str], connection: Iterable[tuple[str, str]], path: Path) -> str:
+    """A new e-mail to ``SUPPORT_EMAIL`` for someone without a GitHub account: what we know filled in, and where
+    the zip is (a mailto: link can't attach it; the user does). Spaces as %20: mail apps show "+" as it is."""
+    rows = dict(connection)
+    phone = ", ".join(x for x in (rows.get("iPhone", ""), f"iOS {rows['iOS']}" if rows.get("iOS") else "") if x)
+    body = "\n".join(["What happened:", "", "", "How to make it happen again:", "", "",
+                      f"PhonyScreen {facts.get('version', '')}", f"{facts.get('windows', '')}, {facts.get('build', '')}"]
+                     + ([f"iPhone: {phone}"] if phone else [])
+                     + ["", f"Please attach the report from your Downloads folder: {path.name}"])
+    query = urlencode({"subject": f"PhonyScreen {facts.get('version', '')}: issue report", "body": body},
+                      quote_via=quote)
+    return f"mailto:{SUPPORT_EMAIL}?{query}"
+
+
+def show_file(path: Path) -> None:
+    """The zip, selected in Explorer."""
     if sys.platform == "win32":
         import subprocess
 
         with contextlib.suppress(Exception):
             subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe"),
                               "/select,", str(path)])
-    import webbrowser
-
-    with contextlib.suppress(Exception):
-        webbrowser.open(url)
 
 
-def report_now(connection: Iterable[tuple[str, str]] = (), settings: Optional[dict] = None) -> Path:
-    """Makes the report and opens it with the form (the window's button, the "stopped" box)."""
+def save_report(connection: Iterable[tuple[str, str]] = (), settings: Optional[dict] = None) -> Path:
+    """The report zip in Downloads, opening nothing (the window's card offers the form, the file and e-mail)."""
     from phonyscreen import config, logsetup
 
     cfg: dict[str, Any] = {}
     with contextlib.suppress(Exception):
         cfg = config.load_config()
+    return make_report(logsetup.log_path(), list(connection), settings, cfg)
+
+
+def report_now(connection: Iterable[tuple[str, str]] = (), settings: Optional[dict] = None) -> Path:
+    """Makes the report and opens it with the form: the "stopped" box, which has no window for the card."""
     rows = list(connection)
-    path = make_report(logsetup.log_path(), rows, settings, cfg)
+    path = save_report(rows, settings)
     open_report(path, issue_url(system_facts(), rows))
     return path
