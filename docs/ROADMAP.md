@@ -1081,6 +1081,14 @@ the public page and the foundations come before agent mode. One branch and PR ea
   "phone clipboard changed (658 chars of text)" 30 s later. Two more drops with the same steps (Open Files, wait,
   right-click, Paste) pasted the PDF. Find which write put the text back (start-up push, the pull on focus lost, a
   late SET).
+- [x] **0.7.4** (2026-12-15, the review's follow-ups and known issues): Settings › Help (Report an issue with a cleaned
+  log and a card, Known issues, Setup guide, Gestures and keys; #219-#228), rotate in mini mode both ways (#224, #231),
+  Settings › Input's layout slips (#230), and fixes: the crash when the iPhone turned while minimized (#226, #233),
+  phone copies with their text further down (#229), background tasks ended mid-way (#227), the "⋯" menu reopening and
+  its tooltip running off the phone (#231).
+- **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
+  minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
+  is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
 
 ## 11. Public page ⏳
 
