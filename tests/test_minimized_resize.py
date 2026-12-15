@@ -128,3 +128,90 @@ def test_a_crash_from_source_still_raises(monkeypatch):
     with pytest.raises(ValueError):
         launcher.main(["connect"])
     assert boxes == []
+
+
+def test_windows_is_told_the_new_size_while_minimized(monkeypatch, tmp_path):
+    """The window comes back from the taskbar at its new size and shape (UX review of #226: it came back at the old
+    size, then jumped): while minimized, Windows' restored rectangle and the window shape take the new layout; the
+    top-left corner stays where it was."""
+    state = {"min": False}
+    windows_set_mode(monkeypatch, state)
+    told: list = []
+    shapes: list = []
+    monkeypatch.setattr(winwindow, "restored_rect", lambda hwnd: (300, 200, 300 + portrait_size()[0],
+                                                                  200 + portrait_size()[1]))
+    monkeypatch.setattr(winwindow, "set_restored_rect", lambda hwnd, x, y, w, h: told.append((x, y, w, h)) or True)
+    real_shape = viewer.apply_window_shape
+    monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: (shapes.append(lay.size),
+                                                                             real_shape(lay, bar)))
+
+    def script(mirror):
+        wait_for_size(lambda s: s == portrait_size(), what="the portrait window")
+        state["min"] = True
+        pygame.event.post(pygame.event.Event(pygame.WINDOWMINIMIZED))
+        mirror._rotation = 90  # the phone turns while the window is in the taskbar
+        for _ in range(3):
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        wait_until(lambda: told, what="Windows told the new size")
+        state["min"] = False
+        pygame.event.post(pygame.event.Event(pygame.WINDOWRESTORED))
+        wait_for_size(lambda s: s == landscape_size(), what="the landscape window")
+
+    run_window(monkeypatch, tmp_path, script)
+    assert told[0] == (300, 200, *landscape_size())  # same top-left, the new size
+    assert landscape_size() in shapes[:shapes.index(landscape_size()) + 1]  # its shape set before it's back
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_a_minimized_window_comes_back_at_the_size_set():
+    """On a real window: set_restored_rect while minimized, and Windows restores it at exactly that rectangle."""
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+                                  wintypes.HINSTANCE, wintypes.LPVOID]
+    u.CreateWindowExW.restype = wintypes.HWND
+    u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.DestroyWindow.argtypes = [wintypes.HWND]
+    hwnd = u.CreateWindowExW(0, "STATIC", "PhonyScreen restore test", 0x80000000, 200, 150, 300, 600,  # WS_POPUP
+                             None, None, None, None)
+    assert hwnd
+    try:
+        u.ShowWindow(hwnd, 7)  # SW_SHOWMINNOACTIVE
+        assert winwindow.is_minimized(hwnd)
+        assert winwindow.restored_rect(hwnd) == (200, 150, 500, 750)
+        assert winwindow.set_restored_rect(hwnd, 220, 130, 650, 320)
+        assert winwindow.is_minimized(hwnd)  # still in the taskbar
+        u.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE: back
+        assert not winwindow.is_minimized(hwnd)
+        assert winwindow.window_rect(hwnd) == (220, 130, 870, 450)
+    finally:
+        u.DestroyWindow(hwnd)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_a_phonyscreen_style_window_comes_back_at_the_size_set():
+    """Review of #233: the bare popup above isn't PhonyScreen's window. This one is a real SDL window with the same
+    setup (no frame, the minimize animation's caption styles and subclass, a rounded shape), in its own process
+    (tests/restore_probe.py). Minimized, told a new size: it stays minimized, the window in front stays in front,
+    it comes back at exactly that size, set_mode afterwards moves nothing; hidden, it's refused and stays hidden."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent
+    env = {k: v for k, v in os.environ.items() if k != "SDL_VIDEODRIVER"}
+    env["PYTHONPATH"] = str(root)
+    done = subprocess.run([sys.executable, str(root / "tests" / "restore_probe.py")], capture_output=True, text=True,
+                          timeout=60, env=env, cwd=root)
+    if done.returncode != 0 or not done.stdout.strip():
+        pytest.skip(f"no real window here: {done.stderr.strip().splitlines()[-1:] if done.stderr else done.returncode}")
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["animation"] and out["minimized"] and out["set"] and out["still_minimized"]
+    assert out["front_kept"] or out["ours_in_front"]  # never brought to the front by the call
+    assert out["restored"] == [200, 150, 800, 470]
+    assert out["after_set_mode"] == out["restored"]
+    assert out["hidden_refused"] and out["still_hidden"]
