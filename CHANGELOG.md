@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Report a problem**: Settings › About › Report a problem saves a log for a bug report in your Downloads folder, with your Windows user name, PC name, iPhone ID and network addresses taken out, shows it, and opens the bug report form on GitHub with your version, Windows and iPhone filled in. Nothing is sent by itself. When PhonyScreen stops with an error, its message offers the same
+- **Send feedback**: Settings has a new **Help** page. **Send feedback** saves a log for a bug report in your Downloads folder, with your Windows user name, PC name, iPhone ID and network addresses taken out, shows it, and opens the bug report form on GitHub with your version, Windows and iPhone filled in. Nothing is sent by itself. **Known issues** lists the problems already being worked on, and **Setup guide** opens the guide for connecting and fixes. When PhonyScreen stops with an error, its message offers the same
 
 ## 0.7.3 (2026-12-14)
 

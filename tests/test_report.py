@@ -1,4 +1,4 @@
-"""Report a problem (report.py): the log zip is safe to post in a public issue."""
+"""Send feedback (report.py): the log zip is safe to post in a public issue."""
 
 from __future__ import annotations
 
