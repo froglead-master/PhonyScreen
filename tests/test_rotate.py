@@ -103,21 +103,30 @@ def test_the_more_tooltip_says_the_picture_is_turned():
     assert chrome.tip_text(chrome.BarState(hover="home")).startswith("Home")
 
 
-@pytest.mark.parametrize("disp,ui", [((402, 874), 1.5), ((302, 656), 1.5), ((280, 608), 1.0)])
-def test_tooltips_stay_on_the_phone(disp, ui):
+@pytest.mark.parametrize("disp,ui,mini", [((402, 874), 1.5, False), ((302, 656), 1.5, False), ((280, 608), 1.0, False),
+                                          ((180, 392), 1.5, True), ((138, 300), 1.0, True)])
+def test_tooltips_stay_on_the_phone(disp, ui, mini):
     """A tooltip never runs off the phone's picture: the long "⋯" one (and its "Picture turned") goes onto more lines
-    on a narrow phone."""
+    on a narrow phone; in mini mode (the narrowest picture) the slim bar's tooltips too. Names never split."""
     from phonyscreen import style
 
     pygame.init()
     style.reset()
-    lay = chrome.compute(disp, 15, ui)
-    for st in (chrome.BarState(hover="more"), chrome.BarState(hover="more", turn=90),
-               chrome.BarState(hover="settings", update=True), chrome.BarState(hover="home")):
+    lay = chrome.compute(disp, 12, ui, mini=mini)
+    states = ([chrome.BarState(mini=True, hover=h) for h in ("home", "rotate", "expand", "close")]
+              + [chrome.BarState(mini=True, hover="keypad", locked=True)] if mini else
+              [chrome.BarState(hover="more"), chrome.BarState(hover="more", turn=90),
+               chrome.BarState(hover="settings", update=True), chrome.BarState(hover="home")])
+    size = max(12, round(12.5 * ui))
+    for st in states:
         rect = chrome.bar_rects(lay, st)[st.hover]
-        img = chrome.tip_image(chrome.tip_text(st), max(12, round(12.5 * ui)), lay.screen.w - 2 * chrome.px(8, ui))
+        img = chrome.tip_image(chrome.tip_text(st), size, lay.screen.w - 2 * chrome.px(8, ui))
         x, y = chrome.tip_pos(lay, rect, img)
         assert lay.screen.contains(pygame.Rect(x, y, *img.get_size())), (disp, ui, st.hover, st.turn)
+    if not mini:  # "Control Center" and "mini mode" stay whole on a line (the lines as the tooltip draws them)
+        inner = lay.screen.w - 2 * chrome.px(8, ui) - 2 * int(size * 0.9)
+        lines = chrome.tip_lines(chrome.tip_text(chrome.BarState(hover="more", turn=90)), size, inner)
+        assert len(lines) >= 2 and all(not ln.endswith(("Control", "mini")) for ln in lines), lines
 
 
 def test_turn_in_the_window(monkeypatch, tmp_path):

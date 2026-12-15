@@ -47,7 +47,8 @@ MINI_DRAG = 28
 TIPS = {
     "home": "Home", "switcher": "App Switcher", "keypad": "Passcode keypad", "settings": "Settings",
     "photos": "iPhone photos",
-    "more": "Screenshot, record, Control Center, mini mode", "minimize": "Minimize", "close": "Close",
+    # (no-break spaces: a tooltip too wide for the phone wraps, never inside these names; UX review of #231)
+    "more": "Screenshot, record, Control\u00a0Center, mini\u00a0mode", "minimize": "Minimize", "close": "Close",
     "expand": "Back to full size", "rotate": "Rotate",
 }
 TIP_KEYS = {"home": "home", "switcher": "switcher", "expand": "mini"}  # pill item -> its shortcut (shortcuts.py)
@@ -230,6 +231,17 @@ def tip_text(st: BarState) -> Optional[str]:
     return text
 
 
+def tip_lines(text: str, size: int, inner: int) -> list[str]:
+    """A tooltip too wide for one line: its " · " parts on lines of their own, each in lines of about equal length
+    (no one-word last line); never split at a no-break space."""
+    lines: list[str] = []
+    for part in text.split("  ·  "):
+        w = style.font(size).size(part)[0]
+        n = -(-w // inner)
+        lines += style.wrap(part, size, min(inner, -(-w // n) + size * 2) if n > 1 else inner)
+    return lines
+
+
 def tip_image(text: str, size: int, max_w: int) -> pygame.Surface:
     """The tooltip's bubble: one line, or, wider than ``max_w`` (the phone's picture), its " · " parts on lines of
     their own, each wrapped if need be (#231's "… · Picture turned" was cut off at the phone's left edge; the plain
@@ -238,13 +250,7 @@ def tip_image(text: str, size: int, max_w: int) -> pygame.Surface:
     if one.get_width() <= max_w:
         return one
     pad_x, pad_y = int(size * 0.9), int(size * 0.35)
-    inner = max(1, max_w - 2 * pad_x)
-    lines: list[str] = []
-    for part in text.split("  ·  "):  # each part on lines of about equal length (no one-word last line)
-        n = -(-style.font(size).size(part)[0] // inner)
-        target = min(inner, -(-style.font(size).size(part)[0] // n) + size * 2) if n > 1 else inner
-        lines += style.wrap(part, size, target)
-    imgs = [style.text(ln, size, style.ON_DARK) for ln in lines]
+    imgs = [style.text(ln, size, style.ON_DARK) for ln in tip_lines(text, size, max(1, max_w - 2 * pad_x))]
     w = max(im.get_width() for im in imgs) + 2 * pad_x
     h = sum(im.get_height() for im in imgs) + 2 * pad_y
     out = style.round_rect(w, h, min(h / 2, size * 0.9), style.NOTE_BG).copy()
