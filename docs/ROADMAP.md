@@ -1105,6 +1105,12 @@ the public page and the foundations come before agent mode. One branch and PR ea
   ~30 s of failed tries, show why and those buttons over the blurred picture.
 - **After 0.7.4** (owner): log the iPhone's model and iOS version once per connection ("connected: iPhone 17, iOS
   27.3 (24C69)"): it would have answered on the spot whether the iPhone had updated.
+- **After 0.7.4** (owner, 2026-12-15): Windows Hello's prompt ended in an error (`0x80098044`) after the window went
+  into the tray and came back within ~50 ms while the prompt was up, and the iPhone showed with "Couldn't ask Windows
+  Hello, so the iPhone shows without it". Hiding to the tray doesn't cancel an open request, and any error uncovers
+  the phone (`hello.Gate.result`). Fix: hiding cancels the request (covered, asked again on the return); a one-off
+  error keeps the cover with "Click to try again"; the phone shows without Hello only when the availability check says
+  it isn't set up. Seen twice in the owner's log that day, out of ~17 asks.
 - **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
