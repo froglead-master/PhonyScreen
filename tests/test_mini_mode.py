@@ -14,8 +14,9 @@ from tests.test_overlays import run_window  # noqa: E402
 
 
 def test_slim_pill_and_no_panel():
-    assert chrome.bar_items(chrome.BarState(mini=True)) == ["home", "~", "expand", "close"]
-    assert chrome.bar_items(chrome.BarState(mini=True, locked=True)) == ["home", "keypad", "~", "expand", "close"]
+    assert chrome.bar_items(chrome.BarState(mini=True)) == ["home", "~", "rotate", "expand", "close"]  # (#224: rotate)
+    assert chrome.bar_items(chrome.BarState(mini=True, locked=True)) == ["home", "keypad", "~", "rotate", "expand",
+                                                                         "close"]
     lay = chrome.compute((230, 500), 12, 1.5, panel_open=True, mini=True)
     assert lay.panel is None and lay.mini
     rects = chrome.bar_rects(lay, chrome.BarState(mini=True))

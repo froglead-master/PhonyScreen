@@ -48,7 +48,7 @@ TIPS = {
     "home": "Home", "switcher": "App Switcher", "keypad": "Passcode keypad", "settings": "Settings",
     "photos": "iPhone photos",
     "more": "Screenshot, record, Control Center, mini mode", "minimize": "Minimize", "close": "Close",
-    "expand": "Back to full size",
+    "expand": "Back to full size", "rotate": "Rotate",
 }
 TIP_KEYS = {"home": "home", "switcher": "switcher", "expand": "mini"}  # pill item -> its shortcut (shortcuts.py)
 
@@ -94,8 +94,8 @@ def compute(disp: tuple[int, int], bz: int, ui: float, panel_open: bool = False,
     fw, fh = disp[0] + 2 * bz, disp[1] + 2 * bz
     lay.y0 = origin_y(ui, mini)
     lay.frame = pygame.Rect(0, lay.y0, fw, fh)
-    if mini:  # room for 4 buttons (home, keypad, expand, close) and a bit to drag it by
-        pw = min(fw, px(4 * MINI_BUTTON + MINI_DRAG + 8, ui))
+    if mini:  # room for 5 buttons (home, keypad, rotate, expand, close) and a bit to drag it by
+        pw = min(fw, px(5 * MINI_BUTTON + MINI_DRAG + 8, ui))
         lay.bar = pygame.Rect((fw - pw) // 2, 0, pw, px(MINI_BAR_H, ui))
     else:
         pw = min(fw, max(px(PILL_W, ui), round(fw * 0.62)))
@@ -126,6 +126,7 @@ class BarState:
     recording: bool = False
     update: bool = False  # an update is available (or on its way): a dot on the settings button
     landscape: bool = False  # the picture is shown sideways now
+    turn: int = 0  # the user's turn (inputs.TURNS): the mini bar's rotate button in the accent colour while not 0
     mini: bool = False  # mini mode: the slim pill
     keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
@@ -134,7 +135,7 @@ class BarState:
 def bar_items(st: BarState) -> list[str]:
     """Left to right; "~" is the empty part that moves the window, "|" a divider."""
     if st.mini:
-        return ["home"] + (["keypad"] if st.locked else []) + ["~", "expand", "close"]
+        return ["home"] + (["keypad"] if st.locked else []) + ["~", "rotate", "expand", "close"]
     return ["home", "switcher"] + (["keypad"] if st.locked else []) + ["~", "photos", "settings", "more", "|", "minimize", "close"]
 
 
@@ -198,6 +199,8 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             style.blit_center(surf, style.circle(d, bg), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
         on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
+        if name == "rotate" and st.turn:  # a turn is on: the cause of a sideways picture is in sight (#224)
+            on = style.ACCENT
         style.blit_center(surf, style.icon(name, size, on), rect.center)
         if (name == "more" and st.recording) or (name == "settings" and st.update):  # red: recording; blue: update
             dot = px(7, ui)
@@ -228,8 +231,8 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
 # -- the "⋯" menu --------------------------------------------------------------------------------
 # In groups with dividers (v0.7.3, review 2 N6; until then in the order they were added): places on the iPhone,
 # PhonyScreen's tools, then help
-MENU_GROUPS = (("apps", "control_center", "notification_center"), ("screenshot", "record", "rotate", "mini"),
-               ("gestures",))
+MENU_GROUPS = (("apps", "control_center", "notification_center"),
+               ("screenshot", "record", "rotate_left", "rotate_right", "mini"), ("gestures",))
 MENU_DIVIDER = 9  # px x ui between two groups, a hairline in its middle
 
 
@@ -243,11 +246,13 @@ def menu_items(st: BarState) -> list[tuple[str, str, str]]:
         ("screenshot", with_key("Screenshot", "screenshot", k), "screenshot"),
         ("record", with_key("Stop recording" if st.recording else "Record screen", "record", k),
          "stop" if st.recording else "record"),
-        ("rotate", "Rotate to portrait" if st.landscape else "Rotate to landscape", "rotate"),
+        ("rotate_left", "Rotate left", "rotate_left"),  # (#224: until then one switch, portrait / landscape)
+        ("rotate_right", "Rotate right", "rotate"),
         ("mini", with_key("Mini mode", "mini", k), "mini"),
         ("gestures", "Gestures and keys", "dev_keyboard"),  # Settings > Input (v0.6 R22)
     )}
-    return [items[key] for group in MENU_GROUPS for key in group]
+    hidden = {90: "rotate_right", 270: "rotate_left"}.get(st.turn)  # the way to upside down: not offered
+    return [items[key] for group in MENU_GROUPS for key in group if key != hidden]
 
 
 def menu_dividers(st: BarState) -> list[str]:
