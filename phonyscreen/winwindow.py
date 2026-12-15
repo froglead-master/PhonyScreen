@@ -268,6 +268,16 @@ def is_shown(hwnd: Optional[int]) -> bool:
     return True
 
 
+def is_minimized(hwnd: Optional[int]) -> bool:
+    """Minimized to the taskbar (False when unknown). pygame's ``set_mode`` on a minimized window gives a surface
+    the minimized window's size (237 x 39 at 150 %), and Windows restores the size from before (2026-12-15)."""
+    if _user32 is None or not hwnd:
+        return False
+    with contextlib.suppress(Exception):
+        return bool(_user32.IsIconic(hwnd))
+    return False
+
+
 def is_on_screen(hwnd: Optional[int]) -> bool:
     """Visible and not minimized, in front or not (a click on the tray icon gives the taskbar the foreground)."""
     if _user32 is None or not hwnd:
