@@ -1363,7 +1363,7 @@ def main(
             return then_paste
 
         def make_report() -> None:
-            """Settings › About › Report a problem (report.py): the cleaned log zip in Downloads, shown in Explorer,
+            """Settings › Help › Send feedback (report.py): the cleaned log zip in Downloads, shown in Explorer,
             and the bug report form in the browser. On a thread: it reads a few MB of log."""
             rows, snapshot = list(panel_info()["connection"]), dict(settings)
             box["toast"] = "Saving a report…"
@@ -1729,6 +1729,10 @@ def main(
                     update_cards()
                 elif act[0] == "button" and act[1] == "report":
                     make_report()
+                elif act[0] == "button" and act[1] == "known_issues":
+                    problem_report.open_page(problem_report.KNOWN_ISSUES_URL)
+                elif act[0] == "button" and act[1] == "setup_guide":
+                    problem_report.open_page(problem_report.SETUP_GUIDE_URL)
                 elif act[0] == "button" and act[1] == "support":
                     support.open_page()
                     logger.info("support: page opened from Settings")
