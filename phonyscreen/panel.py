@@ -363,7 +363,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return rows
     if page == "Help":  # its own page, apart from Support (owner 2026-12-15); the pages it opens: report.py
         return [Row("button", "report", "Report a bug", "Opens a form and saves a log to attach."),
-                Row("button", "known_issues", "Known issues", "Problems we're already working on."),
+                Row("button", "known_issues", "Known issues", "What we're already working on."),
                 Row("button", "setup_guide", "Setup guide", "Connecting, Wi-Fi and fixes.")]
     if page == "About":  # also the connection's details (Connection until v0.7) and, folded, Developer
         rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}")]
