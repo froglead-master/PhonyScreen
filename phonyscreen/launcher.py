@@ -1080,6 +1080,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         logger.exception("PhonyScreen stopped")
         if CONSOLE_HIDDEN:
             offer_report(f"PhonyScreen stopped: {e}")
+            # Ours was the message: raising on would show the packaged app's own "Unhandled exception in
+            # script" box after it (2026-12-15: two boxes for one error), and the log has the traceback
+            return 1
         raise
     finally:
         from phonyscreen import updater as _updater

@@ -1,0 +1,130 @@
+"""The window's size changing while it's minimized (2026-12-15, the owner's crash in 0.7.3).
+
+Pause when not used locked the iPhone while PhonyScreen sat in the taskbar; the iPhone turned from a landscape
+video to its portrait lock screen and the window took the new size. pygame's ``set_mode`` on a minimized window
+gives a surface the size of the minimized window (237 x 39 measured with SDL 2.32 on Windows 11), so the next
+frame's ``screen.subsurface(...)`` raised "subsurface rectangle outside surface area" and PhonyScreen ended.
+SDL's dummy driver has no minimized windows: the test plays Windows' part by handing out that surface."""
+
+import os
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+import pygame  # noqa: E402
+import pytest  # noqa: E402
+
+from phonyscreen import chrome, launcher, logsetup, viewer, winwindow  # noqa: E402
+from tests.test_lab_smoke import H, W  # noqa: E402
+from tests.test_overlays import run_window  # noqa: E402
+from tests.windowloop import surface_size, wait_for_size, wait_until  # noqa: E402
+
+MINIMIZED = (237, 39)  # the surface set_mode gives while the window is minimized
+
+
+def landscape_size():
+    return chrome.compute((H, W), viewer.bezel_width(H, W), 1.0).size
+
+
+def portrait_size():
+    return chrome.compute((W, H), viewer.bezel_width(W, H), 1.0).size
+
+
+def windows_set_mode(monkeypatch, state):
+    """pygame's set_mode as it behaves on Windows: the minimized window's size while minimized, and ``once`` hands
+    out that small surface one more time (a surface that doesn't fit, whatever the reason)."""
+    real = pygame.display.set_mode
+    calls = []
+
+    def set_mode(size=(0, 0), flags=0, *a, **k):
+        calls.append((tuple(size), state["min"]))
+        if state["min"] or state.pop("once", False):
+            return real(MINIMIZED, flags)
+        return real(size, flags, *a, **k)
+
+    monkeypatch.setattr(pygame.display, "set_mode", set_mode)
+    monkeypatch.setattr(winwindow, "is_minimized", lambda hwnd: state["min"])
+    return calls
+
+
+def test_the_phone_turning_while_minimized_waits_for_the_window(monkeypatch, tmp_path):
+    state = {"min": False}
+    calls = windows_set_mode(monkeypatch, state)
+    seen = {}
+
+    def script(mirror):
+        wait_for_size(lambda s: s == portrait_size(), what="the portrait window")
+        state["min"] = True
+        pygame.event.post(pygame.event.Event(pygame.WINDOWMINIMIZED))
+        mirror._rotation = 90  # the phone turns while the window is in the taskbar
+        for _ in range(5):  # frames keep coming: each was drawn on a 237 x 39 surface before
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        wait_until(lambda: mirror.display_map is not None and mirror.display_map[2] == 90, what="the turn taken")
+        wait_until(lambda: viewer.DEV.get("mirror") is mirror, what="a loop turn")
+        seen["while_minimized"] = surface_size()
+        state["min"] = False  # back from the taskbar
+        pygame.event.post(pygame.event.Event(pygame.WINDOWRESTORED))
+        seen["restored"] = wait_for_size(lambda s: s == landscape_size(), what="the landscape window")
+
+    run_window(monkeypatch, tmp_path, script)
+    assert not any(minimized for _size, minimized in calls), "no set_mode while minimized"
+    assert seen["while_minimized"] == portrait_size()  # untouched until it's back
+    assert seen["restored"] == landscape_size()
+
+
+def test_a_surface_too_small_for_the_layout_is_laid_out_again(monkeypatch, tmp_path, caplog):
+    """Whatever makes the surface smaller than the layout, the window lays itself out again instead of ending."""
+    state = {"min": False}
+    windows_set_mode(monkeypatch, state)
+
+    def script(mirror):
+        wait_for_size(lambda s: s == portrait_size(), what="the portrait window")
+        state["once"] = True  # the next set_mode gives a surface that's too small
+        mirror._rotation = 90
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        wait_for_size(lambda s: s == landscape_size(), what="the landscape window")
+
+    with caplog.at_level("WARNING", logger="phonyscreen.viewer"):
+        run_window(monkeypatch, tmp_path, script)
+    assert "smaller than its layout" in caplog.text
+
+
+def test_a_crash_shows_one_box_in_the_packaged_app(monkeypatch):
+    """Our "PhonyScreen stopped" box, and no "Unhandled exception in script" box from the packaged app after it."""
+    boxes = []
+    monkeypatch.setattr(launcher, "is_admin", lambda: True)
+    monkeypatch.setattr(launcher, "hide_own_console", lambda: False)
+    monkeypatch.setattr(launcher, "no_console", lambda: True)  # the windowed .exe
+    monkeypatch.setattr(launcher, "start_firewall_rule", lambda: None)
+    monkeypatch.setattr(launcher, "load_config", lambda: {"udid": "test"})
+    monkeypatch.setattr(launcher, "offer_report", boxes.append)
+    monkeypatch.setattr(logsetup, "setup", lambda **kw: None)
+
+    def crash(*a, **k):
+        raise ValueError("subsurface rectangle outside surface area")
+
+    monkeypatch.setattr(launcher, "cmd_connect", crash)
+    try:
+        assert launcher.main(["connect"]) == 1  # ended, not raised
+        assert boxes == ["PhonyScreen stopped: subsurface rectangle outside surface area"]
+    finally:
+        launcher.CONSOLE_HIDDEN = False
+
+
+def test_a_crash_from_source_still_raises(monkeypatch):
+    """From a terminal the traceback is what helps: no box, the error goes on."""
+    boxes = []
+    monkeypatch.setattr(launcher, "is_admin", lambda: True)
+    monkeypatch.setattr(launcher, "hide_own_console", lambda: False)
+    monkeypatch.setattr(launcher, "no_console", lambda: False)
+    monkeypatch.setattr(launcher, "start_firewall_rule", lambda: None)
+    monkeypatch.setattr(launcher, "load_config", lambda: {"udid": "test"})
+    monkeypatch.setattr(launcher, "offer_report", boxes.append)
+    monkeypatch.setattr(logsetup, "setup", lambda **kw: None)
+
+    def crash(*a, **k):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(launcher, "cmd_connect", crash)
+    with pytest.raises(ValueError):
+        launcher.main(["connect"])
+    assert boxes == []

@@ -517,6 +517,10 @@ def main(
     disp = placeholder  # size of the phone picture as shown
     rot_flip = False  # Rotate in the "⋯" menu: portrait <-> landscape
     rot_shown = 0
+    # The window was minimized when its size had to change (2026-12-15, the owner's crash: the iPhone locked and
+    # turned to portrait while the window sat in the taskbar): the new size waits for it to come back
+    layout_waits = False
+    layout_retry_t = 0.0
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # a mouse button holds a finger on the phone
@@ -977,7 +981,14 @@ def main(
 
     def relayout(force: bool = False) -> None:
         """Window size and shape for the current picture size, orientation and panel."""
-        nonlocal lay, y0, win_size, screen, panel_shift, place_mini
+        nonlocal lay, y0, win_size, screen, panel_shift, place_mini, layout_waits
+        if winwindow.is_minimized(hwnd):
+            # pygame's set_mode on a minimized window gives a surface the size of the minimized window (237 x 39)
+            # and Windows restores the old size, so the next frame drew past the surface's edge and the window
+            # ended ("subsurface rectangle outside surface area"). Nothing changes now: the loop lays the window
+            # out again once it's back, and draws nothing until then.
+            layout_waits = True
+            return
         new = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
         opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None
         if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
@@ -1108,6 +1119,13 @@ def main(
         new = predicted_disp(m, rot)
         if new is not None and (new != disp or rot != rot_shown):
             adopt_disp(new, rot)
+
+    def fits_screen() -> bool:
+        """The window's surface holds its layout and the phone's picture (it didn't when pygame's set_mode ran while
+        the window was minimized)."""
+        area = screen.get_rect()
+        return (area.contains(pygame.Rect((0, 0), lay.size))
+                and area.contains(pygame.Rect(bz, bz, disp[0], y0 + disp[1])))
 
     def px_ui(v: float) -> int:
         return max(1, round(v * ui))
@@ -1247,6 +1265,11 @@ def main(
                     # phone kept its size and ran under the taskbar), or this one's resolution / taskbar changed
                     seen_work = work_now
                     refit_to_monitor(work_now)
+        if layout_waits and now >= layout_retry_t and not winwindow.is_minimized(hwnd):
+            layout_waits, layout_retry_t = False, now + 0.5  # (back from the taskbar: the size it should have now)
+            win_size = (0, 0)  # (set_mode again, whatever the surface's size)
+            relayout(force=True)
+            redraw = True
         if size_fix:  # resized from outside (Windows' suggested size on a DPI change): back to ours
             size_fix = False
             wr = winwindow.window_rect(hwnd)
@@ -2105,6 +2128,8 @@ def main(
             """The cover over the phone's screen now, in the window's picture (drawn and shown)."""
             if mirror is None and not got_picture:
                 return  # nothing shown yet: the connecting screen stays
+            if layout_waits or not fits_screen():
+                return  # (minimized: nothing to cover on screen)
             view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
             view_.fill((0, 0, 0), pygame.Rect(0, y0, disp[0], disp[1]))
             draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
@@ -3102,6 +3127,13 @@ def main(
                 picture = pygame.transform.smoothscale(picture, new_disp)
             if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
                 adopt_disp(new_disp, rot)
+        if layout_waits or not fits_screen():  # minimized while the size changed: drawn once it's back
+            if not layout_waits:  # (not expected any more; one bad frame must not end the window)
+                logger.warning("window %dx%d smaller than its layout %dx%d: laid out again", *screen.get_size(),
+                               *lay.size)
+                layout_waits = True
+            box["_idle_drawn"] = None  # (drawn again then)
+            continue
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
         fail_hits.clear()
