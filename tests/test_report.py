@@ -95,9 +95,12 @@ def test_form_fields_match_the_url() -> None:
         assert f"id: {field}\n" in form
 
 
-def test_about_has_the_button() -> None:
-    rows = panel.page_rows("About", {"version": "0.7.3"})
-    assert any(r.kind == "button" and r.key == "report" for r in rows)
+def test_about_has_the_button_in_its_own_help_section() -> None:
+    rows = panel.page_rows("About", {"version": "0.7.3", "connection": [("Status", "Connected")]})
+    keys = [(r.kind, r.key or r.label) for r in rows]
+    i = keys.index(("button", "report"))
+    assert keys[i - 1] == ("header", "Help")  # apart from Support, after the connection's details
+    assert keys.index(("button", "support")) < keys.index(("header", "Connection")) < i < keys.index(("fold", "developer"))
 
 
 def test_the_button_saves_a_report_from_the_window(monkeypatch, tmp_path) -> None:
