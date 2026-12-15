@@ -27,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from phonyscreen.keep import keep
+
 log = logging.getLogger("phonyscreen.appicons")
 
 Provider = Callable[[], Optional[tuple[asyncio.AbstractEventLoop, Any]]]
@@ -122,7 +124,7 @@ class IconCache:
             if got is None:
                 return
             self._busy = True
-        fut = asyncio.run_coroutine_threadsafe(self._fetch(got[1]), got[0])
+        fut = keep(asyncio.run_coroutine_threadsafe(self._fetch(got[1]), got[0]))  # (dropped, it could be collected mid-fetch)
         fut.add_done_callback(self._done)
 
     def surface(self, app_id: str, px: int) -> Any:

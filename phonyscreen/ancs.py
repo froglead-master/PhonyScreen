@@ -37,6 +37,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from phonyscreen import logsetup
+from phonyscreen.keep import keep
+
 logger = logging.getLogger(__name__)
 
 ANCS_SERVICE = uuid.UUID("7905F431-B5CE-4E99-A40F-4B1E122D00D0")
@@ -341,7 +344,7 @@ class AncsLink:
         """Answer / Decline / Hang Up / Clear on the phone."""
         loop = self._loop
         if loop is not None:
-            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._write(action_request(uid, positive), "action")))
+            loop.call_soon_threadsafe(lambda: keep(asyncio.ensure_future(self._write(action_request(uid, positive), "action"))))
 
     # -- the thread --------------------------------------------------------------------------------
     def _set_status(self, status: str) -> None:
@@ -365,6 +368,7 @@ class AncsLink:
 
     async def _main(self) -> None:
         self._loop = asyncio.get_running_loop()
+        self._loop.set_exception_handler(logsetup.asyncio_exception_handler)  # names a task that goes wrong
         self._stop = asyncio.Event()
         delay = RETRY_FIRST
         while not self._stop.is_set():

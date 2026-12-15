@@ -164,7 +164,54 @@ def _install_hooks() -> None:
 
 
 def asyncio_exception_handler(loop: Any, context: dict) -> None:
-    """For asyncio loops: unhandled task exceptions go to the log with their traceback."""
+    """For asyncio loops: unhandled task exceptions go to the log with their traceback, and which task or
+    future it was (``describe_task``: its name and coroutine; a task destroyed while pending gives no
+    traceback, so without it the line couldn't say which one)."""
     exc = context.get("exception")
-    logging.getLogger("phonyscreen").error("asyncio: %s", context.get("message", "error"),
+    what = context.get("task") or context.get("future")
+    about = ""
+    if what is not None:
+        with contextlib.suppress(Exception):
+            about = f" ({describe_task(what)})"
+    logging.getLogger("phonyscreen").error("asyncio: %s%s", context.get("message", "error"), about,
                                            exc_info=(type(exc), exc, exc.__traceback__) if exc else None)
+
+
+def describe_task(task: Any) -> str:
+    """A task or future for the log: "task 'Task-16': LeanMirror._restart_stream at mirror.py:584, waiting
+    in Event.wait at locks.py:213". Names and file names only, never paths (a source run's are in the
+    user's home folder), arguments or values. A coroutine the garbage collector already closed has no
+    place: its definition's line then ("defined at")."""
+    get_coro = getattr(task, "get_coro", None)
+    if get_coro is None:  # a plain future
+        return type(task).__name__
+    name = task.get_name() if hasattr(task, "get_name") else "?"
+    coro = get_coro()
+    if coro is None:
+        return f"task {name!r}"
+    parts = [_where(coro)]
+    inner, last = getattr(coro, "cr_await", None), None
+    for _ in range(50):  # down the chain of awaited coroutines to the innermost one
+        if hasattr(inner, "cr_frame"):
+            last, inner = inner, inner.cr_await
+        elif hasattr(inner, "gi_frame"):
+            last, inner = inner, inner.gi_yieldfrom
+        else:
+            break
+    if last is not None:
+        parts.append(f"waiting in {_where(last)}")
+    elif inner is not None:
+        parts.append("waiting on a future")
+    return f"task {name!r}: " + ", ".join(parts)
+
+
+def _where(coro: Any) -> str:
+    code = getattr(coro, "cr_code", None) or getattr(coro, "gi_code", None)
+    qual = getattr(coro, "__qualname__", None) or getattr(code, "co_qualname", None) or type(coro).__name__
+    frame = getattr(coro, "cr_frame", None) or getattr(coro, "gi_frame", None)
+    if code is None:
+        return str(qual)
+    file = Path(code.co_filename).name
+    if frame is not None:
+        return f"{qual} at {file}:{frame.f_lineno}"
+    return f"{qual} (done, defined at {file}:{code.co_firstlineno})"
