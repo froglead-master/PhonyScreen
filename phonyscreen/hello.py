@@ -10,7 +10,8 @@ notification card brings the window forward: without one Hello would ask each ti
 Windows was locked, slept or switched user (``away``). It fails closed (known issue #239): the phone never
 shows because asking failed. An error keeps the cover ("Click to try again"), hiding to the tray cancels an
 open request (asked again on the return), and "not set up" shows the phone only once a fresh ``availability``
-check agrees (``confirming``).
+check agrees (``confirming``). Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a row show the
+phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
 
 ``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
 package), for our window (``IUserConsentVerifierInterop``: the dialog belongs to it, not to whatever is in
@@ -34,6 +35,7 @@ MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
 CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
 TRY_AGAIN = "Click to try again."
+ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, "Click to try again")
 
 # UserConsentVerifierAvailability / UserConsentVerificationResult, in their enum order
 AVAILABILITY = ("available", "no_device", "not_set_up", "disabled_by_policy", "busy")
@@ -52,6 +54,7 @@ class Gate:
         self.covered = enabled  # opening asks
         self.asking = False
         self.confirming = False  # a request said "can't ask here": ``availability`` is being asked whether so
+        self.errors = 0  # errors in a row (any other answer, a yes or the switch starts again)
         self.auto = enabled  # ask by itself once the window is in front (after a No: only on a click)
         self.ok_t: Optional[float] = None  # the last yes
         self.note = ""  # under the cover's title: what happened last
@@ -76,6 +79,7 @@ class Gate:
         """The Privacy switch. Turned on with the window on screen: the user is here, nothing covers now
         (and it counts as a yes, so the tray's next return within GRACE doesn't ask)."""
         self.enabled = on
+        self.errors = 0
         if on:
             self.ok_t = now
         else:
@@ -106,12 +110,14 @@ class Gate:
         """Windows answered: what the window should say ("" for nothing)."""
         self.asking = False
         if res == "verified":
-            self.covered, self.ok_t = False, now
+            self.covered, self.ok_t, self.errors = False, now, 0
             return ""
         if res in UNAVAILABLE:  # Hello removed, or a policy turned it off? Only if ``availability`` agrees
-            self.confirming = True  # (the window asks it; ``confirmed`` decides)
+            self.confirming = True  # (the window asks it; ``confirmed`` decides; the count waits for it)
             return ""
-        # "error" (Windows couldn't be asked, logged) and the rest: covered, a click asks again (#239)
+        if res == "error":  # Windows couldn't be asked (logged): covered, a click asks again (#239)
+            return self._error()
+        self.errors = 0  # a real answer (canceled, busy, too many tries): covered, a click asks again
         self.note = {"canceled": "", "busy": "Windows Hello is busy. Click to try again.",
                      "retries_exhausted": "Too many tries. Click to try again later."}.get(res, TRY_AGAIN)
         return ""
@@ -122,12 +128,22 @@ class Gate:
         a click asks again."""
         self.confirming = False
         if avail in UNAVAILABLE:
+            self.errors = 0
             if not self.covered:
                 return ""
             self.covered = False
             return "Windows Hello isn't set up on this PC, so the iPhone shows without it"
-        self.note = TRY_AGAIN
-        return ""
+        return self._error()  # the check failed, or disagrees with the request: an error
+
+    def _error(self) -> str:
+        """An error: covered with "Click to try again", unless it's the ``ERRORS_TO_SHOW``th in a row."""
+        self.errors += 1
+        if self.errors < ERRORS_TO_SHOW or not self.covered:
+            self.note = TRY_AGAIN
+            return ""
+        logger.warning("Windows Hello: %d errors in a row, the iPhone shows without it", self.errors)
+        self.covered, self.errors = False, 0
+        return "Couldn't ask Windows Hello, so the iPhone shows without it"
 
 
 # -- Windows ---------------------------------------------------------------------------------------

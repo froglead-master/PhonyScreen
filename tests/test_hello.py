@@ -98,6 +98,63 @@ def test_an_error_keeps_the_cover():
     assert g.can_ask() and not g.should_auto()
 
 
+def _ask(g, res, now=1.0):
+    g.begin()
+    return g.result(res, now)
+
+
+def test_two_errors_keep_the_cover():
+    g = hello.Gate(True, 0.0)
+    for _ in range(hello.ERRORS_TO_SHOW - 1):
+        assert _ask(g, "error") == ""
+        assert g.covered and g.note == hello.TRY_AGAIN
+
+
+def test_three_errors_in_a_row_show_the_phone(caplog):
+    """A PC where Windows Hello can never be asked: the phone isn't hidden for good (nor the Privacy switch)."""
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    with caplog.at_level("WARNING", logger="phonyscreen.hello"):
+        said = _ask(g, "error")
+    assert not g.covered and said == "Couldn't ask Windows Hello, so the iPhone shows without it"
+    assert "3 errors in a row" in caplog.text
+
+
+def test_any_other_answer_starts_the_count_again():
+    g = hello.Gate(True, 0.0)
+    for res in ("error", "error", "canceled", "error"):  # the user's own Cancel is an answer
+        assert _ask(g, res) == "", res
+    assert g.covered and g.errors == 1
+    for reset in ("verified", "busy", "retries_exhausted"):
+        g = hello.Gate(True, 0.0)
+        _ask(g, "error")
+        _ask(g, "error")
+        _ask(g, reset)
+        g.covered = True  # (after a yes: back from the tray later)
+        assert _ask(g, "error") == "" and g.covered, reset
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    g.set_enabled(True, 2.0)  # the switch starts it again too
+    g.covered = True
+    assert _ask(g, "error") == "" and g.covered
+
+
+def test_a_failed_confirm_check_counts_as_an_error():
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    assert _ask(g, "not_set_up") == "" and g.covered and g.confirming  # (the count waits for the check)
+    said = g.confirmed("error", 1.1)
+    assert not g.covered and "Couldn't ask" in said
+    g = hello.Gate(True, 0.0)
+    _ask(g, "not_set_up")
+    assert g.confirmed("error", 1.1) == "" and g.covered and g.note == hello.TRY_AGAIN  # (a first one: covered)
+    _ask(g, "not_set_up")
+    assert g.confirmed("not_set_up", 1.2) and not g.covered and g.errors == 0  # agreed: shown, count cleared
+
+
 def test_hiding_drops_an_open_request():
     g = hello.Gate(True, 0.0)
     assert not g.hidden()  # nothing open: nothing to cancel
