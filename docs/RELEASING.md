@@ -62,16 +62,17 @@ line; "Every release" below as usual):
   Wi-Fi: "Reconnecting to your iPhone" first, and about 30 s after the connection drops "Couldn't reconnect" over the
   blurred picture, with why, **Try again**, **Get help** and **Report an issue**. Try again reads "Searching…" for a
   moment. Turn Wi-Fi back on, unlock the iPhone, click Try again: the picture comes back and the screen goes.
-- [ ] **Windows Hello** (#239), with Settings › Privacy › Windows Hello on: start PhonyScreen and approve with your
-  face or fingerprint, pressing no key: the iPhone shows. Lock Windows (Win + L) and sign in again: it asks again
-  (within 5 minutes of a yes it doesn't, except after a lock) and shows once approved. Click the close button while
-  the prompt is up: "Answer Windows Hello first", and the window stays. Never stuck behind "iPhone hidden" after an
-  approval (a dev run on 2026-12-16 was: see the roadmap).
-- [ ] **The windowless Windows Hello prompt** (#250): Win + L and sign in again; while PhonyScreen's prompt is up,
-  press Shift (its answer then fails: "Click to try again"); click the phone and press Shift again. Click the phone a
-  third time: the log says `asking (windowless prompt)`. **Does that prompt open in front of PhonyScreen**, or behind
-  it (write down which, and whether it took a click on the taskbar)? Approve it with no key pressed: the iPhone shows,
-  and the next prompt (after another Win + L) is the usual one again (`asking (window prompt)`).
+- [ ] **Windows Hello** (#239), with Settings › Privacy › Windows Hello on: start PhonyScreen by clicking it in the
+  Start menu and approve with your face or fingerprint, pressing no key: the iPhone shows. Lock Windows (Win + L),
+  sign in, then hide PhonyScreen to the tray and bring it back: it asks again (within 5 minutes of a yes it doesn't,
+  except after a lock; a lock alone doesn't cover a window that stays on screen) and shows once approved. Do the same
+  again, and while the prompt is up press **Win + Shift + I**: the window stays and the cover says "Answer Windows
+  Hello first" (the × can't: Windows doesn't let PhonyScreen's window take clicks while its own prompt is up; that
+  prompt's answer may then fail, a click asks again). Never stuck behind "iPhone hidden" after an approval (a dev run
+  on 2026-12-16 was: see the roadmap). A failed prompt followed by a working one is noticed, not a fail.
+- [ ] **The windowless Windows Hello prompt** (#250): it can't be brought on by hand (in the 0.7.5 pass Shift didn't
+  make the installed copy's prompt fail, 5 tries). If the log has `asking (windowless prompt)` during the pass, write
+  down whether that prompt opened in front of PhonyScreen or behind it, and whether its yes showed the iPhone.
 - [ ] **The iPhone in the log:** after the start, the log has one `connected: <model>, iOS <version> (<build>)` line,
   and the version matches Settings › General › About on the iPhone. After the reconnect above, a second one.
 
