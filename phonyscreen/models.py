@@ -78,6 +78,15 @@ def model_name(product_type: Optional[str]) -> str:
     return product_type
 
 
+def phone_line(product_type: Optional[str], version: Optional[str], build: Optional[str]) -> str:
+    """The iPhone's model and iOS version for the log, once per connection ("iPhone 17, iOS 27.3 (24C69)"; owner:
+    it answers on the spot whether the iPhone has updated). A part not known is said so, never guessed (no
+    ``family()`` here: the screen size isn't the model)."""
+    model = model_name(product_type) if product_type else "iPhone (model not known)"
+    ios = f"iOS {version}" if version else "iOS version not known"
+    return f"{model}, {ios}" + (f" ({build})" if version and build else "")
+
+
 def screen_height_inches(size: Optional[tuple[int, int]] = None) -> float:
     """Physical height of the phone's screen (portrait)."""
     s = size or _current

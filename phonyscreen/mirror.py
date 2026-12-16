@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, connectproblem, dropfile, logsetup, phoneclip, sizing
+from phonyscreen import capture, connectproblem, dropfile, logsetup, models, phoneclip, sizing
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -1833,6 +1833,19 @@ def userspace_wifi_tunnel(ip: str) -> Any:
     return UserspaceRsdTunnel(provider_factory=provider)
 
 
+def connected_phone(rsd: Any) -> str:
+    """``models.phone_line`` for a connected RSD: its handshake's ProductType, OSVersion and BuildVersion (read
+    from what's there; a part that can't be read is said so)."""
+    def part(name: str) -> Optional[str]:
+        try:
+            value = getattr(rsd, name, None)
+        except Exception:  # noqa: BLE001 - e.g. no BuildVersion in the handshake (KeyError), not connected
+            return None
+        return str(value) if value else None
+
+    return models.phone_line(part("product_type"), part("product_version"), part("product_build_version"))
+
+
 def reconnect_stuck(box: dict[str, Any], now: float) -> bool:
     """While reconnecting: ``RECONNECT_STUCK_AFTER`` since the connection dropped and still no connection, so the
     window shows why (``stuck_problem``) and the "Couldn't connect" buttons over the blurred picture (#240), also
@@ -1977,6 +1990,7 @@ def run_backend(
                 continue
             failures = 0
             box.pop("error", None)
+            logger.info("connected: %s", connected_phone(rsd))
             mirror = LeanMirror(rsd, int(box.get("target_h") or target_height))
             with contextlib.suppress(Exception):
                 from phonyscreen.config import load_config
