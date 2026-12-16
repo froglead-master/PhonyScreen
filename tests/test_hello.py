@@ -141,6 +141,46 @@ def test_any_other_answer_starts_the_count_again():
     assert _ask(g, "error") == "" and g.covered
 
 
+def test_an_interrupted_answer_never_counts():
+    """0x80098044 (the dialog showed, its answer failed: a key pressed during the prompt, #239) means Hello
+    works here: never counted toward ERRORS_TO_SHOW, or a few key presses would show the iPhone."""
+    g = hello.Gate(True, 0.0)
+    for _ in range(5):
+        assert _ask(g, hello.INTERRUPTED) == ""
+        assert g.covered and g.note == hello.TRY_AGAIN and g.errors == 0
+        assert g.can_ask() and not g.should_auto()  # a click asks again
+
+
+def test_an_interrupted_answer_doesnt_reset_real_errors():
+    g = hello.Gate(True, 0.0)
+    assert _ask(g, "error") == "" and g.errors == 1
+    assert _ask(g, hello.INTERRUPTED) == "" and g.errors == 1  # neither counted nor a reset
+    assert _ask(g, "error") == "" and g.covered and g.errors == 2
+    said = _ask(g, "error")  # the 3rd real error
+    assert not g.covered and "Couldn't ask" in said
+
+
+def test_the_failing_hresult_reaches_the_gate():
+    """verify's HRESULT decides: 0x80098044 -> "interrupted", any other failure -> "error"."""
+    with pytest.raises(hello.HelloError) as exc:
+        hello._check(0x80098044 - (1 << 32), "the async operation")  # 0x80098044 as IAsyncInfo.get_ErrorCode gives it
+    assert exc.value.hr == hello.INTERRUPTED_HR and hello.error_result(exc.value) == hello.INTERRUPTED
+    with pytest.raises(hello.HelloError) as exc:
+        hello._check(0x80070005 - (1 << 32), "RoGetActivationFactory")  # 0x80070005, access denied
+    assert hello.error_result(exc.value) == "error"
+    assert hello.error_result(hello.HelloError("no WinRT")) == "error"
+    assert hello.error_result(OSError("boom")) == "error"
+    got = []
+    for hr, want in ((0x80098044 - (1 << 32), hello.INTERRUPTED), (0x80070005 - (1 << 32), "error")):
+        def failing(hwnd, msg, cancel, hr=hr):
+            hello._check(hr, "the async operation")
+
+        a = hello.Asker(got.append, verify_fn=failing)
+        a.ask(None)
+        a.thread.join(2.0)
+        assert got[-1] == want, hr
+
+
 def test_a_failed_confirm_check_counts_as_an_error():
     g = hello.Gate(True, 0.0)
     _ask(g, "error")

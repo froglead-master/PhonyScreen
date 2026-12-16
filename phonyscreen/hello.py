@@ -36,8 +36,11 @@ GRACE = 300.0  # seconds after a yes without a new prompt ("a few minutes": revi
 MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
 CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
-# an error's note: a Hello dialog left on screen makes the next request fail (0x80098044) until it's closed
-TRY_AGAIN = "Close any open Windows Hello window, then click to try again."
+TRY_AGAIN = "Click to try again."  # an error's note (the cover stays; a click asks again)
+# Windows' dialog showed but its answer failed (e.g. a key pressed while it was up, #239): Hello works on this
+# PC, so it never counts toward ERRORS_TO_SHOW (otherwise a few key presses would show the iPhone)
+INTERRUPTED = "interrupted"
+INTERRUPTED_HR = 0x80098044
 HIDE_WAIT = "Answer Windows Hello first"  # a hide asked for while Windows' dialog is up
 ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, ``TRY_AGAIN``)
 
@@ -130,6 +133,9 @@ class Gate:
             return ""
         if res == "error":  # Windows couldn't be asked (logged): covered, a click asks again (#239)
             return self._error()
+        if res == INTERRUPTED:  # the dialog showed: covered, a click asks again; never counted, nor a reset
+            self.note = TRY_AGAIN
+            return ""
         self.errors = 0  # a real answer (canceled, busy, too many tries): covered, a click asks again
         self.note = {"canceled": "", "busy": "Windows Hello is busy. Click to try again.",
                      "retries_exhausted": "Too many tries. Click to try again later."}.get(res, TRY_AGAIN)
@@ -161,7 +167,17 @@ class Gate:
 
 # -- Windows ---------------------------------------------------------------------------------------
 class HelloError(Exception):
-    """Windows couldn't be asked (no WinRT, a COM call failed)."""
+    """Windows couldn't be asked (no WinRT, a COM call failed). ``hr``: the failing HRESULT (unsigned), if any."""
+
+    def __init__(self, message: str, hr: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.hr = hr
+
+
+def error_result(e: BaseException) -> str:
+    """What a failed ``verify`` means for the Gate: INTERRUPTED when the dialog showed and its answer failed
+    (0x80098044), else "error"."""
+    return INTERRUPTED if isinstance(e, HelloError) and e.hr == INTERRUPTED_HR else "error"
 
 
 class GUID(ctypes.Structure):
@@ -211,7 +227,7 @@ def _method(obj: ctypes.c_void_p, slot: int, *argtypes: object) -> Callable[...,
 
 def _check(hr: int, what: str) -> None:
     if hr < 0:
-        raise HelloError(f"{what} failed (0x{hr & 0xFFFFFFFF:08X})")
+        raise HelloError(f"{what} failed (0x{hr & 0xFFFFFFFF:08X})", hr & 0xFFFFFFFF)
 
 
 def _release(obj: ctypes.c_void_p) -> None:
@@ -405,7 +421,7 @@ class Asker:
                 res = (self.verify_fn or verify)(hwnd, MESSAGE, cancel)  # (looked up now: tests swap it)
             except Exception as e:  # noqa: BLE001 - said in the log; the window decides what to show
                 logger.warning("Windows Hello: %s", e)
-                res = "error"
+                res = error_result(e)  # (0x80098044: "interrupted", never counted as an error)
             if cancel.is_set():
                 logger.info("Windows Hello: cancelled (%s, %.1f s)", res, time.perf_counter() - t0)
                 return
