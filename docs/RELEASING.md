@@ -54,29 +54,26 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.4** (the first full pass on iOS
-27.3: almost everything before was tested on 27.2, so "Every release" below in full):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.5** (two known issues and a log
+line; "Every release" below as usual):
 
-- [ ] **Settings › Help:** Gestures and keys, Setup guide, Known issues, Report an issue, in that order. Gestures and
-  keys opens Settings › Input; Setup guide and Known issues show a small arrow and open their GitHub pages.
-- [ ] **Report an issue:** a card over the iPhone says the report is in Downloads, that GitHub is public and what the
-  log leaves out. **Open the form** opens GitHub's bug form with the version, Windows and iPhone filled in (don't
-  submit it); **Show the file** selects the zip in Explorer. Open the zip: `about.txt` lists the keyboard layouts and
-  nothing you'd mind in a public issue. "No GitHub account? Send it by email" opens a mail to support@froglead.com
-  with its subject and text filled in, naming the zip.
-- [ ] **Report from "Couldn't connect":** with the cable out, turn off the iPhone's Wi-Fi, then start PhonyScreen
-  (a connection that drops while it runs stays on "Reconnecting", see the roadmap): once "Couldn't connect" shows,
-  Report an issue: the card sits above the warning mark, and Try again, Open setup and Get help still work.
-- [ ] **Rotate in mini mode:** in an app that stays upright (a camera feed if you have one), Ctrl+0, then the rotate
-  button: right, left, upright, blue while turned, and a tap lands where you point. Back to full size while turned:
-  the "⋯" is blue and its tooltip ends in "Picture turned". Lock the iPhone: upright again.
-- [ ] **The "⋯" button:** a second click closes its menu. Its tooltip at 150 % stays on the phone.
-- [ ] **Settings › Input at 150 %:** in More keys, "Ctrl + Shift + 3" doesn't touch "iPhone's screenshot"; "Copy,
-  paste" has its keys on a line under its name. "Shortcut keys" has as much room above it as "Right-click".
-- [ ] **Back from the taskbar after a turn:** play a landscape video, minimize PhonyScreen, lock the iPhone, wait a
-  few seconds, click the taskbar button, and watch: it opens straight at the portrait size, with no jump after. Black
-  inside the new shape while it opens (about 0.3 s) is expected; anything longer or an old picture, write it down.
-- [ ] **A link copied on the iPhone** (in Safari: touch and hold a link, Copy) pastes on Windows with Ctrl+V.
+- [ ] **"Couldn't reconnect"** (#240): connected over Wi-Fi with the cable out, lock the iPhone and leave it for 2
+  minutes: the locked view the whole time, never "Couldn't reconnect". Unlock it, then turn its Wi-Fi off in Settings ›
+  Wi-Fi: "Reconnecting to your iPhone" first, and about 30 s after the connection drops "Couldn't reconnect" over the
+  blurred picture, with why, **Try again**, **Get help** and **Report an issue**. Try again reads "Searching…" for a
+  moment. Turn Wi-Fi back on, unlock the iPhone, click Try again: the picture comes back and the screen goes.
+- [ ] **Windows Hello** (#239), with Settings › Privacy › Windows Hello on: start PhonyScreen and approve with your
+  face or fingerprint, pressing no key: the iPhone shows. Lock Windows (Win + L) and sign in again: it asks again
+  (within 5 minutes of a yes it doesn't, except after a lock) and shows once approved. Click the close button while
+  the prompt is up: "Answer Windows Hello first", and the window stays. Never stuck behind "iPhone hidden" after an
+  approval (a dev run on 2026-12-16 was: see the roadmap).
+- [ ] **The windowless Windows Hello prompt** (#250): Win + L and sign in again; while PhonyScreen's prompt is up,
+  press Shift (its answer then fails: "Click to try again"); click the phone and press Shift again. Click the phone a
+  third time: the log says `asking (windowless prompt)`. **Does that prompt open in front of PhonyScreen**, or behind
+  it (write down which, and whether it took a click on the taskbar)? Approve it with no key pressed: the iPhone shows,
+  and the next prompt (after another Win + L) is the usual one again (`asking (window prompt)`).
+- [ ] **The iPhone in the log:** after the start, the log has one `connected: <model>, iOS <version> (<build>)` line,
+  and the version matches Settings › General › About on the iPhone. After the reconnect above, a second one.
 
 ### Every release
 

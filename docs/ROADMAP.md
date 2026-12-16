@@ -1102,9 +1102,10 @@ the public page and the foundations come before agent mode. One branch and PR ea
 - **After 0.7.4** (the 0.7.4 hand pass; known issue #240): a connection that drops while PhonyScreen runs and can't come back (the
   iPhone's Wi-Fi turned off) stays on "Reconnecting to your iPhone" for good, retrying every 15 s: no reason, no Try
   again, Get help or Report an issue (the "Couldn't connect" screen only shows before the first picture). After
-  ~30 s of failed tries, show why and those buttons over the blurred picture.
+  ~30 s of failed tries, show why and those buttons over the blurred picture. Done in #244 (0.7.5): "Couldn't
+  reconnect" 30 s after the drop, also while the first Wi-Fi search runs, with Try again always there.
 - **After 0.7.4** (owner): log the iPhone's model and iOS version once per connection ("connected: iPhone 17, iOS
-  27.3 (24C69)"): it would have answered on the spot whether the iPhone had updated.
+  27.3 (24C69)"): it would have answered on the spot whether the iPhone had updated. Done in #248 (0.7.5).
 - **After 0.7.4** (owner, 2026-12-15; known issue #239): Windows Hello's prompt ended in an error (`0x80098044`) after the window went
   into the tray and came back within ~50 ms while the prompt was up, and the iPhone showed with "Couldn't ask Windows
   Hello, so the iPhone shows without it". Hiding to the tray doesn't cancel an open request, and any error uncovers
@@ -1115,7 +1116,16 @@ the public page and the foundations come before agent mode. One branch and PR ea
   icon while PhonyScreen's Windows Hello dialog is up makes the answer fail (`0x80098044`); clicking the desktop
   doesn't, and a windowless prompt from another process verified after a Shift press. Test a plain Win32 owner window plus Shift (the window-owned API, or our pygame
   window?), then decide whether the windowless prompt (`RequestVerificationAsync`) is a better default: its dialog
-  can open behind other windows.
+  can open behind other windows. Also (2026-12-16, #244's hand test, an admin run from source started in mini mode):
+  three face or fingerprint approvals in a row, no key pressed, came back `0x80098044`, and since that answer never
+  counts toward the three errors, the iPhone stayed covered until the run was closed (the Privacy switch asks Hello
+  too); the next run verified at once. Since #250 (0.7.5; owner's design): after 2 interrupted answers in a row the
+  next request uses the windowless prompt (`RequestVerificationAsync`), and a yes goes back to the window's; still
+  never counted toward the three errors. Open: why the window's prompt fails at all.
+- [x] **0.7.5** (2026-12-16, known issues): "Couldn't reconnect" with why and a way out when a dropped connection
+  doesn't come back (#240, #244), Windows Hello keeps the iPhone covered when asking fails (#239, #243) and asks with
+  its windowless prompt after two failed answers in a row (#250), and the iPhone's model and iOS version in the log
+  once per connection (#248).
 - **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
