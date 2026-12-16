@@ -1119,10 +1119,13 @@ the public page and the foundations come before agent mode. One branch and PR ea
   can open behind other windows. Also (2026-12-16, #244's hand test, an admin run from source started in mini mode):
   three face or fingerprint approvals in a row, no key pressed, came back `0x80098044`, and since that answer never
   counts toward the three errors, the iPhone stayed covered until the run was closed (the Privacy switch asks Hello
-  too); the next run verified at once. Until the cause is known, a run of such answers can hide the iPhone for good.
+  too); the next run verified at once. Since #250 (0.7.5; owner's design): after 2 interrupted answers in a row the
+  next request uses the windowless prompt (`RequestVerificationAsync`), and a yes goes back to the window's; still
+  never counted toward the three errors. Open: why the window's prompt fails at all.
 - [x] **0.7.5** (2026-12-16, known issues): "Couldn't reconnect" with why and a way out when a dropped connection
-  doesn't come back (#240, #244), Windows Hello keeps the iPhone covered when asking fails (#239, #243), and the
-  iPhone's model and iOS version in the log once per connection (#248).
+  doesn't come back (#240, #244), Windows Hello keeps the iPhone covered when asking fails (#239, #243) and asks with
+  its windowless prompt after two failed answers in a row (#250), and the iPhone's model and iOS version in the log
+  once per connection (#248).
 - **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.

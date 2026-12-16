@@ -67,6 +67,11 @@ line; "Every release" below as usual):
   (within 5 minutes of a yes it doesn't, except after a lock) and shows once approved. Click the close button while
   the prompt is up: "Answer Windows Hello first", and the window stays. Never stuck behind "iPhone hidden" after an
   approval (a dev run on 2026-12-16 was: see the roadmap).
+- [ ] **The windowless Windows Hello prompt** (#250): Win + L and sign in again; while PhonyScreen's prompt is up,
+  press Shift (its answer then fails: "Click to try again"); click the phone and press Shift again. Click the phone a
+  third time: the log says `asking (windowless prompt)`. **Does that prompt open in front of PhonyScreen**, or behind
+  it (write down which, and whether it took a click on the taskbar)? Approve it with no key pressed: the iPhone shows,
+  and the next prompt (after another Win + L) is the usual one again (`asking (window prompt)`).
 - [ ] **The iPhone in the log:** after the start, the log has one `connected: <model>, iOS <version> (<build>)` line,
   and the version matches Settings › General › About on the iPhone. After the reconnect above, a second one.
 
