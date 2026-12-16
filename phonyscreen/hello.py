@@ -16,6 +16,10 @@ every Hello dialog is closed (docs/FINDINGS.md #28). If a hide gets through anyw
 (``hidden``). A failed answer (0x80098044: a leftover dialog, or a key press or tray icon click while our dialog is up; why is open) is
 ``INTERRUPTED``: covered, never counted. Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a
 row show the phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
+After ``WINDOWLESS_AFTER`` interrupted answers in a row the next request has no owner window (``windowless``:
+``RequestVerificationAsync``, which verified with Shift pressed where ours failed; owner 2026-12-16, after three
+face / fingerprint yeses in a row came back 0x80098044 and kept the phone covered): any other answer or a yes goes
+back to the window's prompt. Still nothing shows the phone without a yes.
 
 ``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
 package), for our window (``IUserConsentVerifierInterop``: the dialog belongs to it, not to whatever is in
@@ -46,6 +50,7 @@ INTERRUPTED = "interrupted"
 INTERRUPTED_HR = 0x80098044
 HIDE_WAIT = "Answer Windows Hello first"  # a hide asked for while Windows' dialog is up
 ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, ``TRY_AGAIN``)
+WINDOWLESS_AFTER = 2  # interrupted answers in a row before a request uses the windowless prompt (``Gate.windowless``)
 
 # UserConsentVerifierAvailability / UserConsentVerificationResult, in their enum order
 AVAILABILITY = ("available", "no_device", "not_set_up", "disabled_by_policy", "busy")
@@ -65,6 +70,7 @@ class Gate:
         self.asking = False
         self.confirming = False  # a request said "can't ask here": ``availability`` is being asked whether so
         self.errors = 0  # errors in a row (any other answer, a yes or the switch starts again)
+        self.interrupted = 0  # INTERRUPTED answers in a row (any other answer, a yes or the switch starts again)
         self.auto = enabled  # ask by itself once the window is in front (after a No: only on a click)
         self.ok_t: Optional[float] = None  # the last yes
         self.note = ""  # under the cover's title: what happened last
@@ -89,7 +95,7 @@ class Gate:
         """The Privacy switch. Turned on with the window on screen: the user is here, nothing covers now
         (and it counts as a yes, so the tray's next return within GRACE doesn't ask)."""
         self.enabled = on
-        self.errors = 0
+        self.errors = self.interrupted = 0
         if on:
             self.ok_t = now
         else:
@@ -121,6 +127,11 @@ class Gate:
     def should_auto(self) -> bool:
         return self.auto and self.can_ask()
 
+    def windowless(self) -> bool:
+        """The next request has no owner window (``verify(None)``): after ``WINDOWLESS_AFTER`` interrupted answers
+        in a row, a run of them would keep the phone covered for good (#239's hand tests, 2026-12-16)."""
+        return self.interrupted >= WINDOWLESS_AFTER
+
     def begin(self) -> None:
         self.asking, self.auto = True, False
         self.note = ""
@@ -128,6 +139,7 @@ class Gate:
     def result(self, res: str, now: float) -> str:
         """Windows answered: what the window should say ("" for nothing)."""
         self.asking = False
+        self.interrupted = self.interrupted + 1 if res == INTERRUPTED else 0  # (any other answer starts again)
         if res == "verified":
             self.covered, self.ok_t, self.errors = False, now, 0
             return ""
@@ -414,9 +426,12 @@ class Asker:
         self.cancel_t: Optional[float] = None  # when the open request was cancelled
         self.thread: Optional[threading.Thread] = None
 
-    def ask(self, hwnd: Optional[int]) -> None:
+    def ask(self, hwnd: Optional[int], windowless: bool = False) -> None:
+        """A request for our window ``hwnd``, or with no owner window (``windowless``: ``Gate.windowless``)."""
         cancel = self.cancel = threading.Event()
         self.cancel_t = None
+        hwnd = None if windowless else hwnd
+        logger.info("Windows Hello: asking (%s prompt)", "window" if hwnd else "windowless")
 
         def work() -> None:
             t0 = time.perf_counter()
