@@ -11,7 +11,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from phonyscreen import chrome, hello, launcher, panel, setupwin, viewer, winwindow  # noqa: E402
+from phonyscreen import chrome, hello, launcher, panel, setupwin, tray, viewer, winwindow  # noqa: E402
 from tests.test_lab_smoke import H, PAD_W, W  # noqa: E402
 from tests.test_overlays import run_window  # noqa: E402
 from tests.windowloop import wait_until  # noqa: E402
@@ -66,13 +66,189 @@ def test_a_no_keeps_it_covered_until_a_click():
 
 
 def test_never_hidden_for_good():
-    """Hello removed from the PC, turned off by a policy, or Windows couldn't be asked: the phone shows,
-    and the window says why."""
-    for res in ("not_set_up", "no_device", "disabled_by_policy", "error"):
+    """Hello removed from the PC or turned off by a policy, and Windows' availability agrees: the phone
+    shows, and the window says why."""
+    for res in hello.UNAVAILABLE:
         g = hello.Gate(True, 0.0)
         g.begin()
-        said = g.result(res, 1.0)
-        assert not g.covered and said and "shows without it" in said, res
+        assert g.result(res, 1.0) == "" and g.covered and g.confirming, res  # not before availability agrees
+        assert not g.can_ask()  # (no prompt while it's checked)
+        said = g.confirmed("not_set_up", 1.1)
+        assert not g.covered and not g.confirming and "shows without it" in said, res
+
+
+def test_unavailable_not_confirmed_stays_covered():
+    """A request said Hello can't ask, but availability says it can (or couldn't be asked): covered,
+    and a click asks again (known issue #239: the iPhone never shows because asking failed)."""
+    for avail in ("available", "busy", "error"):
+        g = hello.Gate(True, 0.0)
+        g.begin()
+        g.result("not_set_up", 1.0)
+        assert g.confirmed(avail, 1.1) == "", avail
+        assert g.covered and g.note == hello.TRY_AGAIN and g.can_ask() and not g.should_auto(), avail
+
+
+def test_an_error_keeps_the_cover():
+    """Windows couldn't be asked (e.g. 0x80098044 after a quick tray hide / show, #239): covered, with
+    "Click to try again"; a click asks again, the loop doesn't."""
+    g = hello.Gate(True, 0.0)
+    g.begin()
+    assert g.result("error", 1.0) == ""
+    assert g.covered and not g.confirming and g.note == hello.TRY_AGAIN
+    assert g.can_ask() and not g.should_auto()
+
+
+def _ask(g, res, now=1.0):
+    g.begin()
+    return g.result(res, now)
+
+
+def test_two_errors_keep_the_cover():
+    g = hello.Gate(True, 0.0)
+    for _ in range(hello.ERRORS_TO_SHOW - 1):
+        assert _ask(g, "error") == ""
+        assert g.covered and g.note == hello.TRY_AGAIN
+
+
+def test_three_errors_in_a_row_show_the_phone(caplog):
+    """A PC where Windows Hello can never be asked: the phone isn't hidden for good (nor the Privacy switch)."""
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    with caplog.at_level("WARNING", logger="phonyscreen.hello"):
+        said = _ask(g, "error")
+    assert not g.covered and said == "Couldn't ask Windows Hello, so the iPhone shows without it"
+    assert "3 errors in a row" in caplog.text
+
+
+def test_any_other_answer_starts_the_count_again():
+    g = hello.Gate(True, 0.0)
+    for res in ("error", "error", "canceled", "error"):  # the user's own Cancel is an answer
+        assert _ask(g, res) == "", res
+    assert g.covered and g.errors == 1
+    for reset in ("verified", "busy", "retries_exhausted"):
+        g = hello.Gate(True, 0.0)
+        _ask(g, "error")
+        _ask(g, "error")
+        _ask(g, reset)
+        g.covered = True  # (after a yes: back from the tray later)
+        assert _ask(g, "error") == "" and g.covered, reset
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    g.set_enabled(True, 2.0)  # the switch starts it again too
+    g.covered = True
+    assert _ask(g, "error") == "" and g.covered
+
+
+def test_an_interrupted_answer_never_counts():
+    """0x80098044 (the dialog showed, its answer failed: a key pressed during the prompt, #239) means Hello
+    works here: never counted toward ERRORS_TO_SHOW, or a few key presses would show the iPhone."""
+    g = hello.Gate(True, 0.0)
+    for _ in range(5):
+        assert _ask(g, hello.INTERRUPTED) == ""
+        assert g.covered and g.note == hello.TRY_AGAIN and g.errors == 0
+        assert g.can_ask() and not g.should_auto()  # a click asks again
+
+
+def test_an_interrupted_answer_doesnt_reset_real_errors():
+    g = hello.Gate(True, 0.0)
+    assert _ask(g, "error") == "" and g.errors == 1
+    assert _ask(g, hello.INTERRUPTED) == "" and g.errors == 1  # neither counted nor a reset
+    assert _ask(g, "error") == "" and g.covered and g.errors == 2
+    said = _ask(g, "error")  # the 3rd real error
+    assert not g.covered and "Couldn't ask" in said
+
+
+def test_the_failing_hresult_reaches_the_gate():
+    """verify's HRESULT decides: 0x80098044 -> "interrupted", any other failure -> "error"."""
+    with pytest.raises(hello.HelloError) as exc:
+        hello._check(0x80098044 - (1 << 32), "the async operation")  # 0x80098044 as IAsyncInfo.get_ErrorCode gives it
+    assert exc.value.hr == hello.INTERRUPTED_HR and hello.error_result(exc.value) == hello.INTERRUPTED
+    with pytest.raises(hello.HelloError) as exc:
+        hello._check(0x80070005 - (1 << 32), "RoGetActivationFactory")  # 0x80070005, access denied
+    assert hello.error_result(exc.value) == "error"
+    assert hello.error_result(hello.HelloError("no WinRT")) == "error"
+    assert hello.error_result(OSError("boom")) == "error"
+    got = []
+    for hr, want in ((0x80098044 - (1 << 32), hello.INTERRUPTED), (0x80070005 - (1 << 32), "error")):
+        def failing(hwnd, msg, cancel, hr=hr):
+            hello._check(hr, "the async operation")
+
+        a = hello.Asker(got.append, verify_fn=failing)
+        a.ask(None)
+        a.thread.join(2.0)
+        assert got[-1] == want, hr
+
+
+def test_a_failed_confirm_check_counts_as_an_error():
+    g = hello.Gate(True, 0.0)
+    _ask(g, "error")
+    _ask(g, "error")
+    assert _ask(g, "not_set_up") == "" and g.covered and g.confirming  # (the count waits for the check)
+    said = g.confirmed("error", 1.1)
+    assert not g.covered and "Couldn't ask" in said
+    g = hello.Gate(True, 0.0)
+    _ask(g, "not_set_up")
+    assert g.confirmed("error", 1.1) == "" and g.covered and g.note == hello.TRY_AGAIN  # (a first one: covered)
+    _ask(g, "not_set_up")
+    assert g.confirmed("not_set_up", 1.2) and not g.covered and g.errors == 0  # agreed: shown, count cleared
+
+
+def test_hiding_waits_while_windows_asks():
+    g = hello.Gate(True, 0.0)
+    assert not g.blocks_hide()  # covered, nothing open: hiding is fine
+    g.begin()
+    assert g.blocks_hide() and g.note == hello.HIDE_WAIT and g.asking and g.covered
+    g.result("verified", 1.0)
+    assert not g.blocks_hide() and not g.covered
+    g.returning(1.0 + hello.GRACE + 1)
+    g.begin()
+    g.result("canceled", 2.0 + hello.GRACE)  # cancelled: hiding works again
+    assert not g.blocks_hide()
+
+
+def test_hiding_drops_an_open_request():
+    g = hello.Gate(True, 0.0)
+    assert not g.hidden()  # nothing open: nothing to cancel
+    g.begin()
+    assert g.hidden()  # open: the window cancels it
+    assert g.covered and not g.asking
+    g.returning(0.5)
+    assert g.covered and g.should_auto()  # the return asks again by itself
+
+
+def test_asker_drops_a_cancelled_answer():
+    got = []
+    started, ended = threading.Event(), threading.Event()
+
+    def slow(hwnd, msg, cancel):
+        started.set()
+        assert cancel.wait(2.0)
+        ended.wait(2.0)
+        raise hello.HelloError("the async operation failed (0x80098044)")
+
+    a = hello.Asker(got.append, verify_fn=slow)
+    a.ask(None)
+    assert started.wait(2.0) and not a.busy()  # open, not cancelled: not busy
+    a.cancel_ask()
+    assert a.busy()  # cancelled, still ending: a new request waits
+    ended.set()
+    a.thread.join(2.0)
+    assert not a.busy() and got == []  # the error never reached the window
+    a.verify_fn = lambda hwnd, msg, cancel: "verified"
+    a.ask(None)  # a new request has its own cancel event
+    a.thread.join(2.0)
+    assert got == ["verified"]
+
+
+def test_a_cancelled_request_that_never_ends_doesnt_block_for_good(monkeypatch):
+    a = hello.Asker(lambda r: None, verify_fn=lambda hwnd, msg, cancel: time.sleep(0.5) or "canceled")
+    a.ask(None)
+    a.cancel_ask()
+    assert a.busy()
+    monkeypatch.setattr(hello, "CANCEL_WAIT", 0.0)
+    assert not a.busy()
 
 
 def test_the_switch():
@@ -203,3 +379,109 @@ def test_window_covers_the_phone_until_windows_hello_says_yes(monkeypatch, tmp_p
     assert [e[2] for e in got["after"]] == ["down", "up"]
     assert got["asked_after_tray"] == 2
     assert asked == [hello.MESSAGE] * 3
+
+
+def _red_frame(mirror):
+    red = bytes([230, 20, 20]) * (PAD_W * H)
+    with mirror.slot_lock:
+        mirror.slot = (red, PAD_W, H, W, H, time.perf_counter(), 2)
+    pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+
+
+def _screen_spot():
+    lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+    return (lay.screen.left + 20, lay.screen.bottom - 40)  # the picture's red, unless covered
+
+
+def _pixel():
+    return tuple(pygame.display.get_surface().get_at(_screen_spot()))[:3]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_window_waits_to_hide_while_windows_hello_asks(monkeypatch, tmp_path, caplog):
+    """Known issue #239: hidden mid-prompt, Windows leaves its dialog on screen and the next request fails.
+    While the dialog is up, Win + Shift + I, the tray icon, the tray menu's Hide and the close button leave
+    the window where it is, the cover says "Answer Windows Hello first", and the request stays open. Once
+    it's answered, hiding works as usual."""
+    from tests import test_tray
+
+    test_tray.FakeTray.instances = []
+    monkeypatch.delenv("PHONYSCREEN_NO_TRAY", raising=False)
+    monkeypatch.setattr(tray, "Tray", test_tray.FakeTray)
+    calls = []
+    monkeypatch.setattr(winwindow, "hide_window", lambda hwnd: calls.append("hide"))
+    monkeypatch.setattr(winwindow, "show_window", lambda hwnd: calls.append("show"))
+    monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: "hide" not in calls)
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: "hide" not in calls)
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    cancels = []
+    answer = threading.Event()
+
+    def fake_verify(hwnd, message, cancel):
+        cancels.append(cancel)
+        answer.wait(10.0)
+        return "verified"
+
+    monkeypatch.setattr(hello, "verify", fake_verify)
+    notes = []
+    real_draw = viewer.draw_hello
+
+    def draw_hello(screen, y0, w, h, asking, note=""):
+        notes.append(note)
+        real_draw(screen, y0, w, h, asking, note)
+
+    monkeypatch.setattr(viewer, "draw_hello", draw_hello)
+    got = {}
+
+    def script(mirror):
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        _red_frame(mirror)
+        wait_until(lambda: len(cancels) == 1, what="Windows Hello asked at start")
+        t = test_tray.FakeTray.instances[0]
+        for action in ("toggle", "click", "hide"):  # Win + Shift + I, the tray icon, the tray menu's Hide
+            t.on_event(action)
+            time.sleep(0.15)
+        test_tray.close_button(mirror)  # (close button hides it in the tray: on by default)
+        _red_frame(mirror)
+        time.sleep(0.4)
+        got["during"] = list(calls)
+        got["cancelled"] = cancels[0].is_set()
+        got["covered_pixel"] = _pixel()
+        answer.set()  # the yes
+        time.sleep(0.4)
+        t.on_event("toggle")  # now it hides
+        time.sleep(0.4)
+        got["after"] = list(calls)
+
+    with caplog.at_level("INFO", logger="phonyscreen.viewer"):
+        run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert "hide" not in got["during"], got["during"]
+    assert not got["cancelled"] and len(cancels) == 1  # the request stayed open: no second dialog
+    assert got["covered_pixel"][0] < 100
+    assert hello.HIDE_WAIT in notes  # on the cover (and a toast: the dialog covers the cover's middle)
+    assert caplog.text.count("not hidden: Windows Hello is asking") == 4
+    assert got["after"][-1] == "hide"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("avail, shown", [("not_set_up", True), ("available", False)])
+def test_window_shows_without_hello_only_when_availability_agrees(monkeypatch, tmp_path, avail, shown):
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    asked, checked = [], []
+    monkeypatch.setattr(hello, "verify", lambda hwnd, message, cancel: asked.append(1) or "not_set_up")
+    monkeypatch.setattr(hello, "availability", lambda: checked.append(1) or avail)
+    got = {}
+
+    def script(mirror):
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        _red_frame(mirror)
+        wait_until(lambda: checked, what="availability asked after the request")
+        time.sleep(0.3)
+        _red_frame(mirror)
+        time.sleep(0.2)
+        got["pixel"] = _pixel()
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert asked == [1] and checked == [1]  # (no second prompt by itself: a click asks again)
+    assert (got["pixel"][0] > 150) == shown, got["pixel"]

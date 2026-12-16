@@ -834,14 +834,16 @@ def main(
 
     hello_asker = hellomod.Asker(lambda res: hello_post("verify", res))
 
-    def hello_availability(then_enable: bool = False) -> None:
+    def hello_availability(kind: str = "available") -> None:
+        """Windows' availability on a thread -> HELLO_EVENT ``kind``: "available" (Settings' hint), "enable" (the
+        switch), "confirm" (a request said Hello can't ask here: shown only if this agrees, #239)."""
         def work() -> None:
             try:
                 res = hellomod.availability()
             except Exception as e:  # noqa: BLE001 - as unavailable, said in the log
                 logger.info("Windows Hello availability: %s", e)
                 res = "error"
-            hello_post("enable" if then_enable else "available", res)
+            hello_post(kind, res)
 
         threading.Thread(target=work, daemon=True, name="hello-check").start()
 
@@ -1796,7 +1798,7 @@ def main(
                         autostart_toggle()
                 elif act[0] == "toggle" and act[1] == "hello":  # v0.7 R13
                     if not settings["hello"]:
-                        hello_availability(then_enable=True)  # on once Windows says it can ask (HELLO_EVENT)
+                        hello_availability("enable")  # on once Windows says it can ask (HELLO_EVENT)
                     elif hello_gate.covered:
                         hello_ask()  # never off from behind the cover: show the phone first
                     else:
@@ -2187,7 +2189,13 @@ def main(
 
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
-            nonlocal window_hidden, menu_on, settings_on, photos_on
+            nonlocal window_hidden, menu_on, settings_on, photos_on, toast
+            if hello_gate.blocks_hide():  # Windows Hello's dialog is up: hidden now, it'd be left on screen and the
+                toast = (hellomod.HIDE_WAIT, time.perf_counter() + 3.0)  # next request fail (#239). (A toast too:
+                logger.info("not hidden: Windows Hello is asking")  # the dialog covers the cover's note)
+                return
+            if hello_gate.hidden():  # (safety net) a request still open: dropped, asked again on the return
+                hello_asker.cancel_ask()
             menu_on = False
             bar.hover = None
             pill_fader.finish()
@@ -2229,7 +2237,7 @@ def main(
 
         def hello_ask() -> None:
             """Windows' Hello dialog for our window (the answer comes as HELLO_EVENT)."""
-            if hello_gate.can_ask():
+            if hello_gate.can_ask() and not hello_asker.busy():  # (busy: a cancelled request still ending)
                 hello_gate.begin()
                 hello_asker.ask(hwnd)
 
@@ -2546,6 +2554,14 @@ def main(
                     if res == "verified":
                         idle_resume("Windows Hello")  # (the click that asked was the user's)
                     said = hello_gate.result(res, time.monotonic())
+                    if said:
+                        toast = (said, now + 5.0)
+                    if hello_gate.confirming:  # "can't ask here": shown only if Windows' availability agrees
+                        hello_availability("confirm")
+                elif kind == "confirm":
+                    hello_state["availability"] = res
+                    logger.info("Windows Hello availability after a request: %s", res)
+                    said = hello_gate.confirmed(res, time.monotonic())
                     if said:
                         toast = (said, now + 5.0)
                 elif kind == "available":
