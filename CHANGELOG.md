@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Windows Hello no longer lets the iPhone show when asking fails** (#239): if Windows Hello's prompt ended in an error (for example after hiding PhonyScreen to the tray and bringing it straight back while the prompt was up), the iPhone showed with "Couldn't ask Windows Hello". Now the iPhone stays covered with **Click to try again**. Hiding to the tray closes an open prompt, and Windows Hello asks again when the window comes back. The iPhone shows without Windows Hello only when Windows confirms that Hello isn't set up on this PC
+
 ## 0.7.4 (2026-12-15)
 
 - **A Help page in Settings**: **Gestures and keys**, **Setup guide**, **Known issues** (what we already know about) and **Report an issue**. Report an issue saves a log in your Downloads folder, with your Windows user name, PC name, iPhone ID and network addresses taken out, and a card over the iPhone says what to do with it: **Open the form** (GitHub's, with your version, Windows and iPhone filled in), **Show the file**, or, without a GitHub account, send it by email. Nothing is sent by itself. When PhonyScreen stops with an error, its message offers to save the same log. Buttons that open a web page now show a small arrow

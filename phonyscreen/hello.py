@@ -7,7 +7,10 @@ keypad (storing it under Hello was turned down: it is the phone's master key).
 
 ``Gate`` is the timing, without Windows: no new prompt within ``GRACE`` of the last yes (a click on a
 notification card brings the window forward: without one Hello would ask each time), and always one after
-Windows was locked, slept or switched user (``away``).
+Windows was locked, slept or switched user (``away``). It fails closed (known issue #239): the phone never
+shows because asking failed. An error keeps the cover ("Click to try again"), hiding to the tray cancels an
+open request (asked again on the return), and "not set up" shows the phone only once a fresh ``availability``
+check agrees (``confirming``).
 
 ``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
 package), for our window (``IUserConsentVerifierInterop``: the dialog belongs to it, not to whatever is in
@@ -29,11 +32,14 @@ logger = logging.getLogger(__name__)
 GRACE = 300.0  # seconds after a yes without a new prompt ("a few minutes": review 2026-12-13)
 MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
+CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
+TRY_AGAIN = "Click to try again."
 
 # UserConsentVerifierAvailability / UserConsentVerificationResult, in their enum order
 AVAILABILITY = ("available", "no_device", "not_set_up", "disabled_by_policy", "busy")
 RESULTS = ("verified", "no_device", "not_set_up", "disabled_by_policy", "busy", "retries_exhausted", "canceled")
-# results that mean Windows can't ask on this PC: the phone shows without it (never hidden for good)
+# results that mean Windows can't ask on this PC: the phone shows without it (never hidden for good), but only
+# once ``availability`` agrees (a request can say so by mistake: known issue #239)
 UNAVAILABLE = ("no_device", "not_set_up", "disabled_by_policy")
 
 
@@ -45,6 +51,7 @@ class Gate:
         self.enabled = enabled
         self.covered = enabled  # opening asks
         self.asking = False
+        self.confirming = False  # a request said "can't ask here": ``availability`` is being asked whether so
         self.auto = enabled  # ask by itself once the window is in front (after a No: only on a click)
         self.ok_t: Optional[float] = None  # the last yes
         self.note = ""  # under the cover's title: what happened last
@@ -74,8 +81,19 @@ class Gate:
         else:
             self.covered = False
 
+    def hidden(self) -> bool:
+        """The window went into the tray. A request still open is dropped (True: the window cancels it): the
+        cover stays and the return asks again (known issue #239: the request ended in an error and the phone
+        showed)."""
+        if not self.asking:
+            return False
+        self.asking = False
+        self.auto = True
+        self.note = ""
+        return True
+
     def can_ask(self) -> bool:
-        return self.enabled and self.covered and not self.asking
+        return self.enabled and self.covered and not self.asking and not self.confirming
 
     def should_auto(self) -> bool:
         return self.auto and self.can_ask()
@@ -90,14 +108,25 @@ class Gate:
         if res == "verified":
             self.covered, self.ok_t = False, now
             return ""
-        if res in UNAVAILABLE:  # never a phone hidden for good: Hello was removed, a policy turned it off
+        if res in UNAVAILABLE:  # Hello removed, or a policy turned it off? Only if ``availability`` agrees
+            self.confirming = True  # (the window asks it; ``confirmed`` decides)
+            return ""
+        # "error" (Windows couldn't be asked, logged) and the rest: covered, a click asks again (#239)
+        self.note = {"canceled": "", "busy": "Windows Hello is busy. Click to try again.",
+                     "retries_exhausted": "Too many tries. Click to try again later."}.get(res, TRY_AGAIN)
+        return ""
+
+    def confirmed(self, avail: str, now: float) -> str:
+        """``availability``'s answer after a request said Windows can't ask here: what the window should say.
+        Never a phone hidden for good (Hello removed, a policy): shown when Windows agrees; otherwise covered,
+        a click asks again."""
+        self.confirming = False
+        if avail in UNAVAILABLE:
+            if not self.covered:
+                return ""
             self.covered = False
             return "Windows Hello isn't set up on this PC, so the iPhone shows without it"
-        if res == "error":  # Windows couldn't be asked at all (logged): the same, never stuck behind the cover
-            self.covered = False
-            return "Couldn't ask Windows Hello, so the iPhone shows without it"
-        self.note = {"canceled": "", "busy": "Windows Hello is busy. Click to try again.",
-                     "retries_exhausted": "Too many tries. Click to try again later."}.get(res, "Click to try again.")
+        self.note = TRY_AGAIN
         return ""
 
 
@@ -327,29 +356,47 @@ def _open(url: str) -> None:
 
 
 class Asker:
-    """Runs ``verify`` on a thread; ``done(result)`` is called there ("error" if Windows couldn't be asked)."""
+    """Runs ``verify`` on a thread; ``done(result)`` is called there ("error" if Windows couldn't be asked).
+    A cancelled request's answer is dropped: each request has its own cancel event."""
 
     def __init__(self, done: Callable[[str], None], verify_fn: Optional[Callable[..., str]] = None) -> None:
         self.done = done
         self.verify_fn = verify_fn
         self.cancel = threading.Event()
+        self.cancel_t: Optional[float] = None  # when the open request was cancelled
         self.thread: Optional[threading.Thread] = None
 
     def ask(self, hwnd: Optional[int]) -> None:
-        self.cancel.clear()
+        cancel = self.cancel = threading.Event()
+        self.cancel_t = None
 
         def work() -> None:
             t0 = time.perf_counter()
             try:
-                res = (self.verify_fn or verify)(hwnd, MESSAGE, self.cancel)  # (looked up now: tests swap it)
+                res = (self.verify_fn or verify)(hwnd, MESSAGE, cancel)  # (looked up now: tests swap it)
             except Exception as e:  # noqa: BLE001 - said in the log; the window decides what to show
                 logger.warning("Windows Hello: %s", e)
                 res = "error"
+            if cancel.is_set():
+                logger.info("Windows Hello: cancelled (%s, %.1f s)", res, time.perf_counter() - t0)
+                return
             logger.info("Windows Hello: %s (%.1f s)", res, time.perf_counter() - t0)
             self.done(res)
 
         self.thread = threading.Thread(target=work, daemon=True, name="hello")
         self.thread.start()
+
+    def cancel_ask(self) -> None:
+        """Drops the open request (Windows' dialog closes); its answer never reaches ``done``."""
+        if not self.cancel.is_set():
+            self.cancel.set()
+            self.cancel_t = time.monotonic()
+
+    def busy(self) -> bool:
+        """A cancelled request still ending (a new one could meet Windows' dialog still up): wait, but at most
+        ``CANCEL_WAIT``, so a request Windows never ends can't keep the phone covered for good."""
+        return (self.thread is not None and self.thread.is_alive() and self.cancel_t is not None
+                and time.monotonic() - self.cancel_t < CANCEL_WAIT)
 
     def stop(self) -> None:
         self.cancel.set()

@@ -66,13 +66,79 @@ def test_a_no_keeps_it_covered_until_a_click():
 
 
 def test_never_hidden_for_good():
-    """Hello removed from the PC, turned off by a policy, or Windows couldn't be asked: the phone shows,
-    and the window says why."""
-    for res in ("not_set_up", "no_device", "disabled_by_policy", "error"):
+    """Hello removed from the PC or turned off by a policy, and Windows' availability agrees: the phone
+    shows, and the window says why."""
+    for res in hello.UNAVAILABLE:
         g = hello.Gate(True, 0.0)
         g.begin()
-        said = g.result(res, 1.0)
-        assert not g.covered and said and "shows without it" in said, res
+        assert g.result(res, 1.0) == "" and g.covered and g.confirming, res  # not before availability agrees
+        assert not g.can_ask()  # (no prompt while it's checked)
+        said = g.confirmed("not_set_up", 1.1)
+        assert not g.covered and not g.confirming and "shows without it" in said, res
+
+
+def test_unavailable_not_confirmed_stays_covered():
+    """A request said Hello can't ask, but availability says it can (or couldn't be asked): covered,
+    and a click asks again (known issue #239: the iPhone never shows because asking failed)."""
+    for avail in ("available", "busy", "error"):
+        g = hello.Gate(True, 0.0)
+        g.begin()
+        g.result("not_set_up", 1.0)
+        assert g.confirmed(avail, 1.1) == "", avail
+        assert g.covered and g.note == hello.TRY_AGAIN and g.can_ask() and not g.should_auto(), avail
+
+
+def test_an_error_keeps_the_cover():
+    """Windows couldn't be asked (e.g. 0x80098044 after a quick tray hide / show, #239): covered, with
+    "Click to try again"; a click asks again, the loop doesn't."""
+    g = hello.Gate(True, 0.0)
+    g.begin()
+    assert g.result("error", 1.0) == ""
+    assert g.covered and not g.confirming and g.note == hello.TRY_AGAIN
+    assert g.can_ask() and not g.should_auto()
+
+
+def test_hiding_drops_an_open_request():
+    g = hello.Gate(True, 0.0)
+    assert not g.hidden()  # nothing open: nothing to cancel
+    g.begin()
+    assert g.hidden()  # open: the window cancels it
+    assert g.covered and not g.asking
+    g.returning(0.5)
+    assert g.covered and g.should_auto()  # the return asks again by itself
+
+
+def test_asker_drops_a_cancelled_answer():
+    got = []
+    started, ended = threading.Event(), threading.Event()
+
+    def slow(hwnd, msg, cancel):
+        started.set()
+        assert cancel.wait(2.0)
+        ended.wait(2.0)
+        raise hello.HelloError("the async operation failed (0x80098044)")
+
+    a = hello.Asker(got.append, verify_fn=slow)
+    a.ask(None)
+    assert started.wait(2.0) and not a.busy()  # open, not cancelled: not busy
+    a.cancel_ask()
+    assert a.busy()  # cancelled, still ending: a new request waits
+    ended.set()
+    a.thread.join(2.0)
+    assert not a.busy() and got == []  # the error never reached the window
+    a.verify_fn = lambda hwnd, msg, cancel: "verified"
+    a.ask(None)  # a new request has its own cancel event
+    a.thread.join(2.0)
+    assert got == ["verified"]
+
+
+def test_a_cancelled_request_that_never_ends_doesnt_block_for_good(monkeypatch):
+    a = hello.Asker(lambda r: None, verify_fn=lambda hwnd, msg, cancel: time.sleep(0.5) or "canceled")
+    a.ask(None)
+    a.cancel_ask()
+    assert a.busy()
+    monkeypatch.setattr(hello, "CANCEL_WAIT", 0.0)
+    assert not a.busy()
 
 
 def test_the_switch():
@@ -203,3 +269,87 @@ def test_window_covers_the_phone_until_windows_hello_says_yes(monkeypatch, tmp_p
     assert [e[2] for e in got["after"]] == ["down", "up"]
     assert got["asked_after_tray"] == 2
     assert asked == [hello.MESSAGE] * 3
+
+
+def _red_frame(mirror):
+    red = bytes([230, 20, 20]) * (PAD_W * H)
+    with mirror.slot_lock:
+        mirror.slot = (red, PAD_W, H, W, H, time.perf_counter(), 2)
+    pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+
+
+def _screen_spot():
+    lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+    return (lay.screen.left + 20, lay.screen.bottom - 40)  # the picture's red, unless covered
+
+
+def _pixel():
+    return tuple(pygame.display.get_surface().get_at(_screen_spot()))[:3]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_window_hidden_during_the_prompt_stays_covered_and_asks_again(monkeypatch, tmp_path):
+    """Known issue #239: hidden to the tray while Windows' dialog is up, back ~50 ms later. The request is
+    cancelled (its error never uncovers the phone), the window comes back covered and asks again."""
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    cancels = []
+    second = threading.Event()
+
+    def fake_verify(hwnd, message, cancel):
+        cancels.append(cancel)
+        if len(cancels) == 1:  # the dialog up while the window goes into the tray: Windows' error once cancelled
+            assert cancel.wait(10.0)
+            raise hello.HelloError("the async operation failed (0x80098044)")
+        second.wait(10.0)
+        return "verified"
+
+    monkeypatch.setattr(hello, "verify", fake_verify)
+    got = {}
+
+    def script(mirror):
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        _red_frame(mirror)
+        wait_until(lambda: len(cancels) == 1, what="Windows Hello asked at start")
+        pygame.event.post(pygame.event.Event(viewer.TRAY_EVENT, action="hide"))
+        wait_until(lambda: cancels[0].is_set(), what="the open request cancelled")
+        time.sleep(0.05)
+        pygame.event.post(pygame.event.Event(viewer.TRAY_EVENT, action="show"))
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        wait_until(lambda: len(cancels) == 2, what="asked again on the return")
+        _red_frame(mirror)
+        time.sleep(0.3)
+        got["covered_pixel"] = _pixel()
+        second.set()  # the yes
+        time.sleep(0.3)
+        _red_frame(mirror)
+        time.sleep(0.2)
+        got["shown_pixel"] = _pixel()
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert got["covered_pixel"][0] < 100  # still covered while the second request is up
+    assert got["shown_pixel"][0] > 150
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("avail, shown", [("not_set_up", True), ("available", False)])
+def test_window_shows_without_hello_only_when_availability_agrees(monkeypatch, tmp_path, avail, shown):
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    asked, checked = [], []
+    monkeypatch.setattr(hello, "verify", lambda hwnd, message, cancel: asked.append(1) or "not_set_up")
+    monkeypatch.setattr(hello, "availability", lambda: checked.append(1) or avail)
+    got = {}
+
+    def script(mirror):
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        _red_frame(mirror)
+        wait_until(lambda: checked, what="availability asked after the request")
+        time.sleep(0.3)
+        _red_frame(mirror)
+        time.sleep(0.2)
+        got["pixel"] = _pixel()
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert asked == [1] and checked == [1]  # (no second prompt by itself: a click asks again)
+    assert (got["pixel"][0] > 150) == shown, got["pixel"]
