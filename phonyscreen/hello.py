@@ -12,8 +12,10 @@ shows because asking failed. An error keeps the cover (``TRY_AGAIN``), and "not 
 once a fresh ``availability`` check agrees (``confirming``). Hiding to the tray waits while Windows' dialog is up
 (``blocks_hide``): hidden mid-prompt, Windows leaves its dialog on screen even once the request is cancelled, the
 return's new request opens a second one, and answering fails with 0x80098044 until every Hello dialog is closed
-(docs/FINDINGS.md). If a hide gets through anyway, the open request is cancelled (``hidden``). Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a row show the
-phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
+(docs/FINDINGS.md #28). If a hide gets through anyway, the open request is cancelled (``hidden``). A failed
+answer (0x80098044: a leftover dialog, or a key pressed while our dialog is up; why the key does it is open) is
+``INTERRUPTED``: covered, never counted. Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a
+row show the phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
 
 ``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
 package), for our window (``IUserConsentVerifierInterop``: the dialog belongs to it, not to whatever is in
@@ -37,8 +39,9 @@ MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
 CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
 TRY_AGAIN = "Click to try again."  # an error's note (the cover stays; a click asks again)
-# Windows' dialog showed but its answer failed (e.g. a key pressed while it was up, #239): Hello works on this
-# PC, so it never counts toward ERRORS_TO_SHOW (otherwise a few key presses would show the iPhone)
+# Windows' dialog showed but its answer failed (a Hello dialog left on screen, or a key pressed while ours was up:
+# docs/FINDINGS.md #28): Hello works on this PC, so it never counts toward ERRORS_TO_SHOW (otherwise a few key
+# presses would show the iPhone)
 INTERRUPTED = "interrupted"
 INTERRUPTED_HR = 0x80098044
 HIDE_WAIT = "Answer Windows Hello first"  # a hide asked for while Windows' dialog is up
