@@ -2241,10 +2241,11 @@ def main(
             pygame.display.flip()
 
         def hello_ask() -> None:
-            """Windows' Hello dialog for our window (the answer comes as HELLO_EVENT)."""
+            """Windows' Hello dialog for our window, or with no owner window after interrupted answers in a row
+            (``Gate.windowless``; the answer comes as HELLO_EVENT)."""
             if hello_gate.can_ask() and not hello_asker.busy():  # (busy: a cancelled request still ending)
                 hello_gate.begin()
-                hello_asker.ask(hwnd)
+                hello_asker.ask(hwnd, windowless=hello_gate.windowless())
 
         def show_from_tray() -> None:
             nonlocal window_hidden, photos_on, keypad_on

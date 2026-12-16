@@ -160,6 +160,61 @@ def test_an_interrupted_answer_doesnt_reset_real_errors():
     assert not g.covered and "Couldn't ask" in said
 
 
+def test_two_interrupted_answers_switch_to_the_windowless_prompt():
+    """#239's hand tests (2026-12-16): three face / fingerprint yeses in a row came back 0x80098044 from the window's
+    prompt and kept the phone covered. From the 2nd interrupted answer in a row the next request has no owner window
+    (RequestVerificationAsync verified with Shift pressed where ours failed)."""
+    g = hello.Gate(True, 0.0)
+    assert not g.windowless()  # the window's prompt first
+    _ask(g, hello.INTERRUPTED)
+    assert not g.windowless()
+    _ask(g, hello.INTERRUPTED)
+    assert g.windowless()  # the 3rd request is windowless
+    assert _ask(g, "verified", 2.0) == "" and not g.covered  # its yes shows the phone
+    assert not g.windowless()  # and the next request is the window's prompt again
+    g.away()
+    g.returning(400.0)
+    assert g.covered and g.can_ask() and not g.windowless()
+
+
+def test_interrupted_answers_never_show_the_phone():
+    """Five in a row: windowless from the 3rd on, still covered, never counted as errors (no Shift bypass)."""
+    g = hello.Gate(True, 0.0)
+    for i in range(5):
+        assert _ask(g, hello.INTERRUPTED) == ""
+        assert g.covered and g.errors == 0 and g.note == hello.TRY_AGAIN
+        assert g.windowless() == (i >= 1)
+
+
+def test_any_other_answer_goes_back_to_the_window_prompt():
+    for other in ("canceled", "busy", "retries_exhausted", "error", "not_set_up"):
+        g = hello.Gate(True, 0.0)
+        _ask(g, hello.INTERRUPTED)
+        _ask(g, hello.INTERRUPTED)
+        _ask(g, other)
+        assert not g.windowless(), other
+        assert g.covered, other  # (not_set_up: covered until availability agrees)
+    g = hello.Gate(True, 0.0)
+    _ask(g, hello.INTERRUPTED)
+    _ask(g, hello.INTERRUPTED)
+    g.set_enabled(True, 2.0)  # the switch starts it again too
+    assert not g.windowless()
+
+
+def test_asker_logs_which_prompt(caplog):
+    done = threading.Event()
+    seen = []
+    a = hello.Asker(lambda r: done.set(), verify_fn=lambda hwnd, msg, cancel: seen.append(hwnd) or "verified")
+    with caplog.at_level("INFO", logger="phonyscreen.hello"):
+        a.ask(1234)
+        assert done.wait(2.0)
+        done.clear()
+        a.ask(1234, windowless=True)
+        assert done.wait(2.0)
+    assert seen == [1234, None]  # windowless: verify gets no window (RequestVerificationAsync)
+    assert "asking (window prompt)" in caplog.text and "asking (windowless prompt)" in caplog.text
+
+
 def test_the_failing_hresult_reaches_the_gate():
     """verify's HRESULT decides: 0x80098044 -> "interrupted", any other failure -> "error"."""
     with pytest.raises(hello.HelloError) as exc:
@@ -379,6 +434,65 @@ def test_window_covers_the_phone_until_windows_hello_says_yes(monkeypatch, tmp_p
     assert [e[2] for e in got["after"]] == ["down", "up"]
     assert got["asked_after_tray"] == 2
     assert asked == [hello.MESSAGE] * 3
+
+
+def test_window_asks_without_its_window_after_two_interrupted_answers(monkeypatch, tmp_path):
+    """The real window loop: two 0x80098044 answers from the window's prompt, the 3rd request (a click) has no
+    owner window and its yes shows the phone; covered again later, the window's prompt is back."""
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
+    answers = [hello.INTERRUPTED, hello.INTERRUPTED, "verified", "canceled"]
+    hwnds = []
+
+    def fake_verify(hwnd, message, cancel):
+        hwnds.append(hwnd)
+        time.sleep(0.05)
+        res = answers.pop(0)
+        if res == hello.INTERRUPTED:
+            raise hello.HelloError("the async operation failed (0x80098044)", hello.INTERRUPTED_HR)
+        return res
+
+    monkeypatch.setattr(hello, "verify", fake_verify)
+    kinds = []  # the viewer's choice per request (the dummy driver's window has no handle to tell them apart)
+
+    class Asker(hello.Asker):
+        def ask(self, hwnd, windowless=False):
+            kinds.append("windowless" if windowless else "window")
+            super().ask(hwnd, windowless)
+
+    monkeypatch.setattr(hello, "Asker", Asker)
+    got = {}
+
+    def script(mirror):
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        red = bytes([230, 20, 20]) * (PAD_W * H)
+        with mirror.slot_lock:
+            mirror.slot = (red, PAD_W, H, W, H, time.perf_counter(), 2)
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        bz = viewer.bezel_width(W, H)
+        lay = chrome.compute((W, H), bz, 1.0)
+        spot, c = (lay.screen.left + 20, lay.screen.bottom - 40), lay.screen.center
+        for n in (1, 2, 3):  # asked by itself, then a click after each failed answer
+            if n > 1:
+                time.sleep(0.3)  # the answer arrives
+                for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                    pygame.event.post(pygame.event.Event(t, pos=c, button=1))
+            wait_until(lambda: len(hwnds) == n, what=f"request {n}")
+        time.sleep(0.3)  # the yes arrives
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        time.sleep(0.2)
+        got["shown_pixel"] = tuple(pygame.display.get_surface().get_at(spot))[:3]
+        pygame.event.post(pygame.event.Event(viewer.SESSION_EVENT, change="suspend"))  # covered again
+        for action in ("hide", "show"):
+            pygame.event.post(pygame.event.Event(viewer.TRAY_EVENT, action=action))
+            time.sleep(0.3)
+        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
+        wait_until(lambda: len(hwnds) == 4, what="asked again after sleep")
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert kinds == ["window", "window", "windowless", "window"]  # the 3rd windowless; after its yes, the window's
+    assert hwnds[2] is None  # (windowless: no window reaches verify)
+    assert got["shown_pixel"][0] > 150  # its yes showed the picture
 
 
 def _red_frame(mirror):
