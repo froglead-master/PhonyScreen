@@ -8,9 +8,11 @@ keypad (storing it under Hello was turned down: it is the phone's master key).
 ``Gate`` is the timing, without Windows: no new prompt within ``GRACE`` of the last yes (a click on a
 notification card brings the window forward: without one Hello would ask each time), and always one after
 Windows was locked, slept or switched user (``away``). It fails closed (known issue #239): the phone never
-shows because asking failed. An error keeps the cover ("Click to try again"), hiding to the tray cancels an
-open request (asked again on the return), and "not set up" shows the phone only once a fresh ``availability``
-check agrees (``confirming``). Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a row show the
+shows because asking failed. An error keeps the cover (``TRY_AGAIN``), and "not set up" shows the phone only
+once a fresh ``availability`` check agrees (``confirming``). Hiding to the tray waits while Windows' dialog is up
+(``blocks_hide``): hidden mid-prompt, Windows leaves its dialog on screen even once the request is cancelled, the
+return's new request opens a second one, and answering fails with 0x80098044 until every Hello dialog is closed
+(docs/FINDINGS.md). If a hide gets through anyway, the open request is cancelled (``hidden``). Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a row show the
 phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
 
 ``Verifier`` asks Windows through ``UserConsentVerifier`` in plain ctypes COM (like gpuanim.py: no extra
@@ -34,8 +36,10 @@ GRACE = 300.0  # seconds after a yes without a new prompt ("a few minutes": revi
 MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
 CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
-TRY_AGAIN = "Click to try again."
-ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, "Click to try again")
+# an error's note: a Hello dialog left on screen makes the next request fail (0x80098044) until it's closed
+TRY_AGAIN = "Close any open Windows Hello window, then click to try again."
+HIDE_WAIT = "Answer Windows Hello first"  # a hide asked for while Windows' dialog is up
+ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, ``TRY_AGAIN``)
 
 # UserConsentVerifierAvailability / UserConsentVerificationResult, in their enum order
 AVAILABILITY = ("available", "no_device", "not_set_up", "disabled_by_policy", "busy")
@@ -85,10 +89,19 @@ class Gate:
         else:
             self.covered = False
 
+    def blocks_hide(self) -> bool:
+        """True while Windows' dialog is up: the window stays (hidden mid-prompt, Windows' dialog would be left
+        on screen and the next request fail, #239); the cover says why. Minimizing isn't blocked: it leaves no
+        dialog behind and the request stays open (tried 2026-12-16)."""
+        if not self.asking:
+            return False
+        self.note = HIDE_WAIT
+        return True
+
     def hidden(self) -> bool:
-        """The window went into the tray. A request still open is dropped (True: the window cancels it): the
-        cover stays and the return asks again (known issue #239: the request ended in an error and the phone
-        showed)."""
+        """The window went into the tray anyway (``blocks_hide`` is the rule; this is the safety net). A
+        request still open is dropped (True: the window cancels it): the cover stays and the return asks
+        again. Windows' dialog stays on screen: until it's closed, the next request fails (``TRY_AGAIN``)."""
         if not self.asking:
             return False
         self.asking = False
@@ -403,7 +416,8 @@ class Asker:
         self.thread.start()
 
     def cancel_ask(self) -> None:
-        """Drops the open request (Windows' dialog closes); its answer never reaches ``done``."""
+        """Drops the open request: its answer never reaches ``done``. Windows' dialog stays on screen (the
+        user closes it); only the async operation ends."""
         if not self.cancel.is_set():
             self.cancel.set()
             self.cancel_t = time.monotonic()

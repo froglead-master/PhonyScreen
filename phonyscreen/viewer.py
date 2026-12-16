@@ -2189,8 +2189,12 @@ def main(
 
         def hide_to_tray() -> None:
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
-            nonlocal window_hidden, menu_on, settings_on, photos_on
-            if hello_gate.hidden():  # a Windows Hello request still open: dropped, asked again on the return (#239)
+            nonlocal window_hidden, menu_on, settings_on, photos_on, toast
+            if hello_gate.blocks_hide():  # Windows Hello's dialog is up: hidden now, it'd be left on screen and the
+                toast = (hellomod.HIDE_WAIT, time.perf_counter() + 3.0)  # next request fail (#239). (A toast too:
+                logger.info("not hidden: Windows Hello is asking")  # the dialog covers the cover's note)
+                return
+            if hello_gate.hidden():  # (safety net) a request still open: dropped, asked again on the return
                 hello_asker.cancel_ask()
             menu_on = False
             bar.hover = None

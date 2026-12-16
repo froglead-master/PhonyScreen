@@ -11,7 +11,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from phonyscreen import chrome, hello, launcher, panel, setupwin, viewer, winwindow  # noqa: E402
+from phonyscreen import chrome, hello, launcher, panel, setupwin, tray, viewer, winwindow  # noqa: E402
 from tests.test_lab_smoke import H, PAD_W, W  # noqa: E402
 from tests.test_overlays import run_window  # noqa: E402
 from tests.windowloop import wait_until  # noqa: E402
@@ -153,6 +153,19 @@ def test_a_failed_confirm_check_counts_as_an_error():
     assert g.confirmed("error", 1.1) == "" and g.covered and g.note == hello.TRY_AGAIN  # (a first one: covered)
     _ask(g, "not_set_up")
     assert g.confirmed("not_set_up", 1.2) and not g.covered and g.errors == 0  # agreed: shown, count cleared
+
+
+def test_hiding_waits_while_windows_asks():
+    g = hello.Gate(True, 0.0)
+    assert not g.blocks_hide()  # covered, nothing open: hiding is fine
+    g.begin()
+    assert g.blocks_hide() and g.note == hello.HIDE_WAIT and g.asking and g.covered
+    g.result("verified", 1.0)
+    assert not g.blocks_hide() and not g.covered
+    g.returning(1.0 + hello.GRACE + 1)
+    g.begin()
+    g.result("canceled", 2.0 + hello.GRACE)  # cancelled: hiding works again
+    assert not g.blocks_hide()
 
 
 def test_hiding_drops_an_open_request():
@@ -345,47 +358,69 @@ def _pixel():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-def test_window_hidden_during_the_prompt_stays_covered_and_asks_again(monkeypatch, tmp_path):
-    """Known issue #239: hidden to the tray while Windows' dialog is up, back ~50 ms later. The request is
-    cancelled (its error never uncovers the phone), the window comes back covered and asks again."""
+def test_window_waits_to_hide_while_windows_hello_asks(monkeypatch, tmp_path, caplog):
+    """Known issue #239: hidden mid-prompt, Windows leaves its dialog on screen and the next request fails.
+    While the dialog is up, Win + Shift + I, the tray icon, the tray menu's Hide and the close button leave
+    the window where it is, the cover says "Answer Windows Hello first", and the request stays open. Once
+    it's answered, hiding works as usual."""
+    from tests import test_tray
+
+    test_tray.FakeTray.instances = []
+    monkeypatch.delenv("PHONYSCREEN_NO_TRAY", raising=False)
+    monkeypatch.setattr(tray, "Tray", test_tray.FakeTray)
+    calls = []
+    monkeypatch.setattr(winwindow, "hide_window", lambda hwnd: calls.append("hide"))
+    monkeypatch.setattr(winwindow, "show_window", lambda hwnd: calls.append("show"))
+    monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: "hide" not in calls)
+    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: "hide" not in calls)
     monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
-    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
     cancels = []
-    second = threading.Event()
+    answer = threading.Event()
 
     def fake_verify(hwnd, message, cancel):
         cancels.append(cancel)
-        if len(cancels) == 1:  # the dialog up while the window goes into the tray: Windows' error once cancelled
-            assert cancel.wait(10.0)
-            raise hello.HelloError("the async operation failed (0x80098044)")
-        second.wait(10.0)
+        answer.wait(10.0)
         return "verified"
 
     monkeypatch.setattr(hello, "verify", fake_verify)
+    notes = []
+    real_draw = viewer.draw_hello
+
+    def draw_hello(screen, y0, w, h, asking, note=""):
+        notes.append(note)
+        real_draw(screen, y0, w, h, asking, note)
+
+    monkeypatch.setattr(viewer, "draw_hello", draw_hello)
     got = {}
 
     def script(mirror):
         pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
         _red_frame(mirror)
         wait_until(lambda: len(cancels) == 1, what="Windows Hello asked at start")
-        pygame.event.post(pygame.event.Event(viewer.TRAY_EVENT, action="hide"))
-        wait_until(lambda: cancels[0].is_set(), what="the open request cancelled")
-        time.sleep(0.05)
-        pygame.event.post(pygame.event.Event(viewer.TRAY_EVENT, action="show"))
-        pygame.event.post(pygame.event.Event(getattr(pygame, "WINDOWFOCUSGAINED")))
-        wait_until(lambda: len(cancels) == 2, what="asked again on the return")
+        t = test_tray.FakeTray.instances[0]
+        for action in ("toggle", "click", "hide"):  # Win + Shift + I, the tray icon, the tray menu's Hide
+            t.on_event(action)
+            time.sleep(0.15)
+        test_tray.close_button(mirror)  # (close button hides it in the tray: on by default)
         _red_frame(mirror)
-        time.sleep(0.3)
+        time.sleep(0.4)
+        got["during"] = list(calls)
+        got["cancelled"] = cancels[0].is_set()
         got["covered_pixel"] = _pixel()
-        second.set()  # the yes
-        time.sleep(0.3)
-        _red_frame(mirror)
-        time.sleep(0.2)
-        got["shown_pixel"] = _pixel()
+        answer.set()  # the yes
+        time.sleep(0.4)
+        t.on_event("toggle")  # now it hides
+        time.sleep(0.4)
+        got["after"] = list(calls)
 
-    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
-    assert got["covered_pixel"][0] < 100  # still covered while the second request is up
-    assert got["shown_pixel"][0] > 150
+    with caplog.at_level("INFO", logger="phonyscreen.viewer"):
+        run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert "hide" not in got["during"], got["during"]
+    assert not got["cancelled"] and len(cancels) == 1  # the request stayed open: no second dialog
+    assert got["covered_pixel"][0] < 100
+    assert hello.HIDE_WAIT in notes  # on the cover (and a toast: the dialog covers the cover's middle)
+    assert caplog.text.count("not hidden: Windows Hello is asking") == 4
+    assert got["after"][-1] == "hide"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
