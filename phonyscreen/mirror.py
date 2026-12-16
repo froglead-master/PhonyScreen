@@ -69,6 +69,7 @@ PROBE_QUIET = 15.0  # no video and nothing else wrong: ask this often (seconds)
 PROBE_SUSPECT = 2.0  # after a connection error (a failed touch, stream restart...): ask this soon
 LINK_CHECK_INTERVAL = 2.0  # how often the tunnel itself is asked whether it's still up
 RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # between reconnect attempts that fail
+RECONNECT_STUCK_AFTER = 30.0  # s after a drop with tries failing: the window shows why, and buttons (#240)
 NEWFRAME = pygame.USEREVENT + 1
 
 
@@ -1832,6 +1833,16 @@ def userspace_wifi_tunnel(ip: str) -> Any:
     return UserspaceRsdTunnel(provider_factory=provider)
 
 
+def reconnect_stuck(box: dict[str, Any], now: float) -> bool:
+    """While reconnecting: tries have failed for ``RECONNECT_STUCK_AFTER`` since the connection dropped, so the
+    window shows why the latest one failed and the "Couldn't connect" buttons over the blurred picture (#240).
+    ``now`` is ``time.perf_counter()``. Tries go on behind it; a connection back ends it (``run_backend`` drops
+    "reconnecting" and "error")."""
+    since = box.get("reconnect_since")
+    return ("reconnecting" in box and "error" in box and since is not None
+            and now - since >= RECONNECT_STUCK_AFTER)
+
+
 def run_backend(
     box: dict[str, Any],
     target_height: int,
@@ -1845,7 +1856,8 @@ def run_backend(
     returning an ``(host, port)`` address or None (tunneld), or an object with ``open(set_status)``
     (the same), ``close()`` (stop the tunnel helpers) and ``check()`` (why the tunnel is dead, or
     None). The window reads ``box``: "mirror" (None while reconnecting), "status", "error" (the
-    last connect failure), "reconnecting" (why the connection was lost), and sets "quit"."""
+    last connect failure), "reconnecting" (why the connection was lost), "reconnect_since" (when it was lost:
+    ``reconnect_stuck``), "retry_at" (the next try), and sets "retry_now" and "quit"."""
 
     def set_status(text: str) -> None:
         box["status"] = text
@@ -1974,14 +1986,17 @@ def run_backend(
                     mirror.lost = describe(e)
             finally:
                 state["muted"] = mirror._phone_muted
-                if getattr(mirror, "frame_seq", 0) > 0 and hasattr(link, "mark_ok"):
-                    link.mark_ok()  # it worked: the next connection needn't mount the disk image again
+                if getattr(mirror, "frame_seq", 0) > 0:
+                    box.pop("reconnect_since", None)  # it showed pictures: a later drop counts from then
+                    if hasattr(link, "mark_ok"):
+                        link.mark_ok()  # it worked: the next connection needn't mount the disk image again
                 await settle(close(), 5.0)
             if mirror.lost is None or box.get("quit"):
                 return  # the window closed
             state["lost"] = mirror.lost
             if state["muted"]:
                 logger.info("the iPhone speaker stays muted until the connection is back (Mute is a toggle)")
+            box.setdefault("reconnect_since", time.perf_counter())  # (kept if the last one never showed a picture)
             box["reconnecting"] = state["lost"]
             box["mirror"] = None
             set_status("Reconnecting...")
@@ -2001,6 +2016,7 @@ def run_backend(
                 logger.exception("backend stopped (%s); connecting again", describe(e))
                 state["lost"] = state["lost"] or describe(e)
                 box["mirror"] = None  # its event loop is gone
+                box.setdefault("reconnect_since", time.perf_counter())
                 box["reconnecting"] = state["lost"]
                 set_status("Reconnecting...")
                 if link is not None:

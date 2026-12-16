@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **No more endless "Reconnecting"** (#240): when the connection drops and can't come back (for example, the iPhone's Wi-Fi is off), PhonyScreen now shows why after about 30 seconds, over the blurred picture, with **Try again**, **Get help** and **Report an issue** (**Open setup** when that's the way out). It keeps trying in the background, and the picture comes back by itself once the iPhone answers
+
 ## 0.7.4 (2026-12-15)
 
 - **A Help page in Settings**: **Gestures and keys**, **Setup guide**, **Known issues** (what we already know about) and **Report an issue**. Report an issue saves a log in your Downloads folder, with your Windows user name, PC name, iPhone ID and network addresses taken out, and a card over the iPhone says what to do with it: **Open the form** (GitHub's, with your version, Windows and iPhone filled in), **Show the file**, or, without a GitHub account, send it by email. Nothing is sent by itself. When PhonyScreen stops with an error, its message offers to save the same log. Buttons that open a web page now show a small arrow

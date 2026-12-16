@@ -590,9 +590,9 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
                     mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None,
                     keep: Optional[list] = None) -> dict[str, pygame.Rect]:
     """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
-    connect, with Try again / Open setup / Get help (R4). Returns the buttons' rects (in ``screen``); ``keep`` (a
-    list) gets the rect that must stay readable: the warning mark down to the buttons (the report card keeps
-    clear of it)."""
+    connect, with Try again / Open setup / Get help (R4; ``_failure``). Returns the buttons' rects (in
+    ``screen``); ``keep`` (a list) gets the rect that must stay readable: the warning mark down to the buttons
+    (the report card keeps clear of it)."""
     hits: dict[str, pygame.Rect] = {}
     screen.blit(connecting_background(w, h), (0, y0))
     if not body:
@@ -616,11 +616,43 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
             screen.blit(img, (cx - img.get_width() // 2, y))
             y += img.get_height() + 2
         return hits
+    keys = ["setup", "retry"] if (problem or connectproblem.UNKNOWN).setup else ["retry", "setup"]
+    return _failure(screen, cx, y, w, h, "Couldn't connect", status, problem, retry_in, ui, mouse, keep,
+                    keys + ["help"])
+
+
+RECONNECT_FAILED_TITLE = "Couldn't reconnect"
+
+
+def draw_reconnect_failed(screen: pygame.Surface, y0: int, w: int, h: int, status: str,
+                          problem: Optional[connectproblem.Problem], retry_in: Optional[float] = None,
+                          ui: float = 1.0, mouse: tuple[int, int] = (-1, -1),
+                          keep: Optional[list] = None) -> dict[str, pygame.Rect]:
+    """Over the blurred last picture once reconnecting has failed for a while (#240, ``mirror.reconnect_stuck``):
+    why the latest try failed, with Try again / Get help / Report an issue (Open setup first when it's the way
+    out), drawn like "Couldn't connect". The tries go on behind it. Returns the buttons' rects (in ``screen``)."""
+    screen.blit(cached_overlay(("reconnect-shade", w, h), w, h, lambda s: s.fill((0, 0, 0, 70))), (0, y0))
+    problem = problem or connectproblem.UNKNOWN
+    keys = (["setup"] if problem.setup else []) + ["retry", "help", "report"]
+    return _failure(screen, w // 2, y0 + int(h * 0.3), w, h, RECONNECT_FAILED_TITLE, status, problem, retry_in,
+                    ui, mouse, keep, keys)
+
+
+FAILURE_BUTTONS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue"}
+
+
+def _failure(screen: pygame.Surface, cx: int, y: int, w: int, h: int, title: str, status: str,
+             problem: Optional[connectproblem.Problem], retry_in: Optional[float], ui: float,
+             mouse: tuple[int, int], keep: Optional[list], keys: list[str]) -> dict[str, pygame.Rect]:
+    """The warning mark, ``title``, why, when the next try comes, and the buttons ``keys`` (the first filled; Try
+    again left out while a try is under way), from ``y`` down. Returns the buttons' rects."""
+    hits: dict[str, pygame.Rect] = {}
+    ts = text_size(h)
     problem = problem or connectproblem.UNKNOWN
     explained_top = y
     style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
     y += 42
-    head = style.text("Couldn't connect", ts + 2, style.ON_DARK, "semibold")
+    head = style.text(title, ts + 2, style.ON_DARK, "semibold")
     screen.blit(head, (cx - head.get_width() // 2, y))
     y += head.get_height() + 6
     for line in style.wrap(problem.text, ts, w - 64):
@@ -642,12 +674,9 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
     fs = max(12, round(text_size(h) * 0.95))
     bh = max(30, round(34 * ui))
     gap = max(8, round(10 * ui))
-    keys = ["setup", "retry"] if problem.setup else ["retry", "setup"]
     if retry_in is None:
-        keys.remove("retry")  # trying right now
-    keys.append("help")
-    labels = {"retry": "Try again", "setup": "Open setup", "help": "Get help"}
-    imgs = {k: style.text(labels[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
+        keys = [k for k in keys if k != "retry"]  # trying right now
+    imgs = {k: style.text(FAILURE_BUTTONS[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
             for i, k in enumerate(keys)}
     rects = {k: pygame.Rect(0, 0, img.get_width() + round(32 * ui), bh) for k, img in imgs.items()}
     y += 3 * gap
