@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Windows Hello no longer lets the iPhone show when asking fails** (#239): if Windows Hello's prompt ended in an error (for example after hiding PhonyScreen to the tray and bringing it straight back while the prompt was up), the iPhone showed with "Couldn't ask Windows Hello". Now the iPhone stays covered with **Click to try again**. Hiding to the tray closes an open prompt, and Windows Hello asks again when the window comes back. The iPhone shows without Windows Hello only when Windows confirms that Hello isn't set up on this PC
+- **Windows Hello no longer lets the iPhone show when asking fails** (#239): if Windows Hello's prompt ended in an error (for example after hiding PhonyScreen to the tray and bringing it straight back while the prompt was up), the iPhone showed with "Couldn't ask Windows Hello". Now the iPhone stays covered with **Click to try again**. Hiding to the tray closes an open prompt, and Windows Hello asks again when the window comes back. The iPhone shows without Windows Hello only when Windows confirms that Hello isn't set up on this PC, or when asking fails three times in a row
 
 ## 0.7.4 (2026-12-15)
 
