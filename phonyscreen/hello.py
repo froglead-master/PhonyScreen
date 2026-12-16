@@ -11,9 +11,9 @@ Windows was locked, slept or switched user (``away``). It fails closed (known is
 shows because asking failed. An error keeps the cover (``TRY_AGAIN``), and "not set up" shows the phone only
 once a fresh ``availability`` check agrees (``confirming``). Hiding to the tray waits while Windows' dialog is up
 (``blocks_hide``): hidden mid-prompt, Windows leaves its dialog on screen even once the request is cancelled, the
-return's new request opens a second one, and answering fails with 0x80098044 until every Hello dialog is closed
-(docs/FINDINGS.md #28). If a hide gets through anyway, the open request is cancelled (``hidden``). A failed
-answer (0x80098044: a leftover dialog, or a key press or tray icon click while our dialog is up; why is open) is
+return's new request opens a second one, and that can make the next prompt fail (1 of 2) with 0x80098044 until
+every Hello dialog is closed (docs/FINDINGS.md #28). If a hide gets through anyway, the open request is cancelled
+(``hidden``). A failed answer (0x80098044: a leftover dialog, or a key press or tray icon click while our dialog is up; why is open) is
 ``INTERRUPTED``: covered, never counted. Only a one-off error keeps it covered: ``ERRORS_TO_SHOW`` errors in a
 row show the phone (a PC where Hello can never be asked would otherwise hide it for good, the Privacy switch included).
 
