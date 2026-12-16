@@ -1110,7 +1110,12 @@ the public page and the foundations come before agent mode. One branch and PR ea
   Hello, so the iPhone shows without it". Hiding to the tray doesn't cancel an open request, and any error uncovers
   the phone (`hello.Gate.result`). Fix: hiding cancels the request (covered, asked again on the return); a one-off
   error keeps the cover with "Click to try again"; the phone shows without Hello only when the availability check says
-  it isn't set up. Seen twice in the owner's log that day, out of ~17 asks.
+  it isn't set up. Seen twice in the owner's log that day, out of ~17 asks. Fixed in #243 (docs/FINDINGS.md #28).
+- **After 0.7.4** (owner, 2026-12-16; follow-up of #239, docs/FINDINGS.md #28): a key press or a click on our tray
+  icon while PhonyScreen's Windows Hello dialog is up makes the answer fail (`0x80098044`); clicking the desktop
+  doesn't, and a windowless prompt from another process verified after a Shift press. Test a plain Win32 owner window plus Shift (the window-owned API, or our pygame
+  window?), then decide whether the windowless prompt (`RequestVerificationAsync`) is a better default: its dialog
+  can open behind other windows.
 - **Later, low priority** (review of #233): back from the taskbar after the iPhone turned while PhonyScreen was
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.

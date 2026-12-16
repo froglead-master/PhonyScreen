@@ -504,7 +504,7 @@ HELLO_ASKING = "Confirm it's you in Windows Hello"
 def draw_hello(screen: pygame.Surface, y0: int, w: int, h: int, asking: bool, note: str = "") -> None:
     """Instead of the picture until Windows Hello says it's the user (v0.7 R13; hello.py): no picture,
     not even blurred."""
-    sub = HELLO_ASKING if asking else (note or HELLO_CLICK)
+    sub = note or (HELLO_ASKING if asking else HELLO_CLICK)  # (asking: "Answer Windows Hello first")
     screen.blit(cached_overlay(("hello", w, h, sub), w, h,
                                lambda s: _build_locked(s, w, h, HELLO_TITLE, sub, icon="lock")), (0, y0))
 
