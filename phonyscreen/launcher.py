@@ -545,6 +545,12 @@ class Tunnels:
         self._dead: Optional[str] = None  # set from the helper's own output ("Disconnected from tunnel")
         self.mount_ok = False  # the last connection had video: the disk image is mounted (until a reboot)
         self._skip_mount = False
+        self._wake = threading.Event()  # Try again on "Couldn't reconnect" while the Wi-Fi search runs (#240)
+
+    def wake(self) -> None:
+        """Try again while a search for the iPhone on Wi-Fi runs (#240, from the backend): the next scan starts at
+        once instead of after the pause between scans. The search's own length (``WIFI_WAIT_SECONDS``) stays."""
+        self._wake.set()
 
     def mark_ok(self) -> None:
         """The backend got video over this connection."""
@@ -647,6 +653,7 @@ class Tunnels:
             raise RuntimeError("test run: not looking for an iPhone (PHONYSCREEN_TEST_NO_PHONE)")
         self.opens += 1
         self._dead = None
+        self._wake.clear()  # (a click from before this try)
         self._skip_mount, self.mount_ok = self.mount_ok, False
         say("Looking for your iPhone..." if self.opens == 1 else "Looking for your iPhone again...")
         try:
@@ -756,7 +763,9 @@ class Tunnels:
                     "as this PC, or plug it in with USB once so PhonyScreen can set up Wi-Fi."
                     + (f" (last error: {last_error})" if last_error else "")
                 )
-            time.sleep(3)
+            if self._wake.wait(3):  # Try again: the next scan now
+                logger.info("Try again: scanning for the iPhone now")
+            self._wake.clear()
 
     def _open_usb(self, device: dict) -> tuple[str, int]:
         remember_usb_phone(self.cfg, device)

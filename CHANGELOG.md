@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **No more endless "Reconnecting"** (#240): when the connection drops and can't come back (for example, the iPhone's Wi-Fi is off), PhonyScreen now shows why after about 30 seconds, over the blurred picture, with **Try again**, **Get help** and **Report an issue** (**Open setup** when that's the way out). It keeps trying in the background, and the picture comes back by itself once the iPhone answers
 - **Windows Hello no longer lets the iPhone show when asking fails** (#239): when Windows Hello's prompt ended in an error, the iPhone showed with "Couldn't ask Windows Hello". Now it stays covered, and a click asks again. A key press or a click on PhonyScreen's tray icon while the prompt is up can make it fail, and so can a Windows Hello window still open from before: close it, then click. While the prompt is up, hiding PhonyScreen to the tray waits and says **Answer Windows Hello first**, because hiding left the prompt on screen. The iPhone shows without Windows Hello only when Windows confirms that Hello isn't set up on this PC, or when Windows Hello can't be asked three times in a row
 
 ## 0.7.4 (2026-12-15)
