@@ -51,7 +51,7 @@ from phonyscreen.inputs import (  # moved out of this file; still importable fro
     scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, next_turn, turned, text_input_events, touchpad_up_sign,
     window_to_picture)
 from phonyscreen.mirror import (  # moved out of this file; still importable from here
-    DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, reconnect_stuck, run_backend)
+    DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, reconnect_stuck, run_backend, stuck_problem)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
     connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnect_failed,
@@ -77,6 +77,7 @@ HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.k
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
+RETRY_FEEDBACK = 2.0  # s: "Couldn't reconnect"'s Try again reads "Searching…" this long after a click (#240)
 REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on the smallest phone at 150 % it
 # was taller than the room above the "Couldn't connect" screen's buttons
 
@@ -559,6 +560,7 @@ def main(
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
     fail_keep: list[pygame.Rect] = []  # and the part of it the report card keeps clear of
     fail_over_picture = {"on": False}  # they're "Couldn't reconnect" over the blurred picture (#240)
+    retry_clicked = {"t": -1e9}  # when Try again was last clicked (its "Searching…")
     mouse_home = tc.HomeSwipe()
     keypad_on = False
     keypad_last = 0.0
@@ -2420,12 +2422,14 @@ def main(
             nonlocal quit_for
             logger.info("couldn't connect: %s", what)
             if what == "retry":
-                box["retry_now"] = True
+                box["retry_now"] = True  # the next try now, or during a Wi-Fi search its next scan (#240)
+                retry_clicked["t"] = time.perf_counter()
             elif what == "help":
                 import webbrowser
 
                 with contextlib.suppress(Exception):
-                    webbrowser.open(connectproblem.guide_url(connectproblem.explain(box.get("error"))))
+                    webbrowser.open(connectproblem.guide_url(
+                        stuck_problem(box) if fail_over_picture["on"] else connectproblem.explain(box.get("error"))))
             elif what == "report":
                 make_report()
             elif what == "setup":  # the setup window, then PhonyScreen connects: a new start in its place
@@ -3201,8 +3205,9 @@ def main(
         stuck = reconnecting and reconnect_stuck(box, now)  # tries failing for a while: why, and buttons (#240)
         if stuck != box.get("_stuck_logged", False):
             box["_stuck_logged"] = stuck
-            logger.info("reconnecting: %s", f"still failing ({connectproblem.explain(box.get('error')).guide}), "
-                        "\"Couldn't reconnect\" shown" if stuck else "\"Couldn't reconnect\" gone")
+            logger.info("reconnecting: %s", f"still no connection ({stuck_problem(box).guide}"
+                        f"{'' if 'error' in box else ', no try failed yet'}), \"Couldn't reconnect\" shown"
+                        if stuck else "\"Couldn't reconnect\" gone")
         if idle:
             status = ""  # the locked view explains it
         camera_on = mirror is not None and mirror.camera_paused
@@ -3341,9 +3346,10 @@ def main(
             ox, oy = view.get_abs_offset()
             mx, my = pygame.mouse.get_pos()
             retry_at = box.get("retry_at")
-            hits = draw_reconnect_failed(view, y0, disp[0], disp[1], status, connectproblem.explain(box.get("error")),
+            hits = draw_reconnect_failed(view, y0, disp[0], disp[1], status, stuck_problem(box),
                                          retry_in=retry_at - now if retry_at else None, ui=ui,
-                                         mouse=(mx - ox, my - oy), keep=(kept := []))
+                                         mouse=(mx - ox, my - oy), keep=(kept := []),
+                                         searching=now - retry_clicked["t"] < RETRY_FEEDBACK)
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
             fail_keep.extend(r.move(ox, oy) for r in kept)
             fail_over_picture["on"] = True

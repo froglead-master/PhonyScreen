@@ -627,25 +627,30 @@ RECONNECT_FAILED_TITLE = "Couldn't reconnect"
 def draw_reconnect_failed(screen: pygame.Surface, y0: int, w: int, h: int, status: str,
                           problem: Optional[connectproblem.Problem], retry_in: Optional[float] = None,
                           ui: float = 1.0, mouse: tuple[int, int] = (-1, -1),
-                          keep: Optional[list] = None) -> dict[str, pygame.Rect]:
-    """Over the blurred last picture once reconnecting has failed for a while (#240, ``mirror.reconnect_stuck``):
-    why the latest try failed, with Try again / Get help / Report an issue (Open setup first when it's the way
-    out), drawn like "Couldn't connect". The tries go on behind it. Returns the buttons' rects (in ``screen``)."""
+                          keep: Optional[list] = None, searching: bool = False) -> dict[str, pygame.Rect]:
+    """Over the blurred last picture once reconnecting has taken a while (#240, ``mirror.reconnect_stuck``): why
+    (``mirror.stuck_problem``), with Try again / Get help / Report an issue (Open setup first when it's the way
+    out), drawn like "Couldn't connect". The tries go on behind it, so Try again is always there (during a try it
+    starts the Wi-Fi search's next scan); ``searching`` = just clicked: it reads "Searching…". Returns the buttons'
+    rects (in ``screen``)."""
     screen.blit(cached_overlay(("reconnect-shade", w, h), w, h, lambda s: s.fill((0, 0, 0, 70))), (0, y0))
     problem = problem or connectproblem.UNKNOWN
     keys = (["setup"] if problem.setup else []) + ["retry", "help", "report"]
     return _failure(screen, w // 2, y0 + int(h * 0.3), w, h, RECONNECT_FAILED_TITLE, status, problem, retry_in,
-                    ui, mouse, keep, keys)
+                    ui, mouse, keep, keys, always_retry=True, searching=searching)
 
 
 FAILURE_BUTTONS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue"}
+SEARCHING = "Searching…"  # Try again just clicked (#240)
 
 
 def _failure(screen: pygame.Surface, cx: int, y: int, w: int, h: int, title: str, status: str,
              problem: Optional[connectproblem.Problem], retry_in: Optional[float], ui: float,
-             mouse: tuple[int, int], keep: Optional[list], keys: list[str]) -> dict[str, pygame.Rect]:
+             mouse: tuple[int, int], keep: Optional[list], keys: list[str], always_retry: bool = False,
+             searching: bool = False) -> dict[str, pygame.Rect]:
     """The warning mark, ``title``, why, when the next try comes, and the buttons ``keys`` (the first filled; Try
-    again left out while a try is under way), from ``y`` down. Returns the buttons' rects."""
+    again left out while a try is under way unless ``always_retry``; "Searching…" while ``searching``), from ``y``
+    down. Returns the buttons' rects."""
     hits: dict[str, pygame.Rect] = {}
     ts = text_size(h)
     problem = problem or connectproblem.UNKNOWN
@@ -674,9 +679,10 @@ def _failure(screen: pygame.Surface, cx: int, y: int, w: int, h: int, title: str
     fs = max(12, round(text_size(h) * 0.95))
     bh = max(30, round(34 * ui))
     gap = max(8, round(10 * ui))
-    if retry_in is None:
+    if retry_in is None and not always_retry:
         keys = [k for k in keys if k != "retry"]  # trying right now
-    imgs = {k: style.text(FAILURE_BUTTONS[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
+    labels = dict(FAILURE_BUTTONS, retry=SEARCHING) if searching else FAILURE_BUTTONS
+    imgs = {k: style.text(labels[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
             for i, k in enumerate(keys)}
     rects = {k: pygame.Rect(0, 0, img.get_width() + round(32 * ui), bh) for k, img in imgs.items()}
     y += 3 * gap
