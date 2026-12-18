@@ -208,7 +208,7 @@ def test_by_default_it_fades_only_in_mini_mode(monkeypatch, tmp_path, mini, fade
     shapes = []
     monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: shapes.append(bar))
     monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
-    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: None)  # the pointer is elsewhere
+    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd, also=(): None)  # the pointer is elsewhere
 
     saved: list = []
     run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), saved, cfg={"mini": mini})
@@ -221,7 +221,7 @@ def test_by_default_it_fades_only_in_mini_mode(monkeypatch, tmp_path, mini, fade
 def test_the_bar_note_shows_once(monkeypatch, tmp_path):
     monkeypatch.setattr(pillfade, "HIDE_AFTER", 0.3)
     monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
-    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: None)
+    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd, also=(): None)
     saved: list = []
     run_window(monkeypatch, tmp_path, lambda mirror: time.sleep(1.2), saved, cfg={"mini": True, "bar_note_shown": True})
     assert not any("bar_note_shown" in kw for kw in saved)
@@ -236,7 +236,7 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
     monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: shapes.append(bar))
     monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
     pointer = {"at": None}
-    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd: pointer["at"])
+    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd, also=(): pointer["at"])
     got = {}
 
     def script(mirror):

@@ -1247,6 +1247,14 @@ description.
 - [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
+- [ ] **The first click on a fading pill** (`fix-pill-first-click`, owner 2026-12-18): with PhonyScreen inactive,
+  the first click on the pill's Settings button showed the tooltip but did nothing, the second opened Settings. Not
+  #260's act-on-release: with "Hide the bar" on Always (or in mini mode) the pill fades in on a click-through
+  overlay and rejoins the window's shape only ~0.35 s later, so an early click went to the window behind (real
+  clicks: 0.15 s after the pointer arrived missed, 0.35 s acted). Owner's pick of two: a catcher window over the
+  pill's place while it fades (`pillcatch.py`), so such a click reaches PhonyScreen; fully hidden, clicks pass
+  through as before. Real clicks at 0.05 / 0.15 / 0.3 s, Always and mini mode: all acted. The pointer is looked at
+  every 25 ms while the pill is hidden (60 before). `tests/test_pill_catch.py`.
 - [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're

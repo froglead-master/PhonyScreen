@@ -75,6 +75,8 @@ if sys.platform == "win32":
         _user32.GetWindow.restype = wintypes.HWND
         _user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
         _user32.ScreenToClient.restype = wintypes.BOOL
+        _user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+        _user32.ClientToScreen.restype = wintypes.BOOL
         _gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
         _gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
         _gdi32.CombineRgn.argtypes = [wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int]
@@ -251,10 +253,10 @@ def is_above(other: int, hwnd: int, limit: int = 4096) -> bool:
     return False
 
 
-def pointer_client(hwnd: Optional[int]) -> Optional[tuple[int, int, bool]]:
+def pointer_client(hwnd: Optional[int], also: tuple = ()) -> Optional[tuple[int, int, bool]]:
     """The pointer in ``hwnd``'s client coordinates, and whether nothing covers ``hwnd`` there: the window under it
-    is ours, or one below ours (a spot outside our window's shape, such as the pill's place while it has faded
-    away: v0.7 R7). None off Windows or when it can't be read."""
+    is ours (or one of ``also``: the pill's click catcher), or one below ours (a spot outside our window's shape,
+    such as the pill's place while it has faded away: v0.7 R7). None off Windows or when it can't be read."""
     if _user32 is None or not hwnd:
         return None
     with contextlib.suppress(Exception):
@@ -263,11 +265,38 @@ def pointer_client(hwnd: Optional[int]) -> Optional[tuple[int, int, bool]]:
             return None
         under = _user32.WindowFromPoint(p)
         root = (_user32.GetAncestor(under, 2) or under) if under else None  # GA_ROOT
-        clear = root is None or root == hwnd or not is_above(root, hwnd)
+        clear = root is None or root == hwnd or root in also or not is_above(root, hwnd)
         if not _user32.ScreenToClient(hwnd, ctypes.byref(p)):
             return None
         return p.x, p.y, clear
     return None
+
+
+def screen_to_client(hwnd: Optional[int], x: int, y: int) -> Optional[tuple[int, int]]:
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        p = wintypes.POINT(x, y)
+        if _user32.ScreenToClient(hwnd, ctypes.byref(p)):
+            return p.x, p.y
+    return None
+
+
+def client_to_screen(hwnd: Optional[int], x: int, y: int) -> Optional[tuple[int, int]]:
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        p = wintypes.POINT(x, y)
+        if _user32.ClientToScreen(hwnd, ctypes.byref(p)):
+            return p.x, p.y
+    return None
+
+
+def bring_forward(hwnd: Optional[int]) -> None:
+    """In front and active (allowed: the user just clicked a window of this process)."""
+    if _user32 is not None and hwnd:
+        with contextlib.suppress(Exception):
+            _user32.SetForegroundWindow(hwnd)
 
 
 def is_shown(hwnd: Optional[int]) -> bool:
