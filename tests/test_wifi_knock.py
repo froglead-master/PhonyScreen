@@ -38,7 +38,11 @@ def test_nobody_there_means_no_after_the_timeout(monkeypatch):
     monkeypatch.setattr(discovery, "port_open", port_open)
     t0 = time.monotonic()
     assert not asyncio.run(discovery.knock("10.0.0.7", timeout=1.0, every=0.3))
-    assert 0.9 < time.monotonic() - t0 < 1.5 and len(calls) == 4  # tries at 0, 0.3, 0.6, 0.9 s, all ending by 1 s
+    took = time.monotonic() - t0
+    # tries at 0, 0.3, 0.6, 0.9 s, all ending by 1 s. Two checks in one: it failed twice in full local runs on
+    # 2026-12-18 without saying which (roadmap 10b, flaky tests), so each says what it saw
+    assert 0.9 < took < 1.5, f"the knock took {took:.3f} s (tries: {calls})"
+    assert len(calls) == 4, f"{len(calls)} tries in {took:.3f} s: {calls}"
 
 
 def test_knock_on_real_sockets():
