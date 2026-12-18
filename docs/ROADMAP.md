@@ -1130,6 +1130,58 @@ the public page and the foundations come before agent mode. One branch and PR ea
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
 
+## 10b. Controls polish and Apple HIG check 🔨
+
+Added 2026-12-18 (owner): the settings controls and the Photos panel should feel like Apple's own (macOS iPhone
+Mirroring, iOS), never at the cost of the phone's frame rate. Before §11 because the README's screenshots come after
+it. One branch and PR each, in this order; one minor version once all are in.
+
+Rules for all of them: one small module for the UI animations (`phonyscreen/uianim.py`); its spring is morphplan's
+(`SPRING_RESPONSE` 0.32 s, `SPRING_DAMPING` 0.8: on a 20 px knob the 1.5 % overshoot is 0.3 px), but it keeps its
+position and speed, so a new click retargets from where the animation is, never jumps (morphplan's `spring` always
+starts at rest); hover and press are short fades (~120 ms), `settle` being too slow for them. Windows' Animation
+effects off = instant. Touchscreen taps animate like clicks. While a control moves, the cached panel is drawn with a
+hole where it is and only the control's rect goes to the screen (like `show_tile_frame`); the window thread's cost per
+frame and the phone's shown fps while animating are measured on the phone for each PR and written in its
+description.
+
+- [ ] **Switches** (`polish-toggle-spring`): pressing stretches the knob toward the way it will move; letting go flips
+  the setting and the knob glides on the spring and settles round; the track cross-fades `CONTROL_OFF` <-> `GREEN`. A
+  click on the row's label glides without the stretch. Pressing, dragging off the control and letting go changes
+  nothing (as Apple's). The flip moves from the press to the release. Also the Notifications per-app switches.
+- [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
+  selection slides on the spring, changing width between segments of different sizes, each label's colour
+  cross-fading as it passes; a pressed segment dims; drag off and let go = no change. The selection becomes a neutral
+  raised thumb (white in light, grey in dark, a soft shadow, the label in `TEXT`) instead of the blue fill (HIG a).
+  The Photos tab bar 28 -> 32 px like Settings', its hit areas the whole bar height (HIG c).
+  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes.
+- [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
+  buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
+- [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
+  follows Windows; no wipe. The shadow's panel hairline (`shadow.EDGE_PANEL`) and the gesture tiles' stills follow.
+- [ ] **Photos panel** (`polish-photos-fades`): thumbnails fade in as they load; switching tab cross-fades the grid.
+- [ ] **About › Developer** (`polish-fold-height`): opens and closes with a height animation.
+- [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
+  `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
+  the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
+
+**HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
+Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
+
+| | What we do | What the HIG says | Decision |
+|---|---|---|---|
+| a | The selected choice is a blue fill with white text | iOS and current macOS show a neutral raised thumb | Neutral thumb (segment glide PR) |
+| b | `ACCENT` (10,132,255) in both themes | systemBlue (0,136,255) light / (0,145,255) dark, one set for all platforms since the Liquid Glass update | Keep ours: a few units off, and white text on it is 3.65:1 against Apple's 3.52 / 3.23 |
+| b | `GREEN` dark (48,209,88), light (40,190,80) | systemGreen dark (48,209,88), light (52,199,89) | Light to Apple's |
+| c | Photos tabs 22 px, Settings' choices 26 px, pages and buttons 32-34 px | at least 28 x 28 pt (macOS and iOS), 44 pt the iOS default | Photos bar to 32 px, its hits the whole bar |
+| d | Light `MUTED` 4.18-4.50:1 on the choice bar, buttons and the page list (dark 4.9-6.3) | 4.5:1 for text up to 17 pt, both appearances | Darker light `MUTED` |
+| d | `TEXT_OFF` 1.8-3.0:1 | disabled controls are exempt | Keep |
+| d | Light theme's selected page: white on blue, 3.65:1, 13 px regular | 4.5:1, or 3:1 for bold text | Semibold label |
+| - | No pressed state on buttons | "Always include a press state for a custom button" | Hover and press PR |
+| - | Animation effects off = instant | make motion optional, respect Reduce Motion | Already so |
+| - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
+| e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
+
 ## 11. Public page ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
@@ -1350,3 +1402,5 @@ simple documented protocol.
   companion app 15. A first-run test with outsiders runs alongside.
 - 2026-12-14: v0.7.3's items done (PRs #196-#214): the version bump waits for the owner's hand pass on the installed
   build, then the tag. The public page (milestone 11) is next.
+- 2026-12-18: the owner added 10b, a controls polish round (animated switches, choices, hover and press, theme
+  cross-fade, Photos fades, the Developer fold) with an Apple HIG check, before the public page (11).
