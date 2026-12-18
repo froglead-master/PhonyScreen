@@ -1195,10 +1195,27 @@ description.
   hover or press moved (`uianim.CacheFade`, `viewer.hover_rects`: the item before and after, gesture tiles left to
   their own fade); the pill redraws alone (`bar_levels`). Only those rects go to the screen (a window test checks a
   hover sends nothing bigger than the item). Phone check: no frames lost, a fade frame ~0.14 ms.
-- [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
-  follows Windows; no wipe. The shadow's panel hairline (`shadow.EDGE_PANEL`) and the gesture tiles' stills follow.
+- [x] **Theme cross-fade** (`polish-theme-fade`): `uianim.THEME_FADE` 0.22 s of the settings panel (and the Photos
+  panel) and the setup window, from the old theme's picture to the new one, also when Auto follows Windows; no
+  wipe. The shadow's panel hairline (`shadow.EDGE_PANEL`) changes half-way through (`theme_change["shadow_at"]`);
+  the gesture tiles' stills are keyed by theme already (`tileanim.CACHE`). The fading picture is laid on an opaque
+  colour (`CacheFade.start(under=)`: ~3 times faster to blend, 0.8 ms against 2.4 ms a frame at 150 %), and a fade
+  the panel is redrawn under for another reason carries on (`CacheFade.carry_on`; it used to end at once); a
+  whole-panel fade draws at most 30 times a second (`viewer.FADE_PACE`). Controls in motion fade with the panel
+  (owner: the Theme bar jumped to the new theme while the rest faded): in a theme fade they're drawn in the new
+  theme first and the old picture fades over them with the rest (`viewer.fade_with_live`; under a hover fade they
+  stay on top). Phone check (theme switched every 0.7 s
+  while the iPhone's list scrolled): 20.4 % of frames not shown, the same as with the fade off (20.2 %); 8-10 %
+  without switching. The cost is the panel's full redraw at each switch (~20 ms at 150 %), there before this PR.
+  Animation effects off: at once. `tests/test_theme_fade.py`.
 - [ ] **Photos panel** (`polish-photos-fades`): thumbnails fade in as they load; switching tab cross-fades the grid.
 - [ ] **About › Developer** (`polish-fold-height`): opens and closes with a height animation.
+- [ ] **Support PhonyScreen: steam on hover** (owner 2026-12-18; not built yet): the coffee icon's steam lines rise
+  and drift gently in a loop (~1.5 s) while the pointer is over the button, and settle back to the still icon when
+  it leaves; subtle, not cartoonish. Both places: Settings › About's "Support PhonyScreen" button and the support
+  card's "Support" button. A touch tap plays it once (no hover on touchscreens). Animation effects off: no
+  animation; only the icon's rect redrawn, nothing when still. Two versions first as a short frame strip for the
+  owner (e.g. wavy lines rising and fading, or lines swaying in place).
 - [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
