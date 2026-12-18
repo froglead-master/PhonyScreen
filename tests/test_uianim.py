@@ -1,6 +1,6 @@
 """The controls' motion (roadmap 10b, 2026-12-18): the spring keeps its position and speed when retargeted, lands
-within its time, and is instant with Windows' Animation effects off; a switch stretches while pressed, changes only
-on release over it, and is drawn alone while it moves."""
+within its time, and is instant with Windows' Animation effects off; a switch stretches while pressed, changes on
+release (anywhere, as the iPhone's), follows a sideways drag, and is drawn alone while it moves."""
 
 import os
 
@@ -69,20 +69,26 @@ def test_pressed_knob_stretches_toward_where_it_goes():
     assert on.shape(2.0, 63, 37, 24, 2) == (2, 37, 0.0, 0.0)  # its own size again, off, not pressed
 
 
-def test_dragged_off_relaxes_and_back_on_stretches():
+def test_knob_dragged_sideways_goes_to_that_side():
     t = uianim.Toggle(False)
     t.press(0.0)
-    t.hold(False, 0.5)
-    assert t.shape(1.5, 63, 37, 24, 2)[1] == 37
-    t.hold(True, 1.5)
-    assert t.shape(2.5, 63, 37, 24, 2)[1] > 37
+    t.drag(0.3, False, 0.05)  # within the slop: nothing yet
+    assert t.pos.target == 0.0 and t.side is None
+    t.drag(0.8, True, 0.1)  # past the middle: on
+    assert t.pos.target == 1.0 and t.side is True
+    t.follow(False, 0.15)  # (a redraw meanwhile doesn't pull it back)
+    assert t.pos.target == 1.0
+    t.drag(0.2, True, 0.2)  # and back
+    assert t.pos.target == 0.0
+    assert t.release(0.3) is False and t.side is None
 
 
 def test_press_on_the_label_only_glides():
     t = uianim.Toggle(False)
     t.press(0.0, on_knob=False)
-    t.hold(True, 0.1)
+    t.drag(0.9, True, 0.1)  # (only a press on the knob drags it)
     assert t.shape(0.5, 63, 37, 24, 2)[1] == 37 and t.shape(0.5, 63, 37, 24, 2)[3] == 0.0
+    assert t.pos.target == 0.0 and t.release(0.6) is None
 
 
 def test_track_colour_follows_the_knob():
@@ -132,13 +138,27 @@ def test_switch_changes_on_release_over_it(page):
     assert sp.pressing is None
 
 
-def test_switch_dragged_off_and_let_go_changes_nothing(page):
-    sp, settings, clock, draw, surf = page
+def test_switch_dragged_off_and_let_go_still_flips(page):
+    sp, settings, clock, draw, surf = page  # as the iPhone's (iOS 27, measured 2026-12-18)
     knob = sp._switches["sound"][0].center
     sp.press(knob)
-    sp.motion((knob[0], knob[1] + 200), held=True)  # off the row
-    assert sp.anims["sound"].stretch.target == 0.0
-    assert sp.release_press((knob[0], knob[1] + 200)) == []
+    sp.motion((knob[0], knob[1] + 200), held=True)  # straight down, far off the row
+    assert sp.release_press((knob[0], knob[1] + 200)) == [("toggle", "sound")]
+
+
+def test_switch_dragged_sideways_takes_that_side(page):
+    sp, settings, clock, draw, surf = page
+    t = sp._switches["sound"][0]
+    assert settings["sound"]  # on: the knob at the right
+    sp.press((t.right - 10, t.centery))
+    sp.motion((t.x + 5, t.centery), held=True)  # dragged to the left: off
+    assert sp.anims["sound"].pos.target == 0.0
+    assert sp.release_press((t.x + 5, t.centery)) == [("toggle", "sound")]
+    sp.press((t.right - 10, t.centery))
+    sp.motion((t.x + 5, t.centery), held=True)
+    sp.motion((t.right - 4, t.centery), held=True)  # and back to the right: where it was
+    assert sp.release_press((t.right - 4, t.centery)) == []
+    assert sp.anims["sound"].pos.target == 1.0
 
 
 def test_label_click_toggles_without_stretch(page):

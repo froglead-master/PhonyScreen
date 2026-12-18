@@ -4,8 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Switches look like the iPhone's**: wider, with a capsule-shaped knob, in the iPhone's own proportions (measured from iOS 27), and easier to hit with a finger. Held down, the knob turns into a glass lens, as on the iPhone
-- **Switches move like Apple's**: in Settings, pressing a switch stretches its knob, and letting go slides it across as the colour changes. A switch now changes when you let go, so pressing one and dragging off it changes nothing. With Windows' Animation effects off they change at once, as before
+- **Switches look like the iPhone's**: wider, with a capsule-shaped knob, in the iPhone's own proportions (measured from iOS 27), and easier to hit with a finger. Held down, the knob turns into a glass lens, as on the iPhone. As there, letting go flips it even with the pointer dragged away, and you can drag the knob to the side you want
+- **Switches move like Apple's**: in Settings, pressing a switch stretches its knob, and letting go slides it across as the colour changes. A switch now changes when you let go. With Windows' Animation effects off they change at once, as before
 
 ## 0.7.5 (2026-12-16)
 

@@ -1148,14 +1148,16 @@ description.
 - [x] **Switches** (`polish-toggle-spring`): pressing stretches the knob toward the way it will move; letting go flips
   the setting and the knob glides on the spring and settles round; the track cross-fades `CONTROL_OFF` <-> `GREEN`. A
   click on the row's label glides without the stretch. Pressing, dragging off the control and letting go changes
-  nothing (as Apple's). The flip moves from the press to the release. Also the Notifications per-app switches.
+  nothing (as Apple's; later dropped to match iOS 27, see the iPhone's switch below). The flip moves from the
+  press to the release. Also the Notifications per-app switches.
 - [x] **The iPhone's switch** (`polish-ios-switch`, owner 2026-12-18, before the segments): measured from the mirrored
   iPhone (iOS 27, Settings › Control Center, the 3x picture): track 63 x 28 pt, a 37 x 24 pt capsule knob 2 pt in;
   pressed, the knob becomes a glass lens ~1.6 times its size, over the track's edges, showing the track a little
   smaller inside, a light rim. Ours: those proportions at 28 px tall at 100 % (a finger's target), the press-stretch
   and glide kept, the pressed knob drawn as that lens; its shapes drawn ahead when Settings opens (the first press
   cost up to 5 ms in #254's check, now under 1.1 ms). Seen on the iPhone: pressing its switch, dragging the finger
-  far off and letting go still flipped it (iOS 27 doesn't cancel there; ours keeps the owner's cancel).
+  far off and letting go still flipped it, so ours does the same now (owner: match iOS 27; #254's cancel on
+  drag-off is gone), and a knob dragged sideways goes to that side, letting go keeping it.
 - [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
   selection slides on the spring, changing width between segments of different sizes, each label's colour
   cross-fading as it passes; a pressed segment dims; drag off and let go = no change. The selection becomes a neutral
@@ -1179,6 +1181,10 @@ description.
   where they're lost (the window loop waking late after NEWFRAME, a frame replacing the slot before the window took
   it, the 0.1 s rule in `LeanDecoder`, the loop's work between frames) and whether it's fixable without costing
   anything else.
+  Seen in the iPhone-switch PR's phone check (2026-12-18): with QR codes clicked on and off every 0.7 s, 12-14 % of
+  frames weren't shown against 6-10 % before (three runs); clicking a switch with no effect ("Snap to a corner")
+  changed nothing (7.1 % against 7.5 / 7.7 %). So the QR scanner while it's on (`qrscan.QrScanner.offer` from the
+  window loop) is a lead.
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.

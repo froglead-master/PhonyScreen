@@ -561,7 +561,8 @@ class SettingsPanel:
     clock: Callable[[], float] = time.perf_counter
     anim_enabled: Callable[[], bool] = lambda: True
     anims: dict = field(default_factory=dict)  # key: uianim.Toggle
-    pressing: Optional[str] = None  # "toggle:KEY" held down (changes on release over it)
+    pressing: Optional[str] = None  # "toggle:KEY" held down (changes on release)
+    _press_x: int = 0  # where it was pressed (a sideways drag moves the knob)
     _switches: dict = field(default_factory=dict)  # key: (track's window rect, on, visible part, ui)
 
     # -- drawing -------------------------------------------------------------------------------
@@ -944,8 +945,8 @@ class SettingsPanel:
         if kind == "fold":
             self.open_folds ^= {name}
             return []
-        if kind == "toggle":  # it changes on release over it (Apple's switches); pressed, its knob stretches
-            self.pressing = key
+        if kind == "toggle":  # it changes on release (as the iPhone's); pressed, its knob stretches
+            self.pressing, self._press_x = key, pos[0]
             got = self._switches.get(name)
             if got is not None:
                 now = self.clock()
@@ -973,30 +974,30 @@ class SettingsPanel:
             return [("set", name, v)] if v is not None else []
         return []
 
-    def _inside(self, pos: tuple[int, int]) -> bool:
-        """Still over the pressed control (a little slop around it): letting go there changes it."""
-        r = self._hits.get(self.pressing or "")
-        return r is not None and r.inflate(16, 16).collidepoint(pos)
-
     def track_press(self, pos: tuple[int, int]) -> None:
-        """The held pointer or finger moved: off the control the knob relaxes, back on it stretches again."""
+        """The held pointer or finger moved: a knob dragged sideways goes to that side (as on the iPhone)."""
         if self.pressing is None:
             return
-        anim = self.anims.get(self.pressing.partition(":")[2])
-        if anim is not None:
-            anim.hold(self._inside(pos), self.clock())
+        name = self.pressing.partition(":")[2]
+        anim, got = self.anims.get(name), self._switches.get(name)
+        if anim is not None and got is not None:
+            t = got[0]
+            anim.drag((pos[0] - t.x) / max(1, t.w), abs(pos[0] - self._press_x) >= max(3, t.h // 7), self.clock())
 
     def release_press(self, pos: tuple[int, int]) -> list[tuple]:
-        """Let go: over the pressed control it changes; dragged off it, nothing (like Apple's controls)."""
+        """Let go: the switch flips, wherever the pointer or finger is now (iOS 27 does: measured 2026-12-18);
+        after a sideways drag it takes the side it was dragged to (no change if that's where it was)."""
         key, self.pressing = self.pressing, None
         if key is None:
             return []
         kind, _, name = key.partition(":")
-        anim = self.anims.get(name)
-        if anim is not None:
-            anim.release(self.clock())
-        inside = self._hits.get(key) is not None and self._hits[key].inflate(16, 16).collidepoint(pos)
-        return [(kind, name)] if inside else []
+        anim, got = self.anims.get(name), self._switches.get(name)
+        side = anim.release(self.clock()) if anim is not None else None
+        if side is not None and got is not None and side == got[1]:
+            if anim is not None:
+                anim.follow(got[1], self.clock())  # (dragged back to where it was: it settles there)
+            return []
+        return [(kind, name)]
 
     def animating(self, now: float) -> bool:
         """A switch is still moving: keep drawing it."""
