@@ -219,8 +219,10 @@ SUPPORT_HEAD = "Enjoying PhonyScreen?"
 SUPPORT_TEXT = "It's free and open source. If it saves you time, a tip helps keep it going."
 
 
-def support_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
-    """The support card (dark, over the phone's picture, like the tips card): Support, Not now and ×."""
+def support_card(width: int, ui: float, hover: Optional[str] = None,
+                 icon: Optional[dict] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
+    """The support card (dark, over the phone's picture, like the tips card): Support, Not now and ×. ``icon`` (a
+    dict) gets the coffee icon's centre, size and colour, for its steam on hover (steam.py)."""
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
@@ -251,6 +253,8 @@ def support_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[py
     ok.right = width - pad
     s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "support" else style.ACCENT), ok.topleft)
     style.blit_center(s, style.icon("coffee", glyph, style.ON_ACCENT), (ok.x + p(14) + glyph // 2, ok.centery))
+    if icon is not None:
+        icon.update(centre=(ok.x + p(14) + glyph // 2, ok.centery), size=glyph, color=style.ON_ACCENT)
     s.blit(label, (ok.x + p(20) + glyph, ok.centery - label.get_height() // 2))
     hits["support"] = ok
     later_label = style.text("Not now", small, style.ON_DARK_SOFT)
