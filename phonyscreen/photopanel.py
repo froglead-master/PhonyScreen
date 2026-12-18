@@ -96,6 +96,7 @@ class PhotoPanel:
     tab_glide: Optional[segmented.Glide] = None
     tab_pressing: Optional[int] = None  # the tab held down (changes on release over the tabs)
     _tab_bar: Optional[tuple] = None  # (track's rect, words, keys, ui, area)
+    _tab_press_x: int = 0
 
     # ---- layout
     def _layout(self, items: list[photos.Item], width: int, ui: float, version: int) -> None:
@@ -191,7 +192,7 @@ class PhotoPanel:
         hits = segmented.draw(surf, bar, texts, ui, rects[keys.index(self.tab)] if self.tab in keys else None,
                               None, hov)
         self._tab_bar = (bar, texts, keys, ui, bar.inflate(p(6), p(6)).clip(rect))
-        if self.tab_glide is not None and self.tab in keys:
+        if self.tab_glide is not None and self.tab in keys and not self.tab_glide.dragging:
             self.tab_glide.to(*segmented.fractions(bar, rects[keys.index(self.tab)]), self.clock())
         for k, r in zip(keys, hits):
             self._hits["tab:" + k] = r  # (the whole track's height: HIG c)
@@ -336,6 +337,7 @@ class PhotoPanel:
                     r = segmented.segment_rects(bar, texts, ui)[keys.index(self.tab) if self.tab in keys else 0]
                     self.tab_glide = segmented.Glide(*segmented.fractions(bar, r), self.anim_enabled)
                 self.tab_pressing = self.tab_glide.pressed = keys.index(name)
+                self._tab_press_x = pos[0]
             return []
         if kind == "save":
             chosen = self.selection()
@@ -358,18 +360,23 @@ class PhotoPanel:
         if self._tab_bar is None:
             return None
         bar, texts, _keys, ui, _area = self._tab_bar
-        if not bar.inflate(0, max(8, bar.h // 2)).collidepoint(pos):
-            return None
-        rects = segmented.segment_rects(bar, texts, ui)
-        return min(range(len(rects)), key=lambda k: 0 if rects[k].left <= pos[0] < rects[k].right
-                   else min(abs(pos[0] - rects[k].left), abs(pos[0] - rects[k].right)))
+        return segmented.under(bar, texts, ui, pos)[1]
+
+    def drag_tab(self, pos: tuple[int, int]) -> None:
+        """A tab held and moved: the thumb follows the pointer or finger, tab by tab (nothing shown until the
+        release); off the tabs it glides back to the tab shown."""
+        if self.tab_pressing is None or self.tab_glide is None or self._tab_bar is None:
+            return
+        bar, texts, keys, ui, _area = self._tab_bar
+        self.tab_glide.drag(bar, texts, ui, pos, self._tab_press_x, [True] * len(keys),
+                            keys.index(self.tab) if self.tab in keys else None, self.clock())
 
     def release_tab(self, pos: tuple[int, int]) -> bool:
-        """Let go of a pressed tab: the tab under the pointer or finger now is shown. True if it changed."""
+        """Let go of a pressed tab: after a drag the tab under the thumb is shown, after a click the one under the
+        pointer or finger. True if it changed."""
         self.tab_pressing = None
-        if self.tab_glide is not None:
-            self.tab_glide.pressed = None
-        k = self._tab_at(pos)
+        clicked = self._tab_at(pos)
+        k = self.tab_glide.release(clicked) if self.tab_glide is not None else clicked
         if k is None or self._tab_bar is None:
             return False
         name = self._tab_bar[2][k]
@@ -405,8 +412,8 @@ class PhotoPanel:
 
     def motion(self, pos: tuple[int, int], held: bool, ui: float) -> list[tuple]:
         self.hover = self.hit(pos)
-        if self.tab_pressing is not None and self.tab_glide is not None:
-            self.tab_glide.pressed = self._tab_at(pos)
+        if self.tab_pressing is not None:
+            self.drag_tab(pos)
         if self._press is None or not held or self._dragged:
             return []
         (px, py), _i, _was = self._press

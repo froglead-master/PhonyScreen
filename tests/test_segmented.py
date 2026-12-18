@@ -215,3 +215,78 @@ def test_thumb_never_leaves_its_track(ui):
         for k in range(0, 121):
             t = g.thumb(bar, k / 120)
             assert bar.x + i <= t.left and t.right <= bar.right - i, (ui, a, b, k)
+
+
+@pytest.mark.parametrize("ui", SCALES)
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_dragged_thumb_follows_the_pointer_sideways_and_applies_only_on_release(ui, theme):
+    """Owner 2026-12-18 ("drag the pill"): pressed on Theme's track and dragged across every segment and back, the
+    thumb glides to the segment under the pointer, segment by segment, its top and bottom the same in every frame;
+    nothing is set while dragging. Dragged off the track it glides back to the current choice, and letting go there
+    sets nothing. Let go on another segment: that one, once."""
+    style.set_theme(theme)
+    clock = [0.0]
+    sp = panel.SettingsPanel(page="General", clock=lambda: clock[0])
+    settings = dict(viewer.DEFAULT_SETTINGS, theme="system")
+    lay = chrome.compute((420, 912), 15, ui, panel_open=True)
+    surf = pygame.Surface(lay.size)
+    surf.fill((128, 128, 128))
+    info = {"connected": True, "status_short": "Connected"}
+    sp.draw(surf, lay.panel, ui, settings, info)
+    bar, texts, _on, _keys, _ui, _area = sp._bars["theme"]
+    rects = segmented.segment_rects(bar, texts, ui)
+    surf.fill((128, 128, 128))
+    sp.draw_live(surf, 0.0)  # (no glide yet: nothing drawn)
+    sp.draw(surf, lay.panel, ui, settings, info)
+    rest = _thumb_rows(surf, bar)
+
+    def frames(n: int) -> None:
+        for _ in range(n):
+            clock[0] += 1 / 120
+            sp.draw_live(surf, clock[0])
+            assert _thumb_rows(surf, bar) == rest, (ui, theme, clock[0])
+
+    def thumb_on(k: int) -> bool:
+        t = sp.glides["theme"].thumb(bar, clock[0])
+        return abs(t.x - rects[k].x) <= 1 and abs(t.w - rects[k].w) <= 1
+
+    assert sp.press(rects[0].center) == []
+    for k in [0, 1, 2, 1, 0, 2]:  # across every segment and back, then a jump
+        for step in range(1, 4):  # (a few motion events on the way)
+            x = rects[k].centerx + (step - 3) * 2
+            assert sp.motion((x, rects[k].centery), held=True) == []  # nothing set while dragging
+            frames(4)
+        frames(80)
+        assert thumb_on(k), (k, ui, theme)
+    assert sp.release_press(rects[2].center) == [("set", "theme", "light")]  # applied once, on release
+
+    sp.press(rects[0].center)
+    sp.motion(rects[1].center, held=True)
+    frames(30)
+    sp.motion((rects[1].centerx, bar.bottom + 3 * bar.h), held=True)  # off the track
+    frames(80)
+    assert thumb_on(0)  # back on the current choice
+    assert sp.release_press((rects[1].centerx, bar.bottom + 3 * bar.h)) == []
+
+
+def test_photos_tab_thumb_follows_a_drag_and_applies_on_release():
+    clock = [0.0]
+    pp = photopanel.PhotoPanel(clock=lambda: clock[0])
+    lay = chrome.compute((420, 912), 15, 1.0, panel_open=True)
+    surf = pygame.Surface(lay.size, pygame.SRCALPHA)
+    pp.draw(surf, lay.panel, 1.0, None, None, {"connected": True, "tick": 0})
+    bar, texts, keys, ui, _area = pp._tab_bar
+    rects = segmented.segment_rects(bar, texts, ui)
+    pp.press(rects[0].center)
+    pp.motion(rects[2].center, held=True, ui=1.0)
+    assert pp.tab == "all"  # nothing shown while dragging
+    t = pp.tab_glide.thumb(bar, 2.0)
+    assert abs(t.x - rects[2].x) <= 1
+    assert pp.release_tab((rects[2].centerx + 3, rects[2].centery)) is True and pp.tab == "screenshots"
+    pp.draw(surf, lay.panel, 1.0, None, None, {"connected": True, "tick": 0})
+    clock[0] = 3.0
+    pp.press(rects[2].center)
+    pp.motion(rects[0].center, held=True, ui=1.0)
+    pp.motion((rects[0].centerx, bar.bottom + 60), held=True, ui=1.0)  # off the tabs: back to Screenshots
+    assert abs(pp.tab_glide.thumb(bar, 5.0).x - rects[2].x) <= 1
+    assert pp.release_tab((rects[0].centerx, bar.bottom + 60)) is False and pp.tab == "screenshots"

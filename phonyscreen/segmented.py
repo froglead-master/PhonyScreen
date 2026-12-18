@@ -145,6 +145,35 @@ class Glide:
     def __init__(self, left: float, right: float, enabled: Callable[[], bool] = lambda: True) -> None:
         self.left, self.right = Spring(left, enabled), Spring(right, enabled)
         self.pressed: Optional[int] = None
+        self.dragging = False  # the pointer or finger moved while pressed: the thumb follows it
+        self.target: Optional[int] = None  # the segment a drag has the thumb on (picked on release)
+
+    def drag(self, bar: pygame.Rect, labels: Sequence[str], ui: float, pos: tuple[int, int], press_x: int,
+             enabled: Sequence[bool], current: Optional[int], now: float) -> None:
+        """Pressed and moved (owner 2026-12-18, "drag the pill"): the thumb glides to the segment under the
+        pointer or finger, segment by segment; off the track it glides back to ``current``; over a segment that
+        can't be picked it stays. Nothing is chosen until the release (``release``)."""
+        on_track, k = under(bar, labels, ui, pos)
+        self.pressed = k if on_track and k is not None and enabled[k] else None
+        if not self.dragging:
+            if on_track and abs(pos[0] - press_x) < max(3, bar.h // 6):
+                return  # (a click's own small motion isn't a drag)
+            self.dragging = True
+        if not on_track:
+            k = current
+        elif k is None or not enabled[k]:
+            return
+        if k is None:
+            return
+        self.target = k
+        self.to(*fractions(bar, segment_rects(bar, labels, ui)[k]), now)
+
+    def release(self, clicked: Optional[int]) -> Optional[int]:
+        """Let go: the segment to choose (None: nothing). After a drag, the one under the thumb (off the track it
+        went back: the current one); a click, ``clicked`` (the segment under the pointer)."""
+        picked = self.target if self.dragging else clicked
+        self.pressed, self.dragging, self.target = None, False, None
+        return picked
 
     def to(self, left: float, right: float, now: float) -> None:
         self.left.to(left, now)
@@ -161,6 +190,17 @@ class Glide:
         x1 = min(max(lo, bar.x + round(self.right.value(now) * bar.w)), hi)
         w = max(bar.h - 2 * i, x1 - x0)
         return pygame.Rect(min(x0, hi - w), bar.y + i, w, bar.h - 2 * i)
+
+
+def under(bar: pygame.Rect, labels: Sequence[str], ui: float, pos: tuple[int, int]) -> tuple[bool, Optional[int]]:
+    """(``pos`` is on the track, a little slop above and below; the segment under it, the end ones past the ends)."""
+    if not bar.inflate(0, max(8, bar.h // 2)).collidepoint(pos):
+        return False, None
+    rects = segment_rects(bar, labels, ui)
+    for k, r in enumerate(rects):
+        if r.left <= pos[0] < r.right or (k == 0 and pos[0] < r.left) or (k == len(rects) - 1 and pos[0] >= r.right):
+            return True, k
+    return True, None
 
 
 def fractions(bar: pygame.Rect, r: pygame.Rect) -> tuple[float, float]:

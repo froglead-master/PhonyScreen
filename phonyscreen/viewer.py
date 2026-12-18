@@ -2853,8 +2853,8 @@ def main(
                 if panel_finger is not None and ev.finger_id == panel_finger and ev.type != pygame.FINGERDOWN:
                     tab_held = photos_on and ppanel.tab_pressing is not None
                     if ev.type == pygame.FINGERMOTION:  # (no hover on a touchscreen: only the press follows)
-                        if tab_held and ppanel.tab_glide is not None:
-                            ppanel.tab_glide.pressed = ppanel._tab_at((wx, wy))
+                        if tab_held:
+                            ppanel.drag_tab((wx, wy))
                         else:
                             spanel.track_press((wx, wy))
                     else:

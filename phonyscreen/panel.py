@@ -764,7 +764,7 @@ class SettingsPanel:
             wb = bar.move(content.x, content.y)
             self._bars[row.key] = (wb, texts, on, keys, ui, wb.inflate(p(6), p(6)).clip(content))
             glide = self.glides.get(row.key)
-            if glide is not None and sel is not None:
+            if glide is not None and sel is not None and not glide.dragging:
                 glide.to(*segmented.fractions(bar, rects[sel]), self.clock())  # the choice drawn: the thumb goes there
             for k, r, e in zip(keys, hits, on):
                 if e:
@@ -940,7 +940,7 @@ class SettingsPanel:
             return []
         if kind == "seg":  # it changes on release over the row's track (dragged off it: nothing); pressed, its words dim
             row_key, _, option = name.partition(":")
-            self.pressing = key
+            self.pressing, self._press_x = key, pos[0]
             got = self._bars.get(row_key)
             if got is not None:
                 bar, texts, _on, keys, ui, _area = got
@@ -969,17 +969,19 @@ class SettingsPanel:
         return []
 
     def _segment_at(self, row_key: str, pos: tuple[int, int]) -> Optional[int]:
-        """The segment of a choice row under ``pos`` (on its track, a little slop above and below), else None."""
+        """The segment of a choice row under ``pos`` that can be picked (on its track, a little slop above and
+        below), else None."""
         got = self._bars.get(row_key)
         if got is None:
             return None
         bar, texts, on, _keys, ui, _area = got
-        if not bar.inflate(0, max(8, bar.h // 2)).collidepoint(pos):
-            return None
-        for k, r in enumerate(segmented.segment_rects(bar, texts, ui)):
-            if r.left <= pos[0] < r.right or (k == 0 and pos[0] < r.left) or (k == len(texts) - 1 and pos[0] >= r.right):
-                return k if on[k] else None
-        return None
+        _on_track, k = segmented.under(bar, texts, ui, pos)
+        return k if k is not None and on[k] else None
+
+    def _current(self, row_key: str) -> Optional[int]:
+        got = self._bars.get(row_key)
+        cur = str(self._settings.get(row_key, ""))
+        return got[3].index(cur) if got is not None and cur in got[3] else None
 
     def track_press(self, pos: tuple[int, int]) -> None:
         """The held pointer or finger moved: a knob dragged sideways goes to that side (as on the iPhone); on a
@@ -988,9 +990,10 @@ class SettingsPanel:
             return
         if self.pressing.startswith("seg:"):
             row_key = self.pressing[4:].partition(":")[0]
-            glide = self.glides.get(row_key)
-            if glide is not None:
-                glide.pressed = self._segment_at(row_key, pos)
+            glide, got = self.glides.get(row_key), self._bars.get(row_key)
+            if glide is not None and got is not None:  # the thumb follows the pointer or finger (nothing chosen yet)
+                bar, texts, on, _keys, ui, _area = got
+                glide.drag(bar, texts, ui, pos, self._press_x, on, self._current(row_key), self.clock())
             return
         name = self.pressing.partition(":")[2]
         anim, got = self.anims.get(name), self._switches.get(name)
@@ -1005,14 +1008,14 @@ class SettingsPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
-        if kind == "seg":  # the segment under the pointer or finger now (as it was pressed, or slid to): chosen
+        if kind == "seg":  # chosen only now: the segment under the thumb after a drag, under the pointer after a click
             row_key = name.partition(":")[0]
-            glide = self.glides.get(row_key)
-            if glide is not None:
-                glide.pressed = None
-            k = self._segment_at(row_key, pos)
-            got = self._bars.get(row_key)
-            return [("set", row_key, got[3][k])] if k is not None and got is not None else []
+            glide, got = self.glides.get(row_key), self._bars.get(row_key)
+            clicked = self._segment_at(row_key, pos)
+            k = glide.release(clicked) if glide is not None else clicked
+            if k is None or got is None or k == self._current(row_key):
+                return []
+            return [("set", row_key, got[3][k])]
         anim, got = self.anims.get(name), self._switches.get(name)
         side = anim.release(self.clock()) if anim is not None else None
         if side is not None and got is not None and side == got[1]:

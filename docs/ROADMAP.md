@@ -1175,8 +1175,10 @@ description.
   slides on the spring and changes width between segments of different sizes, only sideways (its top and height
   fixed; `tests/test_segmented.py` checks every frame at 100-200 %, both themes, and fails on a 1 px bob), never
   past the track's ends (the spring's overshoot squeezes it a px there); each word changes as the thumb passes. A
-  choice changes on release over its track (sliding to another segment of it picks that one; dragged off it:
-  nothing). The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
+  choice changes on release over its track. Dragging (owner, after trying it: "drag the pill"): pressed and moved,
+  the thumb glides to the segment under the pointer, segment by segment, nothing applied until the release (Phone
+  size, Theme), which picks the segment under the thumb; dragged off the track it glides back to the current choice
+  and letting go there changes nothing. The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
   Also (owner, same review): the light theme's off switch track darker (`CONTROL_OFF` 200 -> 188).
   `tests/test_settings_layout.py` checks every bar and its words fit at 100-200 % in both themes.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's

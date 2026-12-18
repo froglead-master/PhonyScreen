@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **Choices and the Photos tabs look like the iPhone's**: the selected choice is a capsule that slides to the one you pick, in the iPhone's style instead of a blue fill, and the words not selected are a little softer. A choice now changes when you let go, so dragging off it changes nothing. The light theme's switches that are off stand out a little more
+- **Choices and the Photos tabs look like the iPhone's**: the selected choice is a capsule that slides to the one you pick, in the iPhone's style instead of a blue fill, and the words not selected are a little softer. You can also drag it from one choice to another; a choice changes only when you let go, and dragging off it changes nothing. The light theme's switches that are off stand out a little more
 - **Switches shaped like the iPhone's**: a capsule-shaped knob in the iPhone's own proportions (measured from iOS 27), sized to sit with the words beside them at every Windows scale. Pressed, the knob stretches slightly toward the other side, then slides straight across. As on the iPhone, letting go flips it even with the pointer dragged away, and you can drag the knob to the side you want
 - **Switches move like Apple's**: in Settings, pressing a switch stretches its knob, and letting go slides it across as the colour changes. A switch now changes when you let go. With Windows' Animation effects off they change at once, as before
 
