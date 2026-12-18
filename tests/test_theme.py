@@ -79,7 +79,8 @@ def test_bar_and_panel_follow_the_theme():
     panel_px = (lay.panel.right - 30, lay.panel.bottom - 30)
     assert sum(s.get_at(bar_px)[:3]) < 150 and sum(s.get_at(panel_px)[:3]) < 150  # dark
     assert {"seg:theme:system", "seg:theme:dark", "seg:theme:light"} <= set(sp._hits)
-    assert sp.press(sp._hits["seg:theme:light"].center) == [("set", "theme", "light")]
+    sp.press(sp._hits["seg:theme:light"].center)
+    assert sp.release_press(sp._hits["seg:theme:light"].center) == [("set", "theme", "light")]
     style.set_theme("light")
     s, lay, sp = _bar_and_panel()
     assert sum(s.get_at(bar_px)[:3]) < 150 and sum(s.get_at(panel_px)[:3]) > 600  # light panel, the pill stays dark

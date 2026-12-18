@@ -141,3 +141,26 @@ def test_switches_keep_clear_of_their_words(ui, theme):
             assert switch.left - words.right >= round(14 * ui) - 1, (page, row.label, ui)
             assert words.top <= switch.centery <= words.top + panel.text_px(ui) + round(6 * ui), (page, row.label, ui)
     assert seen >= 15
+
+
+@pytest.mark.parametrize("ui", (1.0, 1.25, 1.5, 1.75, 2.0))
+@pytest.mark.parametrize("theme", ("dark", "light"))
+def test_choice_bars_fit_and_their_words_fit_their_segments(ui, theme):
+    """Every choice bar on every page (the 26 px segmented control, owner's pick B, 2026-12-18): inside the page's
+    column, under its label, and each segment's words inside it with room to spare."""
+    style.set_theme(theme)
+    seen = 0
+    for page in panel.PAGES:
+        sp, _surf = drawn(page, ui)
+        for row, parts in sp.placed:
+            if row.kind != "seg":
+                continue
+            seen += 1
+            bar, label = parts["bar"], parts["label"]
+            assert sp._content.left <= bar.left and bar.right <= sp._content.right, (page, row.label, ui)
+            assert bar.top >= label.bottom, (page, row.label, ui)
+            texts = [t for _k, t, _e in row.options]
+            f = style.font(panel.segmented.label_px(ui))
+            for t, r in zip(texts, panel.segmented.segment_rects(bar, texts, ui)):
+                assert f.size(t)[0] <= r.w - round(4 * ui), (page, row.label, t, ui)
+    assert seen >= 10

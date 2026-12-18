@@ -177,10 +177,12 @@ def test_panel_toggles_slides_and_pages():
     assert sp2.press(sp2._hits["toggle:sound"].center) == []  # a switch changes on release (roadmap 10b)
     assert sp2.release_press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
     sp3, _ = _drawn_panel("General")
-    assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
+    assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == []  # a choice changes on release (roadmap 10b)
+    assert sp3.release_press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
     assert not any("sharp" in k for k in sp3._hits)  # one row of sizes (2026-12-10)
     sp4, _ = _drawn_panel("Tray and mini mode")
-    assert sp4.press(sp4._hits["seg:tray_effect:genie"].center) == [("set", "tray_effect", "genie")]
+    sp4.press(sp4._hits["seg:tray_effect:genie"].center)
+    assert sp4.release_press(sp4._hits["seg:tray_effect:genie"].center) == [("set", "tray_effect", "genie")]
     sp5, _ = _drawn_panel("Window")  # a page name from before v0.7 (still in a running window's state): its new page
     assert sp5.page == "General"
 
