@@ -6,6 +6,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## 0.8.0 (2026-12-19)
 
+- **Updating no longer stops halfway**: installing over an earlier version could end with "The specified service has been marked for deletion" while setting up PhonyScreen's Tunnel service. The setup now updates the service in place, and waits a moment when Windows is still removing an old one
 - **The first click on the bar always counts**: with the bar above the phone set to hide (always, or in mini mode), a click on one of its buttons while it was fading back in went to the window behind, so the first click did nothing and the second worked. Now any click on the bar while it fades lands in PhonyScreen
 - **Colours closer to Apple's**: in the light theme the switches use Apple's own green and the grey hints are a little darker, so they're easier to read; the selected page in Settings is in semibold
 - **A little steam**: hover over **Support PhonyScreen** (Settings › About) or the support card's **Support** button and the coffee cup's steam rises gently, settling back when the pointer leaves; a tap on a touchscreen plays it once. With Windows' Animation effects off the cup stays still. The support card's buttons now light up under the pointer even while the iPhone's screen is still

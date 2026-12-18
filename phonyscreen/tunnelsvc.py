@@ -162,6 +162,8 @@ def _win() -> Any:
     proto(adv, "OpenServiceW", H, H, wintypes.LPCWSTR, D)
     proto(adv, "CreateServiceW", H, H, wintypes.LPCWSTR, wintypes.LPCWSTR, D, D, D, D, wintypes.LPCWSTR,
           wintypes.LPCWSTR, P, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR)
+    proto(adv, "ChangeServiceConfigW", B, H, D, D, D, wintypes.LPCWSTR, wintypes.LPCWSTR, P, wintypes.LPCWSTR,
+          wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR)
     proto(adv, "ChangeServiceConfig2W", B, H, D, P)
     proto(adv, "DeleteService", B, H)
     proto(adv, "StartServiceW", B, H, D, P)
@@ -184,6 +186,12 @@ SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_STOP, DELETE, WRITE_DAC = 0x0004, 0
 SERVICE_RUNNING, SERVICE_STOPPED, SERVICE_START_PENDING, SERVICE_STOP_PENDING = 4, 1, 2, 3
 SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL = 0x10, 3, 1
 DACL_SECURITY_INFORMATION = 0x4
+SERVICE_CHANGE_CONFIG = 0x0002
+ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_MARKED_FOR_DELETE = 1060, 1072
+# a service deleted while something still holds it (its own process still stopping, the old window, the Services
+# console) is only "marked for deletion" until the last handle closes: creating it again fails with 1072 until
+# then (the 0.8.0 hand pass: the setup stopped with "The specified service has been marked for deletion")
+DELETE_WAIT = 20.0  # s
 
 
 def _security_descriptor(sddl: str) -> Any:
@@ -616,33 +624,65 @@ def service_command() -> str:
     return subprocess.list2cmdline([sys.executable, "tunnel-service"])
 
 
+def _configure(w: Any, svc: Any) -> None:
+    """Its description, and who may start it (signed-in users) and query it."""
+    import ctypes
+
+    desc = ctypes.create_unicode_buffer(DESCRIPTION)
+    pdesc = ctypes.c_void_p(ctypes.addressof(desc))
+    w.ChangeServiceConfig2W(svc, 1, ctypes.byref(pdesc))  # SERVICE_CONFIG_DESCRIPTION
+    sd = _security_descriptor(SERVICE_SDDL)
+    ok = w.SetServiceObjectSecurity(svc, DACL_SECURITY_INFORMATION, sd)
+    w.LocalFree(sd)
+    if not ok:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def install() -> None:
-    """Create (or update) the service: on demand, LocalSystem, startable by signed-in users (admin)."""
+    """Create the service, or update it in place (admin): on demand, LocalSystem, startable by signed-in users.
+    Never deleted first (a deletion only completes once every handle to the service is closed, so deleting and
+    creating at once could fail with 1072); an earlier removal still pending is waited out (``DELETE_WAIT``)."""
     import ctypes
 
     w = _win()
     if not getattr(sys, "frozen", False):
         raise RuntimeError("only the packaged PhonyScreen.exe installs the service")
-    remove()
+    stop()
+    access = SERVICE_QUERY_STATUS | SERVICE_START | WRITE_DAC | SERVICE_CHANGE_CONFIG
     scm = w.OpenSCManagerW(None, None, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
     if not scm:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        svc = w.CreateServiceW(scm, SERVICE_NAME, DISPLAY_NAME, SERVICE_QUERY_STATUS | SERVICE_START | WRITE_DAC
-                               | 0x0002,  # SERVICE_CHANGE_CONFIG
-                               SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
-                               service_command(), None, None, None, None, None)
-        if not svc:
-            raise ctypes.WinError(ctypes.get_last_error())
+        svc = w.OpenServiceW(scm, SERVICE_NAME, access)
+        if svc:  # there already: this copy's command line and settings, in place
+            try:
+                if w.ChangeServiceConfigW(svc, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
+                                          service_command(), None, None, None, None, None, DISPLAY_NAME):
+                    _configure(w, svc)
+                    logger.info("updated the %s service: %s", DISPLAY_NAME, service_command())
+                    return
+                err = ctypes.get_last_error()
+                if err != ERROR_SERVICE_MARKED_FOR_DELETE:
+                    raise ctypes.WinError(err)
+            finally:
+                w.CloseServiceHandle(svc)
+        end = time.monotonic() + DELETE_WAIT
+        while True:
+            svc = w.CreateServiceW(scm, SERVICE_NAME, DISPLAY_NAME, access, SERVICE_WIN32_OWN_PROCESS,
+                                   SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, service_command(), None, None, None,
+                                   None, None)
+            if svc:
+                break
+            err = ctypes.get_last_error()
+            if err != ERROR_SERVICE_MARKED_FOR_DELETE:
+                raise ctypes.WinError(err)
+            if time.monotonic() >= end:
+                raise TunnelServiceError(
+                    f"Windows is still removing the old {DISPLAY_NAME} service. Close PhonyScreen and the Services "
+                    "window if it's open, or restart Windows, then run the setup again.")
+            time.sleep(0.5)  # (an earlier removal still pending: it completes once its last handle closes)
         try:
-            desc = ctypes.create_unicode_buffer(DESCRIPTION)
-            pdesc = ctypes.c_void_p(ctypes.addressof(desc))
-            w.ChangeServiceConfig2W(svc, 1, ctypes.byref(pdesc))  # SERVICE_CONFIG_DESCRIPTION
-            sd = _security_descriptor(SERVICE_SDDL)
-            ok = w.SetServiceObjectSecurity(svc, DACL_SECURITY_INFORMATION, sd)
-            w.LocalFree(sd)
-            if not ok:
-                raise ctypes.WinError(ctypes.get_last_error())
+            _configure(w, svc)
         finally:
             w.CloseServiceHandle(svc)
     finally:

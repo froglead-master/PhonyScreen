@@ -147,3 +147,103 @@ def test_the_setup_installs_and_removes_the_service_and_starts_the_app_as_the_us
     # user" is elevated too, so it starts the app through Explorer (2026-12-11: the updated 0.4.0 ran as admin)
     silent = [ln for ln in iss.splitlines() if "Check: LaunchAfterSilentInstall" in ln]
     assert len(silent) == 1 and silent[0].startswith(r'Filename: "{win}\explorer.exe"') and "PhonyScreen.exe" in silent[0]
+
+
+# -- installing it: never delete-then-create (0.8.0's hand pass: "The specified service has been marked for
+# deletion", the setup stopped) ---------------------------------------------------------------------------------
+class FakeSCM:
+    """The Service Control Manager as install() uses it; ``exists``: the service is there, ``marked``: how many more
+    times creating it fails with 1072 (a deletion still pending), ``change_marked``: updating it fails with 1072."""
+
+    def __init__(self, exists=False, marked=0, change_marked=False):
+        import ctypes
+
+        self.ctypes, self.calls = ctypes, []
+        self.exists, self.marked, self.change_marked = exists, marked, change_marked
+
+    def _fail(self, err):
+        self.ctypes.set_last_error(err)
+        return 0
+
+    def OpenSCManagerW(self, *a):
+        return 1
+
+    def OpenServiceW(self, scm, name, access):
+        self.calls.append("open")
+        return 2 if self.exists else self._fail(tunnelsvc.ERROR_SERVICE_DOES_NOT_EXIST)
+
+    def ChangeServiceConfigW(self, svc, *a):
+        self.calls.append(("change", a[3]))
+        return self._fail(tunnelsvc.ERROR_SERVICE_MARKED_FOR_DELETE) if self.change_marked else 1
+
+    def CreateServiceW(self, *a):
+        self.calls.append("create")
+        if self.marked:
+            self.marked -= 1
+            return self._fail(tunnelsvc.ERROR_SERVICE_MARKED_FOR_DELETE)
+        return 3
+
+    def DeleteService(self, svc):
+        self.calls.append("delete")
+        return 1
+
+    def ChangeServiceConfig2W(self, *a):
+        self.calls.append("describe")
+        return 1
+
+    def SetServiceObjectSecurity(self, *a):
+        self.calls.append("secure")
+        return 1
+
+    def LocalFree(self, *a):
+        return 0
+
+    def CloseServiceHandle(self, h):
+        return 1
+
+
+@pytest.fixture
+def fake_scm(monkeypatch):
+    def make(**kw):
+        scm = FakeSCM(**kw)
+        monkeypatch.setattr(tunnelsvc, "_win", lambda: scm)
+        monkeypatch.setattr(tunnelsvc, "stop", lambda *a, **k: scm.calls.append("stop"))
+        monkeypatch.setattr(tunnelsvc, "_security_descriptor", lambda sddl: 0)
+        monkeypatch.setattr(tunnelsvc.sys, "frozen", True, raising=False)
+        monkeypatch.setattr(tunnelsvc.time, "sleep", lambda s: None)
+        return scm
+    return make
+
+
+def test_install_updates_an_existing_service_in_place(fake_scm):
+    scm = fake_scm(exists=True)
+    tunnelsvc.install()
+    assert "delete" not in scm.calls and "create" not in scm.calls  # (deleting it first is what failed)
+    assert ("change", tunnelsvc.service_command()) in scm.calls  # this copy's command line
+    assert "describe" in scm.calls and "secure" in scm.calls
+
+
+def test_install_creates_it_when_there_is_none(fake_scm):
+    scm = fake_scm(exists=False)
+    tunnelsvc.install()
+    assert scm.calls.count("create") == 1 and "secure" in scm.calls and "delete" not in scm.calls
+
+
+def test_install_waits_out_a_removal_still_pending(fake_scm):
+    scm = fake_scm(exists=True, change_marked=True, marked=3)  # (an earlier removal: done after a moment)
+    tunnelsvc.install()
+    assert scm.calls.count("create") == 4 and "secure" in scm.calls
+
+
+def test_install_gives_up_clearly_when_the_removal_never_completes(fake_scm, monkeypatch):
+    scm = fake_scm(exists=False, marked=10 ** 6)
+    clock = {"t": 0.0}
+
+    def monotonic():
+        clock["t"] += 1.0
+        return clock["t"]
+
+    monkeypatch.setattr(tunnelsvc.time, "monotonic", monotonic)
+    with pytest.raises(tunnelsvc.TunnelServiceError, match="still removing the old"):
+        tunnelsvc.install()
+    assert 1 < scm.calls.count("create") <= tunnelsvc.DELETE_WAIT + 2
