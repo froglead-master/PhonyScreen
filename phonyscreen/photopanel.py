@@ -97,6 +97,8 @@ class PhotoPanel:
     tab_pressing: Optional[int] = None  # the tab held down (changes on release over the tabs)
     _tab_bar: Optional[tuple] = None  # (track's rect, words, keys, ui, area)
     _tab_press_x: int = 0
+    pressed_key: Optional[str] = None  # Save / Try again held down: drawn dimmed, acts on release (roadmap 10b)
+    pressed_off: bool = False
 
     # ---- layout
     def _layout(self, items: list[photos.Item], width: int, ui: float, version: int) -> None:
@@ -237,6 +239,7 @@ class PhotoPanel:
                 r.center = (grid.centerx, cy + p(22))
                 surf.blit(style.round_rect(r.w, r.h, p(8), style.ACCENT_HOVER if self.hover == "retry" else style.ACCENT), r.topleft)
                 style.blit_center(surf, b, r.center)
+                self._dim(surf, r, p(8), "retry")
                 self._hits["retry"] = r
         else:
             self._layout(items, grid.w, ui, lib.version if lib else 0)
@@ -315,6 +318,7 @@ class PhotoPanel:
             r.midright = (rect.right - pad, fy + footer_h // 2)
             surf.blit(style.round_rect(r.w, r.h, p(8), style.ACCENT_HOVER if self.hover == "save" else style.ACCENT), r.topleft)
             style.blit_center(surf, b, r.center)
+            self._dim(surf, r, p(8), "save")
             self._hits["save"] = r
 
     # ---- input
@@ -330,6 +334,9 @@ class PhotoPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
+        if kind in ("save", "retry"):  # they act on release over them (owner 2026-12-18), dimmed while held
+            self.pressed_key, self.pressed_off = key, False
+            return []
         if kind == "tab":  # it changes on release over the tabs (dragged off them: nothing); pressed, its words dim
             if self._tab_bar is not None:
                 bar, texts, keys, ui, _area = self._tab_bar
@@ -339,11 +346,6 @@ class PhotoPanel:
                 self.tab_pressing = self.tab_glide.pressed = keys.index(name)
                 self._tab_press_x = pos[0]
             return []
-        if kind == "save":
-            chosen = self.selection()
-            return [("save", chosen)] if chosen else []
-        if kind == "retry":
-            return [("retry",)]
         if kind == "tile":
             i = int(name)
             if not 0 <= i < len(self._shown):
@@ -355,6 +357,30 @@ class PhotoPanel:
                 self.selected, self.anchor = select(self.selected, self.anchor, order, i, ctrl, shift)
             self._press = (pos, i, was and not ctrl and not shift)
         return []
+
+    def _dim(self, surf: pygame.Surface, r: pygame.Rect, radius: int, key: str) -> None:
+        if key == self.pressed_shown:  # (a slight dim while held, not while dragged off it: roadmap 10b)
+            surf.blit(style.round_rect(r.w, r.h, radius, style.PRESS_DIM), r.topleft)
+
+    def release_any(self) -> bool:
+        was, self.pressed_key = self.pressed_key, None
+        return was is not None
+
+    def release_button(self, pos: tuple[int, int]) -> Optional[list[tuple]]:
+        """Let go of Save or Try again: over it, it acts; dragged off it, nothing. None if neither was held."""
+        key, self.pressed_key = self.pressed_key, None
+        if key is None:
+            return None
+        if self.hit(pos) != key:
+            return []
+        if key == "save":
+            chosen = self.selection()
+            return [("save", chosen)] if chosen else []
+        return [("retry",)]
+
+    @property
+    def pressed_shown(self) -> Optional[str]:
+        return None if self.pressed_off else self.pressed_key
 
     def _tab_at(self, pos: tuple[int, int]) -> Optional[int]:
         if self._tab_bar is None:
@@ -412,6 +438,8 @@ class PhotoPanel:
 
     def motion(self, pos: tuple[int, int], held: bool, ui: float) -> list[tuple]:
         self.hover = self.hit(pos)
+        if self.pressed_key is not None:
+            self.pressed_off = self.hover != self.pressed_key
         if self.tab_pressing is not None:
             self.drag_tab(pos)
         if self._press is None or not held or self._dragged:

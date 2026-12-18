@@ -544,6 +544,9 @@ class SettingsPanel:
     glides: dict = field(default_factory=dict)  # a choice row's key: segmented.Glide (its thumb in motion)
     _bars: dict = field(default_factory=dict)  # a choice row's key: (track's window rect, words, on, keys, ui, area)
     pending: dict = field(default_factory=dict)  # a choice row's key: the option shown, not applied yet (Phone size)
+    pressed_key: Optional[str] = None  # a page, button, chip or fold held down: drawn dimmed, acts on release
+    pressed_off: bool = False  # ... and the pointer or finger has moved off it (no dim; letting go there: nothing)
+    tip_rect: Optional[pygame.Rect] = None  # where a picture's words were drawn (window px; a hover fade covers it)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -572,6 +575,7 @@ class SettingsPanel:
                 surf.blit(style.round_rect(r.w, r.h, p(8), style.PILL_ACTIVE if sel else style.PILL_HOVER), r.topleft)
             img = style.text(name, fs, style.active_on() if sel else style.TEXT_SOFT)
             surf.blit(img, (r.x + p(10), r.centery - img.get_height() // 2))
+            self._dim(surf, r, p(8), "page:" + name)
             self._hits["page:" + name] = r
             y += p(34)
         # connection status under the categories
@@ -614,6 +618,7 @@ class SettingsPanel:
             y += h
         surf.blit(canvas, content.topleft)
         tip = self._tips.get(self.hover or "")
+        self.tip_rect = None
         if tip is not None:  # a picture's words, under it (over it near the bottom)
             r, text = tip
             img = style.toast(text, small, style.ON_DARK, (24, 24, 27, 245))
@@ -622,6 +627,7 @@ class SettingsPanel:
             if ty + img.get_height() > content.bottom - p(4):
                 ty = r.y - img.get_height() - p(6)
             surf.blit(img, (tx, ty))
+            self.tip_rect = img.get_rect(topleft=(tx, ty))
         if total > content.h:  # scroll indicator
             bar_h = max(p(24), content.h * content.h // total)
             by = content.y + int((content.h - bar_h) * self.scroll / max(1, total - content.h))
@@ -817,6 +823,7 @@ class SettingsPanel:
                 left = r.centerx - (ic.get_width() + p(3) + t.get_width()) // 2
                 s.blit(ic, (left, r.centery - ic.get_height() // 2))
                 s.blit(t, (left + ic.get_width() + p(3), r.centery - t.get_height() // 2))
+                self._dim(s, r, rad, hk)
                 hit(hk, r)
         elif row.kind == "action":  # Shortcuts: what it does, with its picture and its key
             top = y + p(10)
@@ -893,11 +900,35 @@ class SettingsPanel:
             s.blit(img, (r.x + (p(34) if glyph else p(14)), r.centery - img.get_height() // 2))
             if row.key in OPENS_BROWSER:
                 style.blit_center(s, style.icon("external", p(13), style.MUTED), (r.right - p(18), r.centery))
+            self._dim(s, r, p(9), "button:" + row.key)
             hit("button:" + row.key, r)
             if row.hint:
                 hint_at(r.bottom + p(4), w)
 
     # -- input ---------------------------------------------------------------------------------
+    def _dim(self, s: pygame.Surface, r: pygame.Rect, radius: int, key: str) -> None:
+        """A page, button or chip held down: a slight dim over it (roadmap 10b; no glass, the owner's lesson)."""
+        if key == self.pressed_shown:
+            s.blit(style.round_rect(r.w, r.h, radius, style.PRESS_DIM), r.topleft)
+
+    def release_any(self) -> bool:
+        """Nothing is held down any more (without acting). True if something was (redraw)."""
+        was, self.pressed_key = self.pressed_key, None
+        return was is not None
+
+    def release_button(self, pos: tuple[int, int]) -> Optional[list[tuple]]:
+        """Let go of a page, button, chip or fold: over it, it acts (its actions); dragged off it, nothing ([]).
+        None if none was held."""
+        key, self.pressed_key = self.pressed_key, None
+        if key is None:
+            return None
+        return self._act(key) if self.hit(pos) == key else []
+
+    @property
+    def pressed_shown(self) -> Optional[str]:
+        """The held item drawn dimmed: not while the pointer or finger is off it (it fades out; back on, back in)."""
+        return None if self.pressed_off else self.pressed_key
+
     def hovered_tile(self) -> Optional[tuple[pygame.Rect, pygame.Rect, tuple]]:
         """The gesture tile under the pointer: (its window rect, the part of it shown, (action, input, frame,
         motion)), for tileanim.Player."""
@@ -924,11 +955,8 @@ class SettingsPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
-        if kind == "page":
-            self.page, self.scroll = name, 0.0
-            return []
-        if kind == "fold":
-            self.open_folds ^= {name}
+        if kind in ("page", "button", "filter", "fold"):  # (owner 2026-12-18: they act on release, like macOS and
+            self.pressed_key, self.pressed_off = key, False  # iOS: dimmed while held, nothing if dragged off)
             return []
         if kind == "toggle":  # it changes on release (as the iPhone's); pressed, its knob stretches
             self.pressing, self._press_x = key, pos[0]
@@ -952,6 +980,21 @@ class SettingsPanel:
                     glide = self.glides[row_key] = segmented.Glide(*segmented.fractions(bar, r), self.anim_enabled)
                 glide.pressed = keys.index(option)
             return []
+        if kind == "slider":
+            self.dragging = name
+            v = self._slider_value(name, pos[0])
+            return [("set", name, v)] if v is not None else []
+        return []
+
+    def _act(self, key: str) -> list[tuple]:
+        """What a page, button, chip or fold does (on release over it)."""
+        kind, _, name = key.partition(":")
+        if kind == "page":
+            self.page, self.scroll = name, 0.0
+            return []
+        if kind == "fold":
+            self.open_folds ^= {name}
+            return []
         if kind == "button":
             return [("button", name)]
         if kind == "filter":  # one input on / off (from then on the pick, not what was found); one stays on
@@ -963,10 +1006,6 @@ class SettingsPanel:
             else:
                 shown.append(name)
             return [("set", "shortcut_inputs", [i for i, _ in INPUTS if i in shown])]
-        if kind == "slider":
-            self.dragging = name
-            v = self._slider_value(name, pos[0])
-            return [("set", name, v)] if v is not None else []
         return []
 
     def _segment_at(self, row_key: str, pos: tuple[int, int]) -> Optional[int]:
@@ -1000,7 +1039,10 @@ class SettingsPanel:
 
     def track_press(self, pos: tuple[int, int]) -> None:
         """The held pointer or finger moved: a knob dragged sideways goes to that side (as on the iPhone); on a
-        choice row, the segment under it is the pressed one (dragged off the track: none)."""
+        choice row, the segment under it is the pressed one (dragged off the track: none); a held page, button,
+        chip or fold loses its dim off it."""
+        if self.pressed_key is not None:
+            self.pressed_off = self.hit(pos) != self.pressed_key
         if self.pressing is None:
             return
         if self.pressing.startswith("seg:"):
@@ -1086,6 +1128,8 @@ class SettingsPanel:
 
     def motion(self, pos: tuple[int, int], held: bool) -> list[tuple]:
         self.hover = self.hit(pos)
+        if self.pressed_key is not None:
+            self.pressed_off = self.hover != self.pressed_key
         if self.pressing is not None:
             self.track_press(pos)
         if self.dragging and held:

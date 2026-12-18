@@ -32,6 +32,7 @@ THEMES: dict[str, dict[str, tuple]] = {
         BUTTON=(44, 44, 48), MENU_BG=(34, 34, 38, 255), LINK=(77, 163, 255), BODY=(226, 226, 232),
         DONE_TEXT=(200, 200, 206), NOW_ROW=(38, 50, 74), FAIL_ROW=(70, 30, 30), RING=(85, 85, 92),
         SEG_THUMB=(18, 18, 20), SEG_RIM=(255, 255, 255, 22), SEG_HOVER=(255, 255, 255, 14),
+        PRESS_DIM=(0, 0, 0, 56),  # over a page, button or chip held down (roadmap 10b)
     ),
     "light": dict(
         BACKDROP=(243, 243, 246), PANEL=(250, 250, 252), PANEL_EDGE=(204, 204, 211), HAIRLINE=(216, 216, 222),
@@ -43,6 +44,7 @@ THEMES: dict[str, dict[str, tuple]] = {
         BUTTON=(232, 232, 237), MENU_BG=(250, 250, 252, 255), LINK=(0, 102, 221), BODY=(44, 44, 50),
         DONE_TEXT=(92, 92, 100), NOW_ROW=(222, 234, 252), FAIL_ROW=(253, 226, 226), RING=(188, 188, 196),
         SEG_THUMB=(255, 255, 255), SEG_RIM=(0, 0, 0, 14), SEG_HOVER=(0, 0, 0, 12),
+        PRESS_DIM=(0, 0, 0, 22),
     ),
 }
 theme = "dark"
