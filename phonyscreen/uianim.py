@@ -121,7 +121,7 @@ class Toggle:
     def shape(self, now: float, track_w: float, knob_w: float, knob_h: float,
               inset: float) -> tuple[float, float, float, float]:
         """(knob's left edge from the track's left, its width, on-colour weight 0..1, press 0..1) at ``now``.
-        The press widens the knob toward the way it will go (its far edge stays); the caller squashes it."""
+        The press widens the knob toward the way it will go (its far edge stays); its height never changes."""
         p = self.pos.value(now)
         press = min(1.0, max(0.0, self.stretch.value(now)))
         kw = knob_w + STRETCH * knob_h * press

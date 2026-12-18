@@ -223,11 +223,11 @@ def seg_spans(text_widths: list[int], width: int, pad: int) -> list[tuple[int, i
 # The switch in the iPhone's proportions (iOS 27, measured from the mirrored iPhone 2026-12-18, Settings ›
 # Control Center: 188 x 84 px at 3x): track 63 x 28 pt, a 37 x 24 pt capsule knob 2 pt in. Ours is smaller (a
 # pointer-first panel: the whole row is the target, owner 2026-12-18) at the same proportions. Pressed, the knob
-# squashes toward the way it will go (no glass lens: with a pointer it read as a panel popping up, owner).
+# only widens toward the way it will go (no glass lens: with a pointer it read as a panel popping up; no change of
+# height: the knob moved up and down, owner). The knob only ever moves sideways: its top and height never change.
 SWITCH_H = 22  # (at 100 %; owner's pick of 20 / 22 / 24, 2026-12-18: 28 looked large next to the words)
 TEXT_PX = 13.5  # a row's words (at 100 %: 14 px)
 IOS_TRACK, IOS_KNOB = (63, 28), (37, 24)
-SQUASH = 0.9  # a pressed knob's height (it widens by ``uianim.STRETCH`` of it)
 PRESS_STEPS = 10  # the press drawn in tenths: its shapes are drawn ahead (``warm_switch``), never on a click
 
 
@@ -252,9 +252,13 @@ def switch_room(ui: float) -> int:
     return switch_rect(0, 0, 0, ui).w + max(1, round(14 * ui))
 
 
-def _knob(t: pygame.Rect) -> tuple[int, int, float]:
+def _knob(t: pygame.Rect) -> tuple[int, int, int]:
+    """The knob's height, width at rest and inset: a whole number of px, the same above and below (so its middle is
+    the track's middle exactly)."""
     kh = round(t.h * IOS_KNOB[1] / IOS_TRACK[1])
-    return kh, round(kh * IOS_KNOB[0] / IOS_KNOB[1]), (t.h - kh) / 2
+    if (t.h - kh) % 2:
+        kh -= 1
+    return kh, round(kh * IOS_KNOB[0] / IOS_KNOB[1]), (t.h - kh) // 2
 
 
 @lru_cache(maxsize=512)
@@ -264,12 +268,12 @@ def _shape(w: int, h: int, color: tuple) -> pygame.Surface:
 
 
 def _knob_shapes(kw: int, kh: int, ui: float) -> tuple[pygame.Surface, pygame.Surface, int]:
-    sh = max(1, round(ui))  # (the iPhone's knob: a faint shadow, no dark ring)
+    sh = 2 * max(1, round(ui / 2))  # (the iPhone's knob: a faint shadow, no dark ring; even: centred on the knob)
     return _shape(kw + sh, kh + sh, (0, 0, 0, 45)), _shape(kw, kh, style.ON_ACCENT), sh
 
 
-def _pressed_size(kw0: int, kh: int, press: float) -> tuple[int, int]:
-    return max(kh, round(kw0 + uianim.STRETCH * kh * press)), max(1, round(kh * (1 - (1 - SQUASH) * press)))
+def _pressed_width(kw0: int, kh: int, press: float) -> int:
+    return max(kh, round(kw0 + uianim.STRETCH * kh * press))
 
 
 def warm_switch(ui: float) -> None:
@@ -287,7 +291,7 @@ def warm_switch(ui: float) -> None:
             _shape(t.w, t.h, style.CONTROL_OFF)
             _shape(t.w, t.h, style.GREEN)
             for i in range(PRESS_STEPS + 1):
-                _knob_shapes(*_pressed_size(kw0, kh, i / PRESS_STEPS), ui)
+                _knob_shapes(_pressed_width(kw0, kh, i / PRESS_STEPS), kh, ui)
         except pygame.error:  # pygame quit under it
             _switch_warmed.discard(key)
 
@@ -299,17 +303,16 @@ _switch_warmed: set = set()
 
 def draw_switch(s: pygame.Surface, t: pygame.Rect, ui: float, on: bool,
                 anim: Optional[uianim.Toggle] = None, now: float = 0.0) -> None:
-    """A switch at rest (``anim`` None) or as its motion has it at ``now``: pressed, the knob squashes toward the
-    way it will go; let go, it glides on the spring back to its shape as the track cross-fades from CONTROL_OFF to
-    GREEN (roadmap 10b)."""
-    kh0, kw0, inset = _knob(t)
+    """A switch at rest (``anim`` None) or as its motion has it at ``now``: pressed, the knob widens toward the way
+    it will go; let go, it glides on the spring back to its width as the track cross-fades from CONTROL_OFF to
+    GREEN (roadmap 10b). The knob's top and height are the same in every frame: it only moves sideways."""
+    kh, kw0, inset = _knob(t)
     if anim is None:
-        left, k, press = (t.w - inset - kw0 if on else inset), 1.0 if on else 0.0, 0.0
-        kw, kh = kw0, kh0
+        left, k, kw = float(t.w - inset - kw0 if on else inset), 1.0 if on else 0.0, kw0
     else:
-        left, kwf, k, press = anim.shape(now, t.w, kw0, kh0, inset)
+        left, kwf, k, press = anim.shape(now, t.w, kw0, kh, inset)
         far = left + kwf if k < 0.5 else left  # (the edge that stays: the press widens it the other way)
-        kw, kh = _pressed_size(kw0, kh0, round(press * PRESS_STEPS) / PRESS_STEPS)
+        kw = _pressed_width(kw0, kh, round(press * PRESS_STEPS) / PRESS_STEPS)
         left = far - kw if k < 0.5 else far
     off_track, on_track = _shape(t.w, t.h, style.CONTROL_OFF), _shape(t.w, t.h, style.GREEN)
     if k <= 0.0:
@@ -322,9 +325,9 @@ def draw_switch(s: pygame.Surface, t: pygame.Rect, ui: float, on: bool,
         top.set_alpha(round(255 * k))
         s.blit(top, t.topleft)
     shadow, knob, sh = _knob_shapes(kw, kh, ui)
-    cx, cy = t.x + left + kw / 2, t.centery
-    style.blit_center(s, shadow, (cx, cy + 1))
-    style.blit_center(s, knob, (cx, cy))
+    kx, ky = t.x + round(left), t.y + inset  # (whole px, the top fixed: no blit_center, which rounds a middle)
+    s.blit(shadow, (kx - sh // 2, ky - sh // 2 + 1))
+    s.blit(knob, (kx, ky))
 
 
 def tile_layout(ui: float, width: int) -> tuple[int, int, int, int]:

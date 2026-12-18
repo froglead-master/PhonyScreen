@@ -1159,8 +1159,9 @@ description.
   but **22 px tall at 100 % next to 14 px words** (owner's pick of 20 / 22 / 24 px: 28 px looked large in a
   pointer-first panel; the whole row is the target), its size taken from the words' own px size so the two stay in
   proportion at every Windows scale (made from the scale apart, they drifted ~5 % from one scale to the next); **no
-  glass lens** (with a pointer it read as a panel popping up): pressed, the knob squashes a little toward the way it
-  will go, then glides back to its shape; the squashed knob's shapes drawn ahead when Settings opens (the first press
+  glass lens** (with a pointer it read as a panel popping up): pressed, the knob only widens toward the way it will
+  go, then glides back to its width, purely sideways (a 10 % squash in height made it move up and down: owner; its
+  top and height are now fixed in every frame, tested); the pressed knob's shapes drawn ahead when Settings opens (the first press
   cost up to 5 ms in #254's check). Windows' per-monitor scale is the one size signal (no screen-size rule).
 - [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
   selection slides on the spring, changing width between segments of different sizes, each label's colour

@@ -108,7 +108,7 @@ def test_switch_keeps_the_iphones_shape_and_its_words_size(ui):
     assert t.h / fs == pytest.approx(22 / 14, rel=0.015)
     assert t.w / t.h == pytest.approx(63 / 28, abs=0.04)
     kh, kw, inset = panel._knob(t)
-    assert kw / kh == pytest.approx(37 / 24, abs=0.06) and inset == pytest.approx(t.h / 14, abs=0.5)
+    assert kw / kh == pytest.approx(37 / 24, abs=0.06) and inset == pytest.approx(t.h / 14, abs=1.0)  # (a whole px, even above and below)
     line_mid = max(1, round(6 * ui)) + fs * 0.65  # the row's first line of words
     assert abs(t.centery - line_mid) <= 1
 
@@ -224,3 +224,48 @@ def test_switch_in_motion_follows_a_move_to_another_monitors_scale(page):
     assert sp.animating(0.1)  # still gliding
     rects = sp.draw_live(big, 0.1, force=False)
     assert rects and rects[0].contains(t)
+
+
+def _knob_rows(surf: pygame.Surface, t: pygame.Rect) -> tuple[int, int]:
+    """The rows the white knob covers inside the track (its fully white pixels)."""
+    import numpy as np
+
+    px = pygame.surfarray.array3d(surf.subsurface(t)).astype(int)  # (x, y, rgb)
+    rows = np.nonzero((px.min(axis=2) > 240).any(axis=0))[0]
+    return int(rows.min()), int(rows.max())
+
+
+@pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 1.75, 2.0])
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_knob_only_moves_sideways(ui, theme):
+    """Owner 2026-12-18 (#256): the knob moved up on the press and down at the end of the glide. Every frame of a
+    press, a sideways drag, a release and the glide: the knob's top, bottom and middle stay where they are at rest,
+    level with the track's middle."""
+    # (checked against the code before the fix: it failed at every scale in both themes)
+    style.init_pygame()
+    style.set_theme(theme)
+    t = panel.switch_rect(20, 20, 200, ui)
+    surf = pygame.Surface((260, 120))
+    rest = None
+    for on in (False, True):
+        surf.fill((128, 128, 128))  # (not the panel: the light one would count as white)
+        panel.draw_switch(surf, t, ui, on)
+        top, bottom = _knob_rows(surf, t)
+        assert abs((top + bottom) / 2 - (t.h - 1) / 2) <= 0.5  # level with the track's middle
+        rest = rest or (top, bottom)
+        assert (top, bottom) == rest
+    anim = uianim.Toggle(False)
+    frames = [i / 120 for i in range(0, 121)]  # 1 s at 120 fps
+    anim.press(0.0)
+    for now in frames:
+        if now == 0.25:
+            anim.drag(0.9, True, now)  # dragged to the other side ...
+        if now == 0.4:
+            anim.drag(0.1, True, now)  # ... and back
+        if now == 0.5:
+            anim.release(now)
+            anim.follow(True, now)  # (the setting flipped: the glide)
+        surf.fill((128, 128, 128))  # (not the panel: the light one would count as white)
+        panel.draw_switch(surf, t, ui, now >= 0.5, anim, now)
+        assert _knob_rows(surf, t) == rest, (ui, theme, now)
+    style.set_theme("dark")
