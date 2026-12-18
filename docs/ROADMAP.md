@@ -1223,6 +1223,10 @@ description.
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
   lost and whether it's fixable without costing anything else.
+  - **First lead: QR codes on vs off** (owner 2026-12-18, after #263's phone check): that check's runs lost
+    0.2-1.2 % of frames with nothing animating (fades on and off alike), against 6-10 % in the earlier checks the
+    same day. QR codes is off in the dev runs' settings now and was on in the earlier ones. Measure QR codes on
+    throughout against off throughout, on the same iPhone screen (Settings scrolled, Wi-Fi), nothing else changed.
   - **First: the QR scanner** (`qrscan.QrScanner.offer` from the window loop; QR codes is on by default). In #256's
     phone check, clicking QR codes on and off every 0.7 s lost 12-14 % of frames against 6-10 % without (three
     runs), while clicking a switch with no effect ("Snap to a corner") changed nothing (7.1 % against 7.5 / 7.7 %).
@@ -1239,6 +1243,11 @@ description.
     processes keeping the CPU busy: which check fails is still unknown. The two checks are separate asserts now,
     each saying the time taken and the tries, so the next failure names itself; then check it against the knock's
     own timing instead of the wall clock if that's the cause.
+  - `tests/test_tile_animation.py::test_window_plays_the_hovered_tile_and_only_updates_it` (owner 2026-12-18):
+    failed once in #263's full run, then ~1 in 6 run alone, on `main` too (1 of 6) and on that branch (2 of 13). It
+    reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
+    corner pixel different between frames (43 against 51 grey), as if the tile's hover-in cross-fade from its still
+    (`tileanim.HOVER_IN`) were still blending when read. Find whether the test or the drawing is at fault.
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
