@@ -1254,7 +1254,10 @@ description.
   clicks: 0.15 s after the pointer arrived missed, 0.35 s acted). Owner's pick of two: a catcher window over the
   pill's place while it fades (`pillcatch.py`), so such a click reaches PhonyScreen; fully hidden, clicks pass
   through as before. Real clicks at 0.05 / 0.15 / 0.3 s, Always and mini mode: all acted. The pointer is looked at
-  every 25 ms while the pill is hidden (60 before). `tests/test_pill_catch.py`.
+  every 25 ms while the pill is hidden (60 before). Phone check (Wi-Fi, mini mode, "Hide the bar"
+  Always, the pill fading out and in every ~3.4 s while the iPhone's Settings list scrolls, the pointer simulated;
+  this branch / `main`): no frame lost in either (0-0.2 %); the shown fps followed what the iPhone sent (a second
+  branch run 43.8 fps while fading, `main` 44.9). `tests/test_pill_catch.py`.
 - [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
