@@ -1242,14 +1242,15 @@ description.
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
   lost and whether it's fixable without costing anything else.
-  - **First lead: QR codes on vs off** (owner 2026-12-18, after #263's phone check): that check's runs lost
+  - **First lead: Settings › About redraws the whole panel on every live value** (owner 2026-12-18, after the
+    Developer fold's phone check, QR codes off): with About open and nothing animating, 9-16 % of frames weren't
+    shown, against 0.2-1.2 % with the Photos panel open an hour earlier. About shows the connection's live values
+    (the frame rate changes every few frames), and any change redraws the whole settings panel (~20 ms at 150 %)
+    again and again. Measure About against another page; if that's it, redraw only the rows that changed.
+  - **Second lead: QR codes on vs off** (owner 2026-12-18, after #263's phone check): that check's runs lost
     0.2-1.2 % of frames with nothing animating (fades on and off alike), against 6-10 % in the earlier checks the
     same day. QR codes is off in the dev runs' settings now and was on in the earlier ones. Measure QR codes on
     throughout against off throughout, on the same iPhone screen (Settings scrolled, Wi-Fi), nothing else changed.
-  - **Second lead: Settings › About open** (the Developer fold's phone check, QR codes off): with About open and nothing animating,
-    9-16 % of frames weren't shown, against 0.2-1.2 % with the Photos panel open an hour earlier. About shows the
-    connection's frame rate, which changes every few frames, so the whole settings panel is redrawn (~20 ms at
-    150 %) again and again. Measure About against another page; if that's it, redraw only the changed row.
   - **First: the QR scanner** (`qrscan.QrScanner.offer` from the window loop; QR codes is on by default). In #256's
     phone check, clicking QR codes on and off every 0.7 s lost 12-14 % of frames against 6-10 % without (three
     runs), while clicking a switch with no effect ("Snap to a corner") changed nothing (7.1 % against 7.5 / 7.7 %).
