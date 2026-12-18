@@ -3541,6 +3541,8 @@ def main(
                 done_rects += fade_with_live(fade_, (lambda: spanel.draw_live(screen, now)) if fade_ is panel_fade
                                              else (lambda: ppanel.draw_live(screen, now)), now,
                                              None if fade_ is panel_fade else (lambda: draw_thumb_fades(now)))
+                if fade_ is panel_fade and steam_busy(now):
+                    done_rects += about_steam(now, force=True)  # (in the same frame: never the still icon between)
                 if done_rects:
                     pygame.display.update(done_rects)
         if not redraw and bar_fades_moving(now) and not window_hidden and pill_fader.state == "shown":

@@ -119,6 +119,13 @@ def test_frames_drawn_ahead_match_those_drawn_on_demand():
 
 
 # -- in the window ---------------------------------------------------------------------------------------------
+def _lit(s):
+    """Which pixels are lit (the icon's shape, whatever the button's colour under it is doing)."""
+    bg = s.get_at((0, 0))
+    return tuple(sum(abs(a - b) for a, b in zip(s.get_at((x, y))[:3], bg[:3])) > 90
+                 for y in range(s.get_height()) for x in range(s.get_width()))
+
+
 def _about(monkeypatch, tmp_path, enabled):
     from tests.test_lab_smoke import H, W
     from tests.test_overlays import run_window
@@ -127,8 +134,12 @@ def _about(monkeypatch, tmp_path, enabled):
     monkeypatch.setattr(minimize, "animations_enabled", lambda: enabled)
     updates = []
     real_update = pygame.display.update
+    pictures = []  # the icon's box on screen at each update while hovered (bytes)
+    watch = {}
 
     def update(rects=None):
+        if "box" in watch:
+            pictures.append(_lit(pygame.display.get_surface().subsurface(watch["box"])))
         if rects is not None:
             updates.append((time.perf_counter(), [pygame.Rect(r) for r in (rects if isinstance(rects, list)
                                                                            else [rects])]))
@@ -157,10 +168,15 @@ def _about(monkeypatch, tmp_path, enabled):
         got["box"] = pygame.Rect(0, 0, size, size)
         got["box"].center = centre
         got["button"] = sp._hits["button:support"]
+        still = got["box"].copy()
+        still.h = round(still.h * 0.42)  # (the steam's rows, above the cup)
+        got["still"] = _lit(pygame.display.get_surface().subsurface(still))
         updates.clear()
+        watch["box"] = still
         move(got["button"].center)  # over the button
         time.sleep(1.0)
-        got["hovered"] = list(updates)
+        del watch["box"]
+        got["hovered"], got["pictures"] = list(updates), list(pictures)
         move(page)  # away
         time.sleep(steam.SETTLE + 0.3)
         got["leaving"] = list(updates)
@@ -181,6 +197,11 @@ def test_window_about_button_steams_and_only_its_icon_reaches_the_screen(monkeyp
         for r in u:  # the icon's box, or a hover fade (the button's, the page item's): one item, never wider
             assert r == box or (r.w <= button.w and r.h <= button.h), r
     assert got["after"] == []  # settled: nothing drawn at all
+    # never the still icon again once it has started (the button's hover fade used to reach the screen with the
+    # cached still icon in it, the steam a moment later: a flicker as the pointer arrived)
+    started = [i for i, pic in enumerate(got["pictures"]) if pic != got["still"]]
+    assert started, "it never steamed"
+    assert all(pic != got["still"] for pic in got["pictures"][started[0]:]), "the still icon came back mid-motion"
 
 
 def test_window_about_button_still_with_animations_off(monkeypatch, tmp_path):
