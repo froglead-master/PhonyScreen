@@ -41,15 +41,43 @@ def test_the_catcher_takes_clicks_only_while_placed_and_hands_them_on():
     u.WindowFromPoint.argtypes = [wintypes.POINT]
     u.SendMessageW.restype = ctypes.c_ssize_t
     u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                               wintypes.UINT]
+    u.GetWindowLongW.restype, u.GetWindowLongW.argtypes = ctypes.c_long, [wintypes.HWND, ctypes.c_int]
+    u.GetLayeredWindowAttributes.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD),
+                                             ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(wintypes.DWORD)]
+    u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     owner = u.CreateWindowExW(0x8, "STATIC", "pill-catch owner", 0x90000000, 300, 300, 400, 200, None, None, None,
-                              None)  # (topmost: nothing else on the desktop above it there)
+                              None)  # (topmost)
+    # a place where our owner window is the one under the point (a CI runner's desktop can have another topmost
+    # window over a fixed spot: GitHub's Arm64 runner did)
+    spot = None
+    for x, y in ((300, 300), (700, 200), (100, 500), (900, 600), (50, 50), (500, 800)):
+        u.SetWindowPos(owner, None, x, y, 400, 200, 0x0004 | 0x0010)  # (no z-order change, no activation)
+        if u.WindowFromPoint(wintypes.POINT(x + 200, y + 40)) == owner:
+            spot = (x, y)
+            break
     got = []
     c = pillcatch.Catcher(owner, lambda kind, x, y: got.append((kind, x, y)))
     try:
-        rect = (420, 320, 160, 40)
+        ox, oy = spot or (300, 300)
+        rect = (ox + 120, oy + 20, 160, 40)
         c.place(rect)
         assert c.hwnd
-        assert u.WindowFromPoint(wintypes.POINT(500, 340)) == c.hwnd  # a click there is ours
+        # what makes Windows send it the mouse, whatever else is on this desktop: shown, layered at opacity 1 (0
+        # would let clicks through), not click-through, where it was asked to be
+        ex = u.GetWindowLongW(c.hwnd, -20)  # GWL_EXSTYLE
+        assert ex & pillcatch.WS_EX_LAYERED and not ex & 0x20  # (WS_EX_TRANSPARENT)
+        alpha, flags = ctypes.c_ubyte(), wintypes.DWORD()
+        assert u.GetLayeredWindowAttributes(c.hwnd, None, ctypes.byref(alpha), ctypes.byref(flags))
+        assert alpha.value == 1 and flags.value & pillcatch.LWA_ALPHA
+        r = wintypes.RECT()
+        u.GetWindowRect(c.hwnd, ctypes.byref(r))
+        assert (r.left, r.top, r.right - r.left, r.bottom - r.top) == rect
+        assert u.IsWindowVisible(c.hwnd)
+        mid = wintypes.POINT(rect[0] + 80, rect[1] + 20)
+        if spot is not None:
+            assert u.WindowFromPoint(mid) == c.hwnd  # a click there is ours
         assert u.SendMessageW(c.hwnd, pillcatch.WM_MOUSEACTIVATE, owner, 0) == pillcatch.MA_NOACTIVATE
         u.SendMessageW(c.hwnd, pillcatch.WM_LBUTTONDOWN, 1, (6 << 16) | 5)
         u.SendMessageW(c.hwnd, pillcatch.WM_MOUSEMOVE, 1, (7 << 16) | 9)
@@ -57,7 +85,8 @@ def test_the_catcher_takes_clicks_only_while_placed_and_hands_them_on():
         assert got == [("down", 425, 326), ("move", 429, 327), ("up", 429, 327)]  # in screen px
         assert not c.captured
         c.place(None)
-        assert u.WindowFromPoint(wintypes.POINT(500, 340)) != c.hwnd  # gone: clicks pass through again
+        assert not u.IsWindowVisible(c.hwnd)
+        assert u.WindowFromPoint(mid) != c.hwnd  # gone: clicks pass through again
     finally:
         c.close()
         u.DestroyWindow(owner)
