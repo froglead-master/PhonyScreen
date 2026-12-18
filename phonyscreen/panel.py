@@ -597,7 +597,8 @@ class SettingsPanel:
             sel = name == self.page
             if sel or self.hover == "page:" + name:
                 surf.blit(style.round_rect(r.w, r.h, p(8), style.PILL_ACTIVE if sel else style.PILL_HOVER), r.topleft)
-            img = style.text(name, fs, style.active_on() if sel else style.TEXT_SOFT)
+            # the selected page's name semibold (HIG check d: white on blue is 3.65:1 at 13 px; 3:1 is enough bold)
+            img = style.text(name, fs, style.active_on() if sel else style.TEXT_SOFT, "semibold" if sel else "regular")
             surf.blit(img, (r.x + p(10), r.centery - img.get_height() // 2))
             self._dim(surf, r, p(8), "page:" + name)
             self._hits["page:" + name] = r
