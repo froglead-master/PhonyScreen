@@ -133,6 +133,15 @@ class Toggle:
 HOVER_FADE = 0.12  # s: a hover fill fades in and out (it snapped before; owner 2026-12-18)
 PRESS_IN, PRESS_OUT = 0.08, 0.15  # s: a press dims at once, lets go a little slower
 THEME_FADE = 0.22  # s: a theme change cross-fades the settings panel and the setup window (no wipe: Apple has none)
+THUMB_FADE = 0.2  # s: a Photos thumbnail fades in over its grey tile as it arrives (it popped in before)
+GRID_FADE = 0.2  # s: switching the Photos tab cross-fades the grid (the tabs' thumb glides on its own)
+
+
+def ease_in_level(f: float) -> float:
+    """0 .. 1 over a fade's time ``f`` (0 .. 1), eased out: the new picture comes in quickly, then settles (the
+    weight ``CacheFade`` gives the new picture, so a tile fading in and a panel cross-fading move alike)."""
+    f = min(1.0, max(0.0, f))
+    return 1 - (1 - f) * (1 - f)
 
 
 class Fade:
@@ -177,32 +186,44 @@ class CacheFade:
         self.old = None  # the picture fading out (pygame.Surface)
         self.rects: list = []
         self.opaque = False
+        self._under: Optional[tuple] = None
+        self._parts: list = []  # (rect, the old picture's part there): cut once, not at every frame
         self._t0, self._dur = 0.0, 0.0
 
     def active(self, now: float) -> bool:
         return self.old is not None and now - self._t0 < self._dur
 
+    @property
+    def whole(self) -> bool:
+        """The whole picture fades, opaque (a theme change): controls in motion fade with it."""
+        return self.opaque and len(self.rects) == 1 and self.old is not None and self.rects[0] == self.old.get_rect()
+
     def carry_on(self, old, new, now: float) -> None:
         """Something else changed under a fade that's playing (the panel redrawn for another reason): it goes on
-        over the whole picture for the time it had left, from what's shown, never cut short (a theme fade used to
-        end at once on the next redraw: the panel jumped to the new theme). Nothing playing: nothing."""
+        over the same rects for the time it had left, from what's shown, never cut short (a theme fade used to
+        end at once on the next redraw: the panel jumped to the new theme); the rest shows the change at once
+        (a thumbnail arriving under a hover's fade doesn't fade the whole panel). Nothing playing: nothing."""
         if not self.active(now) or old.get_size() != new.get_size():
             self.old = None
             return
-        under = tuple(old.get_at((old.get_width() // 2, old.get_height() // 2)))[:3] if self.opaque else None
-        self.start(old, new, [new.get_rect()], now, self._dur - (now - self._t0), under)
+        self.start(old, new, [], now, 0.0)
 
     def start(self, old, new, rects: list, now: float, duration: float, under: Optional[tuple] = None) -> None:
         """``old`` was shown, ``new`` replaces it; fade over ``rects`` (others: at once). ``under``: a colour to lay
         the old picture on, opaque (a whole panel fading, the theme's: an opaque picture blends ~3 times faster,
-        0.8 ms against 2.4 ms a frame at 150 %; its see-through corners are outside the window's shape anyway)."""
+        0.8 ms against 2.4 ms a frame at 150 %; its see-through corners are outside the window's shape anyway).
+        No rects while one plays (``carry_on``, or only a Photos tile's hover changed, which doesn't fade): that one
+        goes on over its own rects for the time it had left (``duration`` and ``under`` aren't used then)."""
         import pygame
 
-        if not self.enabled() or duration <= 0 or not rects:
+        playing = self.active(now)
+        if not rects and playing:
+            duration, under = self._dur - (now - self._t0), self._under
+        if not self.enabled() or duration <= 0 or not (rects or playing):
             self.old = None
             return
         shown = old.copy()
-        if self.active(now):  # (one is playing: what's on screen now is its old picture part-way over ``old``)
+        if playing:  # (one is playing: what's on screen now is its old picture part-way over ``old``)
             self.compose(shown, now)
             rects = rects + self.rects
         if under is not None:
@@ -210,9 +231,14 @@ class CacheFade:
             flat.fill(under)
             flat.blit(shown, (0, 0))
             shown = flat.convert() if pygame.display.get_surface() is not None else flat
-        self.opaque = under is not None
+        self.opaque, self._under = under is not None, under
         self.old, self._t0, self._dur = shown, now, duration
         self.rects = [pygame.Rect(r).clip(new.get_rect()) for r in rects if r]
+        self.rects = [r for r in self.rects if r.w > 0 and r.h > 0]
+        if self.whole:
+            self._parts = [(self.rects[0], shown)]  # (the whole picture, opaque: no copy)
+        else:
+            self._parts = [(r, shown.subsurface(r).copy()) for r in self.rects]
 
     def compose(self, dst, now: float, at: tuple[int, int] = (0, 0)) -> list:
         """Draw the old picture's fading part over ``dst`` (which holds the new picture at ``at``); the rects drawn
@@ -222,18 +248,10 @@ class CacheFade:
         if not self.active(now):
             self.old = None
             return []
-        k = 1 - min(1.0, (now - self._t0) / self._dur)
-        k = k * k  # (eased: the new picture comes in quickly, then settles)
-        if self.opaque and len(self.rects) == 1 and self.rects[0] == self.old.get_rect():
-            self.old.set_alpha(round(255 * k))  # (the whole picture, opaque: no copy)
-            dst.blit(self.old, at)
-            return [pygame.Rect(at, self.old.get_size())]
+        alpha = round(255 * (1 - ease_in_level((now - self._t0) / self._dur)))  # (the new picture eased in)
         out = []
-        for r in self.rects:
-            if r.w <= 0 or r.h <= 0:
-                continue
-            part = self.old.subsurface(r).copy()
-            part.set_alpha(round(255 * k))
+        for r, part in self._parts:
+            part.set_alpha(alpha)
             dst.blit(part, (r.x + at[0], r.y + at[1]))
             out.append(pygame.Rect(r.x + at[0], r.y + at[1], r.w, r.h))
         return out

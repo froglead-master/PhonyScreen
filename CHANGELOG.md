@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Photos fade in**: in the Photos panel, each thumbnail fades in over its grey tile as it loads instead of popping in, and switching between All, Videos and Screenshots cross-fades the grid. With Windows' Animation effects off they show at once, as before. Thumbnails that load while the iPhone's screen is still now show straight away, without waiting for the iPhone's picture to move
 - **Theme changes fade**: switching between light and dark (in Settings, or Windows' own switch with Auto) cross-fades the settings panel and the setup window instead of switching at once
 - **Softer hover and press**: in Settings, the Photos panel and the bar above the phone, the highlight under the pointer fades in and out instead of snapping, and a button you hold down dims a little. Buttons now act when you let go, as on a Mac or an iPhone: slide off a button before letting go and nothing happens
 - **Choices and the Photos tabs look like the iPhone's**: the selected choice is a capsule that slides to the one you pick, in the iPhone's style instead of a blue fill, and the words not selected are a little softer. You can also drag it from one choice to another; a choice changes only when you let go, and dragging off it changes nothing. The light theme's switches that are off stand out a little more

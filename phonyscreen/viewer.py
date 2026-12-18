@@ -601,15 +601,19 @@ def main(
     theme_change = {"panel": False, "photos": False, "shadow_at": None}
     fade_paced: dict = {}  # a whole-panel fade's last frame drawn (FADE_PACE)
 
-    def fade_with_live(fade: uianim.CacheFade, draw_live: Callable[[], list], t: float) -> list:
+    def fade_with_live(fade: uianim.CacheFade, draw_live: Callable[[], list], t: float,
+                       new_part: Optional[Callable[[], list]] = None) -> list:
         """A panel's fade and its controls in motion (switches, a choice's thumb), in the order that keeps them at
         the same point: in a whole-panel (theme) fade the controls are drawn in the new theme first and the old
         picture fades over them with the rest (owner 2026-12-18: the Theme bar jumped to the new theme while the
-        panel faded); a hover's fade (a few rects) goes under them, so a moving thumb never shows a ghost."""
-        if fade.opaque and fade.active(t):
-            out = draw_live()
+        panel faded); a hover's fade (a few rects) or a Photos tab's grid fade goes under them, so a moving thumb
+        never shows a ghost. ``new_part``: what belongs to the new picture (Photos' thumbnails fading in), always
+        under the fade."""
+        out = new_part() if new_part is not None else []
+        if fade.whole and fade.active(t):
+            out += draw_live()
             return out + fade.compose(screen, t, lay.panel.topleft)
-        out = fade.compose(screen, t, lay.panel.topleft)
+        out += fade.compose(screen, t, lay.panel.topleft)
         return out + draw_live()
 
     def theme_changed(t: float) -> None:
@@ -641,8 +645,26 @@ def main(
             return True
         pf = bar_press["fade"]
         return pf.moving(t) or pf.target != (1.0 if bar.pressed and not bar.press_off else 0.0)
-    photo_fade = uianim.CacheFade(minimize.animations_enabled)  # Photos: the same
+    photo_fade = uianim.CacheFade(minimize.animations_enabled)  # Photos: the same, and a tab's grid cross-fading
     ppanel = photopanel.PhotoPanel(anim_enabled=minimize.animations_enabled)
+
+    def draw_thumb_fades(t: float) -> list:
+        """Photos' thumbnails fading in as they arrive (roadmap 10b): each tile as it looked grey, its picture from
+        the cached panel over it at the fade's weight; only those tiles' rects (window px)."""
+        cached = photo_cache.get("surf")
+        if cached is None or lay.panel is None:
+            return []
+        out = []
+        for r, grey, k in ppanel.thumb_fades(t):
+            if grey is not None:
+                screen.blit(grey, r.topleft)
+            else:
+                screen.fill(style.CONTROL, r)
+            part = cached.subsurface(r.move(-lay.panel.x, -lay.panel.y)).copy()
+            part.set_alpha(round(255 * k))
+            screen.blit(part, r.topleft)
+            out.append(r)
+        return out
 
     def photo_provider() -> Optional[tuple[asyncio.AbstractEventLoop, Any]]:
         m = box.get("mirror")
@@ -1842,6 +1864,12 @@ def main(
                 if theme_change["photos"] and old_surf is not None and old_surf.get_size() == new.get_size():
                     photo_fade.start(old_surf, new, [new.get_rect()], now, uianim.THEME_FADE,
                                      under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"])
+                elif (old_key is not None and old_surf is not None and old_surf.get_size() == new.get_size()
+                      and old_key[0][2] != key[0][2] and old_key[0][8] == key[0][8]):
+                    # another tab: its grid cross-fades (only below the tabs: their thumb glides by itself), laid on
+                    # the panel's colour (opaque: blends ~3 times faster), paced like a theme fade (FADE_PACE)
+                    photo_fade.start(old_surf, new, [ppanel.grid_area(lay.panel)], now, uianim.GRID_FADE,
+                                     under=style.PANEL)
                 elif old_key is not None and old_surf is not None and old_key[0] == key[0]:
                     was_pressed = old_key[1][1]
                     dur = (uianim.PRESS_IN if ppanel.pressed_shown and ppanel.pressed_shown != was_pressed
@@ -1852,11 +1880,14 @@ def main(
                 elif old_surf is not None:
                     photo_fade.carry_on(old_surf, new, now)
                 photo_cache.update(key=key, surf=new, seen=photo_versions())
+                if old_surf is not None and ppanel.arrived:
+                    ppanel.keep_grey(old_surf, lay.panel.topleft)  # (thumbnails that just came fade from grey)
                 if photo_thumbs is not None:
                     photo_thumbs.want(ppanel.visible())
             theme_change["photos"] = False
             screen.blit(photo_cache["surf"], lay.panel.topleft)
-            fade_with_live(photo_fade, lambda: ppanel.draw_live(screen, now), now)  # the tabs' thumb in motion
+            # the tabs' thumb in motion, thumbnails fading in
+            fade_with_live(photo_fade, lambda: ppanel.draw_live(screen, now), now, lambda: draw_thumb_fades(now))
 
         def apply_size_mode(mode: str) -> None:
             avail, content_h, actual = room()
@@ -3341,6 +3372,8 @@ def main(
             qr_seen_version, redraw = qr.version, True
         if apps_on:
             redraw = True  # the caret, icons arriving
+        if photos_on and photo_cache.get("surf") is not None and photo_cache.get("seen") != photo_versions():
+            redraw = True  # thumbnails arrived: they fade in now (a still iPhone sends no pictures to redraw with)
 
         bar.recording = mirror is not None and mirror.recorder is not None
         bar.mini = mini
@@ -3418,7 +3451,8 @@ def main(
                 for r in fade_.rects:
                     screen.blit(cache_["surf"], (r.x + lay.panel.x, r.y + lay.panel.y), r)
                 done_rects += fade_with_live(fade_, (lambda: spanel.draw_live(screen, now)) if fade_ is panel_fade
-                                             else (lambda: ppanel.draw_live(screen, now)), now)
+                                             else (lambda: ppanel.draw_live(screen, now)), now,
+                                             None if fade_ is panel_fade else (lambda: draw_thumb_fades(now)))
                 if done_rects:
                     pygame.display.update(done_rects)
         if not redraw and bar_fades_moving(now) and not window_hidden and pill_fader.state == "shown":
@@ -3439,8 +3473,13 @@ def main(
             if moved:
                 pygame.display.update(moved)
         if (not redraw and photos_on and not window_hidden and lay.panel is not None and ppanel.tab_glide is not None
-                and photo_cache.get("surf") is not None and not (photo_fade.opaque and photo_fade.active(now))):
+                and photo_cache.get("surf") is not None and not (photo_fade.whole and photo_fade.active(now))):
             moved = ppanel.draw_live(screen, now, force=False)  # the Photos tabs' thumb in motion: only its rect
+            if moved:  # (also during a tab's grid fade, which never covers the tabs)
+                pygame.display.update(moved)
+        if (not redraw and photos_on and not window_hidden and lay.panel is not None and ppanel.arrived
+                and photo_cache.get("surf") is not None and not photo_fade.active(now)):
+            moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):

@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import photos, segmented, style
+from phonyscreen import photos, segmented, style, uianim
 
 TABS = (("all", "All"), ("videos", "Videos"), ("screenshots", "Screenshots"))
 PER_ROW = 4
@@ -99,6 +99,10 @@ class PhotoPanel:
     _tab_press_x: int = 0
     pressed_key: Optional[str] = None  # Save / Try again held down: drawn dimmed, acts on release (roadmap 10b)
     pressed_off: bool = False
+    # thumbnails fading in as they arrive (roadmap 10b): a tile drawn grey last time and with its picture now
+    arrived: dict = dataclasses.field(default_factory=dict)  # path -> [time it arrived, its grey rect, its grey picture]
+    _waiting: set = dataclasses.field(default_factory=set)  # paths drawn grey (still loading) in the last drawing
+    _tile_at: dict = dataclasses.field(default_factory=dict)  # path -> its tile's window rect (the visible part)
 
     # ---- layout
     def _layout(self, items: list[photos.Item], width: int, ui: float, version: int) -> None:
@@ -215,6 +219,7 @@ class PhotoPanel:
             self._rows = []
             self._shown = []
             self._layout_key = ()
+            self.arrived, self._waiting, self._tile_at = {}, set(), {}
             if not connected:
                 msg, sub = "Connect your iPhone to see its photos", ""
             elif state == "failed":
@@ -247,6 +252,7 @@ class PhotoPanel:
             canvas = surf.subsurface(grid)
             sel = set(self.selected)
             top = int(self.scroll)
+            waiting, tile_at, before, now = set(), {}, self._tile_at, self.clock()
             for r in self._rows:
                 ry = r.y - top
                 if ry + r.h < 0 or ry > grid.h:
@@ -261,8 +267,12 @@ class PhotoPanel:
                     th = self._thumb(it, thumbs, self._tile)
                     if th is not None:
                         canvas.blit(th, tile.topleft)
+                        if it.path in self._waiting and self.anim_enabled():  # (just arrived: it fades in)
+                            self.arrived[it.path] = [now, before.get(it.path), None]
                     else:
                         failed = thumbs is not None and it.path in thumbs.failed
+                        if not failed:
+                            waiting.add(it.path)
                         canvas.fill(style.CONTROL_OFF if failed else style.CONTROL, tile)
                         if failed:
                             style.blit_center(canvas, style.icon("photos" if it.kind != "video" else "play", p(18),
@@ -289,7 +299,9 @@ class PhotoPanel:
                         canvas.blit(shade, tile.topleft)
                     vis = tile.clip(canvas.get_rect())
                     if vis.w and vis.h:
-                        self._hits[f"tile:{r.first + k}"] = vis.move(grid.topleft)
+                        self._hits[f"tile:{r.first + k}"] = tile_at[it.path] = vis.move(grid.topleft)
+            self._waiting, self._tile_at = waiting, tile_at
+            self.arrived = {p_: a for p_, a in self.arrived.items() if p_ in tile_at}  # (scrolled away: done)
             if self._content_h > grid.h:
                 bar_h = max(p(24), grid.h * grid.h // self._content_h)
                 by = grid.y + int((grid.h - bar_h) * self.scroll / max(1, self._content_h - grid.h))
@@ -413,7 +425,38 @@ class PhotoPanel:
         return True
 
     def animating(self, now: float) -> bool:
-        return self.tab_glide is not None and self.tab_glide.moving(now)
+        return (self.tab_glide is not None and self.tab_glide.moving(now)) or bool(self.arrived)
+
+    def grid_area(self, rect: pygame.Rect) -> pygame.Rect:
+        """What changes with the tab, in the panel's own px: from the grid's top to the panel's bottom (the grid,
+        its scroll bar, the footer), never the tabs (their thumb glides by itself)."""
+        top = self._grid.y - rect.y
+        return pygame.Rect(0, top, rect.w, rect.h - top)
+
+    def keep_grey(self, old: pygame.Surface, at: tuple[int, int]) -> None:
+        """Right after a drawing: the tiles that just got their picture keep how they looked grey (the play mark,
+        the hover shade), cut from the panel's previous picture ``old`` (drawn at ``at`` in the window), to fade
+        from. Moved meanwhile (scrolled, or only part of it showed): a plain grey tile instead."""
+        for path, a in self.arrived.items():
+            was, a[1] = a[1], None
+            if was is not None and was == self._tile_at.get(path):
+                part = was.move(-at[0], -at[1])
+                if old.get_rect().contains(part):
+                    a[2] = old.subsurface(part).copy()
+
+    def thumb_fades(self, now: float) -> list[tuple[pygame.Rect, Optional[pygame.Surface], float]]:
+        """Thumbnails fading in: (tile's window rect, how it looked grey or None = plain grey, the picture's
+        weight 0 .. 1, eased). A finished one is given once more at 1, then dropped."""
+        out = []
+        for path, a in list(self.arrived.items()):
+            r = self._tile_at.get(path)
+            f = (now - a[0]) / uianim.THUMB_FADE
+            if r is None or f >= 1:
+                del self.arrived[path]
+                if r is None:
+                    continue
+            out.append((r, a[2] if a[2] is not None and a[2].get_size() == r.size else None, uianim.ease_in_level(f)))
+        return out
 
     def draw_live(self, surf: pygame.Surface, now: float, force: bool = True) -> list[pygame.Rect]:
         """The tabs' thumb in motion (or a tab held down) over the cached panel; its screen rect."""

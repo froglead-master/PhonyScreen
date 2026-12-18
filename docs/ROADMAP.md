@@ -1208,7 +1208,16 @@ description.
   while the iPhone's list scrolled): 20.4 % of frames not shown, the same as with the fade off (20.2 %); 8-10 %
   without switching. The cost is the panel's full redraw at each switch (~20 ms at 150 %), there before this PR.
   Animation effects off: at once. `tests/test_theme_fade.py`.
-- [ ] **Photos panel** (`polish-photos-fades`): thumbnails fade in as they load; switching tab cross-fades the grid.
+- [x] **Photos panel** (`polish-photos-fades`): a thumbnail fades in over its grey tile as it arrives
+  (`uianim.THUMB_FADE` 0.2 s, from how the tile looked grey: a video's play mark, a hover shade), only those tiles
+  sent to the screen; a tile first drawn with its picture, or scrolled past, doesn't fade. Switching tab cross-fades
+  the grid below the tabs (`GRID_FADE` 0.2 s, laid on the panel's colour, at most 30 frames a second); the tabs'
+  thumb glides on top at full rate. A thumbnail's arrival now redraws by itself (before, a still iPhone sent no frame
+  to redraw with and new thumbnails waited for the next one). Phone check (Wi-Fi, the iPhone's Settings scrolled,
+  every tab's first page loaded first; fades on / off): frames not shown 0.7 / 0.2 % before, 1.0 / 0.7 % with the tab
+  switched every 0.7 s, 2.7 / 1.2 % while new rows' thumbnails loaded, 1.2 / 0.0 % after: in the noise. A thumbnail
+  fade frame ~0.16 ms, a grid fade frame ~1.1 ms (p95 7.8 ms). Switching tab costs ~10 shown fps with or without
+  the fade (the panel's full redraw). Animation effects off: at once. `tests/test_photos_fades.py`.
 - [ ] **About › Developer** (`polish-fold-height`): opens and closes with a height animation.
 - [ ] **Support PhonyScreen: steam on hover** (owner 2026-12-18; not built yet): the coffee icon's steam lines rise
   and drift gently in a loop (~1.5 s) while the pointer is over the button, and settle back to the still icon when
