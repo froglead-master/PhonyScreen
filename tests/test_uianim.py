@@ -99,13 +99,22 @@ def test_track_colour_follows_the_knob():
     assert uianim.mix((0, 0, 0), (100, 200, 50), 0.5) == (50, 100, 25)
 
 
-def test_switch_has_the_iphones_proportions():
-    for ui in (1.0, 1.25, 1.5):
-        t = panel.switch_rect(0, 0, 0, ui)
-        assert t.h >= 28  # a finger's target
-        assert t.w / t.h == pytest.approx(63 / 28, abs=0.03)
-        kh, kw, inset = panel._knob(t)
-        assert kw / kh == pytest.approx(37 / 24, abs=0.04) and inset == pytest.approx(t.h / 14, abs=0.5)
+@pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5])
+def test_switch_keeps_the_iphones_shape_and_its_words_size(ui):
+    """At every Windows scale: the iPhone's proportions, 22 px next to 14 px words at 100 % (owner's pick B), and
+    the switch never drifts against its words (both from the words' own px size, not rounded apart)."""
+    t = panel.switch_rect(0, 0, 0, ui)
+    fs = panel.text_px(ui)
+    assert t.h / fs == pytest.approx(22 / 14, rel=0.015)
+    assert t.w / t.h == pytest.approx(63 / 28, abs=0.04)
+    kh, kw, inset = panel._knob(t)
+    assert kw / kh == pytest.approx(37 / 24, abs=0.06) and inset == pytest.approx(t.h / 14, abs=0.5)
+    line_mid = max(1, round(6 * ui)) + fs * 0.65  # the row's first line of words
+    assert abs(t.centery - line_mid) <= 1
+
+
+def test_switch_at_100_percent_is_22_px():
+    assert panel.switch_rect(0, 0, 0, 1.0).size == (50, 22) and panel.text_px(1.0) == 14
 
 
 # -- the switch in the settings panel ---------------------------------------------------------------------
@@ -181,7 +190,7 @@ def test_switch_glides_alone_then_rests(page):
     assert sp.animating(0.05)
     rects = sp.draw_live(surf, 0.05, force=False)
     assert len(rects) == 1 and rects[0].contains(sp._switches["sound"][0])
-    assert rects[0].w < 100 and rects[0].h < 60  # only the switch (and its lens's room) goes to the screen
+    assert rects[0].w < 70 and rects[0].h < 40  # only the switch goes to the screen
     assert not sp.animating(1.0)
     assert sp.draw_live(surf, 1.0, force=False)  # drawn a last time at rest ...
     assert not sp.anims  # ... and forgotten
@@ -194,3 +203,24 @@ def test_held_switch_stays_while_held(page):
     assert sp.draw_live(surf, 2.0, force=False) == []  # held still: nothing new to draw
     assert "sound" in sp.anims
     assert len(sp.draw_live(surf, 2.0)) == 1  # a full redraw still shows it stretched
+
+
+def test_switch_in_motion_follows_a_move_to_another_monitors_scale(page):
+    """Dragged to a monitor with other scaling mid-glide (the viewer redraws the panel at the new ``ui``): the
+    moving switch is drawn at its new size and place, its motion carrying on (it's kept in 0..1, not in px)."""
+    sp, settings, clock, draw, surf = page
+    knob = sp._switches["sound"][0].center
+    sp.press(knob)
+    sp.release_press(knob)
+    settings["sound"] = not settings["sound"]
+    clock[0] = 0.05
+    draw()
+    assert sp.animating(0.1)
+    lay = chrome.compute((420, 912), 15, 1.5, panel_open=True)
+    big = pygame.Surface(lay.size, pygame.SRCALPHA)
+    sp.draw(big, lay.panel, 1.5, settings, {"connected": True, "status_short": "Connected"})
+    t, _on, _area, ui = sp._switches["sound"]
+    assert ui == 1.5 and t.size == panel.switch_rect(0, 0, 0, 1.5).size
+    assert sp.animating(0.1)  # still gliding
+    rects = sp.draw_live(big, 0.1, force=False)
+    assert rects and rects[0].contains(t)

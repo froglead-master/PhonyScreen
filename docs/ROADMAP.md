@@ -1153,19 +1153,23 @@ description.
 - [x] **The iPhone's switch** (`polish-ios-switch`, owner 2026-12-18, before the segments): measured from the mirrored
   iPhone (iOS 27, Settings › Control Center, the 3x picture): track 63 x 28 pt, a 37 x 24 pt capsule knob 2 pt in;
   pressed, the knob becomes a glass lens ~1.6 times its size, over the track's edges, showing the track a little
-  smaller inside, a light rim. Ours: those proportions at 28 px tall at 100 % (a finger's target), the press-stretch
-  and glide kept, the pressed knob drawn as that lens; its shapes drawn ahead when Settings opens (the first press
-  cost up to 5 ms in #254's check, now under 1.1 ms). Seen on the iPhone: pressing its switch, dragging the finger
-  far off and letting go still flipped it, so ours does the same now (owner: match iOS 27; #254's cancel on
-  drag-off is gone), and a knob dragged sideways goes to that side, letting go keeping it.
+  smaller inside, a light rim. Seen on the iPhone too: pressing its switch, dragging the finger far off and letting
+  go still flipped it, so ours does the same now (owner: match iOS 27; #254's cancel on drag-off is gone), and a
+  knob dragged sideways goes to that side, letting go keeping it. Ours, after the owner tried it: those proportions,
+  but **22 px tall at 100 % next to 14 px words** (owner's pick of 20 / 22 / 24 px: 28 px looked large in a
+  pointer-first panel; the whole row is the target), its size taken from the words' own px size so the two stay in
+  proportion at every Windows scale (made from the scale apart, they drifted ~5 % from one scale to the next); **no
+  glass lens** (with a pointer it read as a panel popping up): pressed, the knob squashes a little toward the way it
+  will go, then glides back to its shape; the squashed knob's shapes drawn ahead when Settings opens (the first press
+  cost up to 5 ms in #254's check). Windows' per-monitor scale is the one size signal (no screen-size rule).
 - [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
   selection slides on the spring, changing width between segments of different sizes, each label's colour
-  cross-fading as it passes; a pressed segment dims; drag off and let go = no change. The selection becomes a neutral
-  raised thumb (white in light, grey in dark, a soft shadow, the label in `TEXT`) instead of the blue fill (HIG a).
+  cross-fading as it passes; a pressed segment dims (no glass effect: the owner's lesson from the switch); drag off
+  and let go = no change. The selection becomes a neutral raised thumb (white in light, grey in dark, a soft shadow,
+  the label in `TEXT`) instead of the blue fill (HIG a), sized for a pointer like the 22 px switch (from the words'
+  px size, as the switch).
   The Photos tab bar 28 -> 32 px like Settings', its hit areas the whole bar height (HIG c).
-  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes. Also (owner, after #254's
-  phone check): the stretched switch knob's shapes drawn ahead when Settings opens, so the first stretch has no
-  ~5 ms spike (a new shape) on the window thread.
+  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
   buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
 - [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
@@ -1224,6 +1228,12 @@ opaque window, and all text is English, written inline.
   the key that enters this mode to be picked: F6 and Ctrl + numbers are taken, Alt alone as in Windows' menu bars is
   a candidate). Then a UI Automation provider so Narrator reads the pill, Settings, setup and the cards; Windows'
   contrast themes and text size.
+  - Text size (checked 2026-12-18: not followed; the windows scale by their monitor's DPI only, `winwindow.ui_scale`).
+    Windows' Accessibility › Text size (100-225 %) is `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`;
+    read it with the theme's 0.5 s check (a registry read) and scale the words only, not the layout: one factor in
+    `style.font` sizes, then every fixed height that assumes a text size (rows `p(34)`, buttons, the pill's tooltips,
+    cards, setup's steps) measured from the text instead, checked at 225 % on every page. The settings switch follows
+    by itself (its size comes from the words' px size, `panel.text_px`).
 - [ ] **Text in a string catalogue, Turkish first** [R21], once the Settings texts are settled (v0.7).
   Second review (2026-12-14, N9): ~350 user-facing strings in 26 modules, a third in the settings panel; the
   catalogue first, before agent mode adds more text, then keyboard access.

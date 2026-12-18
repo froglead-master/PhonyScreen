@@ -220,48 +220,56 @@ def seg_spans(text_widths: list[int], width: int, pad: int) -> list[tuple[int, i
     return out
 
 
-# The iPhone's own switch (iOS 27, measured from the mirrored iPhone 2026-12-18, Settings › Control Center:
-# 188 x 84 px at 3x): a 63 x 28 pt track, a 37 x 24 pt capsule knob 2 pt in. Pressed, the knob becomes a glass
-# lens ~1.6 times its size, over the track's edges, showing what's under it a little smaller (~0.8), a light rim.
-SWITCH_W, SWITCH_H = 63, 28  # (at 100 %; at least 28 px tall: a finger's target)
-KNOB_W, KNOB_H = 37, 24
-LENS_GROW = 0.62  # pressed: the lens is this much larger than the knob
-LENS_SEE = 0.82  # what's under the lens, shown this much smaller
+# The switch in the iPhone's proportions (iOS 27, measured from the mirrored iPhone 2026-12-18, Settings ›
+# Control Center: 188 x 84 px at 3x): track 63 x 28 pt, a 37 x 24 pt capsule knob 2 pt in. Ours is smaller (a
+# pointer-first panel: the whole row is the target, owner 2026-12-18) at the same proportions. Pressed, the knob
+# squashes toward the way it will go (no glass lens: with a pointer it read as a panel popping up, owner).
+SWITCH_H = 22  # (at 100 %; owner's pick of 20 / 22 / 24, 2026-12-18: 28 looked large next to the words)
+TEXT_PX = 13.5  # a row's words (at 100 %: 14 px)
+IOS_TRACK, IOS_KNOB = (63, 28), (37, 24)
+SQUASH = 0.9  # a pressed knob's height (it widens by ``uianim.STRETCH`` of it)
 PRESS_STEPS = 10  # the press drawn in tenths: its shapes are drawn ahead (``warm_switch``), never on a click
 
 
+def text_px(ui: float) -> int:
+    """A row's words in px at Windows' scale ``ui`` (the panel's one text size)."""
+    return max(12, round(TEXT_PX * ui))
+
+
 def switch_rect(x: int, y: int, w: int, ui: float) -> pygame.Rect:
-    """A switch's track, at the right end of its row."""
-    th, tw = max(28, round(SWITCH_H * ui)), max(1, round(SWITCH_W * ui))
-    return pygame.Rect(x + w - tw, y + max(1, round(3 * ui)), tw, th)
+    """A switch's track, at the right end of its row, its middle level with the row's first line. Its height
+    comes from the words' own px size, not from ``ui`` apart: the two round on their own (13.5 x 1.0 = 14 px of
+    words), so a switch made from ``ui`` drifted ~4 % against them from one scale to the next."""
+    fs = text_px(ui)
+    th = max(1, round(fs * SWITCH_H / round(TEXT_PX)))
+    tw = round(th * IOS_TRACK[0] / IOS_TRACK[1])
+    mid = y + max(1, round(6 * ui)) + fs * 0.65
+    return pygame.Rect(x + w - tw, round(mid - th / 2), tw, th)
 
 
 def switch_room(ui: float) -> int:
     """What a toggle row's words leave beside the switch (the switch and a gap)."""
-    return round(SWITCH_W * ui) + max(1, round(14 * ui))
+    return switch_rect(0, 0, 0, ui).w + max(1, round(14 * ui))
 
 
 def _knob(t: pygame.Rect) -> tuple[int, int, float]:
-    kh = round(t.h * KNOB_H / SWITCH_H)
-    return kh, round(kh * KNOB_W / KNOB_H), (t.h - kh) / 2
+    kh = round(t.h * IOS_KNOB[1] / IOS_TRACK[1])
+    return kh, round(kh * IOS_KNOB[0] / IOS_KNOB[1]), (t.h - kh) / 2
 
 
-@lru_cache(maxsize=1024)
-def _shape(w: int, h: int, color: tuple, width: float = 0) -> pygame.Surface:
+@lru_cache(maxsize=512)
+def _shape(w: int, h: int, color: tuple) -> pygame.Surface:
     """A capsule, kept here (style's cache is shared by the whole panel: a knob's shapes would be pushed out)."""
-    return style.round_rect(w, h, h / 2, color, width)
+    return style.round_rect(w, h, h / 2, color)
 
 
-def _lens_parts(kw: float, kh: int, press: float, ui: float, theme: str) -> tuple:
-    """The pressed knob's sizes and shapes for one step of the press."""
-    g = 1 + LENS_GROW * press
-    lw, lh = max(1, round(kw * g)), max(1, round(kh * g))
-    sh = max(1, round(2 * ui))
-    rim = (255, 255, 255, round(110 * press)) if theme == "dark" else (0, 0, 0, round(50 * press))
-    return (lw, lh, sh, _shape(lw, lh, (255, 255, 255, 255)),
-            _shape(lw + sh, lh + sh, (0, 0, 0, round(70 * press))),
-            _shape(lw, lh, (255, 255, 255, round(255 * (1 - press)))),
-            _shape(lw, lh, rim, max(1.0, ui)))
+def _knob_shapes(kw: int, kh: int, ui: float) -> tuple[pygame.Surface, pygame.Surface, int]:
+    sh = max(1, round(ui))  # (the iPhone's knob: a faint shadow, no dark ring)
+    return _shape(kw + sh, kh + sh, (0, 0, 0, 45)), _shape(kw, kh, style.ON_ACCENT), sh
+
+
+def _pressed_size(kw0: int, kh: int, press: float) -> tuple[int, int]:
+    return max(kh, round(kw0 + uianim.STRETCH * kh * press)), max(1, round(kh * (1 - (1 - SQUASH) * press)))
 
 
 def warm_switch(ui: float) -> None:
@@ -279,8 +287,7 @@ def warm_switch(ui: float) -> None:
             _shape(t.w, t.h, style.CONTROL_OFF)
             _shape(t.w, t.h, style.GREEN)
             for i in range(PRESS_STEPS + 1):
-                press = i / PRESS_STEPS
-                _lens_parts(kw0 + uianim.STRETCH * kh * press, kh, press, ui, key[1])
+                _knob_shapes(*_pressed_size(kw0, kh, i / PRESS_STEPS), ui)
         except pygame.error:  # pygame quit under it
             _switch_warmed.discard(key)
 
@@ -292,17 +299,17 @@ _switch_warmed: set = set()
 
 def draw_switch(s: pygame.Surface, t: pygame.Rect, ui: float, on: bool,
                 anim: Optional[uianim.Toggle] = None, now: float = 0.0) -> None:
-    """A switch at rest (``anim`` None) or as its motion has it at ``now``: pressed, the knob widens toward the
-    way it will go and turns into a glass lens; let go, it glides on the spring as the track cross-fades from
-    CONTROL_OFF to GREEN (roadmap 10b)."""
-    kh, kw0, inset = _knob(t)
+    """A switch at rest (``anim`` None) or as its motion has it at ``now``: pressed, the knob squashes toward the
+    way it will go; let go, it glides on the spring back to its shape as the track cross-fades from CONTROL_OFF to
+    GREEN (roadmap 10b)."""
+    kh0, kw0, inset = _knob(t)
     if anim is None:
-        left, kw, k, press = (t.w - inset - kw0 if on else inset), float(kw0), 1.0 if on else 0.0, 0.0
+        left, k, press = (t.w - inset - kw0 if on else inset), 1.0 if on else 0.0, 0.0
+        kw, kh = kw0, kh0
     else:
-        left, kw, k, press = anim.shape(now, t.w, kw0, kh, inset)
-        far = left + kw if k < 0.5 else left  # (the edge that stays: the press widens it the other way)
-        press = round(press * PRESS_STEPS) / PRESS_STEPS
-        kw = kw0 + uianim.STRETCH * kh * press
+        left, kwf, k, press = anim.shape(now, t.w, kw0, kh0, inset)
+        far = left + kwf if k < 0.5 else left  # (the edge that stays: the press widens it the other way)
+        kw, kh = _pressed_size(kw0, kh0, round(press * PRESS_STEPS) / PRESS_STEPS)
         left = far - kw if k < 0.5 else far
     off_track, on_track = _shape(t.w, t.h, style.CONTROL_OFF), _shape(t.w, t.h, style.GREEN)
     if k <= 0.0:
@@ -314,29 +321,10 @@ def draw_switch(s: pygame.Surface, t: pygame.Rect, ui: float, on: bool,
         top = on_track.copy()
         top.set_alpha(round(255 * k))
         s.blit(top, t.topleft)
+    shadow, knob, sh = _knob_shapes(kw, kh, ui)
     cx, cy = t.x + left + kw / 2, t.centery
-    if press <= 0.0:
-        kw_i, sh = max(kh, round(kw)), max(1, round(ui))  # (the iPhone's knob: a faint shadow, no dark ring)
-        style.blit_center(s, _shape(kw_i + sh, kh + sh, (0, 0, 0, 45)), (cx, cy + 1))
-        style.blit_center(s, _shape(kw_i, kh, style.ON_ACCENT), (cx, cy))
-        return
-    lw, lh, sh, mask, shadow, white, rim = _lens_parts(kw, kh, press, ui, style.theme)
-    lens = pygame.Rect(0, 0, lw, lh)
-    lens.center = (round(cx), round(cy))
-    # the glass: a wider patch of what's under it (the track, the panel) shrunk into the lens, a little lighter
-    # (taken before the lens's shadow is drawn: the shadow isn't under the glass)
-    src = lens.inflate(round(lw / LENS_SEE) - lw, round(lh / LENS_SEE) - lh).clip(s.get_rect())
-    glass = None
-    if src.w > 0 and src.h > 0:
-        glass = pygame.Surface(lens.size, pygame.SRCALPHA)
-        glass.blit(pygame.transform.smoothscale(s.subsurface(src).copy(), lens.size), (0, 0))
-        glass.fill((18, 18, 18, 0) if style.theme == "dark" else (6, 6, 6, 0), special_flags=pygame.BLEND_RGB_ADD)
-        glass.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    style.blit_center(s, shadow, (lens.centerx, lens.centery + sh))
-    if glass is not None:
-        s.blit(glass, lens.topleft)
-    s.blit(white, lens.topleft)  # the white knob fading into the glass as the press comes
-    s.blit(rim, lens.topleft)
+    style.blit_center(s, shadow, (cx, cy + 1))
+    style.blit_center(s, knob, (cx, cy))
 
 
 def tile_layout(ui: float, width: int) -> tuple[int, int, int, int]:
@@ -663,7 +651,7 @@ class SettingsPanel:
         """Whether an action's keys go on a line under its name (name and caps with CAPS_GAP don't fit beside)."""
         if not row.value:
             return False
-        name_w = style.font(max(12, round(13.5 * ui)), "semibold").size(row.label)[0]
+        name_w = style.font(text_px(ui), "semibold").size(row.label)[0]
         return (max(1, round(34 * ui)) + name_w + max(1, round(CAPS_GAP * ui))
                 + key_caps_surface(row.value, ui).get_width() > cw)
 
@@ -672,7 +660,7 @@ class SettingsPanel:
             return max(1, round(v * ui))
 
         small = max(11, round(11.5 * ui))
-        fs = max(12, round(13.5 * ui))
+        fs = text_px(ui)
         hint_lines = len(style.wrap(row.hint, small, cw - (switch_room(ui) if row.kind == "toggle" else 0))) if row.hint else 0
         hint_h = hint_lines * (small + p(5))
         extra = 0
@@ -699,7 +687,7 @@ class SettingsPanel:
         def p(v: float) -> int:
             return max(1, round(v * ui))
 
-        fs, small = max(12, round(13.5 * ui)), max(11, round(11.5 * ui))
+        fs, small = text_px(ui), max(11, round(11.5 * ui))
 
         def hit(key: str, r: pygame.Rect) -> None:  # canvas rect -> window rect, if visible
             wr = r.move(content.x, content.y)
@@ -748,15 +736,19 @@ class SettingsPanel:
         elif row.kind == "toggle":
             on = row.value == "on" if row.value else bool(settings.get(row.key))  # an app's switch carries its own
             ly = y + p(6)
+            words = pygame.Rect(x, ly, 0, 0)
             for line in style.wrap(row.label, fs, w - switch_room(ui)):  # never under the switch
                 label = style.text(line, fs, style.TEXT)
                 s.blit(label, (x, ly))
+                words.union_ip(label.get_rect(topleft=(x, ly)))
                 ly += fs + p(6)
             ly -= fs + p(6)
             t = switch_rect(x, y, w, ui)
             draw_switch(s, t, ui, on)  # (one in motion is drawn over this by ``draw_live``)
+            mark("label", words)
+            mark("switch", t)
             wt = t.move(content.x, content.y)
-            self._switches[row.key] = (wt, on, wt.inflate(p(26), p(20)).clip(content), ui)  # (room for the lens)
+            self._switches[row.key] = (wt, on, wt.inflate(p(8), p(6)).clip(content), ui)
             anim = self.anims.get(row.key)
             if anim is not None:
                 anim.follow(on, self.clock())  # the state drawn: the knob goes there (after a release, or a
