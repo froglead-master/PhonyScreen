@@ -14,6 +14,18 @@ up to date: tick items as they land, note changes of plan with the date, and lin
 
 Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later
 
+## Versions ahead
+
+Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups.
+
+| Version | What |
+| --- | --- |
+| 0.8.0 | 10b, controls polish and the Apple HIG check (release being prepared) |
+| 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, the earbuds that stay with the iPhone |
+| 0.9.0 | 10c, notifications and cards. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
+| 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
+| none yet | 13, agent mode: a decision after 0.10 |
+
 ---
 
 ## 1. Gesture follow-up ✅
@@ -1130,7 +1142,7 @@ the public page and the foundations come before agent mode. One branch and PR ea
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
 
-## 10b. Controls polish and Apple HIG check 🔨
+## 10b. 0.8.0: controls polish and Apple HIG check 🔨
 
 Added 2026-12-18 (owner): the settings controls and the Photos panel should feel like Apple's own (macOS iPhone
 Mirroring, iOS), never at the cost of the phone's frame rate. Before §11 because the README's screenshots come after
@@ -1262,7 +1274,29 @@ description.
   Always, the pill fading out and in every ~3.4 s while the iPhone's Settings list scrolls, the pointer simulated;
   this branch / `main`): no frame lost in either (0-0.2 %); the shown fps followed what the iPhone sent (a second
   branch run 43.8 fps while fading, `main` 44.9). `tests/test_pill_catch.py`.
-- [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
+
+**HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
+Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
+
+| | What we do | What the HIG says | Decision |
+|---|---|---|---|
+| a | The selected choice is a blue fill with white text | iOS and current macOS show a neutral raised thumb | Neutral thumb (segment glide PR) |
+| b | `ACCENT` (10,132,255) in both themes | systemBlue (0,136,255) light / (0,145,255) dark, one set for all platforms since the Liquid Glass update | Keep ours: a few units off, and white text on it is 3.65:1 against Apple's 3.52 / 3.23 |
+| b | `GREEN` dark (48,209,88), light (40,190,80) | systemGreen dark (48,209,88), light (52,199,89) | Light to Apple's |
+| c | Photos tabs 22 px, Settings' choices 26 px, pages and buttons 32-34 px | at least 28 x 28 pt (macOS and iOS), 44 pt the iOS default | Photos bar to 32 px, its hits the whole bar |
+| d | Light `MUTED` 4.18-4.50:1 on the choice bar, buttons and the page list (dark 4.9-6.3) | 4.5:1 for text up to 17 pt, both appearances | Darker light `MUTED` |
+| d | `TEXT_OFF` 1.8-3.0:1 | disabled controls are exempt | Keep |
+| d | Light theme's selected page: white on blue, 3.65:1, 13 px regular | 4.5:1, or 3:1 for bold text | Semibold label |
+| - | No pressed state on buttons | "Always include a press state for a custom button" | Hover and press PR |
+| - | Animation effects off = instant | make motion optional, respect Reduce Motion | Already so |
+| - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
+| e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
+
+## 10d. 0.8.1: follow-ups after the controls polish 💤
+
+Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after this round" notes.
+
+- [ ] **Phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
   lost and whether it's fixable without costing anything else.
@@ -1282,7 +1316,7 @@ description.
     starting and stopping); a run with it off throughout against on throughout is the first thing to measure.
   - Then: the window loop waking late after NEWFRAME, a frame replacing the slot before the window took it, the
     0.1 s rule in `LeanDecoder`, the loop's other work between frames.
-- [ ] **After this round: flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
+- [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
     5 of 5 run alone. It asserts wall-clock time (0.9-1.5 s for a 1 s knock) and exactly 4 tries (0, 0.3, 0.6,
@@ -1303,30 +1337,33 @@ description.
     `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
     `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
     those files in both orders).
-- [ ] **After this round: watch, no fix yet** (owner 2026-12-18): notes to keep an eye on; measure when they come
+- [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
+- [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
+  with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
+  connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
+  the laptop's microphone is the input (no headset mode); the iPhone's audio route is the same earbuds while
+  mirroring. Likely: the mirroring keeps an audio stream running on the iPhone, so the earbuds stay with it.
+  - Known (2026-12-18, from the code): Settings › Sound › "Sound on this PC" only silences PhonyScreen's player; the
+    iPhone's audio stream runs the whole session either way. Both streams already stop and start mid-session (the
+    camera pause; the tray's pause), so stopping only the audio stream looks possible.
+  - To find out, with these earbuds shared between the iPhone and the PC (the owner listening; their installed
+    PhonyScreen closed): does the video run on with the audio stream stopped, and does it start again cleanly? Where
+    does the iPhone route its sound then, and do the earbuds follow the PC (at once, or only once the PC plays)?
+    Does the video stream alone hold them?
+  - If they follow the PC: a "Phone sound on this PC" setting (on by default) that stops the audio stream when off,
+    and maybe stops it by itself after a stretch of silence (starting again when needed: how fast, and what's lost
+    at the start); check the earbuds follow the PC each way.
+  - If not: a short note in docs/USING.md (turn off multipoint, or send the iPhone's sound to its speaker) and a
+    one-line hint in Settings › Sound.
+  - Depends on Apple and Sony not changing things: the audio stream is the undocumented CoreDevice DisplayService
+    one (already behind the mirroring, the camera pause and the call fix), and which device multipoint earbuds
+    follow is the earbuds' and iOS's own rule, which an update to either can change.
 
-**HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
-Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
-
-| | What we do | What the HIG says | Decision |
-|---|---|---|---|
-| a | The selected choice is a blue fill with white text | iOS and current macOS show a neutral raised thumb | Neutral thumb (segment glide PR) |
-| b | `ACCENT` (10,132,255) in both themes | systemBlue (0,136,255) light / (0,145,255) dark, one set for all platforms since the Liquid Glass update | Keep ours: a few units off, and white text on it is 3.65:1 against Apple's 3.52 / 3.23 |
-| b | `GREEN` dark (48,209,88), light (40,190,80) | systemGreen dark (48,209,88), light (52,199,89) | Light to Apple's |
-| c | Photos tabs 22 px, Settings' choices 26 px, pages and buttons 32-34 px | at least 28 x 28 pt (macOS and iOS), 44 pt the iOS default | Photos bar to 32 px, its hits the whole bar |
-| d | Light `MUTED` 4.18-4.50:1 on the choice bar, buttons and the page list (dark 4.9-6.3) | 4.5:1 for text up to 17 pt, both appearances | Darker light `MUTED` |
-| d | `TEXT_OFF` 1.8-3.0:1 | disabled controls are exempt | Keep |
-| d | Light theme's selected page: white on blue, 3.65:1, 13 px regular | 4.5:1, or 3:1 for bold text | Semibold label |
-| - | No pressed state on buttons | "Always include a press state for a custom button" | Hover and press PR |
-| - | Animation effects off = instant | make motion optional, respect Reduce Motion | Already so |
-| - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
-| e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
-
-## 10c. Notifications and cards: Apple HIG check and polish 💤
+## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
 Added 2026-12-18 (owner). Nothing is built before 10b is released; then it runs like 10b: one branch and PR per
 item, a screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
@@ -1345,7 +1382,7 @@ window's buttons.
   - several cards at once, and a call card among them.
 - [ ] Then one item per row the owner picks (added here after the check).
 
-## 11. Public page ⏳
+## 11. Public page (no app version, alongside 0.9.0) ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
   each release, so they can't go stale (window-settings.png showed pages 0.7.0 removed within a day).
@@ -1356,7 +1393,7 @@ window's buttons.
 - [ ] **Demo clip on a Windows desktop** [N8] (the owner records it): what only this app does, a photo dragged into
   Explorer, a notification card arriving, a file dropped in.
 
-## 12. Accessibility and languages 💤
+## 12. 0.10.0: accessibility and languages 💤
 
 Added 2026-12-12 from the UX review. The interface is drawn by the app, so Windows' accessibility layer sees one
 opaque window, and all text is English, written inline.
@@ -1375,7 +1412,7 @@ opaque window, and all text is English, written inline.
   Second review (2026-12-14, N9): ~350 user-facing strings in 26 modules, a third in the settings panel; the
   catalogue first, before agent mode adds more text, then keyboard access.
 
-## 13. Agent mode: AI agents drive the phone, supervised 💤
+## 13. Agent mode: AI agents drive the phone, supervised (no version yet: decided after 0.10) 💤
 
 Decided with the owner on 2026-12-09, after an evaluation of the code (no code yet). Starts only
 once everything above is done. A local MCP server lets AI agents (Claude Code, Claude Desktop, any
@@ -1423,7 +1460,7 @@ restarts, agent or not: it says the screen is shared, not who drives, and PhonyS
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 14. froglead.com download page 💤
+## 14. froglead.com download page (no app version, alongside 0.9.0) 💤
 
 Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
 
@@ -1575,3 +1612,5 @@ simple documented protocol.
   cross-fade, Photos fades, the Developer fold) with an Apple HIG check, before the public page (11).
 - 2026-12-18: the owner added 10c, the same HIG check and polish for the notification and call cards, the window's
   cards and toasts and the setup window's buttons, to start once 10b is released.
+- 2026-12-18: versions planned (owner): 0.8.0 = 10b; 0.8.1 = 10d (lost frames, watch items, flaky tests, the
+  earbuds); 0.9.0 = 10c with 11 and 14 alongside; 0.10.0 = 12; 13 waits for a decision after 0.10.
