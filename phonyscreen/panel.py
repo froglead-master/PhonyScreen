@@ -544,6 +544,8 @@ class SettingsPanel:
     glides: dict = field(default_factory=dict)  # a choice row's key: segmented.Glide (its thumb in motion)
     _bars: dict = field(default_factory=dict)  # a choice row's key: (track's window rect, words, on, keys, ui, area)
     pending: dict = field(default_factory=dict)  # a choice row's key: the option shown, not applied yet (Phone size)
+    pressed_key: Optional[str] = None  # a page, button or chip held down: drawn dimmed (roadmap 10b)
+    tip_rect: Optional[pygame.Rect] = None  # where a picture's words were drawn (window px; a hover fade covers it)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -572,6 +574,7 @@ class SettingsPanel:
                 surf.blit(style.round_rect(r.w, r.h, p(8), style.PILL_ACTIVE if sel else style.PILL_HOVER), r.topleft)
             img = style.text(name, fs, style.active_on() if sel else style.TEXT_SOFT)
             surf.blit(img, (r.x + p(10), r.centery - img.get_height() // 2))
+            self._dim(surf, r, p(8), "page:" + name)
             self._hits["page:" + name] = r
             y += p(34)
         # connection status under the categories
@@ -614,6 +617,7 @@ class SettingsPanel:
             y += h
         surf.blit(canvas, content.topleft)
         tip = self._tips.get(self.hover or "")
+        self.tip_rect = None
         if tip is not None:  # a picture's words, under it (over it near the bottom)
             r, text = tip
             img = style.toast(text, small, style.ON_DARK, (24, 24, 27, 245))
@@ -622,6 +626,7 @@ class SettingsPanel:
             if ty + img.get_height() > content.bottom - p(4):
                 ty = r.y - img.get_height() - p(6)
             surf.blit(img, (tx, ty))
+            self.tip_rect = img.get_rect(topleft=(tx, ty))
         if total > content.h:  # scroll indicator
             bar_h = max(p(24), content.h * content.h // total)
             by = content.y + int((content.h - bar_h) * self.scroll / max(1, total - content.h))
@@ -817,6 +822,7 @@ class SettingsPanel:
                 left = r.centerx - (ic.get_width() + p(3) + t.get_width()) // 2
                 s.blit(ic, (left, r.centery - ic.get_height() // 2))
                 s.blit(t, (left + ic.get_width() + p(3), r.centery - t.get_height() // 2))
+                self._dim(s, r, rad, hk)
                 hit(hk, r)
         elif row.kind == "action":  # Shortcuts: what it does, with its picture and its key
             top = y + p(10)
@@ -893,11 +899,22 @@ class SettingsPanel:
             s.blit(img, (r.x + (p(34) if glyph else p(14)), r.centery - img.get_height() // 2))
             if row.key in OPENS_BROWSER:
                 style.blit_center(s, style.icon("external", p(13), style.MUTED), (r.right - p(18), r.centery))
+            self._dim(s, r, p(9), "button:" + row.key)
             hit("button:" + row.key, r)
             if row.hint:
                 hint_at(r.bottom + p(4), w)
 
     # -- input ---------------------------------------------------------------------------------
+    def _dim(self, s: pygame.Surface, r: pygame.Rect, radius: int, key: str) -> None:
+        """A page, button or chip held down: a slight dim over it (roadmap 10b; no glass, the owner's lesson)."""
+        if key == self.pressed_key:
+            s.blit(style.round_rect(r.w, r.h, radius, style.PRESS_DIM), r.topleft)
+
+    def release_any(self) -> bool:
+        """The button or finger came up: nothing is held down any more. True if something was (redraw)."""
+        was, self.pressed_key = self.pressed_key, None
+        return was is not None
+
     def hovered_tile(self) -> Optional[tuple[pygame.Rect, pygame.Rect, tuple]]:
         """The gesture tile under the pointer: (its window rect, the part of it shown, (action, input, frame,
         motion)), for tileanim.Player."""
@@ -924,6 +941,8 @@ class SettingsPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
+        if kind in ("page", "button", "filter"):
+            self.pressed_key = key  # (dimmed while held; it still acts on the press, as before)
         if kind == "page":
             self.page, self.scroll = name, 0.0
             return []

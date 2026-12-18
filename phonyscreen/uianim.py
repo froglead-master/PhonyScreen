@@ -127,3 +127,89 @@ class Toggle:
         kw = knob_w + STRETCH * knob_h * press
         room = track_w - 2 * inset - kw
         return inset + p * room, kw, min(1.0, max(0.0, p)), press
+
+
+# -- hover and press: short fades -------------------------------------------------------------------------------
+HOVER_FADE = 0.12  # s: a hover fill fades in and out (it snapped before; owner 2026-12-18)
+PRESS_IN, PRESS_OUT = 0.08, 0.15  # s: a press dims at once, lets go a little slower
+
+
+class Fade:
+    """A level 0 .. 1 going to its target in a straight line over ``duration`` for a full change (a part of it
+    takes that part of the time), eased out; ``to`` retargets from where it is, so a quick in-out never jumps."""
+
+    def __init__(self, value: float = 0.0, enabled: Callable[[], bool] = lambda: True) -> None:
+        self.enabled = enabled
+        self.target, self._from, self._t0, self._dur = float(value), float(value), 0.0, 0.0
+
+    def _raw(self, now: float) -> float:
+        if self._dur <= 0:
+            return self.target
+        k = min(1.0, max(0.0, (now - self._t0) / self._dur))
+        k = 1 - (1 - k) * (1 - k)  # (ease out)
+        return self._from + (self.target - self._from) * k
+
+    def value(self, now: float) -> float:
+        return self._raw(now)
+
+    def moving(self, now: float) -> bool:
+        return self._dur > 0 and now - self._t0 < self._dur
+
+    def to(self, target: float, now: float, duration: float) -> None:
+        if target == self.target:
+            return
+        here = self._raw(now)
+        if not self.enabled() or duration <= 0:
+            self.target, self._from, self._dur = float(target), float(target), 0.0
+            return
+        self._from, self.target, self._t0 = here, float(target), now
+        self._dur = duration * abs(target - here)
+
+
+class CacheFade:
+    """A cached panel's picture changed only where hover or press moved: the old picture fades out over the new one
+    in just those rects (the rest is the new picture already). A change while one plays starts from what's shown
+    (``shown``), never jumping. Pictures and rects are in the panel's own px."""
+
+    def __init__(self, enabled: Callable[[], bool] = lambda: True) -> None:
+        self.enabled = enabled
+        self.old = None  # the picture fading out (pygame.Surface)
+        self.rects: list = []
+        self._t0, self._dur = 0.0, 0.0
+
+    def active(self, now: float) -> bool:
+        return self.old is not None and now - self._t0 < self._dur
+
+    def start(self, old, new, rects: list, now: float, duration: float) -> None:
+        """``old`` was shown, ``new`` replaces it; fade over ``rects`` (others: at once)."""
+        import pygame
+
+        if not self.enabled() or duration <= 0 or not rects:
+            self.old = None
+            return
+        shown = old.copy()
+        if self.active(now):  # (one is playing: what's on screen now is its old picture part-way over ``old``)
+            self.compose(shown, now)
+            rects = rects + self.rects
+        self.old, self._t0, self._dur = shown, now, duration
+        self.rects = [pygame.Rect(r).clip(new.get_rect()) for r in rects if r]
+
+    def compose(self, dst, now: float, at: tuple[int, int] = (0, 0)) -> list:
+        """Draw the old picture's fading part over ``dst`` (which holds the new picture at ``at``); the rects drawn
+        (in ``dst``'s px)."""
+        import pygame
+
+        if not self.active(now):
+            self.old = None
+            return []
+        k = 1 - min(1.0, (now - self._t0) / self._dur)
+        k = k * k  # (eased: the new picture comes in quickly, then settles)
+        out = []
+        for r in self.rects:
+            if r.w <= 0 or r.h <= 0:
+                continue
+            part = self.old.subsurface(r).copy()
+            part.set_alpha(round(255 * k))
+            dst.blit(part, (r.x + at[0], r.y + at[1]))
+            out.append(pygame.Rect(r.x + at[0], r.y + at[1], r.w, r.h))
+        return out

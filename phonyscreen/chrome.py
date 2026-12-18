@@ -37,6 +37,7 @@ PANEL_W = 440  # settings panel width at 100 % scaling
 PILL_W = 290  # preferred pill width (never wider than the phone)
 BUTTON = 30  # largest pill button
 DIVIDER = 9
+PRESS_DIM_ALPHA = 70  # a pill button held down: black at this alpha over it (roadmap 10b)
 SPACER_MIN = 12
 # mini mode's pill: shorter, and only as wide as its buttons (+ a little room to drag it by), not the phone's width
 MINI_BAR_H = 26
@@ -131,6 +132,9 @@ class BarState:
     mini: bool = False  # mini mode: the slim pill
     keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
+    levels: Optional[dict] = None  # each button's hover fill 0..1 as it fades (None: the hovered one full, at once)
+    pressed: Optional[str] = None  # the button held down
+    press_level: tuple = (None, 0.0)  # (button, its press dim 0..1 as it fades)
 
 
 def bar_items(st: BarState) -> list[str]:
@@ -190,16 +194,21 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
         active = ((name == "keypad" and st.keypad_on) or (name == "settings" and st.settings_on)
                   or (name == "photos" and st.photos_on)
                   or (name == "more" and st.menu_on))
-        bg = None
-        if st.hover == name:
-            bg = style.CLOSE_HOVER if name == "close" else dark("PILL_HOVER")
-        elif active:
-            bg = dark("PILL_ACTIVE")
-        if bg:
-            d = min(rect.w, rect.h) - px(2, ui)
-            style.blit_center(surf, style.circle(d, bg), rect.center)
+        lvl = st.levels.get(name, 0.0) if st.levels is not None else (1.0 if st.hover == name else 0.0)
+        d = min(rect.w, rect.h) - px(2, ui)
+        if active:
+            style.blit_center(surf, style.circle(d, dark("PILL_ACTIVE")), rect.center)
+        if lvl > 0.01:  # the hover fill, fading in and out (roadmap 10b; it snapped before)
+            fill = style.circle(d, style.CLOSE_HOVER if name == "close" else dark("PILL_HOVER"))
+            if lvl < 0.99:
+                fill = fill.copy()
+                fill.set_alpha(round(255 * lvl))
+            style.blit_center(surf, fill, rect.center)
+        held, plvl = st.press_level
+        if held == name and plvl > 0.01:  # held down: a slight dim
+            style.blit_center(surf, style.circle(d, (0, 0, 0, round(PRESS_DIM_ALPHA * plvl))), rect.center)
         size = max(12, round(min(rect.w, rect.h) * 0.58))
-        on = style.ON_ACCENT if bg == style.CLOSE_HOVER else dark("TEXT")
+        on = style.ON_ACCENT if name == "close" and lvl > 0.5 else dark("TEXT")
         if st.turn and (name == "rotate" or (name == "more" and not st.recording and not st.menu_on)):
             # a turn is on: the cause of a sideways picture is in sight (#224), in mini mode on its button, at full
             # size on the "⋯" that has Rotate left / right (UX review of #231): blue on hover too (grey under it);

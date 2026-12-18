@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 import pygame
 
@@ -43,6 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
+from phonyscreen import uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -108,6 +109,23 @@ SHADOW_FADE_IN = 0.12  # s: and back as the window lands, or comes back from the
 # Phone size clicked: the resize waits until the choice's thumb has glided there (it's within 1 % at 0.2 s), or
 # the resize morph's picture shows the thumb on the old size and the glide never shows (owner 2026-12-18)
 SIZE_AFTER_GLIDE = 0.2
+
+
+def hover_rects(keys: Sequence[Optional[str]], hits_before: dict, hits_now: dict, tips: Sequence[Any],
+                panel: pygame.Rect) -> list[pygame.Rect]:
+    """Where a panel's picture changes when only its hover or a press moves (roadmap 10b): the items those keys
+    name, before and now, and a picture's words (``tips``), in the panel's own px. Gesture tiles are left out: their
+    frames fade in by themselves (tileanim.HOVER_IN)."""
+    out = []
+    for key in keys:
+        if not key or key.startswith("tile:"):
+            continue
+        for hits in (hits_before, hits_now):
+            r = hits.get(key)
+            if r is not None:
+                out.append(pygame.Rect(r).move(-panel.x, -panel.y))
+    out += [pygame.Rect(t).move(-panel.x, -panel.y) for t in tips if t is not None]
+    return out
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
@@ -575,6 +593,29 @@ def main(
     spanel = setpanel.SettingsPanel(anim_enabled=minimize.animations_enabled)
     panel_finger: Optional[int] = None  # a touchscreen finger holding a switch down (it changes on the lift)
     size_pending: Optional[tuple[str, float]] = None  # Phone size picked: applied once its thumb has glided there
+    panel_fade = uianim.CacheFade(minimize.animations_enabled)  # Settings: a hover or a press fading (roadmap 10b)
+    bar_fades: dict[str, uianim.Fade] = {}  # the pill's buttons: each one's hover fill, fading (roadmap 10b)
+    bar_press = {"name": None, "fade": uianim.Fade(enabled=minimize.animations_enabled)}  # the button held down
+
+    def bar_levels(t: float) -> tuple[dict, tuple]:
+        """The pill's hover fills and its press dim at ``t``, retargeted to what's hovered and held now."""
+        for name in set(bar_fades) | ({bar.hover} if bar.hover else set()):
+            f = bar_fades.setdefault(name, uianim.Fade(enabled=minimize.animations_enabled))
+            f.to(1.0 if bar.hover == name else 0.0, t, uianim.HOVER_FADE)
+        pf = bar_press["fade"]
+        if bar.pressed:
+            bar_press["name"] = bar.pressed
+        pf.to(1.0 if bar.pressed else 0.0, t, uianim.PRESS_IN if bar.pressed else uianim.PRESS_OUT)
+        return {n: f.value(t) for n, f in bar_fades.items()}, (bar_press["name"], pf.value(t))
+
+    def bar_fades_moving(t: float) -> bool:
+        if any(f.moving(t) or f.target != (1.0 if bar.hover == n else 0.0) for n, f in bar_fades.items()):
+            return True
+        if bar.hover and bar.hover not in bar_fades:
+            return True
+        pf = bar_press["fade"]
+        return pf.moving(t) or pf.target != (1.0 if bar.pressed else 0.0)
+    photo_fade = uianim.CacheFade(minimize.animations_enabled)  # Photos: the same
     ppanel = photopanel.PhotoPanel(anim_enabled=minimize.animations_enabled)
 
     def photo_provider() -> Optional[tuple[asyncio.AbstractEventLoop, Any]]:
@@ -1244,6 +1285,9 @@ def main(
         busy = busy or size_pending is not None  # (Phone size waits for its thumb: never longer than that)
         controls_moving = settings_on and not photos_on and spanel.animating(time.perf_counter())
         controls_moving = controls_moving or (photos_on and ppanel.animating(time.perf_counter()))
+        t_now = time.perf_counter()
+        controls_moving = (controls_moving or panel_fade.active(t_now) or photo_fade.active(t_now)
+                           or (not window_hidden and pill_fader.state == "shown" and bar_fades_moving(t_now)))
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         busy = busy or pill_fader.moving
@@ -1760,16 +1804,29 @@ def main(
             sv = photo_saver
             if sv is not None and not sv.finished:
                 info["saving"] = (f"Saving {sv.done + 1} of {len(sv.items)}…", sv.current)
-            key = (lay.panel.size, ui, ppanel.tab, int(ppanel.scroll), ppanel.hover, tuple(ppanel.selected),
-                   photo_versions(), info.get("saving"), info["connected"], style.theme,
-                   info["tick"] if photo_lib is None or photo_lib.state == "scanning" else 0)
+            hp = (ppanel.hover, ppanel.pressed_key)
+            key = ((lay.panel.size, ui, ppanel.tab, int(ppanel.scroll), tuple(ppanel.selected),
+                    photo_versions(), info.get("saving"), info["connected"], style.theme,
+                    info["tick"] if photo_lib is None or photo_lib.state == "scanning" else 0), hp)
             if photo_cache.get("key") != key:
+                old_key, old_surf, old_hits = photo_cache.get("key"), photo_cache.get("surf"), dict(ppanel._hits)
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 ppanel.draw(surf, lay.panel, ui, photo_lib, photo_thumbs, info)
-                photo_cache.update(key=key, surf=surf.subsurface(lay.panel).copy(), seen=photo_versions())
+                new = surf.subsurface(lay.panel).copy()
+                if old_key is not None and old_surf is not None and old_key[0] == key[0]:
+                    was_pressed = old_key[1][1]
+                    dur = (uianim.PRESS_IN if ppanel.pressed_key and ppanel.pressed_key != was_pressed
+                           else uianim.PRESS_OUT if was_pressed and was_pressed != ppanel.pressed_key
+                           else uianim.HOVER_FADE)
+                    photo_fade.start(old_surf, new, hover_rects([*old_key[1], *hp], old_hits, ppanel._hits, (), lay.panel),
+                                     now, dur)
+                else:
+                    photo_fade.old = None
+                photo_cache.update(key=key, surf=new, seen=photo_versions())
                 if photo_thumbs is not None:
                     photo_thumbs.want(ppanel.visible())
             screen.blit(photo_cache["surf"], lay.panel.topleft)
+            photo_fade.compose(screen, now, lay.panel.topleft)
             ppanel.draw_live(screen, now)  # the tabs' thumb in motion, over the cached panel
 
         def apply_size_mode(mode: str) -> None:
@@ -2478,6 +2535,7 @@ def main(
                     return True
             h = chrome.bar_hit(lay, bar, pos)
             if h:
+                bar.pressed = h if h not in ("drag", "~") else None  # (dimmed while held: roadmap 10b)
                 bar_action(h)
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
@@ -2550,6 +2608,11 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
+            if (ev.type == pygame.MOUSEBUTTONUP and ev.button == 1) or ev.type == pygame.FINGERUP:
+                if spanel.release_any() | ppanel.release_any():  # a held page, button or chip: its dim fades out
+                    redraw = True
+                if bar.pressed is not None:
+                    bar.pressed = None
             if hello_gate.covered and hello_blocks(ev):
                 redraw = True
                 continue
@@ -3285,6 +3348,21 @@ def main(
                 redraw = True
         if not redraw and settings_on and not window_hidden and tile_player.due(now):
             show_tile_frame(now, update=True)  # only the tile changes: only the tile goes to the screen
+        for fade_, cache_, shown_ in ((panel_fade, panel_cache, settings_on and not photos_on),
+                                      (photo_fade, photo_cache, photos_on)):
+            if (not redraw and shown_ and not window_hidden and lay.panel is not None and fade_.old is not None
+                    and cache_.get("surf") is not None):  # a hover or press fading: only its rects to the screen
+                done_rects = [r.move(lay.panel.topleft) for r in fade_.rects]
+                for r in fade_.rects:
+                    screen.blit(cache_["surf"], (r.x + lay.panel.x, r.y + lay.panel.y), r)
+                fade_.compose(screen, now, lay.panel.topleft)  # (the last turn: the new picture alone)
+                done_rects += (spanel.draw_live(screen, now) if fade_ is panel_fade else ppanel.draw_live(screen, now))
+                if done_rects:
+                    pygame.display.update(done_rects)
+        if not redraw and bar_fades_moving(now) and not window_hidden and pill_fader.state == "shown":
+            bar.levels, bar.press_level = bar_levels(now)  # the pill's hover or press fading: the pill alone
+            chrome.draw_bar(screen, lay, bar)
+            pygame.display.update(lay.bar)
         if size_pending is not None and (now >= size_pending[1] or not spanel.choice_moving("size_mode", now)):
             pending_mode, size_pending = size_pending[0], None  # the thumb is there: now the window resizes
             apply_size_mode(pending_mode)
@@ -3430,6 +3508,7 @@ def main(
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
         if lay.disp != disp or lay.bz != bz:
             relayout()
+        bar.levels, bar.press_level = bar_levels(now)
         chrome.draw_bar(screen, lay, bar)
         if lay.panel is None or photos_on:  # no Settings on screen: no tile plays, its frames go
             tile_player.release()
@@ -3437,18 +3516,32 @@ def main(
             draw_photos()
         elif lay.panel is not None:
             info = panel_info()
-            pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(spanel.open_folds)),
-                    tuple(sorted(spanel.pending.items())),
-                    tuple(sorted(settings.items())),
-                    tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
-                    info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
-                    info["notify_status"],
-                    info["notify_apps"], info["notify_phone_link"])
+            hp = (spanel.hover, spanel.pressed_key)  # (only these changed: the change fades, only where they are)
+            pkey = ((lay.panel.size, ui, spanel.page, int(spanel.scroll), tuple(sorted(spanel.open_folds)),
+                     tuple(sorted(spanel.pending.items())),
+                     tuple(sorted(settings.items())),
+                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
+                     info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
+                     info["notify_status"],
+                     info["notify_apps"], info["notify_phone_link"], style.theme), hp)
             if panel_cache.get("key") != pkey:
+                old_key, old_surf = panel_cache.get("key"), panel_cache.get("surf")
+                old_hits, old_tip = dict(spanel._hits), spanel.tip_rect
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
-                panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
+                new = surf.subsurface(lay.panel).copy()
+                if old_key is not None and old_surf is not None and old_key[0] == pkey[0]:
+                    was_pressed = old_key[1][1]
+                    dur = (uianim.PRESS_IN if spanel.pressed_key and spanel.pressed_key != was_pressed
+                           else uianim.PRESS_OUT if was_pressed and was_pressed != spanel.pressed_key
+                           else uianim.HOVER_FADE)
+                    panel_fade.start(old_surf, new, hover_rects([*old_key[1], *hp], old_hits, spanel._hits,
+                                                                (old_tip, spanel.tip_rect), lay.panel), now, dur)
+                else:
+                    panel_fade.old = None
+                panel_cache.update(key=pkey, surf=new)
             screen.blit(panel_cache["surf"], lay.panel.topleft)
+            panel_fade.compose(screen, now, lay.panel.topleft)
             spanel.draw_live(screen, now)  # switches in motion, over the cached panel
             hov = spanel.hovered_tile() if not window_hidden else None
             if spanel.page != "Input":

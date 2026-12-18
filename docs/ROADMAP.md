@@ -1184,8 +1184,14 @@ description.
   0.2 s (within 1 % there); `tests/test_size_choice_morph.py` checks the morph's picture after a click and a drag. The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
   Also (owner, same review): the light theme's off switch track darker (`CONTROL_OFF` 200 -> 188).
   `tests/test_settings_layout.py` checks every bar and its words fit at 100-200 % in both themes.
-- [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
-  buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
+- [x] **Hover and press** (`polish-hover-press`): hover fills fade in and out (`uianim.HOVER_FADE` 0.12 s, eased
+  out; a quick in-out retargets, never jumps) on the settings panel (pages, choices, chips, buttons, the fold,
+  a picture's words), the Photos panel (tiles, tabs, Save / Try again) and the pill bar's buttons; a page, button or
+  chip held down dims a little (`style.PRESS_DIM`, in 0.08 s, out 0.15 s; no glass), and the pill's buttons too
+  (`chrome.PRESS_DIM_ALPHA`). They still act on the press, as before. The cached panels cross-fade only where the
+  hover or press moved (`uianim.CacheFade`, `viewer.hover_rects`: the item before and after, gesture tiles left to
+  their own fade); the pill redraws alone (`bar_levels`). Only those rects go to the screen (a window test checks a
+  hover sends nothing bigger than the item). Phone check: no frames lost, a fade frame ~0.14 ms.
 - [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
   follows Windows; no wipe. The shadow's panel hairline (`shadow.EDGE_PANEL`) and the gesture tiles' stills follow.
 - [ ] **Photos panel** (`polish-photos-fades`): thumbnails fade in as they load; switching tab cross-fades the grid.
