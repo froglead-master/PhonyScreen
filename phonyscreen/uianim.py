@@ -1,0 +1,118 @@
+"""Small animations of the window's own controls (roadmap 10b, 2026-12-18): a switch's knob, later the
+segmented choices, hover and press.
+
+``Spring`` is morphplan's spring (same response and damping: ~1.5 % overshoot, which on a 20 px knob is
+0.3 px) in a form that keeps its position and speed: a new target starts from where the motion is, at the
+speed it has, so a click in the middle of a glide never makes it jump. morphplan's ``spring`` always starts at
+rest from 0, which fits a whole-window morph but not a control clicked twice.
+
+Pure functions of time (``now`` passed in, seconds), no pygame, so the timing is tested without a window.
+With Windows' Animation effects off (``enabled`` False) every change lands at once, like the rest of the app.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Callable
+
+from phonyscreen.morphplan import SPRING_DAMPING, SPRING_RESPONSE
+
+SETTLE = 0.004  # within this of the target (the units are the caller's: 0..1 here) and ...
+SETTLE_SPEED = 0.05  # ... slower than this per second: at rest
+
+
+class Spring:
+    """A value moving to its target on an under-damped spring; ``to`` retargets keeping position and speed."""
+
+    def __init__(self, value: float, enabled: Callable[[], bool] = lambda: True,
+                 response: float = SPRING_RESPONSE, damping: float = SPRING_DAMPING) -> None:
+        self.enabled = enabled
+        self.w = 2 * math.pi / response
+        self.z = min(damping, 0.999)  # (the closed form below is the under-damped one)
+        self.wd = self.w * math.sqrt(1 - self.z * self.z)
+        self.target = float(value)
+        self._x0, self._v0, self._t0 = float(value), 0.0, 0.0  # position and speed at the last retarget
+
+    def _state(self, now: float) -> tuple[float, float]:
+        t = max(0.0, now - self._t0)
+        d0, v0, a = self._x0 - self.target, self._v0, self.z * self.w
+        if d0 == 0.0 and v0 == 0.0:
+            return self.target, 0.0
+        e, c, s = math.exp(-a * t), math.cos(self.wd * t), math.sin(self.wd * t)
+        x = self.target + e * (d0 * c + (v0 + a * d0) / self.wd * s)
+        v = e * (v0 * c - (a * v0 + self.w * self.w * d0) / self.wd * s)
+        return x, v
+
+    def value(self, now: float) -> float:
+        return self._state(now)[0] if not self.settled(now) else self.target
+
+    def velocity(self, now: float) -> float:
+        return self._state(now)[1] if not self.settled(now) else 0.0
+
+    def settled(self, now: float) -> bool:
+        x, v = self._state(now)
+        return abs(x - self.target) < SETTLE and abs(v) < SETTLE_SPEED
+
+    def to(self, target: float, now: float) -> None:
+        """Move to ``target`` from where the motion is now, at its speed (at once with animations off)."""
+        if not self.enabled():
+            self.snap(target)
+            return
+        if target == self.target:
+            return
+        x, v = self._state(now)
+        self._x0, self._v0, self._t0, self.target = x, v, now, float(target)
+
+    def snap(self, value: float) -> None:
+        self.target = self._x0 = float(value)
+        self._v0 = 0.0
+
+
+def mix(a: tuple, b: tuple, k: float) -> tuple:
+    """Colour ``a`` at k = 0 to ``b`` at k = 1 (clamped)."""
+    k = min(1.0, max(0.0, k))
+    return tuple(round(x + (y - x) * k) for x, y in zip(a, b))
+
+
+# -- a switch ----------------------------------------------------------------------------------------------
+STRETCH = 0.3  # a pressed knob is this much of its diameter wider, toward the way it will move
+PRESS_RESPONSE = 0.2  # the press's stretch answers the finger: quicker than the glide (~0.15 s to most of it)
+
+
+class Toggle:
+    """One switch's motion: ``pos`` 0 (off) .. 1 (on) for the knob and the track's colour, ``stretch`` 0 .. 1
+    for the press. Pressing stretches the knob; the setting changes on release (the caller), and ``follow``
+    sends the knob to the state actually drawn, so a switch whose change waits (Windows Hello asks first)
+    glides only once it has changed."""
+
+    def __init__(self, on: bool, enabled: Callable[[], bool] = lambda: True) -> None:
+        self.pos = Spring(1.0 if on else 0.0, enabled)
+        self.stretch = Spring(0.0, enabled, response=PRESS_RESPONSE)
+        self.on_knob = False
+
+    def press(self, now: float, on_knob: bool = True) -> None:
+        self.on_knob = on_knob  # (a press on the row's words doesn't stretch it: it only glides)
+        if on_knob:
+            self.stretch.to(1.0, now)
+
+    def hold(self, inside: bool, now: float) -> None:
+        """While pressed: the pointer or finger moved off the control (relaxed) or back on (stretched again)."""
+        if self.on_knob:
+            self.stretch.to(1.0 if inside else 0.0, now)
+
+    def release(self, now: float) -> None:
+        self.on_knob = False
+        self.stretch.to(0.0, now)
+
+    def follow(self, on: bool, now: float) -> None:
+        self.pos.to(1.0 if on else 0.0, now)
+
+    def moving(self, now: float) -> bool:
+        return not (self.pos.settled(now) and self.stretch.settled(now))
+
+    def shape(self, now: float, track_w: float, knob_d: float, inset: float) -> tuple[float, float, float]:
+        """(knob's left edge from the track's left, knob's width, on-colour weight 0..1) at ``now``."""
+        p = self.pos.value(now)
+        kw = knob_d * (1 + STRETCH * max(0.0, self.stretch.value(now)))
+        room = track_w - 2 * inset - kw
+        return inset + p * room, kw, min(1.0, max(0.0, p))

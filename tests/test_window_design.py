@@ -174,7 +174,8 @@ def test_panel_toggles_slides_and_pages():
     sp.press(sp._hits["page:Sound"].center)
     assert sp.page == "Sound"
     sp2, _ = _drawn_panel("Sound")
-    assert sp2.press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
+    assert sp2.press(sp2._hits["toggle:sound"].center) == []  # a switch changes on release (roadmap 10b)
+    assert sp2.release_press(sp2._hits["toggle:sound"].center) == [("toggle", "sound")]
     sp3, _ = _drawn_panel("General")
     assert sp3.press(sp3._hits["seg:size_mode:actual"].center) == [("set", "size_mode", "actual")]
     assert not any("sharp" in k for k in sp3._hits)  # one row of sizes (2026-12-10)

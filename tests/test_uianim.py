@@ -1,0 +1,167 @@
+"""The controls' motion (roadmap 10b, 2026-12-18): the spring keeps its position and speed when retargeted, lands
+within its time, and is instant with Windows' Animation effects off; a switch stretches while pressed, changes only
+on release over it, and is drawn alone while it moves."""
+
+import os
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+import pygame  # noqa: E402
+import pytest  # noqa: E402
+
+from phonyscreen import chrome, panel, style, uianim, viewer  # noqa: E402
+
+
+def test_spring_moves_to_its_target_and_rests():
+    s = uianim.Spring(0.0)
+    s.to(1.0, 0.0)
+    assert s.value(0.0) == pytest.approx(0.0)
+    xs = [s.value(t / 100) for t in range(0, 61)]
+    assert xs[5] < xs[10] < xs[15]  # on its way
+    assert max(xs) < 1.02  # ~1.5 % overshoot at most
+    assert s.settled(0.6) and s.value(0.6) == 1.0
+    assert not s.settled(0.1)
+
+
+def test_spring_rest_time_suits_a_small_control():
+    s = uianim.Spring(0.0)
+    s.to(1.0, 0.0)
+    rest = next(t / 1000 for t in range(1000) if s.settled(t / 1000))
+    assert 0.2 < rest < 0.5  # an iOS switch takes about a quarter to a third of a second
+
+
+def test_retarget_keeps_position_and_speed():
+    s = uianim.Spring(0.0)
+    s.to(1.0, 0.0)
+    x, v = s.value(0.08), s.velocity(0.08)
+    assert v > 1.0  # well under way
+    s.to(0.0, 0.08)  # clicked again mid-glide
+    assert s.value(0.08) == pytest.approx(x)  # never a jump ...
+    assert s.velocity(0.08) == pytest.approx(v)  # ... nor a sudden stop: it turns round
+    assert s.value(0.1) > x  # still carried on a little before it comes back
+    assert s.value(1.0) == 0.0
+
+
+def test_animations_off_lands_at_once():
+    s = uianim.Spring(0.0, enabled=lambda: False)
+    s.to(1.0, 5.0)
+    assert s.value(5.0) == 1.0 and s.settled(5.0)
+    t = uianim.Toggle(False, enabled=lambda: False)
+    t.press(0.0)
+    t.follow(True, 0.0)
+    assert not t.moving(0.0)
+    assert t.shape(0.0, 42, 20, 2)[2] == 1.0
+
+
+def test_pressed_knob_stretches_toward_where_it_goes():
+    off = uianim.Toggle(False)
+    off.press(0.0)
+    left, w, k = off.shape(0.5, 42, 20, 2)
+    assert left == 2 and w == pytest.approx(20 * (1 + uianim.STRETCH))  # wider, its left edge still at rest: rightwards
+    assert k == 0.0
+    on = uianim.Toggle(True)
+    on.press(0.0)
+    left, w, _ = on.shape(0.5, 42, 20, 2)
+    assert left + w == pytest.approx(40)  # its right edge stays: it grows leftwards
+    on.release(0.5)
+    on.follow(False, 0.5)
+    left, w, k = on.shape(2.0, 42, 20, 2)
+    assert (left, w, k) == (2, 20, 0.0)  # round again, off
+
+
+def test_dragged_off_relaxes_and_back_on_stretches():
+    t = uianim.Toggle(False)
+    t.press(0.0)
+    t.hold(False, 0.5)
+    assert t.shape(1.5, 42, 20, 2)[1] == 20
+    t.hold(True, 1.5)
+    assert t.shape(2.5, 42, 20, 2)[1] > 20
+
+
+def test_press_on_the_label_only_glides():
+    t = uianim.Toggle(False)
+    t.press(0.0, on_knob=False)
+    t.hold(True, 0.1)
+    assert t.shape(0.5, 42, 20, 2)[1] == 20
+
+
+def test_track_colour_follows_the_knob():
+    t = uianim.Toggle(False)
+    t.follow(True, 0.0)
+    ks = [t.shape(x / 100, 42, 20, 2)[2] for x in range(0, 60, 5)]
+    assert ks[0] == 0.0 and ks[-1] == 1.0 and 0.0 < ks[3] < 1.0
+    assert uianim.mix((0, 0, 0), (100, 200, 50), 0.5) == (50, 100, 25)
+
+
+# -- the switch in the settings panel ---------------------------------------------------------------------
+@pytest.fixture
+def page():
+    style.init_pygame()
+    style.reset()
+    style.set_theme("dark")
+    clock = [0.0]
+    sp = panel.SettingsPanel(page="Sound", clock=lambda: clock[0])
+    settings = dict(viewer.DEFAULT_SETTINGS)
+    lay = chrome.compute((420, 912), 15, 1.0, panel_open=True)
+    surf = pygame.Surface(lay.size, pygame.SRCALPHA)
+
+    def draw() -> None:
+        sp.draw(surf, lay.panel, 1.0, settings, {"connected": True, "status_short": "Connected"})
+
+    draw()
+    yield sp, settings, clock, draw, surf
+    style.reset()
+
+
+def test_switch_changes_on_release_over_it(page):
+    sp, settings, clock, draw, surf = page
+    knob = sp._switches["sound"][0].center
+    assert sp.press(knob) == []
+    assert sp.pressing == "toggle:sound" and sp.anims["sound"].stretch.target == 1.0
+    clock[0] = 0.1
+    assert sp.release_press(knob) == [("toggle", "sound")]
+    assert sp.pressing is None
+
+
+def test_switch_dragged_off_and_let_go_changes_nothing(page):
+    sp, settings, clock, draw, surf = page
+    knob = sp._switches["sound"][0].center
+    sp.press(knob)
+    sp.motion((knob[0], knob[1] + 200), held=True)  # off the row
+    assert sp.anims["sound"].stretch.target == 0.0
+    assert sp.release_press((knob[0], knob[1] + 200)) == []
+
+
+def test_label_click_toggles_without_stretch(page):
+    sp, settings, clock, draw, surf = page
+    row = sp._hits["toggle:sound"]
+    words = (row.x + 10, row.centery)
+    sp.press(words)
+    assert sp.anims["sound"].stretch.target == 0.0
+    assert sp.release_press(words) == [("toggle", "sound")]
+
+
+def test_switch_glides_alone_then_rests(page):
+    sp, settings, clock, draw, surf = page
+    knob = sp._switches["sound"][0].center
+    sp.press(knob)
+    sp.release_press(knob)
+    settings["sound"] = not settings["sound"]  # (the viewer's toggle)
+    clock[0] = 0.05
+    draw()  # the panel drawn with the new state: the knob starts its glide there
+    assert sp.animating(0.05)
+    rects = sp.draw_live(surf, 0.05, force=False)
+    assert len(rects) == 1 and rects[0].contains(sp._switches["sound"][0])
+    assert rects[0].w < 70 and rects[0].h < 40  # only the switch goes to the screen
+    assert not sp.animating(1.0)
+    assert sp.draw_live(surf, 1.0, force=False)  # drawn a last time at rest ...
+    assert not sp.anims  # ... and forgotten
+    assert sp.draw_live(surf, 1.1, force=False) == []
+
+
+def test_held_switch_stays_while_held(page):
+    sp, settings, clock, draw, surf = page
+    sp.press(sp._switches["sound"][0].center)
+    assert sp.draw_live(surf, 2.0, force=False) == []  # held still: nothing new to draw
+    assert "sound" in sp.anims
+    assert len(sp.draw_live(surf, 2.0)) == 1  # a full redraw still shows it stretched
