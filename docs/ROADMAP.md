@@ -1163,14 +1163,27 @@ description.
   go, then glides back to its width, purely sideways (a 10 % squash in height made it move up and down: owner; its
   top and height are now fixed in every frame, tested); the pressed knob's shapes drawn ahead when Settings opens (the first press
   cost up to 5 ms in #254's check). Windows' per-monitor scale is the one size signal (no screen-size rule).
-- [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
-  selection slides on the spring, changing width between segments of different sizes, each label's colour
-  cross-fading as it passes; a pressed segment dims (no glass effect: the owner's lesson from the switch); drag off
-  and let go = no change. The selection becomes a neutral raised thumb (white in light, grey in dark, a soft shadow,
-  the label in `TEXT`) instead of the blue fill (HIG a), sized for a pointer like the 22 px switch (from the words'
-  px size, as the switch).
-  The Photos tab bar 28 -> 32 px like Settings', its hit areas the whole bar height (HIG c).
-  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes.
+- [x] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs
+  (`phonyscreen/segmented.py`) in the iPhone's look, measured from the mirrored iPhone (iOS 27, the App Store's Top
+  Charts, dark): a capsule track (32 on a black page, a light rim), the thumb a capsule set in by a twelfth of the
+  track's height and **darker** than the track in dark (10), the words alike selected or not, a pressed segment's
+  words dimmed to ~72 %. Not copied: its glass morph while switching and the ~2 % growth on press. The light colours
+  couldn't be captured (the iPhone's Light switch didn't take, also by the owner's finger): iOS's standard light
+  look, a white thumb with a soft shadow and a hairline rim (owner, after a first look: "All" in Photos was nearly
+  invisible). Ours for a pointer: **26 px next to 12 px words at 100 %** (owner's pick of 24 / 26 / 28), from the
+  words' px size like the switch; the words not selected in `TEXT_SOFT`, the selected in `TEXT` (owner). The thumb
+  slides on the spring and changes width between segments of different sizes, only sideways (its top and height
+  fixed; `tests/test_segmented.py` checks every frame at 100-200 %, both themes, and fails on a 1 px bob), never
+  past the track's ends (the spring's overshoot squeezes it a px there); each word changes as the thumb passes. A
+  choice changes on release over its track. Dragging (owner, after trying it: "drag the pill"): pressed and moved,
+  the thumb glides to the segment under the pointer, segment by segment, nothing applied until the release (Phone
+  size, Theme), which picks the segment under the thumb; dragged off the track it glides back to the current choice
+  and letting go there changes nothing. Phone size waits for its thumb (owner: on a click the resize morph took the
+  window's picture with the thumb still on the old size, so the glide never showed): the choice shows at once
+  (`SettingsPanel.show_choice`), the window resizes once the thumb has arrived or after `viewer.SIZE_AFTER_GLIDE`
+  0.2 s (within 1 % there); `tests/test_size_choice_morph.py` checks the morph's picture after a click and a drag. The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
+  Also (owner, same review): the light theme's off switch track darker (`CONTROL_OFF` 200 -> 188).
+  `tests/test_settings_layout.py` checks every bar and its words fit at 100-200 % in both themes.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
   buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
 - [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto

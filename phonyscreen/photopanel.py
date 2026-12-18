@@ -12,11 +12,12 @@ unless Settings says to keep the originals.
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import photos, style
+from phonyscreen import photos, segmented, style
 
 TABS = (("all", "All"), ("videos", "Videos"), ("screenshots", "Screenshots"))
 PER_ROW = 4
@@ -89,6 +90,13 @@ class PhotoPanel:
     _press: Optional[tuple] = None  # (pos, index, was selected, ctrl, shift)
     _dragged: bool = False
     _thumb_cache: dict = dataclasses.field(default_factory=dict)  # (path, px) -> Surface
+    # the tabs' thumb in motion (roadmap 10b; segmented.py, as Settings' choices)
+    clock: Callable[[], float] = time.perf_counter
+    anim_enabled: Callable[[], bool] = lambda: True
+    tab_glide: Optional[segmented.Glide] = None
+    tab_pressing: Optional[int] = None  # the tab held down (changes on release over the tabs)
+    _tab_bar: Optional[tuple] = None  # (track's rect, words, keys, ui, area)
+    _tab_press_x: int = 0
 
     # ---- layout
     def _layout(self, items: list[photos.Item], width: int, ui: float, version: int) -> None:
@@ -175,24 +183,20 @@ class PhotoPanel:
             c = style.text(counts_text(items), small, style.MUTED)
             surf.blit(c, (rect.right - pad - c.get_width(), rect.y + p(18) + title.get_height() - c.get_height() - p(2)))
         y = rect.y + p(18) + title.get_height() + p(12)
-        # tabs
-        seg_h = p(28)
-        tx = x0
-        labels = [(k, style.text(lbl, small, style.ON_ACCENT if k == self.tab else style.TEXT, "semibold"))
-                  for k, lbl in TABS]
-        seg_w = sum(img.get_width() + p(24) for _, img in labels) + p(6)
-        surf.blit(style.round_rect(seg_w, seg_h, p(9), style.SEG_BG), (tx, y))
-        bx = tx + p(3)
-        for k, img in labels:
-            r = pygame.Rect(bx, y + p(3), img.get_width() + p(24), seg_h - p(6))
-            if k == self.tab:
-                surf.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)  # like Settings' choices
-            elif self.hover == "tab:" + k:
-                surf.blit(style.round_rect(r.w, r.h, p(7), style.PILL_HOVER), r.topleft)
-            surf.blit(img, (r.centerx - img.get_width() // 2, r.centery - img.get_height() // 2))
-            self._hits["tab:" + k] = r
-            bx += r.w
-        y += seg_h + p(10)
+        # tabs: the same control as Settings' choices (segmented.py), as wide as their words
+        texts = [lbl for _k, lbl in TABS]
+        bar = pygame.Rect(x0, y, segmented.natural_width(texts, ui), segmented.bar_height(ui))
+        keys = [k for k, _l in TABS]
+        rects = segmented.segment_rects(bar, texts, ui)
+        hov = next((i for i, k in enumerate(keys) if self.hover == "tab:" + k), None)
+        hits = segmented.draw(surf, bar, texts, ui, rects[keys.index(self.tab)] if self.tab in keys else None,
+                              None, hov)
+        self._tab_bar = (bar, texts, keys, ui, bar.inflate(p(6), p(6)).clip(rect))
+        if self.tab_glide is not None and self.tab in keys and not self.tab_glide.dragging:
+            self.tab_glide.to(*segmented.fractions(bar, rects[keys.index(self.tab)]), self.clock())
+        for k, r in zip(keys, hits):
+            self._hits["tab:" + k] = r  # (the whole track's height: HIG c)
+        y += bar.h + p(10)
         if lib is not None and not getattr(lib, "flags_ok", True) and items:
             # the Hidden album and Recently Deleted are left out only when the Photos library could be read
             for line in style.wrap("Couldn't check which photos are hidden or recently deleted: they may show here.",
@@ -326,10 +330,14 @@ class PhotoPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
-        if kind == "tab":
-            if name != self.tab:
-                self.tab, self.scroll, self.selected, self.anchor = name, 0.0, [], None
-                self._layout_key = ()
+        if kind == "tab":  # it changes on release over the tabs (dragged off them: nothing); pressed, its words dim
+            if self._tab_bar is not None:
+                bar, texts, keys, ui, _area = self._tab_bar
+                if self.tab_glide is None:
+                    r = segmented.segment_rects(bar, texts, ui)[keys.index(self.tab) if self.tab in keys else 0]
+                    self.tab_glide = segmented.Glide(*segmented.fractions(bar, r), self.anim_enabled)
+                self.tab_pressing = self.tab_glide.pressed = keys.index(name)
+                self._tab_press_x = pos[0]
             return []
         if kind == "save":
             chosen = self.selection()
@@ -348,8 +356,64 @@ class PhotoPanel:
             self._press = (pos, i, was and not ctrl and not shift)
         return []
 
+    def _tab_at(self, pos: tuple[int, int]) -> Optional[int]:
+        if self._tab_bar is None:
+            return None
+        bar, texts, _keys, ui, _area = self._tab_bar
+        return segmented.under(bar, texts, ui, pos)[1]
+
+    def drag_tab(self, pos: tuple[int, int]) -> None:
+        """A tab held and moved: the thumb follows the pointer or finger, tab by tab (nothing shown until the
+        release); off the tabs it glides back to the tab shown."""
+        if self.tab_pressing is None or self.tab_glide is None or self._tab_bar is None:
+            return
+        bar, texts, keys, ui, _area = self._tab_bar
+        self.tab_glide.drag(bar, texts, ui, pos, self._tab_press_x, [True] * len(keys),
+                            keys.index(self.tab) if self.tab in keys else None, self.clock())
+
+    def release_tab(self, pos: tuple[int, int]) -> bool:
+        """Let go of a pressed tab: after a drag the tab under the thumb is shown, after a click the one under the
+        pointer or finger. True if it changed."""
+        self.tab_pressing = None
+        clicked = self._tab_at(pos)
+        k = self.tab_glide.release(clicked) if self.tab_glide is not None else clicked
+        if k is None or self._tab_bar is None:
+            return False
+        name = self._tab_bar[2][k]
+        if name == self.tab:
+            return False
+        self.tab, self.scroll, self.selected, self.anchor = name, 0.0, [], None
+        self._layout_key = ()
+        return True
+
+    def animating(self, now: float) -> bool:
+        return self.tab_glide is not None and self.tab_glide.moving(now)
+
+    def draw_live(self, surf: pygame.Surface, now: float, force: bool = True) -> list[pygame.Rect]:
+        """The tabs' thumb in motion (or a tab held down) over the cached panel; its screen rect."""
+        g = self.tab_glide
+        if g is None or self._tab_bar is None:
+            return []
+        moving = g.moving(now)
+        if not (moving or force or self.tab_pressing is None):
+            return []
+        bar, texts, keys, ui, area = self._tab_bar
+        out = []
+        if area.w > 0 and area.h > 0:
+            surf.set_clip(area)
+            surf.fill(style.PANEL, area)
+            hov = next((i for i, k in enumerate(keys) if self.hover == "tab:" + k), None)
+            segmented.draw(surf, bar, texts, ui, g.thumb(bar, now), None, hov, g.pressed)
+            surf.set_clip(None)
+            out.append(area)
+        if not moving and self.tab_pressing is None:
+            self.tab_glide = None
+        return out
+
     def motion(self, pos: tuple[int, int], held: bool, ui: float) -> list[tuple]:
         self.hover = self.hit(pos)
+        if self.tab_pressing is not None:
+            self.drag_tab(pos)
         if self._press is None or not held or self._dragged:
             return []
         (px, py), _i, _was = self._press

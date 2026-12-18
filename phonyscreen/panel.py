@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import idlepause, shortcuts, style, tileanim, uianim
+from phonyscreen import idlepause, segmented, shortcuts, style, tileanim, uianim
 
 NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # Regrouped in v0.7 (R19, R15): Touch and Shortcuts are Input (the two sliders on top: on Touch the gesture lists
@@ -203,21 +203,7 @@ def shortcut_inputs(saved: Any, found: Any = ()) -> tuple[str, ...]:
     return picked or tuple(i for i in known if i in (found or ())) or known
 
 
-def seg_spans(text_widths: list[int], width: int, pad: int) -> list[tuple[int, int]]:
-    """A segmented row's choices, (x, width) each, filling ``width``: each as wide as its label plus ``pad``, the room
-    left over shared out equally (0.7.3: in equal thirds, "In mini mode" filled its third edge to edge, its blue
-    selection hugging the text, while "Off" and "Always" had room to spare). Labels too wide for that: equal parts."""
-    n = max(1, len(text_widths))
-    need = [t + pad for t in text_widths]
-    extra = width - sum(need)
-    if extra < 0:
-        return [(i * width // n, (i + 1) * width // n - i * width // n) for i in range(n)]
-    out, x = [], 0
-    for i, nd in enumerate(need):
-        w = nd + extra * (i + 1) // n - extra * i // n
-        out.append((x, w))
-        x += w
-    return out
+seg_spans = segmented.spans  # (a choice row's segments: moved to segmented.py, roadmap 10b)
 
 
 # The switch in the iPhone's proportions (iOS 27, measured from the mirrored iPhone 2026-12-18, Settings ›
@@ -555,13 +541,16 @@ class SettingsPanel:
     pressing: Optional[str] = None  # "toggle:KEY" held down (changes on release)
     _press_x: int = 0  # where it was pressed (a sideways drag moves the knob)
     _switches: dict = field(default_factory=dict)  # key: (track's window rect, on, visible part, ui)
+    glides: dict = field(default_factory=dict)  # a choice row's key: segmented.Glide (its thumb in motion)
+    _bars: dict = field(default_factory=dict)  # a choice row's key: (track's window rect, words, on, keys, ui, area)
+    pending: dict = field(default_factory=dict)  # a choice row's key: the option shown, not applied yet (Phone size)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
         def p(v: float) -> int:
             return max(1, round(v * ui))
 
-        self._hits, self._sliders, self._tips, self._switches = {}, {}, {}, {}
+        self._hits, self._sliders, self._tips, self._switches, self._bars = {}, {}, {}, {}, {}
         self._tiles: dict[str, tuple[pygame.Rect, tuple]] = {}  # tile: (its window rect, (action, input, frame, motion))
         self._settings = settings
         radius = p(22)
@@ -672,7 +661,7 @@ class SettingsPanel:
         return {
             "slider": p(48) + hint_h + (p(8) if hint_h else 0) + (small + p(6) if row.normal is not None else 0),
             "toggle": p(34) + extra + hint_h + p(8),
-            "seg": p(64),
+            "seg": p(26) + segmented.bar_height(ui) + p(6),
             "note": hint_h + p(12),
             "header": p(38) if row.icons else p(34),
             "fold": p(38),
@@ -759,27 +748,28 @@ class SettingsPanel:
             hit("toggle:" + row.key, pygame.Rect(x, y, w, p(34)))
             if row.hint:
                 hint_at(ly + label.get_height() + p(4), w - switch_room(ui))
-        elif row.kind == "seg":
+        elif row.kind == "seg":  # the iPhone's segmented control, sized for a pointer (segmented.py)
             lab = style.text(row.label, fs, style.TEXT)
             s.blit(lab, (x, y + p(2)))
             mark("label", lab.get_rect(topleft=(x, y + p(2))))
-            bar = pygame.Rect(x, y + p(26), w, p(32))
-            s.blit(style.round_rect(bar.w, bar.h, p(9), style.SEG_BG), bar.topleft)
-            cur = str(settings.get(row.key, ""))
-            sfs = max(11, round(12.5 * ui))
-            for (key, label, enabled), (sx, sw) in zip(row.options, seg_spans(
-                    [style.font(sfs, "semibold").size(label)[0] for _k, label, _e in row.options], bar.w - p(6), p(16))):
-                r = pygame.Rect(bar.x + p(3) + sx, bar.y + p(3), sw - p(2), bar.h - p(6))
-                hit_key = f"seg:{row.key}:{key}"
-                if key == cur:
-                    s.blit(style.round_rect(r.w, r.h, p(7), style.ACCENT), r.topleft)
-                elif self.hover == hit_key and enabled:
-                    s.blit(style.round_rect(r.w, r.h, p(7), style.PILL_HOVER), r.topleft)
-                color = style.ON_ACCENT if key == cur else (style.TEXT_SOFT if enabled else style.TEXT_OFF)
-                img = style.text(label, sfs, color, "semibold" if key == cur else "regular")
-                style.blit_center(s, img, r.center)
-                if enabled:
-                    hit(hit_key, r)
+            bar = pygame.Rect(x, y + p(26), w, segmented.bar_height(ui))
+            cur = str(self.pending.get(row.key, settings.get(row.key, "")))  # (a choice shown before it applies)
+            keys = [k for k, _l, _e in row.options]
+            texts = [label for _k, label, _e in row.options]
+            on = [e for _k, _l, e in row.options]
+            rects = segmented.segment_rects(bar, texts, ui)
+            sel = keys.index(cur) if cur in keys else None
+            hov = next((i for i, k in enumerate(keys) if self.hover == f"seg:{row.key}:{k}"), None)
+            hits = segmented.draw(s, bar, texts, ui, rects[sel] if sel is not None else None, on, hov)
+            mark("bar", bar)
+            wb = bar.move(content.x, content.y)
+            self._bars[row.key] = (wb, texts, on, keys, ui, wb.inflate(p(6), p(6)).clip(content))
+            glide = self.glides.get(row.key)
+            if glide is not None and sel is not None and not glide.dragging:
+                glide.to(*segmented.fractions(bar, rects[sel]), self.clock())  # the choice drawn: the thumb goes there
+            for k, r, e in zip(keys, hits, on):
+                if e:
+                    hit(f"seg:{row.key}:{k}", r)
         elif row.kind == "note":
             hint_at(y + p(2), w)
         elif row.kind == "header":
@@ -949,9 +939,19 @@ class SettingsPanel:
                 self.anims[name] = anim
                 anim.press(now, on_knob=got[0].inflate(max(8, got[0].h // 2), max(8, got[0].h // 2)).collidepoint(pos))
             return []
-        if kind == "seg":
+        if kind == "seg":  # it changes on release over the row's track (dragged off it: nothing); pressed, its words dim
             row_key, _, option = name.partition(":")
-            return [("set", row_key, option)]
+            self.pressing, self._press_x = key, pos[0]
+            got = self._bars.get(row_key)
+            if got is not None:
+                bar, texts, _on, keys, ui, _area = got
+                glide = self.glides.get(row_key)
+                if glide is None:
+                    cur = str(self._settings.get(row_key, ""))
+                    r = segmented.segment_rects(bar, texts, ui)[keys.index(cur) if cur in keys else keys.index(option)]
+                    glide = self.glides[row_key] = segmented.Glide(*segmented.fractions(bar, r), self.anim_enabled)
+                glide.pressed = keys.index(option)
+            return []
         if kind == "button":
             return [("button", name)]
         if kind == "filter":  # one input on / off (from then on the pick, not what was found); one stays on
@@ -969,9 +969,46 @@ class SettingsPanel:
             return [("set", name, v)] if v is not None else []
         return []
 
+    def _segment_at(self, row_key: str, pos: tuple[int, int]) -> Optional[int]:
+        """The segment of a choice row under ``pos`` that can be picked (on its track, a little slop above and
+        below), else None."""
+        got = self._bars.get(row_key)
+        if got is None:
+            return None
+        bar, texts, on, _keys, ui, _area = got
+        _on_track, k = segmented.under(bar, texts, ui, pos)
+        return k if k is not None and on[k] else None
+
+    def show_choice(self, row_key: str, option: str) -> None:
+        """Show ``option`` as chosen before it's applied: the thumb glides there now (Phone size waits for it, so the
+        resize morph's picture has the new choice: owner 2026-12-18)."""
+        self.pending[row_key] = option
+        glide, got = self.glides.get(row_key), self._bars.get(row_key)
+        if glide is not None and got is not None and option in got[3]:
+            bar, texts, _on, keys, ui, _area = got
+            glide.to(*segmented.fractions(bar, segmented.segment_rects(bar, texts, ui)[keys.index(option)]),
+                     self.clock())
+
+    def choice_moving(self, row_key: str, now: float) -> bool:
+        glide = self.glides.get(row_key)
+        return glide is not None and glide.moving(now)
+
+    def _current(self, row_key: str) -> Optional[int]:
+        got = self._bars.get(row_key)
+        cur = str(self._settings.get(row_key, ""))
+        return got[3].index(cur) if got is not None and cur in got[3] else None
+
     def track_press(self, pos: tuple[int, int]) -> None:
-        """The held pointer or finger moved: a knob dragged sideways goes to that side (as on the iPhone)."""
+        """The held pointer or finger moved: a knob dragged sideways goes to that side (as on the iPhone); on a
+        choice row, the segment under it is the pressed one (dragged off the track: none)."""
         if self.pressing is None:
+            return
+        if self.pressing.startswith("seg:"):
+            row_key = self.pressing[4:].partition(":")[0]
+            glide, got = self.glides.get(row_key), self._bars.get(row_key)
+            if glide is not None and got is not None:  # the thumb follows the pointer or finger (nothing chosen yet)
+                bar, texts, on, _keys, ui, _area = got
+                glide.drag(bar, texts, ui, pos, self._press_x, on, self._current(row_key), self.clock())
             return
         name = self.pressing.partition(":")[2]
         anim, got = self.anims.get(name), self._switches.get(name)
@@ -986,6 +1023,14 @@ class SettingsPanel:
         if key is None:
             return []
         kind, _, name = key.partition(":")
+        if kind == "seg":  # chosen only now: the segment under the thumb after a drag, under the pointer after a click
+            row_key = name.partition(":")[0]
+            glide, got = self.glides.get(row_key), self._bars.get(row_key)
+            clicked = self._segment_at(row_key, pos)
+            k = glide.release(clicked) if glide is not None else clicked
+            if k is None or got is None or k == self._current(row_key):
+                return []
+            return [("set", row_key, got[3][k])]
         anim, got = self.anims.get(name), self._switches.get(name)
         side = anim.release(self.clock()) if anim is not None else None
         if side is not None and got is not None and side == got[1]:
@@ -995,8 +1040,8 @@ class SettingsPanel:
         return [(kind, name)]
 
     def animating(self, now: float) -> bool:
-        """A switch is still moving: keep drawing it."""
-        return any(a.moving(now) for a in self.anims.values())
+        """A switch or a choice's thumb is still moving: keep drawing it."""
+        return any(a.moving(now) for a in self.anims.values()) or any(g.moving(now) for g in self.glides.values())
 
     def draw_live(self, surf: pygame.Surface, now: float, force: bool = True) -> list[pygame.Rect]:
         """Draw the switches in motion (and, with ``force``, a held one at rest) over the cached panel; their
@@ -1019,6 +1064,24 @@ class SettingsPanel:
                 rects.append(area)
             if not moving and key != held:
                 del self.anims[key]
+        held_row = self.pressing[4:].partition(":")[0] if self.pressing and self.pressing.startswith("seg:") else None
+        for key, glide in list(self.glides.items()):
+            got = self._bars.get(key)
+            moving = glide.moving(now)
+            if got is None or not (moving or force or key != held_row):
+                if got is None and not moving and key != held_row:
+                    del self.glides[key]
+                continue
+            bar, texts, on, keys, ui, area = got
+            if area.w > 0 and area.h > 0:
+                surf.set_clip(area)
+                surf.fill(style.PANEL, area)
+                hov = next((i for i, k in enumerate(keys) if self.hover == f"seg:{key}:{k}"), None)
+                segmented.draw(surf, bar, texts, ui, glide.thumb(bar, now), on, hov, glide.pressed)
+                surf.set_clip(None)
+                rects.append(area)
+            if not moving and key != held_row:
+                del self.glides[key]
         return rects
 
     def motion(self, pos: tuple[int, int], held: bool) -> list[tuple]:

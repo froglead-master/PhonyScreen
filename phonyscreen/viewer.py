@@ -105,6 +105,9 @@ TRAY_RESUME_AFTER = 0.5  # s: back from the tray (Pause while hidden on), the wi
 # phone's picture and sound start again, which also lights the iPhone's screen (owner 2026-12-14: it felt off at once)
 SHADOW_FADE_OUT = 0.08  # s: the window's shadow fades as a resize morph starts (it popped off and on: owner 2026-12-14)
 SHADOW_FADE_IN = 0.12  # s: and back as the window lands, or comes back from the taskbar
+# Phone size clicked: the resize waits until the choice's thumb has glided there (it's within 1 % at 0.2 s), or
+# the resize morph's picture shows the thumb on the old size and the glide never shows (owner 2026-12-18)
+SIZE_AFTER_GLIDE = 0.2
 # pill and "⋯" menu items that act on the phone: while Windows Hello covers it (v0.7 R13) they ask first
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
@@ -571,7 +574,8 @@ def main(
     bar = chrome.BarState()
     spanel = setpanel.SettingsPanel(anim_enabled=minimize.animations_enabled)
     panel_finger: Optional[int] = None  # a touchscreen finger holding a switch down (it changes on the lift)
-    ppanel = photopanel.PhotoPanel()
+    size_pending: Optional[tuple[str, float]] = None  # Phone size picked: applied once its thumb has glided there
+    ppanel = photopanel.PhotoPanel(anim_enabled=minimize.animations_enabled)
 
     def photo_provider() -> Optional[tuple[asyncio.AbstractEventLoop, Any]]:
         m = box.get("mirror")
@@ -1237,7 +1241,9 @@ def main(
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
         busy = busy or tile_player.active  # a gesture tile plays (~30 fps)
+        busy = busy or size_pending is not None  # (Phone size waits for its thumb: never longer than that)
         controls_moving = settings_on and not photos_on and spanel.animating(time.perf_counter())
+        controls_moving = controls_moving or (photos_on and ppanel.animating(time.perf_counter()))
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         busy = busy or pill_fader.moving
@@ -1764,20 +1770,32 @@ def main(
                 if photo_thumbs is not None:
                     photo_thumbs.want(ppanel.visible())
             screen.blit(photo_cache["surf"], lay.panel.topleft)
+            ppanel.draw_live(screen, now)  # the tabs' thumb in motion, over the cached panel
+
+        def apply_size_mode(mode: str) -> None:
+            avail, content_h, actual = room()
+            settings["size_mode"] = mode
+            spanel.pending.pop("size_mode", None)
+            begin_resize_morph()
+            set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
+            end_resize()
+            update_config(settings=settings)
 
         def panel_actions(actions: list[tuple]) -> None:
-            nonlocal show_stats
+            nonlocal show_stats, size_pending
             for act in actions:
                 if act[0] == "set" and act[1] == "size_mode":
-                    avail, content_h, actual = room()
+                    _avail, _content_h, actual = room()
                     mode = act[2]
                     if mode == "actual" and actual is None:
                         continue
-                    settings["size_mode"] = mode
-                    begin_resize_morph()
-                    set_target(sizing.target_height(mode, float(settings["size"]), content_h, avail, actual))
-                    end_resize()
-                    update_config(settings=settings)
+                    if "size_mode" in spanel.glides and minimize.animations_enabled():
+                        # the thumb glides to the new size first, then the window resizes: the resize morph takes
+                        # the window's picture, which would show the thumb on the old size (owner 2026-12-18)
+                        spanel.show_choice("size_mode", mode)
+                        size_pending = (mode, time.perf_counter() + SIZE_AFTER_GLIDE)
+                    else:
+                        apply_size_mode(mode)
                 elif act[0] == "set" and act[1] == "theme":
                     settings["theme"] = act[2]
                     update_config(settings=settings)
@@ -2713,6 +2731,9 @@ def main(
                     else:  # right-click: touch and hold here (moving it drags, e.g. a Home Screen icon)
                         hold_t0 = now
                         lab.rec("decide", what="touch_and_hold", src="pointer")
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and photos_on and ppanel.tab_pressing is not None:
+                ppanel.release_tab(ev.pos)  # a tab: changes on release over the tabs
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and photos_on and ppanel._press is not None:
                 ppanel.release()
                 redraw = True
@@ -2756,7 +2777,8 @@ def main(
                 if qr_hits:  # the chip's buttons light up under the pointer
                     near = pygame.Rect(qr_hits[next(iter(qr_hits))]).unionall(list(qr_hits.values())).inflate(40, 40)
                     redraw = redraw or near.collidepoint(ev.pos)
-                if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None):
+                if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None
+                                                           or ppanel.tab_pressing is not None):
                     before = ppanel.hover
                     photo_actions(ppanel.motion(ev.pos, bool(ev.buttons[0]), ui))
                     redraw = redraw or ppanel.hover != before
@@ -2845,15 +2867,23 @@ def main(
                     if picked:
                         continue
                 if panel_finger is not None and ev.finger_id == panel_finger and ev.type != pygame.FINGERDOWN:
-                    if ev.type == pygame.FINGERMOTION:
-                        spanel.track_press((wx, wy))  # (no hover on a touchscreen: only the press follows)
+                    tab_held = photos_on and ppanel.tab_pressing is not None
+                    if ev.type == pygame.FINGERMOTION:  # (no hover on a touchscreen: only the press follows)
+                        if tab_held:
+                            ppanel.drag_tab((wx, wy))
+                        else:
+                            spanel.track_press((wx, wy))
                     else:
                         panel_finger = None
-                        panel_actions(spanel.release_press((wx, wy)))
+                        if tab_held:
+                            ppanel.release_tab((wx, wy))
+                        else:
+                            panel_actions(spanel.release_press((wx, wy)))
                         redraw = True
                     continue
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
-                    if spanel.pressing is not None and panel_finger is None:
+                    held = spanel.pressing is not None or (photos_on and ppanel.tab_pressing is not None)
+                    if held and panel_finger is None:
                         panel_finger = ev.finger_id
                     redraw = True
                     continue
@@ -3255,9 +3285,18 @@ def main(
                 redraw = True
         if not redraw and settings_on and not window_hidden and tile_player.due(now):
             show_tile_frame(now, update=True)  # only the tile changes: only the tile goes to the screen
+        if size_pending is not None and (now >= size_pending[1] or not spanel.choice_moving("size_mode", now)):
+            pending_mode, size_pending = size_pending[0], None  # the thumb is there: now the window resizes
+            apply_size_mode(pending_mode)
+            redraw = True
         if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
-                and spanel.anims and panel_cache.get("surf") is not None):
-            moved = spanel.draw_live(screen, now, force=False)  # a switch in motion (roadmap 10b): only its rect to the screen
+                and (spanel.anims or spanel.glides) and panel_cache.get("surf") is not None):
+            moved = spanel.draw_live(screen, now, force=False)  # a switch or a choice in motion (roadmap 10b): only its rect
+            if moved:
+                pygame.display.update(moved)
+        if (not redraw and photos_on and not window_hidden and lay.panel is not None and ppanel.tab_glide is not None
+                and photo_cache.get("surf") is not None):
+            moved = ppanel.draw_live(screen, now, force=False)  # the Photos tabs' thumb in motion: only its rect
             if moved:
                 pygame.display.update(moved)
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
@@ -3399,6 +3438,7 @@ def main(
         elif lay.panel is not None:
             info = panel_info()
             pkey = (lay.panel.size, ui, spanel.page, int(spanel.scroll), spanel.hover, tuple(sorted(spanel.open_folds)),
+                    tuple(sorted(spanel.pending.items())),
                     tuple(sorted(settings.items())),
                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
                     info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
