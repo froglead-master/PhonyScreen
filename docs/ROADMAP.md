@@ -1178,7 +1178,10 @@ description.
   choice changes on release over its track. Dragging (owner, after trying it: "drag the pill"): pressed and moved,
   the thumb glides to the segment under the pointer, segment by segment, nothing applied until the release (Phone
   size, Theme), which picks the segment under the thumb; dragged off the track it glides back to the current choice
-  and letting go there changes nothing. The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
+  and letting go there changes nothing. Phone size waits for its thumb (owner: on a click the resize morph took the
+  window's picture with the thumb still on the old size, so the glide never showed): the choice shows at once
+  (`SettingsPanel.show_choice`), the window resizes once the thumb has arrived or after `viewer.SIZE_AFTER_GLIDE`
+  0.2 s (within 1 % there); `tests/test_size_choice_morph.py` checks the morph's picture after a click and a drag. The Photos tabs are the same control (28 -> 26 px, the whole track's height their target: HIG c).
   Also (owner, same review): the light theme's off switch track darker (`CONTROL_OFF` 200 -> 188).
   `tests/test_settings_layout.py` checks every bar and its words fit at 100-200 % in both themes.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's

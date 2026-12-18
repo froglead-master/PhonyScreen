@@ -543,6 +543,7 @@ class SettingsPanel:
     _switches: dict = field(default_factory=dict)  # key: (track's window rect, on, visible part, ui)
     glides: dict = field(default_factory=dict)  # a choice row's key: segmented.Glide (its thumb in motion)
     _bars: dict = field(default_factory=dict)  # a choice row's key: (track's window rect, words, on, keys, ui, area)
+    pending: dict = field(default_factory=dict)  # a choice row's key: the option shown, not applied yet (Phone size)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -752,7 +753,7 @@ class SettingsPanel:
             s.blit(lab, (x, y + p(2)))
             mark("label", lab.get_rect(topleft=(x, y + p(2))))
             bar = pygame.Rect(x, y + p(26), w, segmented.bar_height(ui))
-            cur = str(settings.get(row.key, ""))
+            cur = str(self.pending.get(row.key, settings.get(row.key, "")))  # (a choice shown before it applies)
             keys = [k for k, _l, _e in row.options]
             texts = [label for _k, label, _e in row.options]
             on = [e for _k, _l, e in row.options]
@@ -977,6 +978,20 @@ class SettingsPanel:
         bar, texts, on, _keys, ui, _area = got
         _on_track, k = segmented.under(bar, texts, ui, pos)
         return k if k is not None and on[k] else None
+
+    def show_choice(self, row_key: str, option: str) -> None:
+        """Show ``option`` as chosen before it's applied: the thumb glides there now (Phone size waits for it, so the
+        resize morph's picture has the new choice: owner 2026-12-18)."""
+        self.pending[row_key] = option
+        glide, got = self.glides.get(row_key), self._bars.get(row_key)
+        if glide is not None and got is not None and option in got[3]:
+            bar, texts, _on, keys, ui, _area = got
+            glide.to(*segmented.fractions(bar, segmented.segment_rects(bar, texts, ui)[keys.index(option)]),
+                     self.clock())
+
+    def choice_moving(self, row_key: str, now: float) -> bool:
+        glide = self.glides.get(row_key)
+        return glide is not None and glide.moving(now)
 
     def _current(self, row_key: str) -> Optional[int]:
         got = self._bars.get(row_key)
