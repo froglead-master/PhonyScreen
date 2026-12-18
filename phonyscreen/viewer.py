@@ -595,6 +595,48 @@ def main(
     panel_finger: Optional[int] = None  # a touchscreen finger holding a switch down (it changes on the lift)
     size_pending: Optional[tuple[str, float]] = None  # Phone size picked: applied once its thumb has glided there
     panel_fade = uianim.CacheFade(minimize.animations_enabled)  # Settings: a hover or a press fading (roadmap 10b)
+    fold_motion: dict = {"m": None, "panel": None, "theme": None}  # About › Developer opening / closing (uianim)
+
+    def start_fold_motion(key: str, opening: bool, open_pic: Any, geom: list, end: int, t: float) -> None:
+        """A fold opened or closed: its height on the spring from the open picture (roadmap 10b), in the rows'
+        column (it never reaches the panel's rounded corners). Not when the page scrolls, open or folded (the
+        caller): there it changes at once."""
+        top, height, centre, a, width = geom
+        left, col_w = spanel.column
+        corner = round(22 * ui)  # (the panel's rounded corner: the area stays out of its square)
+        if (height <= 0 or not minimize.animations_enabled() or end > spanel._content.bottom or col_w <= 0
+                or (left + col_w > lay.panel.right - corner and end > lay.panel.bottom - corner)):
+            logger.debug("fold %s: at once (height %d, animations %s, end %d / %d, column %s / %d)", key, height,
+                         minimize.animations_enabled(), end, spanel._content.bottom, spanel.column,
+                         lay.panel.right - round(22 * ui))
+            fold_motion["m"] = None
+            return
+
+        def draw_arrow(dst: Any, turn: float) -> None:
+            setpanel.draw_fold_arrow(dst, centre, a, width, turn,
+                                     style.TEXT_SOFT if spanel.hover == "fold:" + key else style.MUTED)
+
+        box = pygame.Rect(0, 0, round(4 * a) + 2 * width, round(4 * a) + 2 * width)
+        box.center = (round(centre[0]), round(centre[1]))
+        fold_motion.update(m=uianim.Disclosure(open_pic, lay.panel.topleft, top, height, end, left, col_w,
+                                               box, draw_arrow, opening, t, style.PANEL, minimize.animations_enabled),
+                           panel=lay.panel.copy(), theme=style.theme)
+        logger.debug("fold %s: %s, %d px", key, "opening" if opening else "closing", height)
+
+    def fold_frame(t: float) -> list:
+        """The fold in motion over the panel's picture (only its rects); dropped once it has settled, or when the
+        panel it was cut from isn't the one shown any more."""
+        m = fold_motion["m"]
+        if m is None:
+            return []
+        if (lay.panel != fold_motion["panel"] or style.theme != fold_motion["theme"] or spanel.page != "About"
+                or (panel_fade.whole and panel_fade.active(t))):
+            fold_motion["m"] = None
+            return []
+        out = m.frame(screen, t)
+        if not m.moving(t):
+            fold_motion["m"] = None  # (that frame was the last: the picture as the cache has it)
+        return out
     bar_fades: dict[str, uianim.Fade] = {}  # the pill's buttons: each one's hover fill, fading (roadmap 10b)
     # a theme change (Settings or Windows with Auto): the panel cross-fades from its old picture; the shadow's
     # panel hairline (shadow.EDGE_PANEL) changes half-way through, so it's in step with the panel's own edge
@@ -1336,6 +1378,7 @@ def main(
         controls_moving = controls_moving or (photos_on and ppanel.animating(time.perf_counter()))
         t_now = time.perf_counter()
         controls_moving = (controls_moving or panel_fade.active(t_now) or photo_fade.active(t_now)
+                           or (fold_motion["m"] is not None and settings_on and not photos_on)
                            or (not window_hidden and pill_fader.state == "shown" and bar_fades_moving(t_now)))
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
@@ -3467,6 +3510,11 @@ def main(
             apply_size_mode(pending_mode)
             redraw = True
         if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
+                and fold_motion["m"] is not None and panel_cache.get("surf") is not None):
+            moved = fold_frame(now)  # a fold opening or closing: only its area and its arrow
+            if moved:
+                pygame.display.update(moved)
+        if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
                 and (spanel.anims or spanel.glides) and panel_cache.get("surf") is not None
                 and not (panel_fade.opaque and panel_fade.active(now))):  # (in a theme fade, with the panel)
             moved = spanel.draw_live(screen, now, force=False)  # a switch or a choice in motion (roadmap 10b): only its rect
@@ -3638,9 +3686,26 @@ def main(
             if panel_cache.get("key") != pkey:
                 old_key, old_surf = panel_cache.get("key"), panel_cache.get("surf")
                 old_hits, old_tip = dict(spanel._hits), spanel.tip_rect
+                old_folds, old_end, old_over = dict(spanel.folds), spanel.content_end, spanel.overflows
                 surf = pygame.Surface(win_size, pygame.SRCALPHA)
                 spanel.draw(surf, lay.panel, ui, settings, info)
                 new = surf.subsurface(lay.panel).copy()
+                if (old_key is not None and old_surf is not None and old_surf.get_size() == new.get_size()
+                        and old_key[0][4] != pkey[0][4] and old_key[0][:4] == pkey[0][:4]
+                        and old_key[0][-1] == pkey[0][-1]):  # a fold opened or closed: it moves (roadmap 10b)
+                    # (the About page's connection details change all the time: only the fold's place must stay)
+                    fold_motion["m"] = None
+                    for fk in set(old_key[0][4]) ^ set(pkey[0][4]):
+                        opening = fk in spanel.open_folds
+                        fgeom, fend = ((spanel.folds.get(fk), spanel.content_end) if opening
+                                       else (old_folds.get(fk), old_end))
+                        same_place = (fk in old_folds and fk in spanel.folds
+                                      and old_folds[fk][0] == spanel.folds[fk][0])
+                        if not (fgeom is not None and same_place and not (old_over or spanel.overflows)):
+                            logger.debug("fold %s: at once (moved %s, scrolls %s)", fk, not same_place,
+                                         old_over or spanel.overflows)
+                        else:
+                            start_fold_motion(fk, opening, new if opening else old_surf, fgeom, fend, now)
                 if theme_change["panel"] and old_surf is not None and old_surf.get_size() == new.get_size():
                     panel_fade.start(old_surf, new, [new.get_rect()], now, uianim.THEME_FADE,  # the whole panel
                                      under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"])
@@ -3657,6 +3722,7 @@ def main(
             theme_change["panel"] = False
             screen.blit(panel_cache["surf"], lay.panel.topleft)
             fade_with_live(panel_fade, lambda: spanel.draw_live(screen, now), now)  # switches and choices in motion
+            fold_frame(now)  # About › Developer opening or closing
             hov = spanel.hovered_tile() if not window_hidden else None
             if spanel.page != "Input":
                 tile_player.release()  # (left the page: its frames go)

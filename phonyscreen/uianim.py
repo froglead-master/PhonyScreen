@@ -255,3 +255,48 @@ class CacheFade:
             dst.blit(part, (r.x + at[0], r.y + at[1]))
             out.append(pygame.Rect(r.x + at[0], r.y + at[1], r.w, r.h))
         return out
+
+
+# -- a folded section opening and closing ---------------------------------------------------------------------
+class Disclosure:
+    """A folded section opening or closing (About › Developer, roadmap 10b; it snapped open before): its height on
+    the spring, the rows below sliding with it, its own rows uncovered from the top and fading in as they show, the
+    arrow turning from > to v. Drawn from the panel's picture with the section open, cut once: each frame redraws
+    only the section-and-below area and the arrow's box (``frame``). Window px throughout."""
+
+    def __init__(self, open_pic, at: tuple[int, int], top: int, height: int, end: int, left: int, width: int,
+                 arrow_box, draw_arrow: Callable, opening: bool, now: float, bg: tuple,
+                 enabled: Callable[[], bool] = lambda: True) -> None:
+        """``open_pic``: the panel's picture, open, drawn at ``at``; ``top`` / ``height``: the section's; ``end``:
+        where the page's content ends, open; ``left`` / ``width``: the content's column; ``arrow_box``: the arrow's
+        rect, filled with ``bg`` before ``draw_arrow(dst, turn)`` draws it turned 0 .. 1."""
+        import pygame
+
+        self.spring = Spring(0.0 if opening else 1.0, enabled)
+        self.spring.to(1.0 if opening else 0.0, now)
+        self.opening, self.h, self.bg = opening, height, bg
+        self.area = pygame.Rect(left, top, width, end - top)
+        local = self.area.move(-at[0], -at[1])
+        self.section = open_pic.subsurface(pygame.Rect(local.x, local.y, width, height)).copy()
+        self.below = open_pic.subsurface(pygame.Rect(local.x, local.y + height, width, local.h - height)).copy()
+        self.arrow_box, self.draw_arrow = pygame.Rect(arrow_box), draw_arrow
+
+    def moving(self, now: float) -> bool:
+        return not self.spring.settled(now)
+
+    def openness(self, now: float) -> float:
+        return min(1.0, max(0.0, self.spring.value(now)))
+
+    def frame(self, dst, now: float) -> list:
+        """Draw the section at ``now`` over ``dst`` (the window, holding the panel's final picture); the rects drawn."""
+        k = self.openness(now)
+        shown = round(self.h * k)
+        dst.fill(self.bg, self.area)
+        if shown > 0:
+            part = self.section.subsurface((0, 0, self.area.w, shown)).copy()
+            part.set_alpha(round(255 * k))
+            dst.blit(part, self.area.topleft)
+        dst.blit(self.below, (self.area.x, self.area.y + shown))
+        dst.fill(self.bg, self.arrow_box)
+        self.draw_arrow(dst, k)
+        return [self.area.copy(), self.arrow_box.copy()]
