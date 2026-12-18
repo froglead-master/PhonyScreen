@@ -41,6 +41,25 @@ def test_theme_choice_cross_fades_the_whole_panel(monkeypatch, tmp_path):
 
     monkeypatch.setattr(shadowmod.Shadow, "update", update)
     got = {}
+    spots = {}  # set by the script: (panel background, the Theme bar's track) to read as each frame is shown
+    shown = []  # (panel px, bar px) of each frame shown, read in the window's own thread (never mid-drawing)
+    real_flip, real_display_update = pygame.display.flip, pygame.display.update
+
+    def read_shown():
+        if spots:
+            screen = pygame.display.get_surface()
+            shown.append((tuple(screen.get_at(spots["panel"]))[:3], tuple(screen.get_at(spots["bar"]))[:3]))
+
+    def flip():
+        read_shown()
+        return real_flip()
+
+    def update_rects(*args):
+        read_shown()
+        return real_display_update(*args)
+
+    monkeypatch.setattr(pygame.display, "flip", flip)
+    monkeypatch.setattr(pygame.display, "update", update_rects)
 
     def click(pos):
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=False))
@@ -56,22 +75,37 @@ def test_theme_choice_cross_fades_the_whole_panel(monkeypatch, tmp_path):
         light = segmented.segment_rects(bar, texts, ui)[keys.index("light")]
         starts.clear()
         shadow_at.clear()
+        spot = (bar.centerx, bar.top)  # the Theme bar's top edge (the thumb's soft shadow never reaches it)
+        got["bar_before"] = tuple(pygame.display.get_surface().get_at(spot))[:3]
+        spots.update(panel=(sp._content.x + 4, sp._content.bottom - 6), bar=spot)
         got["t"] = time.perf_counter()
         click(light.center)
         wait_until(lambda: any(s[1] == uianim.THEME_FADE for s in starts), what="the theme fade")
         got["started"] = next(s[4] for s in starts if s[1] == uianim.THEME_FADE) - got["t"]
-        time.sleep(0.07)  # part-way through
         x, y = sp._content.x + 4, sp._content.bottom - 6  # the page's background
-        got["mid"] = tuple(pygame.display.get_surface().get_at((x, y)))[:3]
+        time.sleep(0.3)
+        got["samples"] = list(shown)
         time.sleep(0.6)
         got["end"] = tuple(pygame.display.get_surface().get_at((x, y)))[:3]
+        got["bar_end"] = tuple(pygame.display.get_surface().get_at(spots["bar"]))[:3]
         got["theme"] = style.theme
 
     run_window(monkeypatch, tmp_path, script)
     assert got["theme"] == "light"
     dark, light = style.THEMES["dark"]["PANEL"], style.THEMES["light"]["PANEL"]
-    assert all(d < m < li for d, m, li in zip(dark, got["mid"], light)), (got["mid"], [(s[0][:2], s[1], round(s[4] - got["t"], 3)) for s in starts])  # part-way
+    assert any(all(d < m < li for d, m, li in zip(dark, p, light)) for p, _b in got["samples"])  # part-way between
     assert got["end"] == light
+    # the Theme bar itself (its thumb gliding as the theme changes) is at the same point of the fade as the panel
+    # around it (owner 2026-12-18: it jumped to the new theme at once, a light bar in a dark panel)
+    checked = 0
+    for panel_px, bar_px in got["samples"]:
+        f = (panel_px[0] - dark[0]) / (light[0] - dark[0])
+        if not 0.02 < f < 0.98:
+            continue  # (not part-way at that moment)
+        checked += 1
+        want = [d + (li - d) * f for d, li in zip(got["bar_before"], got["bar_end"])]
+        assert all(abs(b - w) <= 12 for b, w in zip(bar_px, want)), (bar_px, want, f)
+    assert checked, got["samples"]
     assert got["started"] < 0.25  # (from the click: the new theme's first drawing, ~0.1 s here)
     theme_fades = [s for s in starts if s[1] == uianim.THEME_FADE]
     assert len(theme_fades) == 1, starts

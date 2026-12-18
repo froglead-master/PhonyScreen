@@ -601,6 +601,17 @@ def main(
     theme_change = {"panel": False, "photos": False, "shadow_at": None}
     fade_paced: dict = {}  # a whole-panel fade's last frame drawn (FADE_PACE)
 
+    def fade_with_live(fade: uianim.CacheFade, draw_live: Callable[[], list], t: float) -> list:
+        """A panel's fade and its controls in motion (switches, a choice's thumb), in the order that keeps them at
+        the same point: in a whole-panel (theme) fade the controls are drawn in the new theme first and the old
+        picture fades over them with the rest (owner 2026-12-18: the Theme bar jumped to the new theme while the
+        panel faded); a hover's fade (a few rects) goes under them, so a moving thumb never shows a ghost."""
+        if fade.opaque and fade.active(t):
+            out = draw_live()
+            return out + fade.compose(screen, t, lay.panel.topleft)
+        out = fade.compose(screen, t, lay.panel.topleft)
+        return out + draw_live()
+
     def theme_changed(t: float) -> None:
         _OVERLAYS.clear()
         theme_change["panel"] = theme_change["photos"] = True
@@ -1845,8 +1856,7 @@ def main(
                     photo_thumbs.want(ppanel.visible())
             theme_change["photos"] = False
             screen.blit(photo_cache["surf"], lay.panel.topleft)
-            photo_fade.compose(screen, now, lay.panel.topleft)
-            ppanel.draw_live(screen, now)  # the tabs' thumb in motion, over the cached panel
+            fade_with_live(photo_fade, lambda: ppanel.draw_live(screen, now), now)  # the tabs' thumb in motion
 
         def apply_size_mode(mode: str) -> None:
             avail, content_h, actual = room()
@@ -3407,8 +3417,8 @@ def main(
                 done_rects = [r.move(lay.panel.topleft) for r in fade_.rects]
                 for r in fade_.rects:
                     screen.blit(cache_["surf"], (r.x + lay.panel.x, r.y + lay.panel.y), r)
-                fade_.compose(screen, now, lay.panel.topleft)  # (the last turn: the new picture alone)
-                done_rects += (spanel.draw_live(screen, now) if fade_ is panel_fade else ppanel.draw_live(screen, now))
+                done_rects += fade_with_live(fade_, (lambda: spanel.draw_live(screen, now)) if fade_ is panel_fade
+                                             else (lambda: ppanel.draw_live(screen, now)), now)
                 if done_rects:
                     pygame.display.update(done_rects)
         if not redraw and bar_fades_moving(now) and not window_hidden and pill_fader.state == "shown":
@@ -3423,12 +3433,13 @@ def main(
             apply_size_mode(pending_mode)
             redraw = True
         if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
-                and (spanel.anims or spanel.glides) and panel_cache.get("surf") is not None):
+                and (spanel.anims or spanel.glides) and panel_cache.get("surf") is not None
+                and not (panel_fade.opaque and panel_fade.active(now))):  # (in a theme fade, with the panel)
             moved = spanel.draw_live(screen, now, force=False)  # a switch or a choice in motion (roadmap 10b): only its rect
             if moved:
                 pygame.display.update(moved)
         if (not redraw and photos_on and not window_hidden and lay.panel is not None and ppanel.tab_glide is not None
-                and photo_cache.get("surf") is not None):
+                and photo_cache.get("surf") is not None and not (photo_fade.opaque and photo_fade.active(now))):
             moved = ppanel.draw_live(screen, now, force=False)  # the Photos tabs' thumb in motion: only its rect
             if moved:
                 pygame.display.update(moved)
@@ -3606,8 +3617,7 @@ def main(
                 panel_cache.update(key=pkey, surf=new)
             theme_change["panel"] = False
             screen.blit(panel_cache["surf"], lay.panel.topleft)
-            panel_fade.compose(screen, now, lay.panel.topleft)
-            spanel.draw_live(screen, now)  # switches in motion, over the cached panel
+            fade_with_live(panel_fade, lambda: spanel.draw_live(screen, now), now)  # switches and choices in motion
             hov = spanel.hovered_tile() if not window_hidden else None
             if spanel.page != "Input":
                 tile_player.release()  # (left the page: its frames go)

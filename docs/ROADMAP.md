@@ -1201,7 +1201,10 @@ description.
   the gesture tiles' stills are keyed by theme already (`tileanim.CACHE`). The fading picture is laid on an opaque
   colour (`CacheFade.start(under=)`: ~3 times faster to blend, 0.8 ms against 2.4 ms a frame at 150 %), and a fade
   the panel is redrawn under for another reason carries on (`CacheFade.carry_on`; it used to end at once); a
-  whole-panel fade draws at most 30 times a second (`viewer.FADE_PACE`). Phone check (theme switched every 0.7 s
+  whole-panel fade draws at most 30 times a second (`viewer.FADE_PACE`). Controls in motion fade with the panel
+  (owner: the Theme bar jumped to the new theme while the rest faded): in a theme fade they're drawn in the new
+  theme first and the old picture fades over them with the rest (`viewer.fade_with_live`; under a hover fade they
+  stay on top). Phone check (theme switched every 0.7 s
   while the iPhone's list scrolled): 20.4 % of frames not shown, the same as with the fade off (20.2 %); 8-10 %
   without switching. The cost is the panel's full redraw at each switch (~20 ms at 150 %), there before this PR.
   Animation effects off: at once. `tests/test_theme_fade.py`.
