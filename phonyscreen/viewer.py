@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import steam, uianim
+from phonyscreen import pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -109,6 +109,8 @@ SHADOW_FADE_IN = 0.12  # s: and back as the window lands, or comes back from the
 # Phone size clicked: the resize waits until the choice's thumb has glided there (it's within 1 % at 0.2 s), or
 # the resize morph's picture shows the thumb on the old size and the glide never shows (owner 2026-12-18)
 SIZE_AFTER_GLIDE = 0.2
+PILL_POLL = 25  # ms: the pointer's place while the pill has faded (it isn't our window there: no events). Was 60;
+# a click 0.05 s after the pointer arrived missed it (owner 2026-12-18: such a click must reach PhonyScreen)
 FADE_PACE = 1 / 30  # s: a whole panel cross-fading (a theme change) draws at most this often (phone check 2026-12-18)
 
 
@@ -539,6 +541,36 @@ def main(
         pill_scene["retired"] = keep
 
     pill_fader = pillfade.Fader(pill_shape, pill_play, pill_stop)
+
+    def pill_mouse(kind: str, sx: int, sy: int) -> None:
+        """A press on the pill while it fades (pillcatch.py): PhonyScreen in front, the pill back at once, and the
+        press, moves and release handed on as the window's own (the button acts on release, as always)."""
+        pos = winwindow.screen_to_client(hwnd, sx, sy)
+        if pos is None:
+            return
+        if kind == "down":
+            logger.info("pill: a click while it faded, caught (state %s)", pill_fader.state)
+            pill_fader.show_now()
+            box["pill_redraw"] = True
+            winwindow.bring_forward(hwnd)
+            pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(0, 0, 0),
+                                                 touch=False))
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=False))
+        elif kind == "move":
+            pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(1, 0, 0),
+                                                 touch=False))
+        else:
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=pos, button=1, touch=False))
+
+    # a click on the pill's place while it fades reaches us, not the window behind (owner 2026-12-18)
+    pill_catch = pillcatch.Catcher(hwnd if sys.platform == "win32" else None, pill_mouse)
+
+    def place_pill_catch(want: bool) -> None:
+        rect = None
+        if want and not window_hidden and lay.bar.w > 0:
+            at = winwindow.client_to_screen(hwnd, lay.bar.x, lay.bar.y)
+            rect = (at[0], at[1], lay.bar.w, lay.bar.h) if at is not None else None
+        pill_catch.place(rect)
     # a soft shadow and a hairline edge (v0.7 R9): an owned layered window over ours, following its moves
     win_shadow = shadowmod.Shadow(hwnd if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_SHADOW")
                                   else None)
@@ -1417,7 +1449,7 @@ def main(
         busy = busy or pill_fader.moving
         # the faded pill: where the pointer is, a few times a second (its place isn't our window then: no events)
         events = waiter.wait(16 if controls_moving else 30 if busy
-                             else 60 if bar_hides(settings, mini) and pill_fader.state == "hidden" else 250)
+                             else PILL_POLL if bar_hides(settings, mini) and pill_fader.state == "hidden" else 250)
         # (winwindow.EventWaiter: no 1 ms polling)
         notify_pump()
         now = time.perf_counter()
@@ -3514,13 +3546,16 @@ def main(
             if window_hidden or minimizer.morphing or not winwindow.is_on_screen(hwnd):
                 pill_fader.finish()
             else:
-                pc = winwindow.pointer_client(hwnd)
+                pc = winwindow.pointer_client(hwnd, (pill_catch.hwnd,) if pill_catch.hwnd else ())
                 near = pill_tap or (pc is not None and pc[2] and pillfade.near_zone(lay).collidepoint(pc[0], pc[1]))
                 hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
                         or hello_gate.covered or not got_picture or "error" in box or spanel.dragging is not None)
                 pressed = (touch_down or bool(fingers.down_ids) or bool(system.active)
                            or any(pygame.mouse.get_pressed()))  # (keeps it, never brings it back)
+                if pill_fader.state in ("hidden", "hiding") and autohide and (near or hold):
+                    place_pill_catch(True)  # (coming back: catching before the overlay is built, ~5-30 ms)
                 pill_fader.tick(now, autohide, hold, near, pressed)
+            place_pill_catch(pillcatch.wanted(pill_fader.state, pill_fader.in_shape))
             pill_tap = False
             pill_retire(now)
             if box.pop("pill_redraw", False):
@@ -3904,6 +3939,7 @@ def main(
 
     audio.close_all()  # a backend still running past its join: SDL_Quit would close the device holding the GIL
     win_shadow.close()
+    pill_catch.close()
     pygame.quit()
     style.reset()  # its fonts died with pygame.quit(): nothing later in this process may draw with them
     return 0

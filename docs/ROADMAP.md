@@ -1263,6 +1263,17 @@ description.
   arrow on a hovered button 4.47:1: a picture, 3:1 is enough). Phone check (Wi-Fi, the iPhone's Settings scrolled,
   PhonyScreen's Settings switching page every 0.7 s; this branch / `main`): frames not shown 11.6 / 12.9 % before,
   7.1 / 17.2 % while switching, 6.3 / 12.4 % after: in the noise.
+- [x] **The first click on a fading pill** (`fix-pill-first-click`, owner 2026-12-18): with PhonyScreen inactive,
+  the first click on the pill's Settings button showed the tooltip but did nothing, the second opened Settings. Not
+  #260's act-on-release: with "Hide the bar" on Always (or in mini mode) the pill fades in on a click-through
+  overlay and rejoins the window's shape only ~0.35 s later, so an early click went to the window behind (real
+  clicks: 0.15 s after the pointer arrived missed, 0.35 s acted). Owner's pick of two: a catcher window over the
+  pill's place while it fades (`pillcatch.py`), so such a click reaches PhonyScreen; fully hidden, clicks pass
+  through as before. Real clicks at 0.05 / 0.15 / 0.3 s, Always and mini mode: all acted. The pointer is looked at
+  every 25 ms while the pill is hidden (60 before). Phone check (Wi-Fi, mini mode, "Hide the bar"
+  Always, the pill fading out and in every ~3.4 s while the iPhone's Settings list scrolls, the pointer simulated;
+  this branch / `main`): no frame lost in either (0-0.2 %); the shown fps followed what the iPhone sent (a second
+  branch run 43.8 fps while fading, `main` 44.9). `tests/test_pill_catch.py`.
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
