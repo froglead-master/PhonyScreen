@@ -1154,7 +1154,9 @@ description.
   cross-fading as it passes; a pressed segment dims; drag off and let go = no change. The selection becomes a neutral
   raised thumb (white in light, grey in dark, a soft shadow, the label in `TEXT`) instead of the blue fill (HIG a).
   The Photos tab bar 28 -> 32 px like Settings', its hit areas the whole bar height (HIG c).
-  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes.
+  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes. Also (owner, after #254's
+  phone check): the stretched switch knob's shapes drawn ahead when Settings opens, so the first stretch has no
+  ~5 ms spike (a new shape) on the window thread.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
   buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
 - [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
@@ -1164,6 +1166,12 @@ description.
 - [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
+- [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
+  yet): in #254's phone check (Wi-Fi, the iPhone's Settings scrolled, nothing animating in the window) 10-11 % of the
+  frames the decoder converted for display were never shown (337 made / 300 shown, 366 / 328; ~30-33 fps shown). Find
+  where they're lost (the window loop waking late after NEWFRAME, a frame replacing the slot before the window took
+  it, the 0.1 s rule in `LeanDecoder`, the loop's work between frames) and whether it's fixable without costing
+  anything else.
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
