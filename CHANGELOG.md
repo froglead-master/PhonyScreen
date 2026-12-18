@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **A little steam**: hover over **Support PhonyScreen** (Settings › About) or the support card's **Support** button and the coffee cup's steam rises gently, settling back when the pointer leaves; a tap on a touchscreen plays it once. With Windows' Animation effects off the cup stays still. The support card's buttons now light up under the pointer even while the iPhone's screen is still
 - **Developer opens smoothly**: in Settings › About, the folded Developer section slides open and closed instead of snapping, the rows below moving with it and its arrow turning. With Windows' Animation effects off it opens at once, as before
 - **Photos fade in**: in the Photos panel, each thumbnail fades in over its grey tile as it loads instead of popping in, and switching between All, Videos and Screenshots cross-fades the grid. With Windows' Animation effects off they show at once, as before. Thumbnails that load while the iPhone's screen is still now show straight away, without waiting for the iPhone's picture to move
 - **Theme changes fade**: switching between light and dark (in Settings, or Windows' own switch with Auto) cross-fades the settings panel and the setup window instead of switching at once

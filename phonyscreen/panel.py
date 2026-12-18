@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import idlepause, segmented, shortcuts, style, tileanim, uianim
+from phonyscreen import idlepause, segmented, shortcuts, steam, style, tileanim, uianim
 
 NAV_W = 152  # (132 until v0.7: "Tray and mini mode" needs the room)
 # Regrouped in v0.7 (R19, R15): Touch and Shortcuts are Input (the two sliders on top: on Touch the gesture lists
@@ -568,6 +568,7 @@ class SettingsPanel:
     content_end: int = 0  # the last row's bottom
     column: tuple = (0, 0)  # the rows' column: (left, width)
     overflows: bool = False  # the page is taller than the panel (it scrolls)
+    icon_at: dict = field(default_factory=dict)  # a button's animated icon (steam.py): key: (centre, size, colour)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -576,6 +577,7 @@ class SettingsPanel:
 
         self._hits, self._sliders, self._tips, self._switches, self._bars = {}, {}, {}, {}, {}
         self._arrow_at: dict = {}
+        self.icon_at = {}  # a button's animated icon: key: (centre (window px), size, colour)
         self._tiles: dict[str, tuple[pygame.Rect, tuple]] = {}  # tile: (its window rect, (action, input, frame, motion))
         self._settings = settings
         radius = p(22)
@@ -924,6 +926,13 @@ class SettingsPanel:
             glyph = BUTTON_ICONS.get(row.key)
             if glyph:
                 style.blit_center(s, style.icon(glyph, p(16), style.TEXT), (r.x + p(18), r.centery))
+                if glyph == "coffee":  # its steam on hover (steam.py): where it is, when all of it shows
+                    centre = (r.x + p(18) + content.x, r.centery + content.y)
+                    box = pygame.Rect(0, 0, p(16) + 2, p(16) + 2)
+                    box.center = centre
+                    if content.contains(box):
+                        self.icon_at[row.key] = (centre, p(16), style.TEXT)
+                    steam.warm(p(16), style.TEXT)
             img = style.text(row.label, fs, style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
             s.blit(img, (r.x + (p(34) if glyph else p(14)), r.centery - img.get_height() // 2))
             if row.key in OPENS_BROWSER:

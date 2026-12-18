@@ -63,8 +63,8 @@ def _card_rects(monkeypatch):
     seen = {}
     real = viewer.support_card
 
-    def card(width, ui, hover=None):
-        s, hits = real(width, ui, hover)
+    def card(width, ui, hover=None, icon=None):
+        s, hits = real(width, ui, hover, icon)
         seen["hits"] = hits
         return s, hits
 

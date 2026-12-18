@@ -1229,12 +1229,21 @@ description.
   0.7 s; motion on / off): frames not shown 11.8 / 9.2 % before, 12.8 / 10.6 % while it opened and closed, 12.2 /
   12.3 % after: in the noise; a fold frame 0.27 ms (p95 0.8). Animation effects off: at once.
   `tests/test_fold_motion.py`.
-- [ ] **Support PhonyScreen: steam on hover** (owner 2026-12-18; not built yet): the coffee icon's steam lines rise
-  and drift gently in a loop (~1.5 s) while the pointer is over the button, and settle back to the still icon when
-  it leaves; subtle, not cartoonish. Both places: Settings › About's "Support PhonyScreen" button and the support
-  card's "Support" button. A touch tap plays it once (no hover on touchscreens). Animation effects off: no
-  animation; only the icon's rect redrawn, nothing when still. Two versions first as a short frame strip for the
-  owner (e.g. wavy lines rising and fading, or lines swaying in place).
+- [x] **Support PhonyScreen: steam on hover** (`polish-steam-hover`; owner's pick of two versions shown as a GIF and
+  a frame strip: "rising wisps", not "swaying in place"): over Settings › About's "Support PhonyScreen" and the
+  support card's Support button, two wisps rise off the cup, wavering gently, fading in at the rim and out at the
+  top, half a loop apart (`steam.py`); it eases in from the still icon and back into it when the pointer leaves, the
+  wisps rising on while they fade (no snap, no freeze); a touch tap plays one loop. Tuned against shimmer (a ~1 px
+  wisp moving by fractions of a pixel pulses; owner: slower or shorter rather than busier): 2.2 s instead of 1.5,
+  a shorter rise and a calmer waver, 7.8 -> 2.7 % change per frame at 16 px, 2.6 % on the real window at 150 %
+  (captured frame by frame). That capture also caught a flicker: the button's hover fade reached the screen with
+  the cached still icon in it and the steam a moment later; the steam is now drawn into the fade's frame (a window
+  test checks the icon's shape at every update). Only the icon's box is drawn, at its own pace; settled, the still
+  icon is put back once and nothing more is drawn; pictures drawn ahead on a worker. The support card's buttons now
+  light up when the pointer reaches them (before: on the next phone frame). Phone check (Wi-Fi, the iPhone's
+  Settings scrolled, the pointer resting on the button; steam on / off): frames not shown 10.8 / 12.8 % before,
+  10.9 / 13.3 % while it steamed, 12.2 / 15.1 % after: in the noise; a steam frame 0.09 ms (p95 0.2). Animation
+  effects off: the still icon. `tests/test_steam.py`.
 - [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).

@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import uianim
+from phonyscreen import steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -396,6 +396,9 @@ def main(
     # the one-time support card (support.py): due now, shown in this session only; counted once a picture came
     support_on = support.due(cfg, time.time())
     support_hits: dict[str, pygame.Rect] = {}
+    # the coffee icons' steam on hover (roadmap 10b, steam.py): Settings › About's button and the card's
+    steam_about, steam_card = steam.Steam(minimize.animations_enabled), steam.Steam(minimize.animations_enabled)
+    card_icon: dict = {}  # the card's icon as last drawn: centre, size, colour (window px), the card and where
     support_counted = False
     # files dragged over the window and the card after a drop (v0.7 R17): "hint" = dropin.Hint while over it,
     # "card" = {"kind", "lines", "opened", "until"} after a drop reached the phone
@@ -657,6 +660,35 @@ def main(
             return out + fade.compose(screen, t, lay.panel.topleft)
         out += fade.compose(screen, t, lay.panel.topleft)
         return out + draw_live()
+
+    def about_steam(t: float, force: bool = False) -> list:
+        """About's "Support PhonyScreen": its coffee's steam while hovered (only the icon's box; nothing still)."""
+        at = (spanel.icon_at.get("support") if settings_on and not photos_on and lay.panel is not None
+              and spanel.page == "About" and panel_cache.get("surf") is not None else None)
+        if at is None:
+            steam_about.reset()
+            return []
+        if panel_fade.whole and panel_fade.active(t):
+            return []  # (a theme fade: the icon fades with the panel)
+        steam_about.hover(spanel.hover == "button:support", t)
+        centre, size, color = at
+        return steam_about.draw(
+            screen, centre, size, color, t, force=force,
+            restore=lambda b: screen.blit(panel_cache["surf"], b.topleft, b.move(-lay.panel.x, -lay.panel.y)))
+
+    def card_steam(t: float, force: bool = False) -> list:
+        """The support card's Support button: the same steam."""
+        if "at" not in card_icon:
+            steam_card.reset()
+            return []
+        r = support_hits.get("support")
+        steam_card.hover(r is not None and r.collidepoint(pygame.mouse.get_pos()), t)
+        ax, ay = card_icon["at"]
+        return steam_card.draw(screen, card_icon["centre"], card_icon["size"], card_icon["color"], t, force=force,
+                               restore=lambda b: screen.blit(card_icon["surf"], b.topleft, b.move(-ax, -ay)))
+
+    def steam_busy(t: float) -> bool:
+        return any(st.active(t) or st.box is not None for st in (steam_about, steam_card))
 
     def theme_changed(t: float) -> None:
         _OVERLAYS.clear()
@@ -1378,7 +1410,7 @@ def main(
         controls_moving = controls_moving or (photos_on and ppanel.animating(time.perf_counter()))
         t_now = time.perf_counter()
         controls_moving = (controls_moving or panel_fade.active(t_now) or photo_fade.active(t_now)
-                           or (fold_motion["m"] is not None and settings_on and not photos_on)
+                           or (fold_motion["m"] is not None and settings_on and not photos_on) or steam_busy(t_now)
                            or (not window_hidden and pill_fader.state == "shown" and bar_fades_moving(t_now)))
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
@@ -2085,6 +2117,7 @@ def main(
             if (not support_on or tips_on or not got_picture or mini or keypad_on or idle or apps_on or menu_on
                     or settings_on or photos_on or hello_gate.covered or box.get("old_copy") is not None
                     or box.get("offer_install") or drop_state.get("card") is not None):
+                card_icon.clear()
                 return
             if not cfg.get("support_shown"):  # once: whatever happens to it, this session is its only one
                 cfg["support_shown"] = True
@@ -2092,10 +2125,16 @@ def main(
                     update_config(support_shown=True)
                 logger.info("support card: shown")
             w = lay.screen.w - px_ui(24)
-            card, hits = support_card(w, ui, hover)
+            icon: dict = {}
+            card, hits = support_card(w, ui, hover, icon)
             x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
             screen.blit(card, (x, y))
             support_hits.update({k: r.move(x, y) for k, r in hits.items()})
+            if icon:
+                steam.warm(icon["size"], icon["color"])
+                card_icon.update(centre=(icon["centre"][0] + x, icon["centre"][1] + y), size=icon["size"],
+                                 color=icon["color"], surf=card, at=(x, y))
+                card_steam(now, force=True)
 
         def drop_card_press(pos: tuple[int, int]) -> bool:
             """The card after a drop (v0.7 R17): Open Files, Paste (Cmd+V on the phone: text and pictures), ×."""
@@ -2958,6 +2997,10 @@ def main(
                     new_hover = chrome.bar_hit(lay, bar, ev.pos)
                     bar.hover = None if new_hover == "drag" else new_hover
             elif ev.type == pygame.MOUSEMOTION:
+                if support_hits:  # the support card's buttons light up (and its coffee steams) under the pointer
+                    over = next((k for k, r in support_hits.items() if r.collidepoint(ev.pos)), None)
+                    if over != card_icon.get("hover"):
+                        card_icon["hover"], redraw = over, True
                 if qr_hits:  # the chip's buttons light up under the pointer
                     near = pygame.Rect(qr_hits[next(iter(qr_hits))]).unionall(list(qr_hits.values())).inflate(40, 40)
                     redraw = redraw or near.collidepoint(ev.pos)
@@ -3080,6 +3123,8 @@ def main(
                             or spanel.pressed_key is not None or ppanel.pressed_key is not None or bar.pressed is not None)
                     if held and panel_finger is None:
                         panel_finger = ev.finger_id
+                    if spanel.pressed_key == "button:support":
+                        steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
                 if ev.type == pygame.FINGERDOWN and (drop_card_press((wx, wy)) or report_card_press((wx, wy))):
@@ -3496,6 +3541,8 @@ def main(
                 done_rects += fade_with_live(fade_, (lambda: spanel.draw_live(screen, now)) if fade_ is panel_fade
                                              else (lambda: ppanel.draw_live(screen, now)), now,
                                              None if fade_ is panel_fade else (lambda: draw_thumb_fades(now)))
+                if fade_ is panel_fade and steam_busy(now):
+                    done_rects += about_steam(now, force=True)  # (in the same frame: never the still icon between)
                 if done_rects:
                     pygame.display.update(done_rects)
         if not redraw and bar_fades_moving(now) and not window_hidden and pill_fader.state == "shown":
@@ -3509,6 +3556,11 @@ def main(
             pending_mode, size_pending = size_pending[0], None  # the thumb is there: now the window resizes
             apply_size_mode(pending_mode)
             redraw = True
+        if not redraw and not window_hidden and steam_busy(now):
+            # the coffee's steam: only its box (forced when a hover or press fade just drew over the button)
+            moved = about_steam(now, force=panel_fade.active(now)) + card_steam(now)
+            if moved:
+                pygame.display.update(moved)
         if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
                 and fold_motion["m"] is not None and panel_cache.get("surf") is not None):
             moved = fold_frame(now)  # a fold opening or closing: only its area and its arrow
@@ -3723,6 +3775,7 @@ def main(
             screen.blit(panel_cache["surf"], lay.panel.topleft)
             fade_with_live(panel_fade, lambda: spanel.draw_live(screen, now), now)  # switches and choices in motion
             fold_frame(now)  # About › Developer opening or closing
+            about_steam(now, force=True)  # the coffee's steam while "Support PhonyScreen" is hovered
             hov = spanel.hovered_tile() if not window_hidden else None
             if spanel.page != "Input":
                 tile_player.release()  # (left the page: its frames go)
