@@ -1145,7 +1145,7 @@ hole where it is and only the control's rect goes to the screen (like `show_tile
 frame and the phone's shown fps while animating are measured on the phone for each PR and written in its
 description.
 
-- [ ] **Switches** (`polish-toggle-spring`): pressing stretches the knob toward the way it will move; letting go flips
+- [x] **Switches** (`polish-toggle-spring`): pressing stretches the knob toward the way it will move; letting go flips
   the setting and the knob glides on the spring and settles round; the track cross-fades `CONTROL_OFF` <-> `GREEN`. A
   click on the row's label glides without the stretch. Pressing, dragging off the control and letting go changes
   nothing (as Apple's). The flip moves from the press to the release. Also the Notifications per-app switches.

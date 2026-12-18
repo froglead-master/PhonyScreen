@@ -569,7 +569,8 @@ def main(
     pass_hits: dict[str, pygame.Rect] = {}  # the card's buttons and its rect ("card"), as last drawn
     last_pass_hits: dict[str, pygame.Rect] = {}  # (for the hover: pass_hits is cleared before each draw)
     bar = chrome.BarState()
-    spanel = setpanel.SettingsPanel()
+    spanel = setpanel.SettingsPanel(anim_enabled=minimize.animations_enabled)
+    panel_finger: Optional[int] = None  # a touchscreen finger holding a switch down (it changes on the lift)
     ppanel = photopanel.PhotoPanel()
 
     def photo_provider() -> Optional[tuple[asyncio.AbstractEventLoop, Any]]:
@@ -1236,11 +1237,13 @@ def main(
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
         busy = busy or tile_player.active  # a gesture tile plays (~30 fps)
+        controls_moving = settings_on and not photos_on and spanel.animating(time.perf_counter())
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
         busy = busy or pill_fader.moving
         # the faded pill: where the pointer is, a few times a second (its place isn't our window then: no events)
-        events = waiter.wait(30 if busy else 60 if bar_hides(settings, mini) and pill_fader.state == "hidden" else 250)
+        events = waiter.wait(16 if controls_moving else 30 if busy
+                             else 60 if bar_hides(settings, mini) and pill_fader.state == "hidden" else 250)
         # (winwindow.EventWaiter: no 1 ms polling)
         notify_pump()
         now = time.perf_counter()
@@ -2713,6 +2716,9 @@ def main(
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and photos_on and ppanel._press is not None:
                 ppanel.release()
                 redraw = True
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and spanel.pressing:
+                panel_actions(spanel.release_press(ev.pos))  # a switch: changes on release over it
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and spanel.dragging:
                 if spanel.release():
                     update_config(settings=settings)
@@ -2756,7 +2762,7 @@ def main(
                     redraw = redraw or ppanel.hover != before
                 elif photos_on and ppanel.hover is not None:
                     ppanel.hover, redraw = None, True
-                elif lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging):
+                elif lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging or spanel.pressing):
                     before = spanel.hover
                     panel_actions(spanel.motion(ev.pos, bool(ev.buttons[0])))
                     redraw = redraw or spanel.dragging is not None or spanel.hover != before
@@ -2838,7 +2844,17 @@ def main(
                         spanel.hover, redraw = picked, True
                     if picked:
                         continue
+                if panel_finger is not None and ev.finger_id == panel_finger and ev.type != pygame.FINGERDOWN:
+                    if ev.type == pygame.FINGERMOTION:
+                        spanel.track_press((wx, wy))  # (no hover on a touchscreen: only the press follows)
+                    else:
+                        panel_finger = None
+                        panel_actions(spanel.release_press((wx, wy)))
+                        redraw = True
+                    continue
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
+                    if spanel.pressing is not None and panel_finger is None:
+                        panel_finger = ev.finger_id
                     redraw = True
                     continue
                 if ev.type == pygame.FINGERDOWN and (drop_card_press((wx, wy)) or report_card_press((wx, wy))):
@@ -3239,6 +3255,11 @@ def main(
                 redraw = True
         if not redraw and settings_on and not window_hidden and tile_player.due(now):
             show_tile_frame(now, update=True)  # only the tile changes: only the tile goes to the screen
+        if (not redraw and settings_on and not photos_on and not window_hidden and lay.panel is not None
+                and spanel.anims and panel_cache.get("surf") is not None):
+            moved = spanel.draw_live(screen, now, force=False)  # a switch in motion (roadmap 10b): only its rect to the screen
+            if moved:
+                pygame.display.update(moved)
         if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
@@ -3388,6 +3409,7 @@ def main(
                 spanel.draw(surf, lay.panel, ui, settings, info)
                 panel_cache.update(key=pkey, surf=surf.subsurface(lay.panel).copy())
             screen.blit(panel_cache["surf"], lay.panel.topleft)
+            spanel.draw_live(screen, now)  # switches in motion, over the cached panel
             hov = spanel.hovered_tile() if not window_hidden else None
             if spanel.page != "Input":
                 tile_player.release()  # (left the page: its frames go)

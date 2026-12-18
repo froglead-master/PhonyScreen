@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Switches move like Apple's**: in Settings, pressing a switch stretches its knob, and letting go slides it across as the colour changes. A switch now changes when you let go, so pressing one and dragging off it changes nothing. With Windows' Animation effects off they change at once, as before
+
 ## 0.7.5 (2026-12-16)
 
 - **No more endless "Reconnecting"** (#240): when the connection drops and can't come back (for example, the iPhone's Wi-Fi is off), PhonyScreen now shows why after about 30 seconds, over the blurred picture, with **Try again**, **Get help** and **Report an issue** (**Open setup** when that's the way out). It keeps trying in the background, and the picture comes back by itself once the iPhone answers
