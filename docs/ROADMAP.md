@@ -1244,9 +1244,13 @@ description.
   Settings scrolled, the pointer resting on the button; steam on / off): frames not shown 10.8 / 12.8 % before,
   10.9 / 13.3 % while it steamed, 12.2 / 15.1 % after: in the noise; a steam frame 0.09 ms (p95 0.2). Animation
   effects off: the still icon. `tests/test_steam.py`.
-- [ ] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
+- [x] **HIG colours** (`polish-hig-colors`): light `GREEN` (40,190,80) -> Apple's systemGreen (52,199,89); light
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
-  the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
+  the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold). Done as shown to the owner (before / after at 150 %, both
+  themes): light `MUTED` on the choice bars, buttons and the page list 4.18-4.50 -> 4.72-5.07:1 (the external-link
+  arrow on a hovered button 4.47:1: a picture, 3:1 is enough). Phone check (Wi-Fi, the iPhone's Settings scrolled,
+  PhonyScreen's Settings switching page every 0.7 s; this branch / `main`): frames not shown 11.6 / 12.9 % before,
+  7.1 / 17.2 % while switching, 6.3 / 12.4 % after: in the noise.
 - [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
