@@ -1218,7 +1218,17 @@ description.
   switched every 0.7 s, 2.7 / 1.2 % while new rows' thumbnails loaded, 1.2 / 0.0 % after: in the noise. A thumbnail
   fade frame ~0.16 ms, a grid fade frame ~1.1 ms (p95 7.8 ms). Switching tab costs ~10 shown fps with or without
   the fade (the panel's full redraw). Animation effects off: at once. `tests/test_photos_fades.py`.
-- [ ] **About › Developer** (`polish-fold-height`): opens and closes with a height animation.
+- [x] **About › Developer** (`polish-fold-height`): opens and closes with a height animation: the section's
+  openness on the spring (`uianim.Disclosure`, ~0.3 s, no overshoot), the rows below sliding straight down and back,
+  the section uncovered from the top and fading in, the arrow turning from > to v (`panel.draw_fold_arrow`; at rest
+  the old drawing). Drawn from the open picture cut once, in the rows' column (never the panel's rounded corners):
+  only that area and the arrow go to the screen. A page that scrolls opens at once. The first phone run found it
+  never moved: the About page's connection details (frame rate) change all the time, so the panel was never
+  redrawn for the fold alone; it now starts whenever the folds changed and the fold's place didn't (a window test
+  changes a detail at every drawing). Phone check (Wi-Fi, the iPhone's Settings scrolled, the fold clicked every
+  0.7 s; motion on / off): frames not shown 11.8 / 9.2 % before, 12.8 / 10.6 % while it opened and closed, 12.2 /
+  12.3 % after: in the noise; a fold frame 0.27 ms (p95 0.8). Animation effects off: at once.
+  `tests/test_fold_motion.py`.
 - [ ] **Support PhonyScreen: steam on hover** (owner 2026-12-18; not built yet): the coffee icon's steam lines rise
   and drift gently in a loop (~1.5 s) while the pointer is over the button, and settle back to the still icon when
   it leaves; subtle, not cartoonish. Both places: Settings › About's "Support PhonyScreen" button and the support
@@ -1236,6 +1246,10 @@ description.
     0.2-1.2 % of frames with nothing animating (fades on and off alike), against 6-10 % in the earlier checks the
     same day. QR codes is off in the dev runs' settings now and was on in the earlier ones. Measure QR codes on
     throughout against off throughout, on the same iPhone screen (Settings scrolled, Wi-Fi), nothing else changed.
+  - **Second lead: Settings › About open** (the Developer fold's phone check, QR codes off): with About open and nothing animating,
+    9-16 % of frames weren't shown, against 0.2-1.2 % with the Photos panel open an hour earlier. About shows the
+    connection's frame rate, which changes every few frames, so the whole settings panel is redrawn (~20 ms at
+    150 %) again and again. Measure About against another page; if that's it, redraw only the changed row.
   - **First: the QR scanner** (`qrscan.QrScanner.offer` from the window loop; QR codes is on by default). In #256's
     phone check, clicking QR codes on and off every 0.7 s lost 12-14 % of frames against 6-10 % without (three
     runs), while clicking a switch with no effect ("Snap to a corner") changed nothing (7.1 % against 7.5 / 7.7 %).

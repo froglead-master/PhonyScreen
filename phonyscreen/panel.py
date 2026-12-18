@@ -8,6 +8,7 @@ Coordinates are window pixels; ``ui`` is Windows' scaling.
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -148,6 +149,18 @@ class Row:
     normal: Optional[float] = None
     offset: float = 0.0
     icons: tuple = ()  # header: its icon; gesture: (frame, motion) of its picture
+    inside: str = ""  # a row of a folded section (its fold's key): only there while the fold is open
+
+
+def draw_fold_arrow(s: pygame.Surface, centre: tuple[float, float], a: float, width: int, turn: float,
+                    color: tuple) -> None:
+    """A fold's arrow: > folded (``turn`` 0), turned a quarter clockwise to v open (1), about its centre (the
+    roadmap 10b motion turns it on the way)."""
+    ang = math.pi / 2 * min(1.0, max(0.0, turn))
+    c, sn = math.cos(ang), math.sin(ang)
+    pts = [(centre[0] + dx * c - dy * sn, centre[1] + dx * sn + dy * c)
+           for dx, dy in ((-a / 2, -a), (a / 2, 0), (-a / 2, a))]
+    pygame.draw.lines(s, color, False, pts, width)
 
 
 def key_caps(keys: str) -> list[tuple[str, str]]:
@@ -511,9 +524,11 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows += [Row("info", label=k, value=v) for k, v in connection]
         rows.append(Row("fold", "developer", "Developer"))
         if "developer" in (info.get("open_folds") or ()):
-            rows += [Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone."),
-                     Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone."),
-                     Row("toggle", "stats", "Show stats", "Frame rate and delay.")]
+            rows += [Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone.",
+                         inside="developer"),
+                     Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone.",
+                         inside="developer"),
+                     Row("toggle", "stats", "Show stats", "Frame rate and delay.", inside="developer")]
         rows.append(Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen"))
         return rows
     return []
@@ -547,6 +562,12 @@ class SettingsPanel:
     pressed_key: Optional[str] = None  # a page, button, chip or fold held down: drawn dimmed, acts on release
     pressed_off: bool = False  # ... and the pointer or finger has moved off it (no dim; letting go there: nothing)
     tip_rect: Optional[pygame.Rect] = None  # where a picture's words were drawn (window px; a hover fade covers it)
+    # folded sections as last drawn (window px), for their open / close motion (roadmap 10b): key: (the section's
+    # top, its height (0 folded), the arrow's centre, its size and line width); the content's end and column
+    folds: dict = field(default_factory=dict)
+    content_end: int = 0  # the last row's bottom
+    column: tuple = (0, 0)  # the rows' column: (left, width)
+    overflows: bool = False  # the page is taller than the panel (it scrolls)
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -554,6 +575,7 @@ class SettingsPanel:
             return max(1, round(v * ui))
 
         self._hits, self._sliders, self._tips, self._switches, self._bars = {}, {}, {}, {}, {}
+        self._arrow_at: dict = {}
         self._tiles: dict[str, tuple[pygame.Rect, tuple]] = {}  # tile: (its window rect, (action, input, frame, motion))
         self._settings = settings
         radius = p(22)
@@ -610,12 +632,19 @@ class SettingsPanel:
         canvas.blit(head, (cx, oy + p(20)))
         y = oy + p(20) + head.get_height() + p(14)
         self.placed = []  # (row, {part: its rect in ``surf``}) as drawn: what tests check the layout with
+        self.folds = {}
         for prev, row in zip([None, *rows], rows):
             y += space_before(prev, row, ui)
             h = self._row_h(row, ui, cw)
             self.placed.append((row, {}))
             self._draw_row(canvas, content, row, cx, y, cw, h, ui, settings, info)
             y += h
+            if row.kind == "fold":
+                self.folds[row.key] = [content.y + y, 0, *self._arrow_at.get(row.key, ((0, 0), 1, 1))]
+            elif row.inside in self.folds:
+                self.folds[row.inside][1] = content.y + y - self.folds[row.inside][0]
+        self.content_end, self.overflows = content.y + y, total > content.h
+        self.column = (content.x + cx, cw)
         surf.blit(canvas, content.topleft)
         tip = self._tips.get(self.hover or "")
         self.tip_rect = None
@@ -793,9 +822,8 @@ class SettingsPanel:
             cy = y + p(22)
             s.blit(img, (x, cy - img.get_height() // 2))
             ax, a = x + img.get_width() + p(10), p(3.5)  # an arrow: > folded, v open
-            pts = ([(ax - a / 2, cy - a), (ax + a / 2, cy), (ax - a / 2, cy + a)] if not opened
-                   else [(ax - a, cy - a / 2), (ax, cy + a / 2), (ax + a, cy - a / 2)])
-            pygame.draw.lines(s, color, False, pts, max(1, round(1.5 * ui)))
+            draw_fold_arrow(s, (ax, cy), a, max(1, round(1.5 * ui)), 1.0 if opened else 0.0, color)
+            self._arrow_at[row.key] = ((ax + content.x, cy + content.y), a, max(1, round(1.5 * ui)))
             hit("fold:" + row.key, pygame.Rect(x, y + p(6), w, p(32)))
         elif row.kind == "filters":  # Shortcuts: which inputs to show; a click turns one on / off
             n, gap, ch_ = len(row.options), p(6), p(28)
