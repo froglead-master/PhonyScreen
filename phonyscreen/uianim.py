@@ -75,8 +75,8 @@ def mix(a: tuple, b: tuple, k: float) -> tuple:
 
 
 # -- a switch ----------------------------------------------------------------------------------------------
-STRETCH = 0.3  # a pressed knob is this much of its diameter wider, toward the way it will move
-PRESS_RESPONSE = 0.2  # the press's stretch answers the finger: quicker than the glide (~0.15 s to most of it)
+STRETCH = 0.3  # a pressed knob is this much of its height wider, toward the way it will move
+PRESS_RESPONSE = 0.2  # the press answers the finger: quicker than the glide (~0.15 s to most of it)
 
 
 class Toggle:
@@ -110,9 +110,13 @@ class Toggle:
     def moving(self, now: float) -> bool:
         return not (self.pos.settled(now) and self.stretch.settled(now))
 
-    def shape(self, now: float, track_w: float, knob_d: float, inset: float) -> tuple[float, float, float]:
-        """(knob's left edge from the track's left, knob's width, on-colour weight 0..1) at ``now``."""
+    def shape(self, now: float, track_w: float, knob_w: float, knob_h: float,
+              inset: float) -> tuple[float, float, float, float]:
+        """(knob's left edge from the track's left, its width, on-colour weight 0..1, press 0..1) at ``now``.
+        The press widens the knob toward the way it will go (its far edge stays) and, drawn by the caller,
+        turns it into the iPhone's glass lens."""
         p = self.pos.value(now)
-        kw = knob_d * (1 + STRETCH * max(0.0, self.stretch.value(now)))
+        press = min(1.0, max(0.0, self.stretch.value(now)))
+        kw = knob_w + STRETCH * knob_h * press
         room = track_w - 2 * inset - kw
-        return inset + p * room, kw, min(1.0, max(0.0, p))
+        return inset + p * room, kw, min(1.0, max(0.0, p)), press

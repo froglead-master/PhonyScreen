@@ -50,47 +50,56 @@ def test_animations_off_lands_at_once():
     t.press(0.0)
     t.follow(True, 0.0)
     assert not t.moving(0.0)
-    assert t.shape(0.0, 42, 20, 2)[2] == 1.0
+    assert t.shape(0.0, 63, 37, 24, 2)[2] == 1.0
 
 
 def test_pressed_knob_stretches_toward_where_it_goes():
     off = uianim.Toggle(False)
     off.press(0.0)
-    left, w, k = off.shape(0.5, 42, 20, 2)
-    assert left == 2 and w == pytest.approx(20 * (1 + uianim.STRETCH))  # wider, its left edge still at rest: rightwards
+    left, w, k, press = off.shape(0.5, 63, 37, 24, 2)
+    assert press == 1.0
+    assert left == 2 and w == pytest.approx(37 + 24 * uianim.STRETCH)  # wider, its left edge still: rightwards
     assert k == 0.0
     on = uianim.Toggle(True)
     on.press(0.0)
-    left, w, _ = on.shape(0.5, 42, 20, 2)
-    assert left + w == pytest.approx(40)  # its right edge stays: it grows leftwards
+    left, w, _, _ = on.shape(0.5, 63, 37, 24, 2)
+    assert left + w == pytest.approx(61)  # its right edge stays: it grows leftwards
     on.release(0.5)
     on.follow(False, 0.5)
-    left, w, k = on.shape(2.0, 42, 20, 2)
-    assert (left, w, k) == (2, 20, 0.0)  # round again, off
+    assert on.shape(2.0, 63, 37, 24, 2) == (2, 37, 0.0, 0.0)  # its own size again, off, not pressed
 
 
 def test_dragged_off_relaxes_and_back_on_stretches():
     t = uianim.Toggle(False)
     t.press(0.0)
     t.hold(False, 0.5)
-    assert t.shape(1.5, 42, 20, 2)[1] == 20
+    assert t.shape(1.5, 63, 37, 24, 2)[1] == 37
     t.hold(True, 1.5)
-    assert t.shape(2.5, 42, 20, 2)[1] > 20
+    assert t.shape(2.5, 63, 37, 24, 2)[1] > 37
 
 
 def test_press_on_the_label_only_glides():
     t = uianim.Toggle(False)
     t.press(0.0, on_knob=False)
     t.hold(True, 0.1)
-    assert t.shape(0.5, 42, 20, 2)[1] == 20
+    assert t.shape(0.5, 63, 37, 24, 2)[1] == 37 and t.shape(0.5, 63, 37, 24, 2)[3] == 0.0
 
 
 def test_track_colour_follows_the_knob():
     t = uianim.Toggle(False)
     t.follow(True, 0.0)
-    ks = [t.shape(x / 100, 42, 20, 2)[2] for x in range(0, 60, 5)]
+    ks = [t.shape(x / 100, 63, 37, 24, 2)[2] for x in range(0, 60, 5)]
     assert ks[0] == 0.0 and ks[-1] == 1.0 and 0.0 < ks[3] < 1.0
     assert uianim.mix((0, 0, 0), (100, 200, 50), 0.5) == (50, 100, 25)
+
+
+def test_switch_has_the_iphones_proportions():
+    for ui in (1.0, 1.25, 1.5):
+        t = panel.switch_rect(0, 0, 0, ui)
+        assert t.h >= 28  # a finger's target
+        assert t.w / t.h == pytest.approx(63 / 28, abs=0.03)
+        kh, kw, inset = panel._knob(t)
+        assert kw / kh == pytest.approx(37 / 24, abs=0.04) and inset == pytest.approx(t.h / 14, abs=0.5)
 
 
 # -- the switch in the settings panel ---------------------------------------------------------------------
@@ -152,7 +161,7 @@ def test_switch_glides_alone_then_rests(page):
     assert sp.animating(0.05)
     rects = sp.draw_live(surf, 0.05, force=False)
     assert len(rects) == 1 and rects[0].contains(sp._switches["sound"][0])
-    assert rects[0].w < 70 and rects[0].h < 40  # only the switch goes to the screen
+    assert rects[0].w < 100 and rects[0].h < 60  # only the switch (and its lens's room) goes to the screen
     assert not sp.animating(1.0)
     assert sp.draw_live(surf, 1.0, force=False)  # drawn a last time at rest ...
     assert not sp.anims  # ... and forgotten
