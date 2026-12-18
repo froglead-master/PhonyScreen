@@ -1282,6 +1282,25 @@ Accessibility, read that day; Apple's colour values checked in the page's data).
 | - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
 | e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
 
+## 10c. Notifications and cards: Apple HIG check and polish 💤
+
+Added 2026-12-18 (owner). Nothing is built before 10b is released; then it runs like 10b: one branch and PR per
+item, a screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
+
+Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`), the toasts
+in the window, the QR chip, the passcode card, the tips card, the "Couldn't reconnect" screen, and the setup
+window's buttons.
+
+- [ ] **First: the HIG check**, the same way as 10b's: read Apple's HIG pages on notifications, alerts, buttons,
+  motion, color and accessibility, then a table for the owner (what we do, what the HIG says, what to change) with
+  Claude's picks; the owner picks before anything is built. It covers at least:
+  - how cards come in and go away (macOS banners slide in from the right and can be swiped away), with Animation
+    effects off as the fallback;
+  - hover and press on their buttons, acting on release, through `uianim` like the settings panel;
+  - text sizes and contrast in both themes, at 100-200 %;
+  - several cards at once, and a call card among them.
+- [ ] Then one item per row the owner picks (added here after the check).
+
 ## 11. Public page ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
@@ -1510,3 +1529,5 @@ simple documented protocol.
   build, then the tag. The public page (milestone 11) is next.
 - 2026-12-18: the owner added 10b, a controls polish round (animated switches, choices, hover and press, theme
   cross-fade, Photos fades, the Developer fold) with an Apple HIG check, before the public page (11).
+- 2026-12-18: the owner added 10c, the same HIG check and polish for the notification and call cards, the window's
+  cards and toasts and the setup window's buttons, to start once 10b is released.
