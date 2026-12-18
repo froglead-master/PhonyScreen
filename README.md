@@ -9,7 +9,7 @@
 **Your iPhone in a window on your Windows PC: see it, tap it, type on it.**<br>
 No app on the iPhone, over USB or Wi-Fi; its notifications and calls come too, over Bluetooth. Free and open source.
 
-> **Status: early preview (v0.7).** Tested on one Windows-on-Arm laptop with an iPhone 17 on iOS 27.3. Expect rough edges. What changed: [CHANGELOG.md](CHANGELOG.md).
+> **Status: early preview (v0.8).** Tested on one Windows-on-Arm laptop with an iPhone 17 on iOS 27.3. Expect rough edges. What changed: [CHANGELOG.md](CHANGELOG.md).
 >
 > PhonyScreen is not affiliated with or endorsed by Apple. iPhone and iOS are trademarks of Apple Inc.
 

@@ -58,27 +58,33 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.7.5** (two known issues and a log
-line; "Every release" below as usual):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.0** (10b, the controls polish: look
+and feel, at the scale you use, in both themes; "Every release" below as usual):
 
-- [ ] **"Couldn't reconnect"** (#240): connected over Wi-Fi with the cable out, lock the iPhone and leave it for 2
-  minutes: the locked view the whole time, never "Couldn't reconnect". Unlock it, then turn its Wi-Fi off in Settings ›
-  Wi-Fi: "Reconnecting to your iPhone" first, and about 30 s after the connection drops "Couldn't reconnect" over the
-  blurred picture, with why, **Try again**, **Get help** and **Report an issue**. Try again reads "Searching…" for a
-  moment. Turn Wi-Fi back on, unlock the iPhone, click Try again: the picture comes back and the screen goes.
-- [ ] **Windows Hello** (#239), with Settings › Privacy › Windows Hello on: start PhonyScreen by clicking it in the
-  Start menu and approve with your face or fingerprint, pressing no key: the iPhone shows. Lock Windows (Win + L),
-  sign in, then hide PhonyScreen to the tray and bring it back: it asks again (within 5 minutes of a yes it doesn't,
-  except after a lock; a lock alone doesn't cover a window that stays on screen) and shows once approved. Do the same
-  again, and while the prompt is up press **Win + Shift + I**: the window stays and the cover says "Answer Windows
-  Hello first" (the × can't: Windows doesn't let PhonyScreen's window take clicks while its own prompt is up; that
-  prompt's answer may then fail, a click asks again). Never stuck behind "iPhone hidden" after an approval (a dev run
-  on 2026-12-16 was: see the roadmap). A failed prompt followed by a working one is noticed, not a fail.
-- [ ] **The windowless Windows Hello prompt** (#250): it can't be brought on by hand (in the 0.7.5 pass Shift didn't
-  make the installed copy's prompt fail, 5 tries). If the log has `asking (windowless prompt)` during the pass, write
-  down whether that prompt opened in front of PhonyScreen or behind it, and whether its yes showed the iPhone.
-- [ ] **The iPhone in the log:** after the start, the log has one `connected: <model>, iOS <version> (<build>)` line,
-  and the version matches Settings › General › About on the iPhone. After the reconnect above, a second one.
+- [ ] **Switches** (#254, #256): in Settings, press a switch and hold: the knob widens toward the other side, nothing
+  else moves; let go: it slides across as the colour changes. Press, drag the pointer far off, let go: it still
+  flips (as on the iPhone). Drag the knob to one side and let go: it stays there.
+- [ ] **Choices and the Photos tabs** (#257): click another choice (Theme, Phone size): the capsule glides there and
+  the setting changes on release; press one, drag along the bar: the capsule follows segment by segment, and off the
+  bar it goes back and nothing changes. Phone size: the capsule arrives before the window resizes.
+- [ ] **Hover and press** (#260): the highlight under the pointer fades in and out (Settings pages, buttons, chips,
+  the pill's buttons, Photos' tiles and tabs); a held button dims; let go over it and it acts, slide off first and
+  nothing happens. The pill's empty part still moves the window at once.
+- [ ] **Theme** (#262): switch Light / Dark (and Auto with Windows' own switch): the settings panel and the setup
+  window cross-fade; the Theme bar fades with the panel, nothing jumps.
+- [ ] **Photos** (#263): open Photos: thumbnails fade in over their grey tiles as they load (with the iPhone's screen
+  still, too); switch All / Videos / Screenshots: the grid cross-fades, the tabs' capsule glides.
+- [ ] **About › Developer** (#266): it slides open and closed, the rows below moving with it, the arrow turning.
+- [ ] **Steam** (#267): rest the pointer on About's "Support PhonyScreen": the cup steams, and settles back to the
+  still cup when the pointer leaves; no shimmer at your scale.
+- [ ] **Colours** (#268): in Light, the switches' green is Apple's and the grey hints read well; the selected page's
+  name is semibold in both themes.
+- [ ] **The first click on a fading pill** (#270): with "Hide the bar" on Always (or in mini mode), click another
+  window, wait for the pill to fade, then move to the pill's place and click Settings (mini mode: expand) at once:
+  the first click acts. With the pill fully hidden and the pointer away, a click where it was still reaches the
+  window behind.
+- [ ] **Animation effects off** (Windows Settings › Accessibility › Visual effects): all of the above change at once,
+  as before.
 
 ### Every release
 
