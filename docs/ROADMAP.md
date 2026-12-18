@@ -20,7 +20,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 
 | Version | What |
 | --- | --- |
-| 0.8.0 | 10b, controls polish and the Apple HIG check (release being prepared) |
+| 0.8.0 | 10b, controls polish and the Apple HIG check (version bump 2026-12-19; tagged after the hand pass) |
 | 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, the earbuds that stay with the iPhone |
 | 0.9.0 | 10c, notifications and cards. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
@@ -1142,7 +1142,7 @@ the public page and the foundations come before agent mode. One branch and PR ea
   minimized, the window opens in its new shape but black during Windows' restore animation (~0.3 s, measured): there
   is no picture of the new size until the first frame. Only after such a turn; an ordinary restore isn't affected.
 
-## 10b. 0.8.0: controls polish and Apple HIG check 🔨
+## 10b. 0.8.0: controls polish and Apple HIG check ✅
 
 Added 2026-12-18 (owner): the settings controls and the Photos panel should feel like Apple's own (macOS iPhone
 Mirroring, iOS), never at the cost of the phone's frame rate. Before §11 because the README's screenshots come after
@@ -1614,3 +1614,4 @@ simple documented protocol.
   cards and toasts and the setup window's buttons, to start once 10b is released.
 - 2026-12-18: versions planned (owner): 0.8.0 = 10b; 0.8.1 = 10d (lost frames, watch items, flaky tests, the
   earbuds); 0.9.0 = 10c with 11 and 14 alongside; 0.10.0 = 12; 13 waits for a decision after 0.10.
+- 2026-12-19: 10b done (#254-#270; the first click on a fading pill, #270, added on the way); 0.8.0's version bump.

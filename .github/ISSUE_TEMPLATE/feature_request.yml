@@ -19,4 +19,4 @@ body:
     attributes:
       label: PhonyScreen version
       description: Settings › About.
-      placeholder: "0.7.5"
+      placeholder: "0.8.0"
