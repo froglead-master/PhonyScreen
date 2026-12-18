@@ -122,3 +122,22 @@ def test_labelled_choices_have_even_room_above(ui):
         labels = {row.label: parts["label"] for row, parts in sp.placed if row.kind == "seg"}
         a, b = ink_gap_above(surf, labels[tight]), ink_gap_above(surf, labels[normal])
         assert abs(a - b) <= 1, (page, ui, tight, a, normal, b)
+
+
+@pytest.mark.parametrize("ui", (1.0, 1.25, 1.5, 1.75, 2.0))
+@pytest.mark.parametrize("theme", ("dark", "light"))
+def test_switches_keep_clear_of_their_words(ui, theme):
+    """Every switch on every page, 100-200 % (owner 2026-12-18, the 22 px switch): its words end at least the gap
+    before it, and the switch sits level with the words' first line, never under them."""
+    style.set_theme(theme)
+    seen = 0
+    for page in panel.PAGES:
+        sp, _surf = drawn(page, ui)
+        for row, parts in sp.placed:
+            if row.kind != "toggle":
+                continue
+            seen += 1
+            words, switch = parts["label"], parts["switch"]
+            assert switch.left - words.right >= round(14 * ui) - 1, (page, row.label, ui)
+            assert words.top <= switch.centery <= words.top + panel.text_px(ui) + round(6 * ui), (page, row.label, ui)
+    assert seen >= 15

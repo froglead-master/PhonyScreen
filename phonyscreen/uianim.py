@@ -13,7 +13,7 @@ With Windows' Animation effects off (``enabled`` False) every change lands at on
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Callable, Optional
 
 from phonyscreen.morphplan import SPRING_DAMPING, SPRING_RESPONSE
 
@@ -75,44 +75,55 @@ def mix(a: tuple, b: tuple, k: float) -> tuple:
 
 
 # -- a switch ----------------------------------------------------------------------------------------------
-STRETCH = 0.3  # a pressed knob is this much of its diameter wider, toward the way it will move
-PRESS_RESPONSE = 0.2  # the press's stretch answers the finger: quicker than the glide (~0.15 s to most of it)
+STRETCH = 0.25  # a pressed knob is this much of its height wider, toward the way it will move (subtle)
+PRESS_RESPONSE = 0.2  # the press answers the finger: quicker than the glide (~0.15 s to most of it)
 
 
 class Toggle:
     """One switch's motion: ``pos`` 0 (off) .. 1 (on) for the knob and the track's colour, ``stretch`` 0 .. 1
     for the press. Pressing stretches the knob; the setting changes on release (the caller), and ``follow``
     sends the knob to the state actually drawn, so a switch whose change waits (Windows Hello asks first)
-    glides only once it has changed."""
+    glides only once it has changed. As on the iPhone (iOS 27, 2026-12-18): letting go anywhere flips it, even
+    with the finger dragged far off; a knob dragged sideways goes to the side it's dragged to, and letting go
+    keeps that side."""
 
     def __init__(self, on: bool, enabled: Callable[[], bool] = lambda: True) -> None:
         self.pos = Spring(1.0 if on else 0.0, enabled)
         self.stretch = Spring(0.0, enabled, response=PRESS_RESPONSE)
         self.on_knob = False
+        self.side: Optional[bool] = None  # where a sideways drag has put the knob (None: not dragged)
 
     def press(self, now: float, on_knob: bool = True) -> None:
-        self.on_knob = on_knob  # (a press on the row's words doesn't stretch it: it only glides)
+        self.on_knob, self.side = on_knob, None  # (a press on the row's words doesn't stretch it: it only glides)
         if on_knob:
             self.stretch.to(1.0, now)
 
-    def hold(self, inside: bool, now: float) -> None:
-        """While pressed: the pointer or finger moved off the control (relaxed) or back on (stretched again)."""
-        if self.on_knob:
-            self.stretch.to(1.0 if inside else 0.0, now)
+    def drag(self, frac: float, moved: bool, now: float) -> None:
+        """While pressed on the knob: the pointer at ``frac`` of the track's width (0 left .. 1 right), ``moved``
+        once it went sideways past a small slop. The knob goes to that side."""
+        if self.on_knob and moved:
+            self.side = frac >= 0.5
+            self.pos.to(1.0 if self.side else 0.0, now)
 
-    def release(self, now: float) -> None:
-        self.on_knob = False
+    def release(self, now: float) -> Optional[bool]:
+        """Let go: the side a drag picked (None: no drag, the caller flips it)."""
+        side, self.on_knob, self.side = self.side, False, None
         self.stretch.to(0.0, now)
+        return side
 
     def follow(self, on: bool, now: float) -> None:
-        self.pos.to(1.0 if on else 0.0, now)
+        if self.side is None:  # (a drag in progress keeps the knob where the finger has it)
+            self.pos.to(1.0 if on else 0.0, now)
 
     def moving(self, now: float) -> bool:
         return not (self.pos.settled(now) and self.stretch.settled(now))
 
-    def shape(self, now: float, track_w: float, knob_d: float, inset: float) -> tuple[float, float, float]:
-        """(knob's left edge from the track's left, knob's width, on-colour weight 0..1) at ``now``."""
+    def shape(self, now: float, track_w: float, knob_w: float, knob_h: float,
+              inset: float) -> tuple[float, float, float, float]:
+        """(knob's left edge from the track's left, its width, on-colour weight 0..1, press 0..1) at ``now``.
+        The press widens the knob toward the way it will go (its far edge stays); its height never changes."""
         p = self.pos.value(now)
-        kw = knob_d * (1 + STRETCH * max(0.0, self.stretch.value(now)))
+        press = min(1.0, max(0.0, self.stretch.value(now)))
+        kw = knob_w + STRETCH * knob_h * press
         room = track_w - 2 * inset - kw
-        return inset + p * room, kw, min(1.0, max(0.0, p))
+        return inset + p * room, kw, min(1.0, max(0.0, p)), press

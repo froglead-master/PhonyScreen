@@ -1148,15 +1148,29 @@ description.
 - [x] **Switches** (`polish-toggle-spring`): pressing stretches the knob toward the way it will move; letting go flips
   the setting and the knob glides on the spring and settles round; the track cross-fades `CONTROL_OFF` <-> `GREEN`. A
   click on the row's label glides without the stretch. Pressing, dragging off the control and letting go changes
-  nothing (as Apple's). The flip moves from the press to the release. Also the Notifications per-app switches.
+  nothing (as Apple's; later dropped to match iOS 27, see the iPhone's switch below). The flip moves from the
+  press to the release. Also the Notifications per-app switches.
+- [x] **The iPhone's switch** (`polish-ios-switch`, owner 2026-12-18, before the segments): measured from the mirrored
+  iPhone (iOS 27, Settings › Control Center, the 3x picture): track 63 x 28 pt, a 37 x 24 pt capsule knob 2 pt in;
+  pressed, the knob becomes a glass lens ~1.6 times its size, over the track's edges, showing the track a little
+  smaller inside, a light rim. Seen on the iPhone too: pressing its switch, dragging the finger far off and letting
+  go still flipped it, so ours does the same now (owner: match iOS 27; #254's cancel on drag-off is gone), and a
+  knob dragged sideways goes to that side, letting go keeping it. Ours, after the owner tried it: those proportions,
+  but **22 px tall at 100 % next to 14 px words** (owner's pick of 20 / 22 / 24 px: 28 px looked large in a
+  pointer-first panel; the whole row is the target), its size taken from the words' own px size so the two stay in
+  proportion at every Windows scale (made from the scale apart, they drifted ~5 % from one scale to the next); **no
+  glass lens** (with a pointer it read as a panel popping up): pressed, the knob only widens toward the way it will
+  go, then glides back to its width, purely sideways (a 10 % squash in height made it move up and down: owner; its
+  top and height are now fixed in every frame, tested); the pressed knob's shapes drawn ahead when Settings opens (the first press
+  cost up to 5 ms in #254's check). Windows' per-monitor scale is the one size signal (no screen-size rule).
 - [ ] **Segmented choices** (`polish-segment-glide`): one drawing for Settings' choices and the Photos tabs; the
   selection slides on the spring, changing width between segments of different sizes, each label's colour
-  cross-fading as it passes; a pressed segment dims; drag off and let go = no change. The selection becomes a neutral
-  raised thumb (white in light, grey in dark, a soft shadow, the label in `TEXT`) instead of the blue fill (HIG a).
+  cross-fading as it passes; a pressed segment dims (no glass effect: the owner's lesson from the switch); drag off
+  and let go = no change. The selection becomes a neutral raised thumb (white in light, grey in dark, a soft shadow,
+  the label in `TEXT`) instead of the blue fill (HIG a), sized for a pointer like the 22 px switch (from the words'
+  px size, as the switch).
   The Photos tab bar 28 -> 32 px like Settings', its hit areas the whole bar height (HIG c).
-  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes. Also (owner, after #254's
-  phone check): the stretched switch knob's shapes drawn ahead when Settings opens, so the first stretch has no
-  ~5 ms spike (a new shape) on the window thread.
+  `tests/test_settings_layout.py` checks the bars fit at 100 / 125 / 150 % in both themes.
 - [ ] **Hover and press** (`polish-hover-press`): hover fills fade in; a pressed state (slight dim) on the panel's
   buttons, pages and chips and on the pill bar's buttons; only the item's rect redrawn.
 - [ ] **Theme cross-fade** (`polish-theme-fade`): ~0.22 s of the settings panel and the setup window, also when Auto
@@ -1167,11 +1181,16 @@ description.
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
 - [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
-  yet): in #254's phone check (Wi-Fi, the iPhone's Settings scrolled, nothing animating in the window) 10-11 % of the
-  frames the decoder converted for display were never shown (337 made / 300 shown, 366 / 328; ~30-33 fps shown). Find
-  where they're lost (the window loop waking late after NEWFRAME, a frame replacing the slot before the window took
-  it, the 0.1 s rule in `LeanDecoder`, the loop's work between frames) and whether it's fixable without costing
-  anything else.
+  yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
+  shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
+  lost and whether it's fixable without costing anything else.
+  - **First: the QR scanner** (`qrscan.QrScanner.offer` from the window loop; QR codes is on by default). In #256's
+    phone check, clicking QR codes on and off every 0.7 s lost 12-14 % of frames against 6-10 % without (three
+    runs), while clicking a switch with no effect ("Snap to a corner") changed nothing (7.1 % against 7.5 / 7.7 %).
+    QR codes was on in every comparison run, so what's measured so far is the switching on and off (the scanner
+    starting and stopping); a run with it off throughout against on throughout is the first thing to measure.
+  - Then: the window loop waking late after NEWFRAME, a frame replacing the slot before the window took it, the
+    0.1 s rule in `LeanDecoder`, the loop's other work between frames.
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
@@ -1210,6 +1229,12 @@ opaque window, and all text is English, written inline.
   the key that enters this mode to be picked: F6 and Ctrl + numbers are taken, Alt alone as in Windows' menu bars is
   a candidate). Then a UI Automation provider so Narrator reads the pill, Settings, setup and the cards; Windows'
   contrast themes and text size.
+  - Text size (checked 2026-12-18: not followed; the windows scale by their monitor's DPI only, `winwindow.ui_scale`).
+    Windows' Accessibility › Text size (100-225 %) is `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`;
+    read it with the theme's 0.5 s check (a registry read) and scale the words only, not the layout: one factor in
+    `style.font` sizes, then every fixed height that assumes a text size (rows `p(34)`, buttons, the pill's tooltips,
+    cards, setup's steps) measured from the text instead, checked at 225 % on every page. The settings switch follows
+    by itself (its size comes from the words' px size, `panel.text_px`).
 - [ ] **Text in a string catalogue, Turkish first** [R21], once the Settings texts are settled (v0.7).
   Second review (2026-12-14, N9): ~350 user-facing strings in 26 modules, a third in the settings panel; the
   catalogue first, before agent mode adds more text, then keyboard access.
