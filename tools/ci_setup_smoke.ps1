@@ -33,6 +33,16 @@ Write-Host "service answered: $answer"
 if ($answer -notmatch "refused") { throw "the service didn't refuse a bad request: $answer" }
 for ($i = 0; $i -lt 60 -and (Get-Service PhonyScreenTunnel).Status -ne "Stopped"; $i++) { Start-Sleep -Milliseconds 500 }
 if ((Get-Service PhonyScreenTunnel).Status -ne "Stopped") { throw "the service didn't stop by itself when idle" }
+# an update: the same setup again over the installed copy, the service running (0.8.0's first hand pass stopped
+# with "The specified service has been marked for deletion": the service was deleted and created again at once)
+Start-Service PhonyScreenTunnel
+$p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=setup2.log" -Wait -PassThru
+if ($p.ExitCode -ne 0) { Get-Content setup2.log -Tail 40; throw "the setup over the installed copy failed: $($p.ExitCode)" }
+$qc = (& sc.exe qc PhonyScreenTunnel) -join "`n"
+if ($qc -notmatch "PhonyScreen\.exe.? tunnel-service") { throw "the service isn't set up after the update: $qc" }
+$sd = (& sc.exe sdshow PhonyScreenTunnel) -join ""
+if ($sd -notmatch "\(A;;[A-Z]*RP[A-Z]*;;;IU\)") { throw "after the update signed-in users can't start the service: $sd" }
+Write-Host "update over the installed copy ok"
 Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 # the uninstaller runs on as a copy in TEMP: wait for it to finish
 for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
