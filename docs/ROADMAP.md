@@ -1288,6 +1288,11 @@ description.
     `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
     `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
     those files in both orders).
+- [ ] **After this round: watch, no fix yet** (owner 2026-12-18): notes to keep an eye on; measure when they come
+  back before changing anything.
+  - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
+  - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
+    line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
