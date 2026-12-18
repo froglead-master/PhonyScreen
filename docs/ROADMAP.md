@@ -1340,6 +1340,10 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
+  - The passcode card doesn't show every time a click wakes the locked iPhone (owner's 0.8.0 hand pass,
+    2026-12-19; the owner: maybe it isn't even needed). Look at when it doesn't: `LeanMirror.has_passcode` reads
+    "no" on some connections (`passcode_from`, `NO_PASSCODE_AFTER`), and the card waits on other cards and the
+    keypad. Then decide with the owner whether the card stays.
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
