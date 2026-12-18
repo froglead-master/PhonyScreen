@@ -1208,8 +1208,11 @@ description.
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
     5 of 5 run alone. It asserts wall-clock time (0.9-1.5 s for a 1 s knock) and exactly 4 tries (0, 0.3, 0.6,
-    0.9 s), so a busy machine can stretch either. The failing assert wasn't kept: run it in a loop under load to
-    see which, then check it against the knock's own timing instead of the wall clock if that's the cause.
+    0.9 s), so a busy machine can stretch either. It failed a second time the same day, again in a full local run
+    (the hover-and-press branch, 973 passed), then not in the next full run (978 passed), and 0 of 40 alone with six
+    processes keeping the CPU busy: which check fails is still unknown. The two checks are separate asserts now,
+    each saying the time taken and the tries, so the next failure names itself; then check it against the knock's
+    own timing instead of the wall clock if that's the cause.
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
