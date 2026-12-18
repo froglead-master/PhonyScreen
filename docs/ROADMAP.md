@@ -1176,15 +1176,16 @@ description.
   `MUTED` (108,108,116) -> (100,100,107) (4.18-4.5:1 on the choice bar, buttons and the page list; >= 4.8:1 after);
   the selected page's label semibold (white on blue is 3.65:1 at 13 px; Apple's table allows 3:1 for bold).
 - [ ] **After this round: phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
-  yet): in #254's phone check (Wi-Fi, the iPhone's Settings scrolled, nothing animating in the window) 10-11 % of the
-  frames the decoder converted for display were never shown (337 made / 300 shown, 366 / 328; ~30-33 fps shown). Find
-  where they're lost (the window loop waking late after NEWFRAME, a frame replacing the slot before the window took
-  it, the 0.1 s rule in `LeanDecoder`, the loop's work between frames) and whether it's fixable without costing
-  anything else.
-  Seen in the iPhone-switch PR's phone check (2026-12-18): with QR codes clicked on and off every 0.7 s, 12-14 % of
-  frames weren't shown against 6-10 % before (three runs); clicking a switch with no effect ("Snap to a corner")
-  changed nothing (7.1 % against 7.5 / 7.7 %). So the QR scanner while it's on (`qrscan.QrScanner.offer` from the
-  window loop) is a lead.
+  yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
+  shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
+  lost and whether it's fixable without costing anything else.
+  - **First: the QR scanner** (`qrscan.QrScanner.offer` from the window loop; QR codes is on by default). In #256's
+    phone check, clicking QR codes on and off every 0.7 s lost 12-14 % of frames against 6-10 % without (three
+    runs), while clicking a switch with no effect ("Snap to a corner") changed nothing (7.1 % against 7.5 / 7.7 %).
+    QR codes was on in every comparison run, so what's measured so far is the switching on and off (the scanner
+    starting and stopping); a run with it off throughout against on throughout is the first thing to measure.
+  - Then: the window loop waking late after NEWFRAME, a frame replacing the slot before the window took it, the
+    0.1 s rule in `LeanDecoder`, the loop's other work between frames.
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
