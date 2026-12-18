@@ -290,3 +290,33 @@ def test_photos_tab_thumb_follows_a_drag_and_applies_on_release():
     pp.motion((rects[0].centerx, bar.bottom + 60), held=True, ui=1.0)  # off the tabs: back to Screenshots
     assert abs(pp.tab_glide.thumb(bar, 5.0).x - rects[2].x) <= 1
     assert pp.release_tab((rects[0].centerx, bar.bottom + 60)) is False and pp.tab == "screenshots"
+
+
+def test_held_still_the_thumb_settles_and_nothing_is_drawn(general):
+    """Owner 2026-12-18: with the button held and the pointer still, the thumb comes to rest and no frame is drawn
+    (the loop's fast path draws only what moves; ``animating`` lets the window wait)."""
+    sp, settings, clock, draw, surf = general
+    rects = segmented.segment_rects(sp._bars["theme"][0], sp._bars["theme"][1], 1.0)
+    sp.press(rects[0].center)
+    sp.motion(rects[2].center, held=True)  # dragged to Light, then held there
+    assert sp.animating(0.1)
+    for i in range(200):  # 2 s of loop turns at 100 a second, nothing moving
+        now = 1.0 + i / 100
+        assert not sp.animating(now)
+        assert sp.draw_live(surf, now, force=False) == []
+    assert sp.pressing is not None and "theme" in sp.glides  # still held: nothing chosen, the thumb kept
+
+
+def test_held_still_photos_tab_draws_nothing():
+    clock = [0.0]
+    pp = photopanel.PhotoPanel(clock=lambda: clock[0])
+    lay = chrome.compute((420, 912), 15, 1.0, panel_open=True)
+    surf = pygame.Surface(lay.size, pygame.SRCALPHA)
+    pp.draw(surf, lay.panel, 1.0, None, None, {"connected": True, "tick": 0})
+    bar, texts, _keys, ui, _area = pp._tab_bar
+    rects = segmented.segment_rects(bar, texts, ui)
+    pp.press(rects[0].center)
+    pp.motion(rects[1].center, held=True, ui=1.0)
+    for i in range(200):
+        now = 1.0 + i / 100
+        assert not pp.animating(now) and pp.draw_live(surf, now, force=False) == []
