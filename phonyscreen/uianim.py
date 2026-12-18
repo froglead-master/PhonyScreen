@@ -132,6 +132,7 @@ class Toggle:
 # -- hover and press: short fades -------------------------------------------------------------------------------
 HOVER_FADE = 0.12  # s: a hover fill fades in and out (it snapped before; owner 2026-12-18)
 PRESS_IN, PRESS_OUT = 0.08, 0.15  # s: a press dims at once, lets go a little slower
+THEME_FADE = 0.22  # s: a theme change cross-fades the settings panel and the setup window (no wipe: Apple has none)
 
 
 class Fade:
@@ -175,13 +176,26 @@ class CacheFade:
         self.enabled = enabled
         self.old = None  # the picture fading out (pygame.Surface)
         self.rects: list = []
+        self.opaque = False
         self._t0, self._dur = 0.0, 0.0
 
     def active(self, now: float) -> bool:
         return self.old is not None and now - self._t0 < self._dur
 
-    def start(self, old, new, rects: list, now: float, duration: float) -> None:
-        """``old`` was shown, ``new`` replaces it; fade over ``rects`` (others: at once)."""
+    def carry_on(self, old, new, now: float) -> None:
+        """Something else changed under a fade that's playing (the panel redrawn for another reason): it goes on
+        over the whole picture for the time it had left, from what's shown, never cut short (a theme fade used to
+        end at once on the next redraw: the panel jumped to the new theme). Nothing playing: nothing."""
+        if not self.active(now) or old.get_size() != new.get_size():
+            self.old = None
+            return
+        under = tuple(old.get_at((old.get_width() // 2, old.get_height() // 2)))[:3] if self.opaque else None
+        self.start(old, new, [new.get_rect()], now, self._dur - (now - self._t0), under)
+
+    def start(self, old, new, rects: list, now: float, duration: float, under: Optional[tuple] = None) -> None:
+        """``old`` was shown, ``new`` replaces it; fade over ``rects`` (others: at once). ``under``: a colour to lay
+        the old picture on, opaque (a whole panel fading, the theme's: an opaque picture blends ~3 times faster,
+        0.8 ms against 2.4 ms a frame at 150 %; its see-through corners are outside the window's shape anyway)."""
         import pygame
 
         if not self.enabled() or duration <= 0 or not rects:
@@ -191,6 +205,12 @@ class CacheFade:
         if self.active(now):  # (one is playing: what's on screen now is its old picture part-way over ``old``)
             self.compose(shown, now)
             rects = rects + self.rects
+        if under is not None:
+            flat = pygame.Surface(shown.get_size())
+            flat.fill(under)
+            flat.blit(shown, (0, 0))
+            shown = flat.convert() if pygame.display.get_surface() is not None else flat
+        self.opaque = under is not None
         self.old, self._t0, self._dur = shown, now, duration
         self.rects = [pygame.Rect(r).clip(new.get_rect()) for r in rects if r]
 
@@ -204,6 +224,10 @@ class CacheFade:
             return []
         k = 1 - min(1.0, (now - self._t0) / self._dur)
         k = k * k  # (eased: the new picture comes in quickly, then settles)
+        if self.opaque and len(self.rects) == 1 and self.rects[0] == self.old.get_rect():
+            self.old.set_alpha(round(255 * k))  # (the whole picture, opaque: no copy)
+            dst.blit(self.old, at)
+            return [pygame.Rect(at, self.old.get_size())]
         out = []
         for r in self.rects:
             if r.w <= 0 or r.h <= 0:

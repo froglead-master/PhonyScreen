@@ -22,7 +22,7 @@ from typing import Callable, Optional
 
 import pygame
 
-from phonyscreen import style, winwindow
+from phonyscreen import minimize, style, uianim, winwindow
 
 logger = logging.getLogger(__name__)
 
@@ -358,12 +358,16 @@ class SetupWindow:
             self.flow.start()
         step = 0
         dpi_checked = time.perf_counter()
+        theme_fade = uianim.CacheFade(minimize.animations_enabled)  # a theme change cross-fades (roadmap 10b)
         try:
             while True:
                 if time.perf_counter() - dpi_checked >= 0.5:  # moved to a monitor with other scaling
                     dpi_checked = time.perf_counter()
                     screen = self._fit_dpi(screen)
-                    style.set_theme(style.resolve(self._theme_setting()))  # Windows switched light / dark
+                    shown = screen.copy()  # (the last frame, in the old theme)
+                    if style.set_theme(style.resolve(self._theme_setting())):  # Windows switched light / dark
+                        theme_fade.start(shown, shown, [shown.get_rect()], time.perf_counter(), uianim.THEME_FADE,
+                                         under=(0, 0, 0))  # (the window's own picture: already opaque)
                 for ev in pygame.event.get():
                     if ev.type == pygame.QUIT:
                         return False
@@ -397,6 +401,8 @@ class SetupWindow:
                         elif hit is None and ev.pos[1] < self.p(60):
                             winwindow.start_drag(self.hwnd)
                 self.draw(screen, step)
+                if theme_fade.old is not None and theme_fade.old.get_size() == screen.get_size():
+                    theme_fade.compose(screen, time.perf_counter())  # the old theme's picture fading out
                 pygame.display.flip()
                 if step == 0:
                     from phonyscreen import updater
