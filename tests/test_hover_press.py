@@ -121,10 +121,36 @@ def test_held_button_dims_and_comes_back(theme):
     assert sp.release_any() and sp.pressed_key is None and not sp.release_any()
 
 
-def test_held_page_dims():
+def test_page_acts_on_release_over_it():
     sp, surf, lay, info = _panel("General")
-    sp.press(sp._hits["page:Sound"].center)
-    assert sp.pressed_key == "page:Sound" and sp.page == "Sound"  # (it still acts on the press)
+    sound = sp._hits["page:Sound"]
+    sp.press(sound.center)
+    assert sp.pressed_key == "page:Sound" and sp.page == "General"  # held: dimmed, nothing yet
+    assert sp.release_button(sound.center) == [] and sp.page == "Sound"
+
+
+def test_dragged_off_a_button_does_nothing():
+    sp, surf, lay, info = _panel("Help")
+    key = next(k for k in sp._hits if k.startswith("button:"))
+    r = sp._hits[key]
+    sp.press(r.center)
+    sp.motion((r.centerx, r.bottom + 200), held=True)
+    assert sp.pressed_shown is None  # off it: the dim goes
+    sp.motion(r.center, held=True)
+    assert sp.pressed_shown == key  # back on it: it comes back
+    sp.motion((r.right + 300, r.centery), held=True)
+    assert sp.release_button((r.right + 300, r.centery)) == []  # let go off it: nothing
+    sp.press(r.center)
+    assert sp.release_button(r.center) == [("button", key.partition(":")[2])]  # a click: it acts
+
+
+def test_fold_opens_on_release():
+    sp, surf, lay, info = _panel("About")
+    fold = sp._hits["fold:developer"]
+    sp.press(fold.center)
+    assert "developer" not in sp.open_folds
+    sp.release_button(fold.center)
+    assert "developer" in sp.open_folds
 
 
 @pytest.mark.parametrize("level", [0.0, 0.5, 1.0])
@@ -197,3 +223,98 @@ def test_hover_fade_redraws_only_the_item(monkeypatch, tmp_path):
     for u in rect_updates:
         for r in (u if isinstance(u, list) else [u]):
             assert r.w <= got["page"].w + 4 and r.h <= got["page"].h + 4  # only the item, never the whole panel
+
+
+# -- in the window: buttons act on release (owner 2026-12-18: like macOS and iOS) -----------------------------
+def test_pill_and_page_act_on_release_click_drag_off_and_touch(monkeypatch, tmp_path):
+    import gc
+
+    from tests.test_lab_smoke import H, W
+    from tests.test_overlays import run_window
+
+    monkeypatch.setattr(winwindow, "is_shown", lambda hwnd: True)
+    got = {}
+
+    def size():
+        return pygame.display.get_surface().get_size()
+
+    def mouse(kind, pos, held=False):
+        if kind == "move":
+            ev = pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(1 if held else 0, 0, 0),
+                                    touch=False)
+        else:
+            ev = pygame.event.Event(kind, pos=pos, button=1, touch=False)
+        pygame.event.post(ev)
+
+    def finger(kind, pos):
+        w, h = size()
+        t = {"down": pygame.FINGERDOWN, "move": pygame.FINGERMOTION, "up": pygame.FINGERUP}[kind]
+        pygame.event.post(pygame.event.Event(t, touch_id=1, finger_id=7, x=pos[0] / w, y=pos[1] / h, dx=0.0, dy=0.0,
+                                             pressure=0.0 if kind == "up" else 1.0))
+
+    def script(mirror):
+        bz = viewer.bezel_width(W, H)
+        lay = chrome.compute((W, H), bz, 1.0)
+        btn = chrome.bar_rects(lay, chrome.BarState())["settings"].center
+        start = size()
+        # a click: nothing on the press, Settings opens on the release
+        mouse("move", btn)
+        mouse(pygame.MOUSEBUTTONDOWN, btn)
+        time.sleep(0.4)
+        got["held"] = size()
+        mouse(pygame.MOUSEBUTTONUP, btn)
+        time.sleep(0.6)
+        got["clicked"] = size()
+        # pressed, dragged off, let go: Settings stays open
+        mouse(pygame.MOUSEBUTTONDOWN, btn)
+        mouse("move", (btn[0], btn[1] + 300), held=True)
+        mouse(pygame.MOUSEBUTTONUP, (btn[0], btn[1] + 300))
+        time.sleep(0.6)
+        got["dragged_off"] = size()
+        # a page by finger: on the lift
+        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel))
+        page = sp._hits["page:Privacy"].center
+        finger("down", page)
+        time.sleep(0.3)
+        got["page_held"] = sp.page
+        finger("up", page)
+        time.sleep(0.3)
+        got["page_lifted"] = sp.page
+        # a page by finger, dragged off: nothing
+        other = sp._hits["page:Sound"].center
+        finger("down", other)
+        finger("move", (other[0] + 400, other[1]))
+        finger("up", (other[0] + 400, other[1]))
+        time.sleep(0.3)
+        got["page_dragged_off"] = sp.page
+        # the pill's settings button by finger: closes Settings on the lift
+        finger("down", btn)
+        time.sleep(0.3)
+        got["pill_held"] = size()
+        finger("up", btn)
+        time.sleep(0.6)
+        got["pill_lifted"] = size()
+        got["start"] = start
+
+    run_window(monkeypatch, tmp_path, script)
+    start = got["start"]
+    assert got["held"] == start  # held: nothing yet
+    assert got["clicked"][0] > start[0]  # let go over it: Settings opened (the window grew)
+    assert got["dragged_off"] == got["clicked"]  # dragged off: nothing
+    assert got["page_held"] != "Privacy" and got["page_lifted"] == "Privacy"
+    assert got["page_dragged_off"] == "Privacy"
+    assert got["pill_held"] == got["clicked"] and got["pill_lifted"] == start  # a tap on the pill: on the lift
+
+
+def test_photos_save_acts_on_release():
+    from phonyscreen import photopanel
+
+    pp = photopanel.PhotoPanel()
+    pp._hits = {"save": pygame.Rect(10, 10, 100, 30)}
+    pp.selection = lambda: ["one"]  # (a picked photo)
+    assert pp.press((20, 20)) == [] and pp.pressed_shown == "save"
+    pp.motion((20, 200), held=True, ui=1.0)
+    assert pp.pressed_shown is None
+    assert pp.release_button((20, 200)) == []  # dragged off: nothing
+    pp.press((20, 20))
+    assert pp.release_button((20, 20)) == [("save", ["one"])]

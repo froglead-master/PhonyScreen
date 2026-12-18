@@ -1188,7 +1188,10 @@ description.
   out; a quick in-out retargets, never jumps) on the settings panel (pages, choices, chips, buttons, the fold,
   a picture's words), the Photos panel (tiles, tabs, Save / Try again) and the pill bar's buttons; a page, button or
   chip held down dims a little (`style.PRESS_DIM`, in 0.08 s, out 0.15 s; no glass), and the pill's buttons too
-  (`chrome.PRESS_DIM_ALPHA`). They still act on the press, as before. The cached panels cross-fade only where the
+  (`chrome.PRESS_DIM_ALPHA`). They **act on release** (owner, after trying the first version: like macOS and iOS):
+  Settings' pages, buttons, chips and the Developer fold, Photos' Save and Try again, the pill's buttons; let go
+  over the same item = it acts, dragged off it first = nothing (the dim fades out off it, back on it comes back);
+  touch the same. Moving the window by the pill's empty part still starts at once. The cached panels cross-fade only where the
   hover or press moved (`uianim.CacheFade`, `viewer.hover_rects`: the item before and after, gesture tiles left to
   their own fade); the pill redraws alone (`bar_levels`). Only those rects go to the screen (a window test checks a
   hover sends nothing bigger than the item). Phone check: no frames lost, a fade frame ~0.14 ms.

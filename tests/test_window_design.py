@@ -151,6 +151,12 @@ def test_menu_has_screenshot_record_rotate():
     assert "Stop recording" in dict((k, label) for k, label, _i in chrome.menu_items(st))["record"]
 
 
+def _click(sp, key):
+    """A press and a release on a page, button or chip (they act on release: roadmap 10b)."""
+    sp.press(sp._hits[key].center)
+    return sp.release_button(sp._hits[key].center)
+
+
 # -- settings panel ---------------------------------------------------------------------------------
 def _drawn_panel(page="General", h=640, ui=1.0):
     pygame.init()
@@ -172,6 +178,7 @@ def test_panel_toggles_slides_and_pages():
     assert sp.motion((track.right + 50, track.centery), held=True) == [("set", "scroll", 1.0)]
     assert sp.release()
     sp.press(sp._hits["page:Sound"].center)
+    sp.release_button(sp._hits["page:Sound"].center)  # (pages act on release: roadmap 10b)
     assert sp.page == "Sound"
     sp2, _ = _drawn_panel("Sound")
     assert sp2.press(sp2._hits["toggle:sound"].center) == []  # a switch changes on release (roadmap 10b)
@@ -257,11 +264,11 @@ def test_shortcuts_show_the_inputs_this_pc_has():
     settings = dict(viewer.DEFAULT_SETTINGS)
     assert settings["shortcut_inputs"] is None
     sp.draw(surf, surf.get_rect(), 1.0, settings, {"inputs_found": found})
-    assert sp.press(sp._hits["filter:dev_mouse"].center) == [("set", "shortcut_inputs", ["dev_mouse", "dev_touchpad", "dev_touch"])]
-    assert sp.press(sp._hits["filter:dev_touch"].center) == [("set", "shortcut_inputs", ["dev_touchpad"])]
+    assert _click(sp, "filter:dev_mouse") == [("set", "shortcut_inputs", ["dev_mouse", "dev_touchpad", "dev_touch"])]
+    assert _click(sp, "filter:dev_touch") == [("set", "shortcut_inputs", ["dev_touchpad"])]
     settings["shortcut_inputs"] = ["dev_touch"]
     sp.draw(surf, surf.get_rect(), 1.0, settings, {"inputs_found": found})
-    assert sp.press(sp._hits["filter:dev_touch"].center) == []  # the last one stays
+    assert _click(sp, "filter:dev_touch") == []  # the last one stays
     assert viewer.load_settings({"shortcut_inputs": ["dev_touch", "x"]})["shortcut_inputs"] == ["dev_touch"]
     assert viewer.load_settings({})["shortcut_inputs"] is None
 

@@ -603,9 +603,10 @@ def main(
             f = bar_fades.setdefault(name, uianim.Fade(enabled=minimize.animations_enabled))
             f.to(1.0 if bar.hover == name else 0.0, t, uianim.HOVER_FADE)
         pf = bar_press["fade"]
-        if bar.pressed:
-            bar_press["name"] = bar.pressed
-        pf.to(1.0 if bar.pressed else 0.0, t, uianim.PRESS_IN if bar.pressed else uianim.PRESS_OUT)
+        shown = bar.pressed if bar.pressed and not bar.press_off else None
+        if shown:
+            bar_press["name"] = shown
+        pf.to(1.0 if shown else 0.0, t, uianim.PRESS_IN if shown else uianim.PRESS_OUT)
         return {n: f.value(t) for n, f in bar_fades.items()}, (bar_press["name"], pf.value(t))
 
     def bar_fades_moving(t: float) -> bool:
@@ -614,7 +615,7 @@ def main(
         if bar.hover and bar.hover not in bar_fades:
             return True
         pf = bar_press["fade"]
-        return pf.moving(t) or pf.target != (1.0 if bar.pressed else 0.0)
+        return pf.moving(t) or pf.target != (1.0 if bar.pressed and not bar.press_off else 0.0)
     photo_fade = uianim.CacheFade(minimize.animations_enabled)  # Photos: the same
     ppanel = photopanel.PhotoPanel(anim_enabled=minimize.animations_enabled)
 
@@ -1804,7 +1805,7 @@ def main(
             sv = photo_saver
             if sv is not None and not sv.finished:
                 info["saving"] = (f"Saving {sv.done + 1} of {len(sv.items)}…", sv.current)
-            hp = (ppanel.hover, ppanel.pressed_key)
+            hp = (ppanel.hover, ppanel.pressed_shown)
             key = ((lay.panel.size, ui, ppanel.tab, int(ppanel.scroll), tuple(ppanel.selected),
                     photo_versions(), info.get("saving"), info["connected"], style.theme,
                     info["tick"] if photo_lib is None or photo_lib.state == "scanning" else 0), hp)
@@ -1815,8 +1816,8 @@ def main(
                 new = surf.subsurface(lay.panel).copy()
                 if old_key is not None and old_surf is not None and old_key[0] == key[0]:
                     was_pressed = old_key[1][1]
-                    dur = (uianim.PRESS_IN if ppanel.pressed_key and ppanel.pressed_key != was_pressed
-                           else uianim.PRESS_OUT if was_pressed and was_pressed != ppanel.pressed_key
+                    dur = (uianim.PRESS_IN if ppanel.pressed_shown and ppanel.pressed_shown != was_pressed
+                           else uianim.PRESS_OUT if was_pressed and was_pressed != ppanel.pressed_shown
                            else uianim.HOVER_FADE)
                     photo_fade.start(old_surf, new, hover_rects([*old_key[1], *hp], old_hits, ppanel._hits, (), lay.panel),
                                      now, dur)
@@ -2534,9 +2535,11 @@ def main(
                 if h is not None or not lay.bar.collidepoint(pos):
                     return True
             h = chrome.bar_hit(lay, bar, pos)
-            if h:
-                bar.pressed = h if h not in ("drag", "~") else None  # (dimmed while held: roadmap 10b)
-                bar_action(h)
+            if h in ("drag", "~"):
+                bar_action(h)  # (moving the window starts at once)
+                return True
+            if h:  # a button: dimmed while held, it acts on release over it (owner 2026-12-18: like macOS and iOS)
+                bar.pressed, bar.press_off = h, False
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
                 if photos_on:
@@ -2546,6 +2549,25 @@ def main(
                     panel_actions(spanel.press(pos))
                 return True
             return False
+
+        def release_buttons(pos: tuple[int, int]) -> bool:
+            """The button or finger came up: a held page, button, chip or fold (Settings), Save / Try again (Photos)
+            or a pill button acts if it's let go over itself; dragged off it, nothing. True if one was held."""
+            held = False
+            acts = spanel.release_button(pos)
+            if acts is not None:
+                panel_actions(acts)
+                held = True
+            acts = ppanel.release_button(pos)
+            if acts is not None:
+                photo_actions(acts)
+                held = True
+            if bar.pressed is not None:
+                name, bar.pressed = bar.pressed, None
+                if chrome.bar_hit(lay, bar, pos) == name:
+                    bar_action(name)
+                held = True
+            return held
 
         def hello_blocks(ev: Any) -> bool:
             """While Windows Hello covers the phone (v0.7 R13) nothing reaches it: keys, the wheel over it, a
@@ -2608,11 +2630,9 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
-            if (ev.type == pygame.MOUSEBUTTONUP and ev.button == 1) or ev.type == pygame.FINGERUP:
-                if spanel.release_any() | ppanel.release_any():  # a held page, button or chip: its dim fades out
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
+                if release_buttons(ev.pos):  # a held button acts now (if let go over it); its dim fades out
                     redraw = True
-                if bar.pressed is not None:
-                    bar.pressed = None
             if hello_gate.covered and hello_blocks(ev):
                 redraw = True
                 continue
@@ -2841,13 +2861,15 @@ def main(
                     near = pygame.Rect(qr_hits[next(iter(qr_hits))]).unionall(list(qr_hits.values())).inflate(40, 40)
                     redraw = redraw or near.collidepoint(ev.pos)
                 if photos_on and lay.panel is not None and (lay.panel.collidepoint(ev.pos) or ppanel._press is not None
-                                                           or ppanel.tab_pressing is not None):
+                                                           or ppanel.tab_pressing is not None
+                                                           or ppanel.pressed_key is not None):
                     before = ppanel.hover
                     photo_actions(ppanel.motion(ev.pos, bool(ev.buttons[0]), ui))
                     redraw = redraw or ppanel.hover != before
                 elif photos_on and ppanel.hover is not None:
                     ppanel.hover, redraw = None, True
-                elif lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging or spanel.pressing):
+                elif lay.panel is not None and (lay.panel.collidepoint(ev.pos) or spanel.dragging or spanel.pressing
+                                                or spanel.pressed_key):
                     before = spanel.hover
                     panel_actions(spanel.motion(ev.pos, bool(ev.buttons[0])))
                     redraw = redraw or spanel.dragging is not None or spanel.hover != before
@@ -2878,6 +2900,8 @@ def main(
                 new_hover = None if new_hover == "drag" else new_hover
                 if new_hover != bar.hover:
                     bar.hover, redraw = new_hover, True
+                if bar.pressed is not None:
+                    bar.press_off = new_hover != bar.pressed
                 if menu_on:
                     mh = chrome.menu_hit(lay, bar, ev.pos)
                     if mh != menu_hover:
@@ -2936,16 +2960,23 @@ def main(
                             ppanel.drag_tab((wx, wy))
                         else:
                             spanel.track_press((wx, wy))
+                        if ppanel.pressed_key is not None:
+                            ppanel.pressed_off = ppanel.hit((wx, wy)) != ppanel.pressed_key
+                        if bar.pressed is not None:
+                            bar.press_off = chrome.bar_hit(lay, bar, (wx, wy)) != bar.pressed
+                        redraw = True
                     else:
                         panel_finger = None
                         if tab_held:
                             ppanel.release_tab((wx, wy))
                         else:
                             panel_actions(spanel.release_press((wx, wy)))
+                        release_buttons((wx, wy))
                         redraw = True
                     continue
                 if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
-                    held = spanel.pressing is not None or (photos_on and ppanel.tab_pressing is not None)
+                    held = (spanel.pressing is not None or (photos_on and ppanel.tab_pressing is not None)
+                            or spanel.pressed_key is not None or ppanel.pressed_key is not None or bar.pressed is not None)
                     if held and panel_finger is None:
                         panel_finger = ev.finger_id
                     redraw = True
@@ -3516,7 +3547,7 @@ def main(
             draw_photos()
         elif lay.panel is not None:
             info = panel_info()
-            hp = (spanel.hover, spanel.pressed_key)  # (only these changed: the change fades, only where they are)
+            hp = (spanel.hover, spanel.pressed_shown)  # (only these changed: the change fades, only where they are)
             pkey = ((lay.panel.size, ui, spanel.page, int(spanel.scroll), tuple(sorted(spanel.open_folds)),
                      tuple(sorted(spanel.pending.items())),
                      tuple(sorted(settings.items())),
@@ -3532,8 +3563,8 @@ def main(
                 new = surf.subsurface(lay.panel).copy()
                 if old_key is not None and old_surf is not None and old_key[0] == pkey[0]:
                     was_pressed = old_key[1][1]
-                    dur = (uianim.PRESS_IN if spanel.pressed_key and spanel.pressed_key != was_pressed
-                           else uianim.PRESS_OUT if was_pressed and was_pressed != spanel.pressed_key
+                    dur = (uianim.PRESS_IN if spanel.pressed_shown and spanel.pressed_shown != was_pressed
+                           else uianim.PRESS_OUT if was_pressed and was_pressed != spanel.pressed_shown
                            else uianim.HOVER_FADE)
                     panel_fade.start(old_surf, new, hover_rects([*old_key[1], *hp], old_hits, spanel._hits,
                                                                 (old_tip, spanel.tip_rect), lay.panel), now, dur)

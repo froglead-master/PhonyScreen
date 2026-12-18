@@ -133,7 +133,8 @@ class BarState:
     keys: str = shortcuts.DEFAULT_MODE  # setting shortcut_keys: which keys the tooltips and the menu name
     hover: Optional[str] = None
     levels: Optional[dict] = None  # each button's hover fill 0..1 as it fades (None: the hovered one full, at once)
-    pressed: Optional[str] = None  # the button held down
+    pressed: Optional[str] = None  # the button held down (it acts on release over it)
+    press_off: bool = False  # ... and the pointer or finger is off it now (no dim; letting go there: nothing)
     press_level: tuple = (None, 0.0)  # (button, its press dim 0..1 as it fades)
 
 
