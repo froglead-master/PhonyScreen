@@ -1191,6 +1191,12 @@ description.
     starting and stopping); a run with it off throughout against on throughout is the first thing to measure.
   - Then: the window loop waking late after NEWFRAME, a frame replacing the slot before the window took it, the
     0.1 s rule in `LeanDecoder`, the loop's other work between frames.
+- [ ] **After this round: tests that depend on their order** (owner 2026-12-18, not in the segments PR): run alone,
+  back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
+  test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the same
+  on `main` without this round's changes, and both pass in the full suite. Some cache keeps a `pygame.font.Font` past
+  a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in `style.reset()` (or don't cache Font
+  objects there), and make the tests pass in any order (a check that runs those files in both orders).
 
 **HIG check** (2026-12-18; Apple's pages Toggles, Segmented controls, Buttons, Motion, Color, Dark Mode,
 Accessibility, read that day; Apple's colour values checked in the page's data). The owner picked every proposal.
