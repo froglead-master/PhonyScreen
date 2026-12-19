@@ -256,7 +256,7 @@ def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
 
     iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
     prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
-    assert "Exec(Exe, 'close'" in prep and "CheckForMutexes(ViewerMutex)" in prep  # closed as the uninstaller does
+    assert "Exec(Exe, 'close --setup'" in prep and "CheckForMutexes(ViewerMutex)" in prep  # closed as the uninstaller does
     assert "RunningFromApp > 0" in prep  # then waited for: the window, the service and its helpers
     assert "Sleep(3000)" not in prep  # (no fixed wait for the service any more)
     assert "WHERE ExecutablePath" in iss[iss.index("function RunningFromApp"):]

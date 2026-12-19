@@ -353,6 +353,42 @@ def end_process(pid: int, graceful: float = 0.0) -> str:
         _close_handle(handle)
 
 
+# The setup closes a running PhonyScreen ("close --setup", installer/PhonyScreen.iss) as part of an update: that
+# quit mustn't lock the iPhone (Settings › Privacy › "Lock when PhonyScreen quits" is for the user quitting; the
+# in-app updater skips it the same way). It leaves this marker next to the exe while it closes; the closing window
+# reads it (owner 2026-12-19). The uninstaller's plain "close" leaves none: quitting for good may lock.
+SETUP_CLOSE_MARKER = "closing-for-setup"
+SETUP_CLOSE_FRESH = 120.0  # s: an older marker (a setup that died) means nothing
+
+
+def setup_close_marker(folder: Optional[Path] = None) -> Path:
+    return (folder or Path(sys.executable).resolve().parent) / SETUP_CLOSE_MARKER
+
+
+@contextlib.contextmanager
+def closing_for_setup(folder: Optional[Path] = None) -> Any:
+    """While the setup closes PhonyScreen: the marker is there (removed after, whatever happens)."""
+    marker = setup_close_marker(folder)
+    try:
+        marker.write_text(str(time.time()), encoding="utf-8")
+    except OSError as e:
+        logger.info("close: couldn't leave the setup's marker (%s): the iPhone may lock", e)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            marker.unlink()
+
+
+def closed_by_setup(folder: Optional[Path] = None, now: Optional[float] = None) -> bool:
+    """The setup is closing this copy (a fresh marker next to its exe): an update, so no Lock on quit."""
+    try:
+        age = (time.time() if now is None else now) - setup_close_marker(folder).stat().st_mtime
+    except OSError:
+        return False
+    return -5.0 <= age <= SETUP_CLOSE_FRESH
+
+
 def take_over(say: Callable[[str], None] = lambda m: None) -> int:
     """Close earlier PhonyScreen viewers and end leftover tunnel helpers. Returns how many."""
     if sys.platform != "win32":

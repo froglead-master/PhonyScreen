@@ -167,11 +167,12 @@ begin
     end;
   end;
   { Still open (run by hand, or the app didn't close): closed the way the uninstaller does it ("close": as a new
-    launch takes over; it unmutes the iPhone if PhonyScreen muted it). Windows' Restart Manager didn't always offer
+    launch takes over; it unmutes the iPhone if PhonyScreen muted it), as an update ("--setup": it doesn't lock the
+    iPhone; a copy older than 0.8.0 ignores it and may). Windows' Restart Manager didn't always offer
     to (0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
   if CheckForMutexes(ViewerMutex) and FileExists(Exe) then
-    Exec(Exe, 'close', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);
   { Gone, all of it: the window, the service and its helpers (they hold the files). }
   I := 0;
   while (RunningFromApp > 0) and (I < 60) do
