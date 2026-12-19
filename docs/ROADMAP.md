@@ -1337,6 +1337,11 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
     `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
     those files in both orders).
+  - CI loses its runner during the setup's smoke test (2026-12-19): "The hosted runner lost communication with the
+    server", about 45 minutes after the step began, with no log kept. 0 of 88 jobs before #275 made CI open the real
+    app windows, 1 of 26 since then (the v0.8.0 tag's Arm64 job, cancelled by the owner after 30 minutes), then 2 of 4
+    on #279's branch (x64 on its first push, Arm64 on its second). The step is six steps since #279, each with a time
+    limit, so the next one names its part. Find what takes the runner down.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
