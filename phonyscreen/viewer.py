@@ -1422,6 +1422,7 @@ def main(
         stream_stopped = quiet > IDLE_SECONDS
         return stream_stopped or (black_since is not None and time.perf_counter() - black_since > BLACK_SECONDS)
 
+    inputs_cache: list = []  # inputs_found's answer: kept here, outside the loop (it was made anew on every turn)
     running = True
     pill_tap = False  # a touchscreen tap on the frame above the screen: the faded pill comes back
     dpi_checked = 0.0
@@ -1792,8 +1793,6 @@ def main(
                     "hello_hint": setpanel.hello_hint(hello_state["availability"], bool(settings["hello"])),
                     "inputs_found": inputs_found(), "shortcut_keys": settings["shortcut_keys"],
                     "right_click": settings["right_click"], "middle_click_lock": bool(settings["middle_click_lock"])}
-
-        inputs_cache: list = []
 
         def inputs_found() -> tuple[str, ...]:
             """The kinds of input this PC has: looked at once, the first time Settings needs it (owner 2026-12-10:
