@@ -22,7 +22,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (version bump 2026-12-19; tagged after the hand pass) |
 | 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, the earbuds that stay with the iPhone |
-| 0.9.0 | 10c, notifications and cards. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
+| 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10 |
 
@@ -1386,6 +1386,30 @@ window's buttons.
   - several cards at once, and a call card among them.
 - [ ] Then one item per row the owner picks (added here after the check).
 
+## 10e. 0.9.0: a volume button on the bar 💤
+
+Added 2026-12-19 (owner). Nothing is built before 0.8.0 ships; then it runs like 10b: a screenshot or mockups
+first, phone-check numbers in the PR, Animation effects off = no animation.
+
+- [ ] **First: a short HIG check and two mockups.** Apple's HIG pages on buttons, sliders, popovers, icons (SF
+  Symbols' speaker set) and accessibility, as a table (what we'd do, what the HIG says, the pick), and two mockups of
+  the mini mode bar with the button, for the owner to pick from.
+- [ ] **The button** (mini mode's bar; the full-size bar too, see below): one speaker button. A click mutes or
+  unmutes; the icon shows the level like Apple's speaker symbols (0-3 waves, a slash when muted). Scrolling over it,
+  or holding it, opens a small pop-out slider (HIG popover / slider: anchored to the button, closed by a click
+  elsewhere, the value live while dragging). Hit target big enough for touch, `uianim` hover and press, acts on
+  release like the bar's other buttons, a tooltip like theirs; Animation effects off = no motion.
+  - The same volume as F11 / F12 and the volume HUD (`pc_volume`, `volume_step`, `volume_hud`); muting keeps the
+    iPhone's own speaker silent (with the phone-mute logic: `_phone_mute_loop`, `_press_volume`, `sound_here`).
+  - The pop-out reaches outside the mini window, which is shaped to the phone and the pill: either the window's
+    shape grows for it while it's open, or it's a small window of its own (owned by ours, like the pill's click
+    catcher). Part of why this is 0.9.0, not 0.8.1: a feature, not a follow-up.
+  - **The full-size bar too** (Claude's view, the owner to decide): yes, for consistency. The full-size bar has room
+    for it, and the same control in both places is easier to learn; F11 / F12 and Settings › Sound stay as other
+    ways to the same volume.
+  - **Link to 10d's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
+    it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
+
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
@@ -1619,3 +1643,4 @@ simple documented protocol.
 - 2026-12-18: versions planned (owner): 0.8.0 = 10b; 0.8.1 = 10d (lost frames, watch items, flaky tests, the
   earbuds); 0.9.0 = 10c with 11 and 14 alongside; 0.10.0 = 12; 13 waits for a decision after 0.10.
 - 2026-12-19: 10b done (#254-#270; the first click on a fading pill, #270, added on the way); 0.8.0's version bump.
+- 2026-12-19: the owner added 10e, a volume button on the bar (0.9.0: a feature with a pop-out, not a follow-up).
