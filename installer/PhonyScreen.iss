@@ -171,8 +171,8 @@ begin
     iPhone; a copy older than 0.8.0 ignores it and may). Windows' Restart Manager didn't always offer
     to (0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
-  if CheckForMutexes(ViewerMutex) and FileExists(Exe) then
-    Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if (CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)) and FileExists(Exe) then
+    Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);  { (any of ours: the first-run checklist too) }
   { Gone, all of it: the window, the service and its helpers (they hold the files). }
   I := 0;
   while (RunningFromApp > 0) and (I < 60) do

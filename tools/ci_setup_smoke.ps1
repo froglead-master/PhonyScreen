@@ -49,9 +49,13 @@ $env:PHONYSCREEN_TEST_NO_PHONE = "1"  # (never looks for an iPhone)
 $env:PHONYSCREEN_NO_ANCS = "1"
 $env:PHONYSCREEN_NO_HELLO_CHECK = "1"
 $env:PHONYSCREEN_NO_STANDBY = "1"
+# a paired iPhone in its settings (made up): PhonyScreen itself opens, not its first-run setup checklist
+$cfg = Join-Path $env:APPDATA "PhonyScreen"
+New-Item -ItemType Directory -Force $cfg | Out-Null
+Set-Content -Path (Join-Path $cfg "config.json") -Value '{"udid": "00000000-0000000000000000", "tips_shown": true}' -Encoding utf8
 Start-Process "$app\PhonyScreen.exe" | Out-Null
 $exe = Join-Path $app "PhonyScreen.exe"
-function Get-Window { Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } }
+function Get-Window { Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq "PhonyScreen" } }
 for ($i = 0; $i -lt 120 -and -not (Get-Window); $i++) { Start-Sleep -Milliseconds 500 }
 if (-not (Get-Window)) { throw "the installed PhonyScreen didn't open its window" }
 Start-Sleep -Seconds 3
