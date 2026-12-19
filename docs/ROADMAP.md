@@ -1316,6 +1316,19 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     starting and stopping); a run with it off throughout against on throughout is the first thing to measure.
   - Then: the window loop waking late after NEWFRAME, a frame replacing the slot before the window took it, the
     0.1 s rule in `LeanDecoder`, the loop's other work between frames.
+  - **Found (2026-12-19): the settings panel, on every page, not the QR scanner.** The frame rate was part of the
+    panel's cache key on all pages, so the whole panel was drawn again ~12 times a second. On the iPhone a turn of the
+    window loop takes 6-7 ms, with a panel redraw ~25 ms; a frame with another 17 ms behind it is lost then. With a
+    fake phone (the real window loop, one seeded frame pattern, four runs): 6.0 % not shown on About, 5.3 % on General;
+    frozen value ~1 %; Settings closed 0.2 %; QR codes on or off no clear difference. The Photos panel never used that
+    key, which is why it looked better in #263's check.
+  - **Built:** only the changed connection rows are drawn, on About alone (`SettingsPanel.draw_values`; 0.0 / 0.2 % in
+    the prototype). Updating at most twice a second was left out (owner): 1.9 / 1.5 % alone, no gain on top. And the
+    PC's inputs were detected on every frame with Settings open (~2 ms), their saved answer being made anew each turn.
+  - **Next, findings first: frames the decoder skips.** In the same phone run (from source: x64 Python under emulation,
+    the in-process tunnel) `LeanDecoder` passed on ~22 of ~50 frames a second and skipped the rest because more were
+    waiting. Whether the installed Arm64 build does it too isn't known yet (Settings › About › Video while scrolling).
+    Start with the 0.1 s rule.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed

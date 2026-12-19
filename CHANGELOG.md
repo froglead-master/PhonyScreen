@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Smoother picture with Settings open**: with Settings open, the window spent time on every frame that the iPhone's next picture sometimes needed. The frame rate shown in Settings › About made the whole panel draw again about 12 times a second, on every page; now only the changed line is drawn, and only on About. And the PC's mouse, touchpad and touchscreen are looked up once, not on every frame
 - **Damaged files are called that**: when some of PhonyScreen's own files are missing or damaged (a setup stopped halfway, an antivirus that removed one), the window now says **PhonyScreen's files are damaged. Run the setup again.** with a button to the download page. Until now it blamed the Wi-Fi or the iPhone, after up to a minute, and kept trying
 
 ## 0.8.0 (2026-12-19)

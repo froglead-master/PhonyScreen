@@ -3770,7 +3770,7 @@ def main(
             pkey = ((lay.panel.size, ui, spanel.page, int(spanel.scroll), tuple(sorted(spanel.open_folds)),
                      tuple(sorted(spanel.pending.items())),
                      tuple(sorted(settings.items())),
-                     tuple(info["connection"]), info["status_short"], info["update_status"], info["update_available"],
+                     spanel.live_rows(info), info["status_short"], info["update_status"], info["update_available"],
                      info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
                      info["notify_status"],
                      info["notify_apps"], info["notify_phone_link"], style.theme), hp)
@@ -3784,7 +3784,7 @@ def main(
                 if (old_key is not None and old_surf is not None and old_surf.get_size() == new.get_size()
                         and old_key[0][4] != pkey[0][4] and old_key[0][:4] == pkey[0][:4]
                         and old_key[0][-1] == pkey[0][-1]):  # a fold opened or closed: it moves (roadmap 10b)
-                    # (the About page's connection details change all the time: only the fold's place must stay)
+                    # (a connection row may come or go at the same time: only the fold's place must stay)
                     fold_motion["m"] = None
                     for fk in set(old_key[0][4]) ^ set(pkey[0][4]):
                         opening = fk in spanel.open_folds
@@ -3810,6 +3810,7 @@ def main(
                 elif old_surf is not None:
                     panel_fade.carry_on(old_surf, new, now)
                 panel_cache.update(key=pkey, surf=new)
+            spanel.draw_values(panel_cache["surf"], lay.panel, ui, info)  # the frame rate and the like: their rows only
             theme_change["panel"] = False
             screen.blit(panel_cache["surf"], lay.panel.topleft)
             fade_with_live(panel_fade, lambda: spanel.draw_live(screen, now), now)  # switches and choices in motion
