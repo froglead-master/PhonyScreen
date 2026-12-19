@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Damaged files are called that**: when some of PhonyScreen's own files are missing or damaged (a setup stopped halfway, an antivirus that removed one), the window now says **PhonyScreen's files are damaged. Run the setup again.** with a button to the download page. Until now it blamed the Wi-Fi or the iPhone, after up to a minute, and kept trying
+
 ## 0.8.0 (2026-12-19)
 
 - **The setup closes PhonyScreen itself**: running the setup by hand while PhonyScreen was open (in the tray, say) could stop with "Access is denied" on PhonyScreen.exe. The setup now closes a running PhonyScreen the way the uninstaller does, and waits until it and its Tunnel service have really stopped

@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import instances, pillcatch, steam, uianim
+from phonyscreen import damaged, instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -2684,6 +2684,11 @@ def main(
                         stuck_problem(box) if fail_over_picture["on"] else connectproblem.explain(box.get("error"))))
             elif what == "report":
                 make_report()
+            elif what == "download":  # PhonyScreen's own files are damaged (v0.8.1): the setup again
+                import webbrowser
+
+                with contextlib.suppress(Exception):
+                    webbrowser.open(damaged.DOWNLOAD_URL)
             elif what == "setup":  # the setup window, then PhonyScreen connects: a new start in its place
                 quit_for = "setup"
                 try:

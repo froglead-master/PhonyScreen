@@ -93,6 +93,9 @@ jobs:
           Copy-Item README.md, LICENSE dist\PhonyScreen\
           # another copy reads this to tell whether it is older (phonyscreen/oldcopies.py); it never runs our exe
           python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
+          # last: its files and their sizes, for "PhonyScreen's files are damaged" (phonyscreen/damaged.py)
+          python tools/write_file_list.py dist\PhonyScreen
+          if ($LASTEXITCODE -ne 0) { throw "the file list wasn't written" }
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows.zip
 
       # The setup (installer/PhonyScreen.iss, phonyscreen/install.py): Inno Setup comes with GitHub's Windows runners
@@ -105,9 +108,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the setup didn't build" }
           Move-Item dist\PhonyScreen-Setup.exe .
 
-      - name: Smoke test the setup (install, start, uninstall)
+      # One step per part (tools/ci_setup_smoke.ps1): when GitHub loses the runner there's no log, only the step's
+      # name. The time limits (normal: 2 min, then under 30 s each) end a part that hangs with its log kept.
+      - name: "Setup smoke: install, service, update over it"
         shell: pwsh
-        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe
+        timeout-minutes: 6
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part install
+
+      - name: "Setup smoke: the first-run checklist open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part checklist
+
+      - name: "Setup smoke: the checklist started as 'setup' open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part checklist-setup
+
+      - name: "Setup smoke: PhonyScreen's window open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part window
+
+      - name: "Setup smoke: a damaged copy"
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part damaged
+
+      - name: "Setup smoke: uninstall"
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part uninstall
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
@@ -201,6 +232,9 @@ jobs:
         run: |
           Copy-Item README.md, LICENSE dist\PhonyScreen\
           python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
+          # last: its files and their sizes, for "PhonyScreen's files are damaged" (phonyscreen/damaged.py)
+          python tools/write_file_list.py dist\PhonyScreen
+          if ($LASTEXITCODE -ne 0) { throw "the file list wasn't written" }
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows-arm64.zip
 
       - name: Setup (Inno Setup, the Arm64 one)
@@ -213,9 +247,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the setup didn't build" }
           Move-Item dist\PhonyScreen-Setup-arm64.exe .
 
-      - name: Smoke test the setup (install, start, uninstall)
+      # (one step per part: see the x64 job)
+      - name: "Setup smoke: install, service, update over it"
         shell: pwsh
-        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe
+        timeout-minutes: 6
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part install
+
+      - name: "Setup smoke: the first-run checklist open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part checklist
+
+      - name: "Setup smoke: the checklist started as 'setup' open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part checklist-setup
+
+      - name: "Setup smoke: PhonyScreen's window open"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part window
+
+      - name: "Setup smoke: a damaged copy"
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part damaged
+
+      - name: "Setup smoke: uninstall"
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part uninstall
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:

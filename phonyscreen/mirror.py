@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, connectproblem, dropfile, logsetup, models, phoneclip, sizing
+from phonyscreen import capture, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -1850,7 +1850,10 @@ def reconnect_stuck(box: dict[str, Any], now: float) -> bool:
     """While reconnecting: ``RECONNECT_STUCK_AFTER`` since the connection dropped and still no connection, so the
     window shows why (``stuck_problem``) and the "Couldn't connect" buttons over the blurred picture (#240), also
     while the first try still runs (a Wi-Fi search lasts a minute). ``now`` is ``time.perf_counter()``. Tries go on
-    behind it; a connection back ends it (``run_backend`` drops "reconnecting" and "error")."""
+    behind it; a connection back ends it (``run_backend`` drops "reconnecting" and "error"). At once when
+    PhonyScreen's own files are damaged (v0.8.1): no try follows."""
+    if "reconnecting" in box and "error" in box and connectproblem.explain(box["error"]).download:
+        return True
     since = box.get("reconnect_since")
     return "reconnecting" in box and since is not None and now - since >= RECONNECT_STUCK_AFTER
 
@@ -1978,6 +1981,8 @@ def run_backend(
                     raise
                 if box.get("quit"):
                     return
+                if damaged.is_damage(e) and damaged.confirms(e):  # raised here, not by a helper
+                    e = damaged.FilesDamagedError(describe(e))
                 failures += 1
                 delay = RECONNECT_DELAYS[min(failures, len(RECONNECT_DELAYS)) - 1]
                 logger.warning("connect attempt %d failed: %s", failures, describe(e),
@@ -1986,6 +1991,11 @@ def run_backend(
                 box["error"] = e
                 set_status(f"Couldn't connect: {connect_problem(e)}")
                 await release()
+                if connectproblem.explain(e).download:  # our own files: trying again can't help, and the setup
+                    logger.error("PhonyScreen's files are damaged: no more tries")  # closes this window itself
+                    while not box.get("quit"):
+                        await asyncio.sleep(0.1)
+                    return
                 await pause(delay)
                 continue
             failures = 0

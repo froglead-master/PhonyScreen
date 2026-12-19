@@ -22,7 +22,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, a clear message when PhonyScreen's own files are damaged, the earbuds that stay with the iPhone |
-| 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
+| 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10 |
 
@@ -1337,6 +1337,12 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
     `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
     those files in both orders).
+  - CI loses its runner during the setup's smoke test (2026-12-19): "The hosted runner lost communication with the
+    server", about 45 minutes after the step began, with no log kept. 0 of 88 jobs before #275 made CI open the real
+    app windows, 1 of 26 since then (the v0.8.0 tag's Arm64 job, cancelled by the owner after 30 minutes), then 2 of 11
+    on #279's branch. Those two (x64 on its first push, Arm64 on its second) were among its 5 jobs with the one long
+    step; since it's six steps, each with a time limit, 0 of 6 (three full runs of 17deb43, both architectures).
+    Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
@@ -1346,11 +1352,11 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     keypad. Then decide with the owner whether the card stays.
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
-- [ ] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
+- [x] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
   left 181 of the installed copy's 2,308 files. The open window went on from memory; its next connection failed every
   time with `PackageNotFoundError: No package metadata was found for pyimg4`, while the screen blamed Wi-Fi.
   - "Couldn't connect" / "Couldn't reconnect" say **"PhonyScreen's files are damaged. Run the setup again."** with a
-    button to the download page (the latest GitHub release until froglead.com has one), instead of a Wi-Fi or iPhone
+    button to the download page (https://www.froglead.com/phonyscreen), instead of a Wi-Fi or iPhone
     message. A new `connectproblem.Problem` with its own button (`overlays._failure`, `connect_failure_action`),
     matched in `explain` for `PackageNotFoundError`, `ModuleNotFoundError` / `ImportError` and a missing DLL.
   - `explain` alone can't see it: the error is printed by the tunnel helper, another process, and the window only got
@@ -1364,6 +1370,14 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     never reaches that screen: its crash box should say the same.
   - Test: a missing package (no metadata, and no module) in the helper's output gives this message on both screens,
     and a real Wi-Fi failure still gives the Wi-Fi one.
+  - An import error alone isn't damage (owner's review, 2026-12-19): the build's file list is asked first, and with
+    every file there it stays an ordinary error with the tries going on (`damaged.confirms`; the log says so).
+  - Built 2026-12-19 (`damaged.py`). Why the helper didn't exit: PyInstaller's own "Unhandled exception in script"
+    box, reproduced on a copy of the installed 0.8.0 without pyimg4's metadata (error after 0.8 s, then the box).
+    Helpers now print the error and end; one that is held anyway (python313.dll missing: the exe's own box, with
+    no output) is ended once the build's file list (`phonyscreen-files.txt`, 23 ms for 2,305 files) shows damage.
+    The start isn't checked ahead: a missing file that isn't needed must not stop a mirror that works. A copy
+    whose window can't load says it in a message box; without python313.dll only the exe's own box can show.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
@@ -1402,6 +1416,9 @@ window's buttons.
   - hover and press on their buttons, acting on release, through `uianim` like the settings panel;
   - text sizes and contrast in both themes, at 100-200 %;
   - several cards at once, and a call card among them.
+- [ ] **"Report an issue" falls off "Couldn't reconnect" in the smallest mini mode** (2026-12-19, seen in 10d's
+  screenshots): at 450 px high (150 %) the three stacked buttons don't fit under the text, and the last one is
+  drawn below the window's edge.
 - [ ] Then one item per row the owner picks (added here after the check).
 
 ## 10e. 0.9.0: a volume button on the bar 💤
@@ -1506,12 +1523,13 @@ restarts, agent or not: it says the screen is shared, not who drives, and PhonyS
 - Later: local OCR (Windows' built-in engine) for `tap_text` and best-effort "Send / Pay / Delete"
   confirmation, opening apps (Spotlight, then CoreDevice), multi-touch tools.
 
-## 14. froglead.com download page (no app version, alongside 0.9.0) 💤
+## 14. froglead.com download page (no app version) ✅
 
 Moved here from v0.1.0 on 2026-12-09 (owner): until then, the GitHub release is the download.
 
-- [ ] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
-  preview deployment only, **not live until the owner has reviewed it**.
+- [x] Draft the froglead.com download page (repo `froglead-master/froglead-website`, Vercel):
+  preview deployment only, **not live until the owner has reviewed it**. Live (2026-12-19):
+  https://www.froglead.com/phonyscreen. It updates itself within 15 minutes of a release.
 
 ## 15. Later, separate project: iOS companion app 💤
 

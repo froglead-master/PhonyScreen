@@ -10,6 +10,8 @@ import asyncio
 from dataclasses import dataclass
 from typing import Optional
 
+from phonyscreen import damaged
+
 GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 
 
@@ -18,6 +20,7 @@ class Problem:
     text: str  # one or two short sentences: what happened and what to do
     guide: str = "still-stuck"  # docs/SETUP.md section (GitHub's anchor of its heading)
     setup: bool = False  # the setup window is the way out (pairing, Developer Mode): "Open setup" comes first
+    download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
 
 
 NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected")
@@ -36,6 +39,7 @@ USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and ta
 NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.")
 SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.")
 OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.")
+DAMAGED = Problem(damaged.TEXT, "damaged-files", download=True)  # (v0.8.1)
 UNKNOWN = Problem("Something went wrong while connecting. Try again, or open the guide.")
 
 # by class name (pymobiledevice3's exceptions, without importing them here)
@@ -47,6 +51,7 @@ _BY_CLASS = {
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
     "TunnelServiceError": SERVICE,
+    "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)
 }
 # by the start of our own messages (launcher.py)
 _BY_TEXT = (
