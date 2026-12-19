@@ -20,7 +20,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 
 | Version | What |
 | --- | --- |
-| 0.8.0 | 10b, controls polish and the Apple HIG check (version bump 2026-12-19; tagged after the hand pass) |
+| 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, a clear message when PhonyScreen's own files are damaged, the earbuds that stay with the iPhone |
 | 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
@@ -1292,7 +1292,7 @@ Accessibility, read that day; Apple's colour values checked in the page's data).
 | - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
 | e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
 
-## 10d. 0.8.1: follow-ups after the controls polish 💤
+## 10d. 0.8.1: follow-ups after the controls polish ⏳
 
 Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after this round" notes.
 
@@ -1663,3 +1663,4 @@ simple documented protocol.
 - 2026-12-19: 10b done (#254-#270; the first click on a fading pill, #270, added on the way); 0.8.0's version bump.
 - 2026-12-19: the owner added 10e, a volume button on the bar (0.9.0: a feature with a pop-out, not a follow-up).
 - 2026-12-19: the owner added to 10d (0.8.1) a clear message when PhonyScreen's own files are damaged.
+- 2026-12-19: 0.8.0 released (tag on 66984ae), with two setup fixes from its hand pass (#273, #275). 10d (0.8.1) is next.
