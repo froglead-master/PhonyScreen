@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import pillcatch, steam, uianim
+from phonyscreen import instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -3916,6 +3916,9 @@ def main(
     mirror = box.get("mirror")
     if mirror is not None:
         # "Lock the iPhone when PhonyScreen quits", not when it closes to update itself or to open setup
+        if not quit_for and instances.closed_by_setup():
+            quit_for = "setup's update"  # (the setup closed it: an update, not the user quitting)
+            logger.info("closed by the setup: an update, the iPhone isn't locked")
         mirror.lock_on_stop = bool(settings["lock_on_quit"]) and not quit_for and not updater.quitting_for_update
         mirror.request_stop()
     backend.join(timeout=8.0)  # let the backend release the device's media session

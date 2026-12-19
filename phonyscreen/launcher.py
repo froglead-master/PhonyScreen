@@ -343,12 +343,19 @@ def _tidy_shortcuts_for_install() -> None:
         logger.warning("couldn't tidy this user's shortcuts: %s", _error_line(res.stderr))
 
 
-def cmd_close() -> int:
+def cmd_close(for_setup: bool = False) -> int:
     """``PhonyScreen.exe close``: close every running PhonyScreen the way a new launch does (it unmutes
-    the phone if it muted it) and wait until it's gone. The uninstaller runs it first."""
-    from phonyscreen.instances import InstanceMarker, take_over
+    the phone if it muted it) and wait until it's gone. The uninstaller runs it first; the setup runs
+    ``close --setup`` (an update: the closing window doesn't lock the iPhone, ``instances.closing_for_setup``)."""
+    from phonyscreen.instances import InstanceMarker, closing_for_setup, take_over
 
-    n = take_over(say)
+    if for_setup:
+        with closing_for_setup():
+            n = take_over(say, setup_too=True)
+            gone = InstanceMarker().wait_gone(15.0)
+        logger.info("close (setup): %d process(es) closed; %s", n, "none left" if gone else "one is still running")
+        return 0 if gone else 1
+    n = take_over(say, setup_too=True)
     gone = InstanceMarker().wait_gone(15.0)
     logger.info("close: %d process(es) closed; %s", n, "none left" if gone else "one is still running")
     return 0 if gone else 1
@@ -1021,7 +1028,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import logsetup as _ls
 
         _ls.setup(verbose=False, role="close")
-        return cmd_close() if sys.platform == "win32" else 0
+        return cmd_close(for_setup=argv[1:2] == ["--setup"]) if sys.platform == "win32" else 0
     if argv[:1] == ["devdrive"]:  # dev: closed-loop test driver (see phonyscreen/devdrive.py)
         from phonyscreen.devdrive import main as devdrive_main
 

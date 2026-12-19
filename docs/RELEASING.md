@@ -85,6 +85,8 @@ and feel, at the scale you use, in both themes; "Every release" below as usual):
   window behind.
 - [ ] **Animation effects off** (Windows Settings › Accessibility › Visual effects): all of the above change at once,
   as before.
+- [ ] **The setup by hand with PhonyScreen open in the tray** finishes without an error box (0.8.0's hand pass:
+  "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe): the setup closes it itself.
 - [ ] **The setup over the installed copy** finishes without an error box (0.8.0's first hand pass stopped with "The
   specified service has been marked for deletion"), and `sc.exe qc PhonyScreenTunnel` shows the installed exe with
   `tunnel-service`.
