@@ -9,7 +9,8 @@
 ; (README: SmartScreen's "More info > Run anyway"); the release signs it with minisign like the zip.
 ;
 ; Silent use (the app's own "Install PhonyScreen"): /SILENT /SUPPRESSMSGBOXES /NORESTART /LAUNCH=1
-; waits for a running PhonyScreen to close, installs, and starts the installed copy.
+; waits for a running PhonyScreen to close (closing it after ~10 s), installs, and starts the installed copy.
+; Run by hand it closes a running PhonyScreen itself, as the uninstaller does.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -126,27 +127,60 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:LAUNCH|0}') = '1');
 end;
 
+function RunningFromApp: Integer;
+{ How many processes run PhonyScreen.exe from the install folder: the window, the Tunnel service and its helpers.
+  Asked through WMI (the setup runs as admin: it sees every process's path); unknown = 0. }
+var
+  Locator, Service, Procs: Variant;
+  Path: String;
+begin
+  Result := 0;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Path := ExpandConstant('{app}\PhonyScreen.exe');
+    StringChangeEx(Path, '\', '\\', True);
+    Procs := Service.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE ExecutablePath = ''' + Path + '''');
+    Result := Procs.Count;
+  except
+    Result := 0;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   I, Code: Integer;
+  Exe: String;
 begin
   Result := '';
-  { The tunnel service runs PhonyScreen.exe from the install folder: stop it before the files change. }
-  if Exec(ExpandConstant('{sys}\sc.exe'), 'stop PhonyScreenTunnel', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
-    Sleep(3000);
-  { The app started this setup and is closing: give it time. Run by hand, Windows' Restart Manager
-    offers to close a PhonyScreen that holds the install folder's files. }
+  { The tunnel service runs PhonyScreen.exe from the install folder: stop it before the files change (waited for
+    below, with the rest: a fixed 3 s wasn't always enough). }
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop PhonyScreenTunnel', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { The app started this setup and is closing (an update, its own Install): give it a moment. }
   if WizardSilent then
   begin
     I := 0;
-    while CheckForMutexes(ViewerMutex) and (I < 120) do
+    while CheckForMutexes(ViewerMutex) and (I < 20) do
     begin
       Sleep(500);
       I := I + 1;
     end;
-    if CheckForMutexes(ViewerMutex) then
-      Result := 'PhonyScreen is still open. Close it, then run the setup again.';
   end;
+  { Still open (run by hand, or the app didn't close): closed the way the uninstaller does it ("close": as a new
+    launch takes over; it unmutes the iPhone if PhonyScreen muted it). Windows' Restart Manager didn't always offer
+    to (0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
+  Exe := ExpandConstant('{app}\PhonyScreen.exe');
+  if CheckForMutexes(ViewerMutex) and FileExists(Exe) then
+    Exec(Exe, 'close', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { Gone, all of it: the window, the service and its helpers (they hold the files). }
+  I := 0;
+  while (RunningFromApp > 0) and (I < 60) do
+  begin
+    Sleep(500);
+    I := I + 1;
+  end;
+  if RunningFromApp > 0 then
+    Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

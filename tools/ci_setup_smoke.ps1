@@ -43,6 +43,24 @@ if ($qc -notmatch "PhonyScreen\.exe.? tunnel-service") { throw "the service isn'
 $sd = (& sc.exe sdshow PhonyScreenTunnel) -join ""
 if ($sd -notmatch "\(A;;[A-Z]*RP[A-Z]*;;;IU\)") { throw "after the update signed-in users can't start the service: $sd" }
 Write-Host "update over the installed copy ok"
+# the setup again with PhonyScreen open (0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on
+# PhonyScreen.exe while it ran): the setup closes it itself, as the uninstaller does, and waits until it's gone
+$env:PHONYSCREEN_TEST_NO_PHONE = "1"  # (never looks for an iPhone)
+$env:PHONYSCREEN_NO_ANCS = "1"
+$env:PHONYSCREEN_NO_HELLO_CHECK = "1"
+$env:PHONYSCREEN_NO_STANDBY = "1"
+Start-Process "$app\PhonyScreen.exe" | Out-Null
+$exe = Join-Path $app "PhonyScreen.exe"
+function Get-Window { Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } }
+for ($i = 0; $i -lt 120 -and -not (Get-Window); $i++) { Start-Sleep -Milliseconds 500 }
+if (-not (Get-Window)) { throw "the installed PhonyScreen didn't open its window" }
+Start-Sleep -Seconds 3
+Write-Host "PhonyScreen open: $((Get-Window).MainWindowTitle)"
+$p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=setup3.log" -Wait -PassThru
+if ($p.ExitCode -ne 0) { Get-Content setup3.log -Tail 40; throw "the setup with PhonyScreen open failed: $($p.ExitCode)" }
+$left = Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+if ($left) { throw "PhonyScreen still runs from the install folder after the setup: $($left.Id)" }
+Write-Host "setup with PhonyScreen open ok"
 Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 # the uninstaller runs on as a copy in TEMP: wait for it to finish
 for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }

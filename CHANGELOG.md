@@ -6,6 +6,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## 0.8.0 (2026-12-19)
 
+- **The setup closes PhonyScreen itself**: running the setup by hand while PhonyScreen was open (in the tray, say) could stop with "Access is denied" on PhonyScreen.exe. The setup now closes a running PhonyScreen the way the uninstaller does, and waits until it and its Tunnel service have really stopped
 - **Updating no longer stops halfway**: installing over an earlier version could end with "The specified service has been marked for deletion" while setting up PhonyScreen's Tunnel service. The setup now updates the service in place, and waits a moment when Windows is still removing an old one
 - **The first click on the bar always counts**: with the bar above the phone set to hide (always, or in mini mode), a click on one of its buttons while it was fading back in went to the window behind, so the first click did nothing and the second worked. Now any click on the bar while it fades lands in PhonyScreen
 - **Colours closer to Apple's**: in the light theme the switches use Apple's own green and the grey hints are a little darker, so they're easier to read; the selected page in Settings is in semibold

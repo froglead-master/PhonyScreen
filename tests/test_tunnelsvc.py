@@ -247,3 +247,18 @@ def test_install_gives_up_clearly_when_the_removal_never_completes(fake_scm, mon
     with pytest.raises(tunnelsvc.TunnelServiceError, match="still removing the old"):
         tunnelsvc.install()
     assert 1 < scm.calls.count("create") <= tunnelsvc.DELETE_WAIT + 2
+
+
+def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
+    """0.8.0's hand pass: run by hand with PhonyScreen open, the setup stopped with "DeleteFile failed; code 5. Access
+    is denied." on PhonyScreen.exe (Windows' Restart Manager didn't offer to close it)."""
+    from pathlib import Path
+
+    iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
+    assert "Exec(Exe, 'close'" in prep and "CheckForMutexes(ViewerMutex)" in prep  # closed as the uninstaller does
+    assert "RunningFromApp > 0" in prep  # then waited for: the window, the service and its helpers
+    assert "Sleep(3000)" not in prep  # (no fixed wait for the service any more)
+    assert "WHERE ExecutablePath" in iss[iss.index("function RunningFromApp"):]
+    smoke = (Path(__file__).resolve().parent.parent / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    assert "setup with PhonyScreen open ok" in smoke and "update over the installed copy ok" in smoke
