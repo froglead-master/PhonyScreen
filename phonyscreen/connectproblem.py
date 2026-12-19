@@ -51,7 +51,7 @@ _BY_CLASS = {
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
     "TunnelServiceError": SERVICE,
-    **{name: DAMAGED for name in damaged.CLASSES},
+    "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)
 }
 # by the start of our own messages (launcher.py)
 _BY_TEXT = (

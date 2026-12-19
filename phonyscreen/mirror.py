@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, connectproblem, dropfile, logsetup, models, phoneclip, sizing
+from phonyscreen import capture, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -1981,6 +1981,8 @@ def run_backend(
                     raise
                 if box.get("quit"):
                     return
+                if damaged.is_damage(e) and damaged.confirms(e):  # raised here, not by a helper
+                    e = damaged.FilesDamagedError(describe(e))
                 failures += 1
                 delay = RECONNECT_DELAYS[min(failures, len(RECONNECT_DELAYS)) - 1]
                 logger.warning("connect attempt %d failed: %s", failures, describe(e),

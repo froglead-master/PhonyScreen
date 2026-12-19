@@ -1,7 +1,8 @@
 """PhonyScreen's own files missing or damaged (v0.8.1, roadmap 10d): a setup stopped halfway left most of them out,
 each tunnel helper died with "No package metadata was found for pyimg4", and the window blamed Wi-Fi after 45 s a try.
-Now the helper's error is recognised at once, the window says the files are damaged with a button to the download
-page, and no try follows. A real Wi-Fi failure still says Wi-Fi."""
+Now the helper's error is recognised at once and the build's file list asked: with files missing the window says
+they're damaged with a button to the download page, and no try follows. With every file there, or a real Wi-Fi
+failure, it's the ordinary message and the tries go on."""
 import importlib
 import importlib.metadata
 import importlib.util
@@ -45,9 +46,9 @@ def test_errors_of_missing_parts_are_damage():
     no_metadata = raised(lambda: importlib.metadata.version("no-such-package-pyimg4"))
     no_module = raised(lambda: importlib.import_module("no_such_module_pyimg4"))
     assert type(no_metadata).__name__ == "PackageNotFoundError"
-    for e in (no_metadata, no_module, ImportError("DLL load failed while importing _ssl"),
-              damaged.FilesDamagedError("x")):
-        assert damaged.is_damage(e) and cp.explain(e) == cp.DAMAGED, e
+    for e in (no_metadata, no_module, ImportError("DLL load failed while importing _ssl")):
+        assert damaged.is_damage(e) and cp.explain(e) == cp.UNKNOWN, e  # the hint; alone it says nothing to the user
+    assert cp.explain(damaged.FilesDamagedError("x")) == cp.DAMAGED
     assert cp.DAMAGED.text == "PhonyScreen's files are damaged. Run the setup again." and cp.DAMAGED.download
     for e in (OSError("x"), TimeoutError(), RuntimeError("Couldn't reach your iPhone over Wi-Fi. x"), None):
         assert not damaged.is_damage(e) and cp.explain(e) != cp.DAMAGED
@@ -72,6 +73,35 @@ def app_folder(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
     return root
+
+
+PART = "_internal/pyimg4-0.8.9.dist-info/METADATA"
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    """This is the packaged app in a folder with its file list, every file there."""
+    root = app_folder(tmp_path)
+    damaged.write_list(root)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(damaged, "app_root", lambda: root)
+    return root
+
+
+def test_an_import_error_counts_only_if_the_files_say_so(installed, caplog):
+    assert not damaged.confirms(NO_METADATA)
+    assert "import error, but PhonyScreen's files are all there" in caplog.text
+    assert not damaged.caused(ImportError("x")) and not damaged.caused(OSError("x"))
+    assert damaged.caused(damaged.FilesDamagedError("x"))
+    (installed / PART).unlink()
+    assert damaged.confirms(NO_METADATA) and damaged.caused(ImportError("x")) and damaged.caused(OSError("x"))
+    (installed / damaged.LIST_FILE).unlink()
+    (installed / damaged.VERSION_FILE).unlink()
+    for p in damaged.ESSENTIAL:
+        if "." not in Path(p).name:
+            (installed / p).mkdir(parents=True, exist_ok=True)
+    assert damaged.missing_files() == []  # a build made by hand, no list to ask: the import error alone
+    assert damaged.confirms(NO_METADATA) and damaged.caused(ImportError("x")) and not damaged.caused(OSError("x"))
 
 
 def test_the_builds_file_list(tmp_path):
@@ -131,7 +161,8 @@ def gone(procs):
 @pytest.mark.parametrize("line", [NO_METADATA, NO_MODULE, NO_DLL, NO_PYTHON])
 @pytest.mark.parametrize("stays", [False, True])  # it ends; or a message box nobody sees holds it (0.8.0)
 @pytest.mark.parametrize("start", [launcher.start_wifi_tunnel, launcher.start_usb_tunnel])
-def test_a_helper_with_a_missing_part(monkeypatch, line, stays, start):
+def test_a_helper_with_a_missing_part(monkeypatch, installed, line, stays, start):
+    (installed / PART).unlink()
     monkeypatch.setattr(launcher, "DAMAGE_GRACE", 0.2)
     procs = helper(monkeypatch, f"import sys, time; print({line!r}, file=sys.stderr); time.sleep({60 if stays else 0})")
     t0 = time.monotonic()
@@ -140,6 +171,33 @@ def test_a_helper_with_a_missing_part(monkeypatch, line, stays, start):
     assert time.monotonic() - t0 < 20  # not the 45 / 60 s wait for a tunnel
     assert cp.explain(e.value) == cp.DAMAGED
     gone(procs)
+
+
+@pytest.mark.parametrize("start, problem", [(launcher.start_wifi_tunnel, None), (launcher.start_usb_tunnel, cp.USB_TUNNEL)])
+def test_an_import_error_with_every_file_there_is_an_ordinary_error(monkeypatch, installed, start, problem):
+    procs = helper(monkeypatch, f"import sys; print({NO_MODULE!r}, file=sys.stderr)")
+    e = raised(lambda: start("192.168.1.20"))
+    assert type(e) is RuntimeError and cp.explain(e) == (problem or cp.UNKNOWN)  # (the Wi-Fi search says Wi-Fi)
+    gone(procs)
+
+
+def test_the_mount_helper(monkeypatch, installed):
+    monkeypatch.setattr(launcher, "run_pmd3", lambda *a, timeout=0: subprocess.CompletedProcess(a, 1, "", NO_METADATA))
+    launcher.mount_developer_image("--rsd", "fd00::1", "1")  # every file there: goes on, as after any mount problem
+    (installed / PART).unlink()
+    with pytest.raises(damaged.FilesDamagedError):
+        launcher.mount_developer_image("--rsd", "fd00::1", "1")
+
+
+def test_usbmux_import_error(monkeypatch, installed):
+    import pymobiledevice3
+
+    monkeypatch.delattr(pymobiledevice3, "usbmux", raising=False)
+    monkeypatch.setitem(sys.modules, "pymobiledevice3.usbmux", None)  # importing it raises ModuleNotFoundError
+    assert launcher.usb_phones() == []  # no phone on USB as far as we can tell: on to Wi-Fi
+    (installed / PART).unlink()
+    with pytest.raises(damaged.FilesDamagedError):
+        launcher.usb_phones()
 
 
 def test_a_helper_that_says_nothing_is_checked_against_the_file_list(monkeypatch):
@@ -167,14 +225,15 @@ def test_working_and_failing_helpers_are_as_before(monkeypatch):
     gone(procs)
 
 
-def tunnels(monkeypatch, tunnel):
+def tunnels(monkeypatch, tunnel=None):
     import phonyscreen.discovery as disc
 
     monkeypatch.setattr(launcher, "usb_phones", lambda: [])
     monkeypatch.setattr(launcher, "save_config", lambda cfg: None)
     monkeypatch.setattr(launcher, "WIFI_WAIT_SECONDS", 0)
     monkeypatch.setattr(disc, "answers", lambda ip: True)
-    monkeypatch.setattr(launcher, "start_wifi_tunnel", tunnel)
+    if tunnel is not None:
+        monkeypatch.setattr(launcher, "start_wifi_tunnel", tunnel)
     t = launcher.Tunnels({"udid": "u", "wifi_ip": "192.168.1.20"}, False, None)
     t.took_over = True
     return t
@@ -198,21 +257,23 @@ def test_the_wifi_search_ends_at_once_but_a_wifi_failure_is_still_wifi(monkeypat
     assert cp.explain(raised(lambda: t.open(lambda s: None))) == cp.NO_WIFI
 
 
-def test_setup_says_so_instead_of_asking_for_apple_devices(monkeypatch):
+def test_setup_says_so_instead_of_asking_for_apple_devices(monkeypatch, installed):
     from phonyscreen.setupwin import SetupError
 
     def run(*args, timeout=0):
         return subprocess.CompletedProcess(args, 1, "", "Traceback (most recent call last):\n" + NO_METADATA)
 
     monkeypatch.setattr(launcher, "run_pmd3", run)
+    assert launcher.setup_checks({})["apple"]()[0] is False  # every file there: an ordinary "not yet"
+    (installed / PART).unlink()
     e = raised(launcher.setup_checks({})["apple"])
-    assert isinstance(e, SetupError) and damaged.TEXT in str(e) and "releases" in str(e)
+    assert isinstance(e, SetupError) and damaged.TEXT in str(e) and "www.froglead.com/phonyscreen" in str(e)
     monkeypatch.setattr(launcher, "run_pmd3", lambda *a, timeout=0: subprocess.CompletedProcess(a, 1, "", "no usbmuxd"))
     assert launcher.setup_checks({})["apple"]()[0] is False
 
 
 # -- the packaged exe's last word --------------------------------------------------------------------------
-def test_what_the_exe_does_with_an_error(monkeypatch):
+def test_what_the_exe_does_with_an_error(tmp_path, monkeypatch):
     boxes, hooked = [], []
     monkeypatch.setattr(damaged, "offer_setup", lambda: boxes.append(1) or True)
     monkeypatch.setattr(sys, "excepthook", lambda *a: hooked.append(a[0]))
@@ -225,13 +286,16 @@ def test_what_the_exe_does_with_an_error(monkeypatch):
 
     assert not ending(["pmd3"], ImportError("x")) and not hooked  # from source: Python's own traceback
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(damaged, "missing_files", lambda: [])
+    root = app_folder(tmp_path)
+    damaged.write_list(root)
+    monkeypatch.setattr(damaged, "app_root", lambda: root)
     for argv in (["pmd3", "lockdown"], ["pmd3-wait"], ["tunnel-service"]):  # printed and over: never a box
         hooked.clear()
         assert ending(argv, OSError("x")) and hooked == [OSError] and not boxes
+    assert not ending([], ImportError("x")) and not boxes  # every file there: a bug, not damage
+    assert not ending([], ValueError("a bug")) and not boxes
+    (root / PART).unlink()
     assert ending([], ImportError("x")) and boxes == [1]  # its window can't load: said in a box
-    assert not ending([], ValueError("a bug")) and boxes == [1]  # anything else: as before
-    monkeypatch.setattr(damaged, "missing_files", lambda: ["_internal/x.dll"])
     assert ending([], OSError("x")) and boxes == [1, 1]
 
 
@@ -280,6 +344,57 @@ def test_no_more_tries_and_couldnt_reconnect_at_once(monkeypatch):
         assert mirror.stuck_problem(box) == cp.DAMAGED
         time.sleep(0.5)  # ten times the delay between tries
         assert link.opens == 2 and "retry_at" not in box
+    finally:
+        box["quit"] = True
+        t.join(5)
+    assert not t.is_alive()
+
+
+def test_import_errors_keep_retrying_until_a_file_is_missing(monkeypatch, installed):
+    """The launcher's and the backend's own code, the helper printing the same import error on every try."""
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
+    procs = helper(monkeypatch, f"import sys; print({NO_METADATA!r}, file=sys.stderr)")
+    link = tunnels(monkeypatch)
+    box: dict = {"status": ""}
+    t = threading.Thread(target=mirror.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
+    t.start()
+    try:
+        watch(box, lambda: link.opens >= 3, [])  # it goes on trying
+        assert cp.explain(box["error"]) == cp.NO_WIFI
+        (installed / PART).unlink()
+        watch(box, lambda: cp.explain(box["error"]) == cp.DAMAGED, [])
+        tries = link.opens
+        time.sleep(0.5)
+        assert link.opens == tries and "retry_at" not in box
+        assert box["status"] == "Couldn't connect: " + damaged.TEXT
+    finally:
+        box["quit"] = True
+        t.join(5)
+    assert not t.is_alive()
+    gone(procs)
+
+
+def test_an_import_error_in_the_window_itself(monkeypatch, installed):
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
+
+    class Broken:
+        opens = 0
+
+        def open(self, set_status):
+            self.opens += 1
+            raise ImportError("DLL load failed while importing _x")
+
+        def close(self):
+            pass
+
+    link, box = Broken(), {"status": ""}
+    t = threading.Thread(target=mirror.run_backend, args=(box, 900, threading.Event(), None, link), daemon=True)
+    t.start()
+    try:
+        watch(box, lambda: link.opens >= 3, [])
+        assert cp.explain(box["error"]) == cp.UNKNOWN
+        (installed / PART).unlink()
+        watch(box, lambda: cp.explain(box["error"]) == cp.DAMAGED, [])
     finally:
         box["quit"] = True
         t.join(5)

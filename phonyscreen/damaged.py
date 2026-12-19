@@ -2,9 +2,10 @@
 
 A setup stopped halfway left 181 of the installed copy's 2,308 files (2026-12-19). The open window went on from
 memory, every new tunnel helper died with "No package metadata was found for pyimg4", and the screen blamed Wi-Fi.
-Two ways to tell: the error itself (``is_damage`` for an exception here, ``in_output`` for a helper's lines), and
-the list of files the build writes (``missing_files``; ~25 ms for 2,300 files on the owner's PC), for a helper that
-can't even start Python. Only the standard library here: this has to load when little else does.
+The list of files the build writes decides (``missing_files``; ~25 ms for 2,300 files on the owner's PC). An import
+error (``is_damage`` for an exception here, ``in_output`` for a helper's lines) is the hint to ask it: with every
+file there it's a bug or a conflict, which the setup wouldn't mend, so it stays an ordinary error (``confirms``).
+Only a build without a list (made by hand) goes by the import error alone. Only the standard library here: this has to load when little else does.
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ from typing import Iterator, Optional
 logger = logging.getLogger("phonyscreen.damaged")
 
 TEXT = "PhonyScreen's files are damaged. Run the setup again."
-DOWNLOAD_URL = "https://github.com/froglead-master/PhonyScreen/releases/latest"  # until froglead.com has a page
+DOWNLOAD_URL = "https://www.froglead.com/phonyscreen"  # updates itself within 15 minutes of a release
 
 # a missing module, package metadata (PackageNotFoundError is a ModuleNotFoundError) or DLL, by class name
-CLASSES = ("FilesDamagedError", "ImportError", "PyInstallerImportError")  # (PyInstaller's: a DLL ctypes loads)
+CLASSES = ("ImportError", "PyInstallerImportError")  # (PyInstaller's: a DLL ctypes loads)
 _OUTPUT = re.compile(r"^(?:[\w.]+\.)?(?:PackageNotFoundError|ModuleNotFoundError|ImportError|PyInstallerImportError): "
                      r"|^Python path configuration:$")  # what Python prints when it can't start: its library isn't there
 
@@ -80,13 +81,18 @@ def write_list(root: Path) -> int:
     return len(files)
 
 
+def app_root() -> Path:
+    """The packaged app's folder; from source the project's (which has no list)."""
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+
+
 def missing_files(root: Optional[Path] = None) -> list[str]:
     """The packaged app's files that aren't there or have another size than in the build (a copy cut short);
     [] when all is well, and from source."""
     if root is None:
         if not getattr(sys, "frozen", False):
             return []
-        root = Path(sys.executable).parent
+        root = app_root()
     try:
         lines = (root / LIST_FILE).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
@@ -113,6 +119,23 @@ def check() -> bool:
         logger.error("PhonyScreen's files are damaged: %d missing or changed (%s%s)", len(bad), ", ".join(bad[:8]),
                      ", ..." if len(bad) > 8 else "")
     return bool(bad)
+
+
+def confirms(error: object) -> bool:
+    """An import error, here or in a helper: do the files say so too? Yes when some are missing or changed, or when
+    there's no list to ask. No = an ordinary error (the log says so)."""
+    if check():
+        return True
+    if not (app_root() / LIST_FILE).exists():
+        return True
+    logger.warning("import error, but PhonyScreen's files are all there: %s", error)
+    return False
+
+
+def caused(e: Optional[BaseException]) -> bool:
+    """Did damaged files end the app with ``e``? An import error only if they confirm it; any other error when
+    some are missing."""
+    return isinstance(e, FilesDamagedError) or (confirms(e) if is_damage(e) else check())
 
 
 def offer_setup() -> bool:
@@ -147,7 +170,7 @@ def stopped(argv: list[str]) -> bool:
     if argv[:1] and argv[0] in HELPERS:
         sys.excepthook(*sys.exc_info())  # type: ignore[arg-type]  # to its output and the log, as before
         return True
-    if not is_damage(sys.exc_info()[1]) and not check():
+    if not caused(sys.exc_info()[1]):
         return False
     with contextlib.suppress(Exception):
         sys.excepthook(*sys.exc_info())  # type: ignore[arg-type]

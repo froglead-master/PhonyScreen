@@ -186,7 +186,8 @@ Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** 
 or changed, for example after a setup that was stopped halfway, or an antivirus that removed one. Your iPhone and the
 Wi-Fi are fine, and trying again wouldn't help, so PhonyScreen doesn't.
 
-- Click **Open download page**, download `PhonyScreen-Setup.exe` and run it. It closes PhonyScreen, puts every file
+- Click **Open download page** ([froglead.com/phonyscreen](https://www.froglead.com/phonyscreen)), download the setup
+  and run it. It closes PhonyScreen, puts every file
   back, and keeps your settings and the pairing with your iPhone.
 - It comes back after a while: look in your antivirus' history (in Windows Security: Virus & threat protection ›
   Protection history) for files of PhonyScreen it removed.
