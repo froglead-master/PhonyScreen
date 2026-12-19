@@ -21,7 +21,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | Version | What |
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (version bump 2026-12-19; tagged after the hand pass) |
-| 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, the earbuds that stay with the iPhone |
+| 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, a clear message when PhonyScreen's own files are damaged, the earbuds that stay with the iPhone |
 | 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page and 14 froglead.com download page |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10 |
@@ -1346,6 +1346,24 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     keypad. Then decide with the owner whether the card stays.
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
+- [ ] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
+  left 181 of the installed copy's 2,308 files. The open window went on from memory; its next connection failed every
+  time with `PackageNotFoundError: No package metadata was found for pyimg4`, while the screen blamed Wi-Fi.
+  - "Couldn't connect" / "Couldn't reconnect" say **"PhonyScreen's files are damaged. Run the setup again."** with a
+    button to the download page (the latest GitHub release until froglead.com has one), instead of a Wi-Fi or iPhone
+    message. A new `connectproblem.Problem` with its own button (`overlays._failure`, `connect_failure_action`),
+    matched in `explain` for `PackageNotFoundError`, `ModuleNotFoundError` / `ImportError` and a missing DLL.
+  - `explain` alone can't see it: the error is printed by the tunnel helper, another process, and the window only got
+    "no tunnel after 45 s", then "Couldn't reach your iPhone over Wi-Fi". `launcher._start_tunnel` has to recognise it
+    in the helper's output and raise an error of its own, which the Wi-Fi and USB paths pass on unchanged.
+  - The helper printed the error at once but didn't exit, so each try took the full 45 s: find out why (likely a crash
+    message box nobody can see, from the Tunnel service) and stop waiting as soon as the error is there. Trying again
+    can't help, so no countdown either.
+  - At start-up too if it's cheap: for example the build's version file and the metadata of a few packages, or a file
+    list written by the build (time it first; it mustn't slow the start). A window that can't load its own modules
+    never reaches that screen: its crash box should say the same.
+  - Test: a missing package (no metadata, and no module) in the helper's output gives this message on both screens,
+    and a real Wi-Fi failure still gives the Wi-Fi one.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
@@ -1644,3 +1662,4 @@ simple documented protocol.
   earbuds); 0.9.0 = 10c with 11 and 14 alongside; 0.10.0 = 12; 13 waits for a decision after 0.10.
 - 2026-12-19: 10b done (#254-#270; the first click on a fading pill, #270, added on the way); 0.8.0's version bump.
 - 2026-12-19: the owner added 10e, a volume button on the bar (0.9.0: a feature with a pop-out, not a follow-up).
+- 2026-12-19: the owner added to 10d (0.8.1) a clear message when PhonyScreen's own files are damaged.
