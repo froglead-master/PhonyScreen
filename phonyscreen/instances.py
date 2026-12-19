@@ -116,7 +116,8 @@ def _looks_like_viewer(cmd: str) -> bool:
 
 
 def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...],
-             window_pids: frozenset[int] = frozenset()) -> tuple[list[dict], list[dict]]:
+             window_pids: frozenset[int] = frozenset(),
+             setup_too: bool = False) -> tuple[list[dict], list[dict]]:
     """Split into earlier PhonyScreen viewers and tunnel helpers to end.
 
     ``markers``: strings only PhonyScreen command lines contain (its folder, its exe).
@@ -126,7 +127,9 @@ def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...
     the non-elevated copy that asked for admin; descendants) is never touched. A helper is ended
     only when the process that started it (a helper's own launcher counts as the helper) is gone
     or is an earlier viewer being closed: a parent that still runs, e.g. a terminal or a viewer we
-    don't close, keeps it."""
+    don't close, keeps it. ``setup_too``: the setup checklist (``PhonyScreen.exe setup``) is closed too: the
+    setup and the uninstaller replace or remove its files (a new launch leaves it: Open setup starts it)."""
+    not_a_viewer = tuple(w for w in NOT_A_VIEWER if not (setup_too and w == "setup"))
     by_pid = {p["pid"]: p for p in procs}
     mine = {me}
     pid = me
@@ -154,7 +157,7 @@ def classify(procs: list[dict], me: int, live: set[int], markers: tuple[str, ...
             helpers.append(p)
         elif not is_helper and (p["pid"] in window_pids or (
                 (_is_ours(p["cmd"], markers) or _looks_like_viewer(p["cmd"]))
-                and not any(w in words for w in NOT_A_VIEWER))):
+                and not any(w in words for w in not_a_viewer))):
             viewers.append(p)
     closing = {p["pid"] for p in viewers}
     helper_pids = {h["pid"] for h in helpers}
@@ -389,13 +392,14 @@ def closed_by_setup(folder: Optional[Path] = None, now: Optional[float] = None) 
     return -5.0 <= age <= SETUP_CLOSE_FRESH
 
 
-def take_over(say: Callable[[str], None] = lambda m: None) -> int:
-    """Close earlier PhonyScreen viewers and end leftover tunnel helpers. Returns how many."""
+def take_over(say: Callable[[str], None] = lambda m: None, setup_too: bool = False) -> int:
+    """Close earlier PhonyScreen viewers and end leftover tunnel helpers. Returns how many. ``setup_too``: the
+    setup checklist too ("close": the setup and the uninstaller)."""
     if sys.platform != "win32":
         return 0
     t0 = time.perf_counter()
     procs = list_processes()
-    viewers, helpers = classify(procs, os.getpid(), all_pids(), markers(), viewer_window_pids())
+    viewers, helpers = classify(procs, os.getpid(), all_pids(), markers(), viewer_window_pids(), setup_too)
     logger.info("instance check: %d viewer(s), %d leftover tunnel helper(s) (%.1f s)", len(viewers), len(helpers),
                 time.perf_counter() - t0)
     if viewers:

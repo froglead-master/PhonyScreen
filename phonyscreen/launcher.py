@@ -351,11 +351,11 @@ def cmd_close(for_setup: bool = False) -> int:
 
     if for_setup:
         with closing_for_setup():
-            n = take_over(say)
+            n = take_over(say, setup_too=True)
             gone = InstanceMarker().wait_gone(15.0)
         logger.info("close (setup): %d process(es) closed; %s", n, "none left" if gone else "one is still running")
         return 0 if gone else 1
-    n = take_over(say)
+    n = take_over(say, setup_too=True)
     gone = InstanceMarker().wait_gone(15.0)
     logger.info("close: %d process(es) closed; %s", n, "none left" if gone else "one is still running")
     return 0 if gone else 1

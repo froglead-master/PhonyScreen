@@ -261,4 +261,6 @@ def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
     assert "Sleep(3000)" not in prep  # (no fixed wait for the service any more)
     assert "WHERE ExecutablePath" in iss[iss.index("function RunningFromApp"):]
     smoke = (Path(__file__).resolve().parent.parent / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
-    assert "setup with PhonyScreen open ok" in smoke and "update over the installed copy ok" in smoke
+    assert "update over the installed copy ok" in smoke
+    assert smoke.count("Test-SetupWithOpen \"") == 3  # the first-run checklist, the "setup" one, the window
+    assert '@("setup") $false' in smoke and '"PhonyScreen" @() $true' in smoke

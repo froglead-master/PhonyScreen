@@ -26,13 +26,15 @@ def test_the_marker_counts_only_while_fresh(tmp_path):
 def test_close_for_the_setup_leaves_the_marker_only_while_it_closes(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(instances, "setup_close_marker", lambda folder=None: tmp_path / instances.SETUP_CLOSE_MARKER)
-    monkeypatch.setattr(instances, "take_over", lambda say: seen.setdefault("during", instances.closed_by_setup()) or 1)
+    monkeypatch.setattr(instances, "take_over",
+                        lambda say, setup_too=False: seen.update(setup_too=setup_too)
+                        or seen.setdefault("during", instances.closed_by_setup()) or 1)
     monkeypatch.setattr(instances.InstanceMarker, "wait_gone", lambda self, s: True)
     assert launcher.cmd_close(for_setup=True) == 0
-    assert seen["during"] is True and not instances.closed_by_setup()
+    assert seen["during"] is True and not instances.closed_by_setup() and seen["setup_too"]
     seen.clear()
     assert launcher.cmd_close() == 0  # the uninstaller's: no marker
-    assert seen["during"] is False
+    assert seen["during"] is False and seen["setup_too"]  # (both close the setup checklist too)
 
 
 def _lock_on_quit(monkeypatch, tmp_path, by_setup):
@@ -55,3 +57,24 @@ def test_closed_by_the_setup_the_iphone_isnt_locked(monkeypatch, tmp_path):
 def test_quit_otherwise_still_locks_it(monkeypatch, tmp_path):
     assert _lock_on_quit(monkeypatch, tmp_path, by_setup=False) is True
 
+
+
+EXE = r"C:\Program Files\PhonyScreen\PhonyScreen.exe"
+
+
+def _procs():
+    return [
+        {"pid": 10, "ppid": 1, "cmd": f'"{EXE}"'},  # the window (or the first-run checklist: no paired iPhone)
+        {"pid": 11, "ppid": 1, "cmd": f'"{EXE}" setup'},  # the checklist, started by Open setup or its shortcut
+        {"pid": 12, "ppid": 2, "cmd": f'"{EXE}" tunnel-service'},  # the service: never closed this way
+        {"pid": 99, "ppid": 1, "cmd": f'"{EXE}" close --setup'},  # the closer itself
+    ]
+
+
+def test_close_closes_the_setup_checklist_too_a_new_launch_doesnt():
+    """The setup and the uninstaller replace or remove the checklist's files: "close" closes it whichever way it was
+    started; a new launch leaves a "setup" one alone (Open setup starts it, then a window from it)."""
+    viewers, _ = instances.classify(_procs(), 99, {1, 2}, (EXE,), setup_too=True)
+    assert sorted(p["pid"] for p in viewers) == [10, 11]
+    viewers, _ = instances.classify(_procs(), 99, {1, 2}, (EXE,))
+    assert sorted(p["pid"] for p in viewers) == [10]
