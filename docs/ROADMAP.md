@@ -1346,7 +1346,7 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     keypad. Then decide with the owner whether the card stays.
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
-- [ ] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
+- [x] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
   left 181 of the installed copy's 2,308 files. The open window went on from memory; its next connection failed every
   time with `PackageNotFoundError: No package metadata was found for pyimg4`, while the screen blamed Wi-Fi.
   - "Couldn't connect" / "Couldn't reconnect" say **"PhonyScreen's files are damaged. Run the setup again."** with a
@@ -1364,6 +1364,12 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     never reaches that screen: its crash box should say the same.
   - Test: a missing package (no metadata, and no module) in the helper's output gives this message on both screens,
     and a real Wi-Fi failure still gives the Wi-Fi one.
+  - Built 2026-12-19 (`damaged.py`). Why the helper didn't exit: PyInstaller's own "Unhandled exception in script"
+    box, reproduced on a copy of the installed 0.8.0 without pyimg4's metadata (error after 0.8 s, then the box).
+    Helpers now print the error and end; one that is held anyway (python313.dll missing: the exe's own box, with
+    no output) is ended once the build's file list (`phonyscreen-files.txt`, 23 ms for 2,305 files) shows damage.
+    The start isn't checked ahead: a missing file that isn't needed must not stop a mirror that works. A copy
+    whose window can't load says it in a message box; without python313.dll only the exe's own box can show.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,

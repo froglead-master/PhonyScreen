@@ -1850,7 +1850,10 @@ def reconnect_stuck(box: dict[str, Any], now: float) -> bool:
     """While reconnecting: ``RECONNECT_STUCK_AFTER`` since the connection dropped and still no connection, so the
     window shows why (``stuck_problem``) and the "Couldn't connect" buttons over the blurred picture (#240), also
     while the first try still runs (a Wi-Fi search lasts a minute). ``now`` is ``time.perf_counter()``. Tries go on
-    behind it; a connection back ends it (``run_backend`` drops "reconnecting" and "error")."""
+    behind it; a connection back ends it (``run_backend`` drops "reconnecting" and "error"). At once when
+    PhonyScreen's own files are damaged (v0.8.1): no try follows."""
+    if "reconnecting" in box and "error" in box and connectproblem.explain(box["error"]).download:
+        return True
     since = box.get("reconnect_since")
     return "reconnecting" in box and since is not None and now - since >= RECONNECT_STUCK_AFTER
 
@@ -1986,6 +1989,11 @@ def run_backend(
                 box["error"] = e
                 set_status(f"Couldn't connect: {connect_problem(e)}")
                 await release()
+                if connectproblem.explain(e).download:  # our own files: trying again can't help, and the setup
+                    logger.error("PhonyScreen's files are damaged: no more tries")  # closes this window itself
+                    while not box.get("quit"):
+                        await asyncio.sleep(0.1)
+                    return
                 await pause(delay)
                 continue
             failures = 0

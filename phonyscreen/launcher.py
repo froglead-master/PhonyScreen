@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from phonyscreen import __version__
+from phonyscreen import __version__, damaged
 from phonyscreen.config import load_config, save_config
 
 logger = logging.getLogger("phonyscreen.launcher")
@@ -273,6 +273,8 @@ def usb_phones(timeout: float = 5.0) -> list[dict]:
 
     try:
         devices = asyncio.run(ask())
+    except ImportError:  # a part of PhonyScreen is missing, not the phone (damaged.py)
+        raise
     except Exception as e:  # noqa: BLE001 - no usbmuxd (Apple's driver not there): no phone on USB
         logger.debug("usbmux: %s", e)
         return []
@@ -376,6 +378,8 @@ def mount_developer_image(*rsd_args: str) -> None:
     output = res.stdout + res.stderr
     if res.returncode == 0 or "already mounted" in output.lower():
         say("Developer disk image ready.")
+    elif damaged.in_output(output):
+        raise damaged.FilesDamagedError(f"the mount helper didn't start ({_error_line(output)})")
     else:
         say(f"Mount reported a problem (continuing anyway): {_error_line(output)}")
 
@@ -489,16 +493,37 @@ def usb_tunnel_args(udid: Optional[str]) -> list[str]:
     return ["lockdown", "start-tunnel", *(["--udid", udid] if udid else []), "--script-mode"]
 
 
+QUIET_SECONDS = 10.0  # a tunnel helper that has said nothing for this long: are PhonyScreen's files all there?
+DAMAGE_GRACE = 2.0  # a helper that printed a missing-module error ends by itself; one that doesn't is ended
+
+
 def _start_tunnel(args: list[str], name: str, job: Optional[object], on_line: Optional[Callable[[str], None]],
                   timeout: float, failed: str) -> tuple[subprocess.Popen, str, str]:
     """Start a ``start-tunnel --script-mode`` helper and wait for its "HOST PORT" line (stdout; the
-    helper's log is on stderr)."""
-    proc = _helper(args, job, split_stderr=True)
+    helper's log is on stderr). ``FilesDamagedError`` when the helper can't run because PhonyScreen's own files
+    are missing (v0.8.1): its output says so, or it says nothing and the build's file list does."""
+    try:
+        proc = _helper(args, job, split_stderr=True)
+    except Exception as e:
+        if damaged.check():  # (e.g. the Tunnel service can't start)
+            raise damaged.FilesDamagedError(f"the tunnel helper didn't start ({e})") from e
+        raise
+    started = time.monotonic()
+    heard: dict[str, float] = {}  # "any": its last line; "damage": when it said a part of PhonyScreen is missing
+
+    def watch(line: str) -> None:
+        heard["any"] = time.monotonic()
+        if damaged.in_output(line):
+            heard.setdefault("damage", time.monotonic())
+        if on_line is not None:
+            on_line(line)
+
     lines: queue.Queue = queue.Queue()
     tail: collections.deque = collections.deque(maxlen=20)
     _pump_output(proc, proc.stdout, name, lines=lines)
-    _pump_output(proc, proc.stderr, name, tail=tail, on_line=on_line)
+    _pump_output(proc, proc.stderr, name, tail=tail, on_line=watch)
     deadline = time.time() + timeout
+    quiet_checked = False
     while time.time() < deadline:
         try:
             line = lines.get(timeout=0.5)
@@ -508,12 +533,24 @@ def _start_tunnel(args: list[str], name: str, job: Optional[object], on_line: Op
             with contextlib.suppress(Exception):
                 proc.wait(timeout=2)
             time.sleep(0.2)  # the last stderr lines
-            raise RuntimeError(failed.format(error=_error_line(chr(10).join(tail))))
+            error = _error_line(chr(10).join(tail))
+            if "damage" in heard or damaged.check():
+                raise damaged.FilesDamagedError(f"the tunnel helper couldn't run ({error})")
+            raise RuntimeError(failed.format(error=error))
         parts = line.split()
         if len(parts) == 2 and parts[1].isdigit():
             say("Tunnel up.")
             return proc, parts[0], parts[1]
+        if "damage" in heard and time.monotonic() - heard["damage"] > DAMAGE_GRACE:
+            break
+        if not quiet_checked and not heard and time.monotonic() - started > QUIET_SECONDS:
+            quiet_checked = True
+            if damaged.check():  # Python itself can't start: a message box nobody sees holds the helper
+                heard["damage"] = started
+                break
     proc.terminate()
+    if "damage" in heard or damaged.check():
+        raise damaged.FilesDamagedError("the tunnel helper couldn't run")
     raise RuntimeError(f"no tunnel after {timeout:.0f} s")
 
 
@@ -757,6 +794,8 @@ class Tunnels:
                 self._before_tunnel()
                 try:
                     p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line)
+                except damaged.FilesDamagedError:  # trying again can't help
+                    raise
                 except RuntimeError as e:
                     last_error = str(e)
                     logger.warning("%s", e)
@@ -816,9 +855,12 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None) -
 
     def pmd3(*args: str, timeout: float = 40) -> Optional[subprocess.CompletedProcess[str]]:
         try:
-            return run_pmd3(*args, timeout=timeout)
+            res = run_pmd3(*args, timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
+        if res.returncode != 0 and damaged.in_output(res.stderr or ""):  # not "Apple Devices isn't installed"
+            raise SetupError(f"{damaged.TEXT} Download it from {damaged.DOWNLOAD_URL.removeprefix('https://')}")
+        return res
 
     def apple() -> tuple[bool, str]:
         res = pmd3("usbmux", "list", timeout=30)
@@ -1095,6 +1137,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     except Exception as e:
         logger.exception("PhonyScreen stopped")
         if CONSOLE_HIDDEN:
+            if (damaged.is_damage(e) or damaged.check()) and damaged.offer_setup():
+                return 1
             offer_report(f"PhonyScreen stopped: {e}")
             # Ours was the message: raising on would show the packaged app's own "Unhandled exception in
             # script" box after it (2026-12-15: two boxes for one error), and the log has the traceback

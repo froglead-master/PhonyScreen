@@ -620,7 +620,8 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
             screen.blit(img, (cx - img.get_width() // 2, y))
             y += img.get_height() + 2
         return hits
-    keys = ["setup", "retry"] if (problem or connectproblem.UNKNOWN).setup else ["retry", "setup"]
+    problem = problem or connectproblem.UNKNOWN
+    keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry", "setup"]
     return _failure(screen, cx, y, w, h, "Couldn't connect", status, problem, retry_in, ui, mouse, keep,
                     keys + ["help"])
 
@@ -639,12 +640,14 @@ def draw_reconnect_failed(screen: pygame.Surface, y0: int, w: int, h: int, statu
     rects (in ``screen``)."""
     screen.blit(cached_overlay(("reconnect-shade", w, h), w, h, lambda s: s.fill((0, 0, 0, 70))), (0, y0))
     problem = problem or connectproblem.UNKNOWN
-    keys = (["setup"] if problem.setup else []) + ["retry", "help", "report"]
+    keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry"]
+    keys += ["help", "report"]
     return _failure(screen, w // 2, y0 + int(h * 0.3), w, h, RECONNECT_FAILED_TITLE, status, problem, retry_in,
                     ui, mouse, keep, keys, always_retry=True, searching=searching)
 
 
-FAILURE_BUTTONS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue"}
+FAILURE_BUTTONS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue",
+                   "download": "Open download page"}
 SEARCHING = "Searching…"  # Try again just clicked (#240)
 
 
@@ -669,7 +672,9 @@ def _failure(screen: pygame.Surface, cx: int, y: int, w: int, h: int, title: str
         screen.blit(img, (cx - img.get_width() // 2, y))
         y += img.get_height() + 2
     y += 8
-    if retry_in is not None:
+    if problem.download:  # no try follows (v0.8.1)
+        note = ""
+    elif retry_in is not None:
         note = f"Trying again in {max(1, math.ceil(retry_in))} s"
     else:  # a try is under way: its progress
         note = status if status and not status.startswith("Couldn't connect") else "Trying again…"

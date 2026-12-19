@@ -75,6 +75,22 @@ function Test-SetupWithOpen([string]$what, [string]$title, [string[]]$launchArgs
 Test-SetupWithOpen "the first-run setup checklist" "PhonyScreen setup" @() $false "setup3.log"
 Test-SetupWithOpen "the setup checklist started as 'setup'" "PhonyScreen setup" @("setup") $false "setup4.log"
 Test-SetupWithOpen "PhonyScreen's window" "PhonyScreen" @() $true "setup5.log"
+# the installed copy matches the build's file list, and a helper of a damaged copy prints its error and ends
+# (v0.8.1; until then PyInstaller's message box, which nobody sees, held it: "Couldn't connect" blamed Wi-Fi)
+$missing = 'import sys; from pathlib import Path; from phonyscreen import damaged; print(len(damaged.missing_files(Path(sys.argv[1]))))'
+$n = (python -c $missing $app) -join ""
+if ($n -ne "0") { throw "the installed copy doesn't match the build's file list: $n" }
+$meta = (Get-ChildItem "$app\_internal" -Directory -Filter "pyimg4-*.dist-info")[0].FullName
+Move-Item $meta "$env:TEMP\pyimg4.away"
+$p = Start-Process $exe -ArgumentList "pmd3", "lockdown", "start-tunnel", "--help" -PassThru -NoNewWindow -RedirectStandardOutput dmg.out -RedirectStandardError dmg.err
+$null = $p.Handle  # (or PowerShell doesn't know its exit code)
+if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "the helper of a damaged copy doesn't end" }
+Get-Content dmg.err -Tail 3
+if ($p.ExitCode -ne 1 -or (Get-Content dmg.err -Raw) -notmatch "(?m)^PackageNotFoundError: ") { throw "the helper of a damaged copy: exit code $($p.ExitCode)" }
+$n = (python -c $missing $app) -join ""
+if ([int]$n -lt 1) { throw "the missing files weren't noticed" }
+Move-Item "$env:TEMP\pyimg4.away" $meta
+Write-Host "damaged copy ok"
 Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 # the uninstaller runs on as a copy in TEMP: wait for it to finish
 for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }

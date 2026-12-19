@@ -93,6 +93,9 @@ jobs:
           Copy-Item README.md, LICENSE dist\PhonyScreen\
           # another copy reads this to tell whether it is older (phonyscreen/oldcopies.py); it never runs our exe
           python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
+          # last: its files and their sizes, for "PhonyScreen's files are damaged" (phonyscreen/damaged.py)
+          python tools/write_file_list.py dist\PhonyScreen
+          if ($LASTEXITCODE -ne 0) { throw "the file list wasn't written" }
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows.zip
 
       # The setup (installer/PhonyScreen.iss, phonyscreen/install.py): Inno Setup comes with GitHub's Windows runners
@@ -201,6 +204,9 @@ jobs:
         run: |
           Copy-Item README.md, LICENSE dist\PhonyScreen\
           python -c "import phonyscreen; print(phonyscreen.__version__)" | Set-Content -Encoding utf8NoBOM dist\PhonyScreen\_internal\phonyscreen-version.txt
+          # last: its files and their sizes, for "PhonyScreen's files are damaged" (phonyscreen/damaged.py)
+          python tools/write_file_list.py dist\PhonyScreen
+          if ($LASTEXITCODE -ne 0) { throw "the file list wasn't written" }
           Compress-Archive -Path dist\PhonyScreen -DestinationPath PhonyScreen-windows-arm64.zip
 
       - name: Setup (Inno Setup, the Arm64 one)

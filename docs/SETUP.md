@@ -180,6 +180,19 @@ has been unlocked once with its passcode.
 
 Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 
+## Damaged files
+
+"PhonyScreen's files are damaged. Run the setup again." means some of PhonyScreen's own files on this PC are missing
+or changed, for example after a setup that was stopped halfway, or an antivirus that removed one. Your iPhone and the
+Wi-Fi are fine, and trying again wouldn't help, so PhonyScreen doesn't.
+
+- Click **Open download page**, download `PhonyScreen-Setup.exe` and run it. It closes PhonyScreen, puts every file
+  back, and keeps your settings and the pairing with your iPhone.
+- It comes back after a while: look in your antivirus' history (in Windows Security: Virus & threat protection ›
+  Protection history) for files of PhonyScreen it removed.
+
+Still the same? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Still stuck?
 
 Check the [known issues](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+issue%22) first: yours may be there already.
