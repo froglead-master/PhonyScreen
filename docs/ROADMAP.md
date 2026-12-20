@@ -1422,6 +1422,20 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     setup's "Try again", in updates too (`updater.SETUP_ARGS` without `/SUPPRESSMSGBOXES`; an update started by 0.8.1
     or older still suppresses it). CI keeps every setup log (`setup-logs-x64` / `-arm64`) and also runs the setup with
     PhonyScreen hidden in the tray and with a file in use. Ticked once no job has been lost for a while.
+- [ ] **The setup checks for files in use before it deletes anything** (owner 2026-12-20; findings the same day, fix to
+  be agreed). Today `[InstallDelete]` removes `_internal` first, and only then does the setup meet the file in use. Its
+  undo doesn't bring files back, so ending it there leaves 5 or 6 of 2,341 files.
+  - **An update started by 0.8.1 or older** (messages hidden), tried on CI with a real 0.8.1: PhonyScreen closes, the
+    setup's window goes away after ~7 s with no message (exit code 5), and PhonyScreen doesn't come back. Starting it
+    shows only "Failed to load Python DLL" (our "files are damaged" message needs Python too). No setup log is kept.
+    Running the setup again mends it.
+  - **The Cancel button while it installs** is on as well, and the old files are gone by then.
+  - **The check** (prototype): after PhonyScreen has closed, open every file for writing and deleting (sharing all): it
+    fails wherever the setup's own delete fails (programs, loaded DLLs, files held open). 2,341 files in 0.2 s. A
+    message from the setup's own code shows even when 0.8.1 started it, so an update from 0.8.1 gets it too. With that
+    message up, all files were still there, and 0.8.1 started. Its buttons aren't tried yet.
+  - Proposed: the check with Try again / Cancel; after Cancel in an update, the old copy starts again;
+    `AllowCancelDuringInstall=no`. Not covered: a full disk or a power cut halfway.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
@@ -1431,6 +1445,9 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     processes keeping the CPU busy: which check fails is still unknown. The two checks are separate asserts now,
     each saying the time taken and the tries, so the next failure names itself; then check it against the knock's
     own timing instead of the wall clock if that's the cause.
+    **Cause (2026-12-20): the test.** No load needed: 15 of 100 undisturbed runs made 3 tries, never a wrong time.
+    Windows ends each 0.3 s wait up to ~16 ms late; three of them use up most of the 50 ms left for the 4th try
+    (`knock` starts none with less than 0.05 s to go; the closest that passed had 0.052 s).
   - `tests/test_tile_animation.py::test_window_plays_the_hovered_tile_and_only_updates_it` (owner 2026-12-18):
     failed once in #263's full run, then ~1 in 6 run alone, on `main` too (1 of 6) and on that branch (2 of 13). It
     reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
@@ -1438,12 +1455,26 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     (`tileanim.HOVER_IN`) were still blending when read. Find whether the test or the drawing is at fault.
     Another gap (2026-12-20, 0.8.1's full run): its helper reads `SettingsPanel._tiles` before Settings has drawn
     them (`AttributeError`).
+    **Cause (2026-12-20): the test, both times.** Caught in 2 of 36 traced runs: the panel's own hover fade reached the
+    screen before the tile's first frame was ready (30-33 ms in), and the test counted that picture too. The drawing
+    does one thing worth knowing: one soft corner pixel goes from 43 to 51 grey as the first frame lands, then stays.
+    `_tiles` is only made in `SettingsPanel.draw`, so reading it before the first drawing fails.
   - `tests/test_system_gestures.py::test_window_bottom_frame_drags_are_system_gestures` (2026-12-20, owner: add it):
     failed once in 0.8.1's full run on the owner's PC, then 0 of 3. The window it opens reads the PC's real clipboard:
     a picture was on it, so `clip_image_to_phone` came before the expected `app_switcher`. Tests must never depend on
     (or send) what's on the real clipboard: give every window test an empty one.
+    **Measured (2026-12-20):** 100 tests in 39 files read the real clipboard, and the window hands it to the fake phone;
+    none writes to it. With an empty fake one in its place the whole suite passes (1,191).
   - `tests/test_report.py::test_the_help_buttons_from_the_window` (2026-12-20): `IndexError: list index out of range`
     once on an x64 CI machine (1 failed, 1188 passed).
+    **Cause (2026-12-20): a real bug in the window, small.** A press on the report card empties `report_hits` until the
+    next drawing. When the window is held up and two clicks arrive in one turn, the second finds no card: it's lost, and
+    goes to the iPhone as a tap behind the card. Reproduced on purpose (a 1 s hold-up: the same `IndexError`, and the
+    fake phone got the tap). The update, drop, passcode, tips, support and QR cards empty theirs the same way: not tried yet.
+  - Two more of the kind, once each on CI (2026-12-18): `test_fold_motion.py` (`KeyError: 'developer'`) and
+    `test_theme_fade.py` (`KeyError: 'theme'`) wait a fixed 0.8 s, then read what Settings should have drawn. About 22
+    window scripts in 15 files wait like that; `windowloop.wait_until` is the way. `test_usb_tunnel_no_port.py`'s
+    tunneld check failed once too: cause unknown.
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
@@ -1451,6 +1482,9 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
     `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
     those files in both orders).
+    **Cause (2026-12-20): the tests.** No hidden cache: `style.font` itself keeps the fonts, and `style.reset()` does
+    clear it, but 16 test files call `pygame.quit()` without it. With a reset after every quit both orders pass. The app
+    isn't affected: its windows reset as they start.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
