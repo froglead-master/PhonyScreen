@@ -1,4 +1,4 @@
-"""The picture buffer (phonyscreen/pacing.py; Settings > About > Developer, off by default): the iPhone's own rhythm
+"""The picture buffer (phonyscreen/pacing.py; Settings > About > Developer, on by default): the iPhone's own rhythm
 back from pictures that arrive a little early or late, held no longer than needed and never over 50 ms."""
 
 import threading
@@ -157,12 +157,25 @@ def test_closing_with_pictures_waiting_ends_the_thread():
 
 
 # -- the switch ---------------------------------------------------------------------------------------------
-def test_switch_is_in_the_developer_section_and_off():
-    assert viewer.DEFAULT_SETTINGS["picture_buffer"] is False
-    assert mirror.LeanMirror.picture_buffer is False
+def test_switch_is_in_the_developer_section_and_on():
+    assert viewer.DEFAULT_SETTINGS["smooth_picture"] is True
+    assert mirror.LeanMirror.picture_buffer is True
     open_rows = [r.key for r in panel.page_rows("About", {"open_folds": {"developer"}})]
-    assert "picture_buffer" in open_rows
-    assert "picture_buffer" not in [r.key for r in panel.page_rows("About", {})]
+    assert "smooth_picture" in open_rows
+    assert "smooth_picture" not in [r.key for r in panel.page_rows("About", {})]
+
+
+@pytest.mark.parametrize("saved, on", [
+    ({}, True),  # a first start
+    ({"scroll": 0.5, "stats": True}, True),  # settings saved by an earlier version
+    ({"picture_buffer": False}, True),  # saved by the test build where it was off without being chosen
+    ({"smooth_picture": False}, False),  # turned off: stays off
+    ({"smooth_picture": True}, True),
+])
+def test_saved_settings_get_the_new_default_unless_turned_off(saved, on):
+    """In the window's settings and for a new connection (it reads the saved ones itself)."""
+    assert viewer.load_settings(saved)["smooth_picture"] is on
+    assert mirror.smooth_picture(saved) is on
 
 
 @pytest.mark.parametrize("packet, ts", [(bytes([0x80, 0xE0]) + bytes(2) + (123456).to_bytes(4, "big") + bytes(8), 123456),

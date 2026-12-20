@@ -342,6 +342,11 @@ def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
     return max(0, min(100, int(pct))), charging
 
 
+def smooth_picture(saved: dict[str, Any]) -> bool:
+    """Whether the saved settings want the picture buffer: on unless it was turned off (owner 2026-12-20)."""
+    return bool(saved.get("smooth_picture", True))
+
+
 class LeanDecoder:
     """Drop-in for pymobiledevice3's HevcToBgraTranscoder (feed/close/width/height)."""
 
@@ -474,7 +479,7 @@ class LeanMirror(vs.VncStreamServer):
     idle_paused = False  # nothing used PhonyScreen for a while (v0.7 R14): streams stopped until a click
     lock_on_stop = False  # press Lock as the session ends (the window sets it on a quit: "Lock the iPhone when PhonyScreen quits")
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
-    picture_buffer = False  # Settings > About > Developer: even out the pictures (pacing.py); the window sets it
+    picture_buffer = True  # even out the pictures (pacing.py): setting "smooth_picture", Settings > About > Developer
     frame_ts: Optional[int] = None  # the iPhone's timestamp on the newest video packet (RTP)
     phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
     last_input_t = 0.0  # when the window last sent the phone a touch, key or button
@@ -2035,7 +2040,7 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
-                mirror.picture_buffer = bool(saved.get("picture_buffer", False))
+                mirror.picture_buffer = smooth_picture(saved)
                 mirror.pc_level = float(saved.get("pc_volume", 1.0))
             if state["muted"] is None:
                 with contextlib.suppress(Exception):

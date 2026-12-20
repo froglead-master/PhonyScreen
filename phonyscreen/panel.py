@@ -529,8 +529,8 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                      Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone.",
                          inside="developer"),
                      Row("toggle", "stats", "Show stats", "Frame rate and delay.", inside="developer"),
-                     # off until the owner has compared (2026-12-20; pacing.py)
-                     Row("toggle", "picture_buffer", "Smooth out the picture", "Evens out motion; shows it slightly later.",
+                     # on (owner 2026-12-20, after comparing both; pacing.py)
+                     Row("toggle", "smooth_picture", "Smooth out the picture", "Evens out motion; shows it slightly later.",
                          inside="developer")]
         rows.append(Row("note", hint="GPL-3.0 · github.com/froglead-master/PhonyScreen"))
         return rows

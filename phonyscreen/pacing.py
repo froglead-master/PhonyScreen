@@ -1,4 +1,4 @@
-"""The picture buffer (Settings > About > Developer, off by default; roadmap 10d, 2026-12-20).
+"""The picture buffer (Settings > About > Developer, on by default; roadmap 10d, 2026-12-20).
 
 The iPhone sends a picture every 60th of a second, but they arrive a little early or late, and some together: shown
 as they come, two land on one screen refresh and the next one gets none. ``Pacer`` says when to show each so the

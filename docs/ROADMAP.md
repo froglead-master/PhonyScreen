@@ -1296,7 +1296,7 @@ Accessibility, read that day; Apple's colour values checked in the page's data).
 
 Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after this round" notes.
 
-- [ ] **Phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
+- [x] **Phone frames that never reach the screen** (owner 2026-12-18, investigate only, no fix
   yet): with nothing animating in the window, 6-11 % of the frames the decoder converted for display were never
   shown (phone checks of #254 and #256: Wi-Fi, the iPhone's Settings scrolled; ~30-40 fps shown). Find where they're
   lost and whether it's fixable without costing anything else.
@@ -1358,15 +1358,17 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     after the last notch; 20 2.8 s -> 0.8-1.0 s. 1 and 3 notches the same.
   - A free-spinning wheel (100 notches a second) gets at most `MAX_BEHIND` 0.7 s behind; notches past that add nothing.
     If fast spins feel too short next to Apple's iPhone Mirroring (owner to judge), a mild speed-up is its own PR.
-- [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20): hold
+- [x] **An adaptive picture buffer, with a switch** (owner 2026-12-20): hold
   a picture only as long as the arrivals vary, at most 50 ms. Replayed on the recorded scrolling at 60 Hz (the owner's
   screen): 55 new pictures a second instead of 50, jumps over 34 ms 0.8 a second instead of 1.8, ~16 ms typical added
   delay (28 ms for 1 in 100). Skipping only when 3 or more wait gave nothing there (50), a fixed 50 ms buffer 57 at
   ~36 ms. One PR.
-  - Built (`pacing.py`): Settings › About › Developer › Smooth out the picture, off until the owner has compared. It
-    reads the iPhone's own RTP timestamps (24,000 a second on iOS 27.3); a clock that runs differently holds nothing.
-    Through the real code the recordings give the same numbers as above. Next: the owner compares, then it goes on by
-    default or away.
+  - Built (`pacing.py`): Settings › About › Developer › Smooth out the picture. It reads the iPhone's own RTP
+    timestamps (24,000 a second on iOS 27.3); a clock that runs differently holds nothing.
+  - On the iPhone over Wi-Fi (native Arm64, scrolled steadily, 60 Hz, 3 x 40 s each way), off -> on: 44.9 -> 50.8 new
+    pictures a second, 4.2 -> 2.2 jumps over 34 ms a second, typical delay 10 -> 24 ms, 1 in 100 29 -> 48 ms, longest
+    hold 45 ms. Less than the replay of the earlier recordings; why isn't known.
+  - **On by default** (owner 2026-12-20: can't feel the delay when typing, dragging or tapping); the switch stays.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
@@ -1394,6 +1396,9 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     on #279's branch. Those two (x64 on its first push, Arm64 on its second) were among its 5 jobs with the one long
     step; since it's six steps, each with a time limit, 0 of 6 (three full runs of 17deb43, both architectures).
     Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
+    **It did (2026-12-20): 2 of 31 jobs since the split, both in a step that opens a real window.** #283's first push:
+    x64, "the first-run checklist open"; #284's first run: Arm64, "PhonyScreen's window open". Each sat there ~45
+    minutes past the step's own time limit; the other four steps never. Start with what opening the window does there.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
