@@ -124,22 +124,31 @@ if ($Part -eq "in-use") {
         $p = Start-Process $Setup -ArgumentList "/SILENT", "/NORESTART", "`"/LOG=$file`"" -PassThru
         $null = $p.Handle
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-        $ae = [System.Windows.Automation.AutomationElement]; $again = $null; $said = ""
+        $ae = [System.Windows.Automation.AutomationElement]; $again = $null; $said = ""; $dialog = [IntPtr]::Zero
         for ($i = 0; $i -lt 240 -and -not $again -and -not $p.HasExited; $i++) {
             Start-Sleep -Milliseconds 500
             foreach ($s in Get-Process | Where-Object { $_.Name -like "PhonyScreen-Setup*" }) {
                 $mine = [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty, $s.Id)
                 foreach ($w in $ae::RootElement.FindAll("Children", $mine)) {
                     $all = $w.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)
-                    $b = $all | Where-Object { $_.Current.Name -match "^(&?Try again|&?Retry)" } | Select-Object -First 1
-                    if ($b) { $again = $b; $said = ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | " }
+                    $b = @($all | Where-Object { $_.Current.Name -match "^(&?Try again|&?Retry)" })
+                    if ($b) { $again = $b; $dialog = [IntPtr]$w.Current.NativeWindowHandle; $said = ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | " }
                 }
             }
         }
         if (-not $again) { throw "no 'Try again' message with a file in use (the setup ended: $($p.HasExited))" }
         Write-Host "the setup asks: $said"
     } finally { $held.Dispose() }
-    $again.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Write-Host "Try again is: $(($again | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) window $($_.Current.NativeWindowHandle)" }) -join '; ')"
+    Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr w);'
+    $press = $null; $by = $null
+    foreach ($b in $again) { if (-not $by -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" } }
+    foreach ($b in $again) { if (-not $by -and $b.Current.NativeWindowHandle) { [void][W.B]::SendMessageW([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); $by = "a click" } }  # BM_CLICK
+    Start-Sleep -Seconds 2
+    if ($dialog -ne [IntPtr]::Zero -and [W.B]::IsWindow($dialog) -and -not $p.HasExited) {  # still there: through the dialog (TDM_CLICK_BUTTON, IDRETRY)
+        [void][W.B]::SendMessageW($dialog, 0x466, [IntPtr]4, [IntPtr]::Zero); $by = "$by, then the dialog's own command"
+    }
+    Write-Host "pressed by $by"
     if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the setup didn't finish after Try again" }
     Show-Notable $file
     if ($p.ExitCode -ne 0) { throw "the setup failed after Try again: $($p.ExitCode)" }
