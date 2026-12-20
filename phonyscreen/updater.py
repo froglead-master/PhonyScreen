@@ -384,7 +384,8 @@ def stage_setup(data: bytes, folder: Optional[Path] = None, name: str = install_
     return path
 
 
-SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LAUNCH=1"]
+# (its messages stay on: a file in use asks "Try again" instead of ending the update without a word)
+SETUP_ARGS = ["/SILENT", "/NORESTART", "/LAUNCH=1"]
 
 
 def start_setup(path: Path) -> subprocess.Popen:

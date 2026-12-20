@@ -251,7 +251,7 @@ def test_install_gives_up_clearly_when_the_removal_never_completes(fake_scm, mon
 
 def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
     """0.8.0's hand pass: run by hand with PhonyScreen open, the setup stopped with "DeleteFile failed; code 5. Access
-    is denied." on PhonyScreen.exe (Windows' Restart Manager didn't offer to close it)."""
+    is denied." on PhonyScreen.exe (nothing had closed it)."""
     from pathlib import Path
 
     iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
@@ -262,5 +262,37 @@ def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
     assert "WHERE ExecutablePath" in iss[iss.index("function RunningFromApp"):]
     smoke = (Path(__file__).resolve().parent.parent / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
     assert "update over the installed copy ok" in smoke
-    assert smoke.count("Test-SetupWithOpen \"") == 3  # the first-run checklist, the "setup" one, the window
+    assert smoke.count("Test-SetupWithOpen \"") == 4  # the first-run checklist, the "setup" one, the window, the tray
     assert '@("setup") $false' in smoke and '"PhonyScreen" @() $true' in smoke
+
+
+def test_the_setup_never_lets_windows_close_other_programs():
+    """2026-12-20: Windows' Restart Manager, asked by the setup, sends Ctrl+C to a whole console and stops services that
+    aren't ours. The setup closes PhonyScreen and its service itself."""
+    from pathlib import Path
+
+    iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    lines = [line.strip() for line in iss.splitlines() if not line.lstrip().startswith(";")]
+    assert "CloseApplications=no" in lines
+    assert not any(line.startswith(("CloseApplications=yes", "CloseApplications=force", "RestartApplications")) for line in lines)
+
+
+def test_a_file_in_use_asks_to_try_again_also_in_an_update():
+    """An update runs the setup without a wizard; with its messages suppressed, a file in use ended it without a word."""
+    from phonyscreen import updater
+
+    assert "/SILENT" in updater.SETUP_ARGS and "/SUPPRESSMSGBOXES" not in updater.SETUP_ARGS
+
+
+def test_ci_keeps_every_setup_log():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    smoke = (root / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    starts = [line for line in smoke.splitlines() if "Start-Process $Setup" in line or "unins000.exe" in line]
+    assert len(starts) == 3 and all("/LOG=" in line for line in starts)
+    build = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    for arch in ("x64", "arm64"):
+        assert f"name: setup-logs-{arch}" in build
+    for part in ("tray", "in-use"):
+        assert build.count(f"-Part {part}") == 2 and f'$Part -eq "{part}"' in smoke

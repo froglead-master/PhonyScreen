@@ -1403,21 +1403,21 @@ The earbuds, the flaky tests, the lost CI machines and the watch items moved to 
 
 Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
 
-- [ ] **First: CI loses its machine in the setup's smoke test** (2026-12-19): "The hosted runner lost communication
-  with the server", about 45 minutes after the step began, with no log kept. 0 of 88 jobs before #275 made CI open the real
-  app windows, 1 of 26 since then (the v0.8.0 tag's Arm64 job, cancelled by the owner after 30 minutes), then 2 of 11
-  on #279's branch. Those two (x64 on its first push, Arm64 on its second) were among its 5 jobs with the one long
-  step; since it's six steps, each with a time limit, 0 of 6 (three full runs of 17deb43, both architectures).
-  Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
-  **It did (2026-12-20): 2 of 31 jobs since the split, both in a step that opens a real window.** #283's first push:
-  x64, "the first-run checklist open"; #284's first run: Arm64, "PhonyScreen's window open". Each sat there ~45
-  minutes past the step's own time limit; the other four steps never. Start with what opening the window does there.
-  **Not only those steps (2026-12-20, evening): 4 of 47 finished jobs since the split**, the new two both x64: "the
-  checklist started as 'setup' open" (`main` after #284) and "the first-run checklist open" again (#286). And two Arm64
-  jobs on `main` (after #287 and #286) sat in "install, service, update over it", 10 and 31 minutes in with a 6-minute
-  limit; that step opens no PhonyScreen window (two silent setups, `--version`, the Tunnel service). So the window
-  isn't the whole answer: look first at what all these steps share (the installed copy, its service, the firewall
-  rule), and whether the machine loses its network. 0.8.1's own release run passed at the first try.
+- [ ] **First: CI loses its machine in the setup's smoke test** (2026-12-19; cause found 2026-12-20): "The hosted runner
+  lost communication with the server", about 45 minutes after the step began, with no log kept.
+  - All 9 losses (of ~440 setup runs since 2026-12-19) were in steps that run the setup, none anywhere else. Before,
+    98 jobs with one fresh install each lost none. They come in bursts: later 800 runs in a row lost none.
+  - Caught on a temporary branch (jobs repeating the smoke test, reporting from outside): five losses. GitHub's own
+    processes end, not the machine: `Runner.Listener` with exit code 1, 2 ms after Ctrl+C reached its console, and the
+    setup's process had attached to that console. Memory, processor, disk and network were normal; one was lost two
+    minutes into its job.
+  - Nothing in PhonyScreen sends Ctrl+C (it closes by WM_CLOSE, then TerminateProcess). Windows' Restart Manager does,
+    for the setup's `CloseApplications=yes`; on the owner's PC it also stopped XtaCache, not ours (2026-12-11). Its own
+    log wasn't caught at such a moment.
+  - **Fix: `CloseApplications=no`**: the setup closes PhonyScreen and its service itself. A file still in use shows the
+    setup's "Try again", in updates too (`updater.SETUP_ARGS` without `/SUPPRESSMSGBOXES`; an update started by 0.8.1
+    or older still suppresses it). CI keeps every setup log (`setup-logs-x64` / `-arm64`) and also runs the setup with
+    PhonyScreen hidden in the tray and with a file in use. Ticked once no job has been lost for a while.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
@@ -1438,6 +1438,8 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     failed once in 0.8.1's full run on the owner's PC, then 0 of 3. The window it opens reads the PC's real clipboard:
     a picture was on it, so `clip_image_to_phone` came before the expected `app_switcher`. Tests must never depend on
     (or send) what's on the real clipboard: give every window test an empty one.
+  - `tests/test_report.py::test_the_help_buttons_from_the_window` (2026-12-20): `IndexError: list index out of range`
+    once on an x64 CI machine (1 failed, 1188 passed).
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
