@@ -226,8 +226,10 @@ class Stroke:
     CATCH_UP = 0.15  # with timeshift: play up to 15 % faster until the engage delay is gone
 
     def __init__(self, key: str, scr: Screen, at: tuple[float, float], lock: tuple[float, float],
-                 first: tuple[float, float], t: float, out: list, timeshift: bool = False) -> None:
+                 first: tuple[float, float], t: float, out: list, timeshift: bool = False,
+                 regrip_pt: float = 0.0) -> None:
         self.key, self.scr, self.lock = key, scr, lock
+        self.regrip_pt = regrip_pt  # a re-grip up or down lands at least this far from the top and bottom edge
         self.timeshift = timeshift
         self.offset = 0.0  # with timeshift: real motion at t is played at t + offset
         self.last_real = t
@@ -260,6 +262,8 @@ class Stroke:
                 y = min(scr.h - 1 - m, m + need)
             elif self.dir[1] > 0 and scr.h - 1 - m - y < need:
                 y = max(m, scr.h - 1 - m - need)
+            inside = min(self.regrip_pt / scr.pt, scr.h * 0.25)
+            y = min(max(y, inside), scr.h - 1 - inside)
         if self.lock == (1.0, 0.0) or self.lock == (1.0, 1.0):
             span = scr.w - 1 - 2 * m
             need = span * self.RUNWAY
@@ -584,6 +588,8 @@ class WheelScroll:
     NOTCH = 0.10  # of the screen height per notch at "Scroll speed" 1.0x
     ANIM = 0.15  # s per notch glide
     LIFT_AFTER = 0.2  # rest this long after the glide ends, then lift
+    REGRIP_PT = 150.0  # grip again this far in: an app's bars at the top and bottom don't scroll the list behind them
+    # (iPhone's Settings, 2026-12-20: grips 28-90 pt from the edge were ignored, 130 pt worked)
     MAX_GRIPS = 12  # at most this many grips planned ahead at once
     MAX_BEHIND = 0.7  # this far behind (a free-spinning wheel, 100 notches a second), more notches add nothing
 
@@ -606,7 +612,8 @@ class WheelScroll:
             return out
         if self.stroke is None:
             lock = (1.0, 0.0) if dx and not dy else (0.0, 1.0) if dy and not dx else (1.0, 1.0)
-            self.stroke = Stroke("wheel", scr, pointer, lock, (dx or 1.0, dy or 1.0), t, out)
+            self.stroke = Stroke("wheel", scr, pointer, lock, (dx or 1.0, dy or 1.0), t, out,
+                                 regrip_pt=self.REGRIP_PT)
             self.target = self.stroke.pos
             self.glide = None
         elif self.end_t - t > self.MAX_BEHIND:

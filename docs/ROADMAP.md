@@ -1347,14 +1347,20 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
   - **Keeping Wi-Fi awake: tested and dropped** (owner's condition, 2026-12-20): it saves pictures that look the same,
     and would cost 30 questions a second, iPhone battery (not measured) and a dependency on how iOS sends over Wi-Fi.
     Not tested: something small that moves, such as a loading spinner.
-- [x] **Mouse wheel: a fast spin runs on** (found and fixed 2026-12-20): 20 notches in one second keep the picture moving
-  2.2-2.6 s after the last notch (six tests on the iPhone), 8 notches about 1 s. Cause: once the virtual finger runs
-  out of screen and grips again, `WheelScroll` keeps aiming from the old finger position, off the screen. Every further
-  notch then lifts and grips once more (~0.13 s each), and each lift first drags the finger to that off-screen point:
-  in a simulation the 20 notches scroll 5.4 screens instead of 2. Measuring the rest of the way from the new grip
-  gives 2.0 screens, done 0.1 s after the last notch there. A free-spinning wheel
-  (100 notches a second) gets at most `MAX_BEHIND` 0.7 s behind; notches past that add nothing. If fast spins now feel
-  too short next to Apple's iPhone Mirroring (owner to judge), a mild speed-up for them is its own PR.
+- [x] **Mouse wheel: a fast spin runs on** (found and fixed 2026-12-20): 20 notches in one second kept the list moving
+  2.2-2.9 s after the last notch. Two causes, both once the virtual finger runs out of screen and grips again.
+  - `WheelScroll` kept aiming from the old finger position, off the screen, so every further notch lifted and gripped
+    once more (~0.13 s each). The rest of the way is now measured from the new grip.
+  - The new grip landed 28 pt from the edge, and the iPhone's Settings ignored it: 28-90 pt did nothing, 130 pt worked,
+    the gap before it made no difference. Likely the app's bars at the top and bottom. The wheel now grips again
+    `REGRIP_PT` 150 pt in. With only the first cause fixed, 20 notches moved the list 0.46 screens.
+  - On the iPhone, old -> new: 8 notches (0.76 screens asked) 0.46 -> 0.71; 14 (1.33 asked) done 1.8-2.1 s -> 0.4-0.8 s
+    after the last notch; 20 2.8 s -> 0.8-1.0 s. 1 and 3 notches the same.
+  - A free-spinning wheel (100 notches a second) gets at most `MAX_BEHIND` 0.7 s behind; notches past that add nothing.
+    If fast spins feel too short next to Apple's iPhone Mirroring (owner to judge), a mild speed-up is its own PR.
+- [ ] **Touchpad: long scrolls grip again 28 pt from the edge too** (found 2026-12-20, not checked on the iPhone): the
+  same spot the wheel's grips were ignored at, so a long two-finger scroll may stop following there. The touchpad was
+  left as it is in the wheel's PR. Findings first.
 - [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20, after the wheel): hold
   a picture only as long as the arrivals vary, at most 50 ms. Replayed on the recorded scrolling at 60 Hz (the owner's
   screen): 55 new pictures a second instead of 50, jumps over 34 ms 0.8 a second instead of 1.8, ~16 ms typical added

@@ -360,16 +360,27 @@ def spin(times, dy=-1, at=(127, 276), dx=0):
     return moved / SCR.h, last - times[-1], grips, waiting
 
 
-@pytest.mark.parametrize("notches, per_second, grips", [(1, 1, 1), (3, 3, 1), (8, 8, 2), (20, 20, 3), (40, 40, 5)])
+@pytest.mark.parametrize("notches, per_second, grips", [(1, 1, 1), (3, 3, 1), (8, 8, 2), (20, 20, 3), (40, 40, 6)])
 @pytest.mark.parametrize("dy", [-1, 1])
 def test_wheel_scrolls_its_distance_and_stops(notches, per_second, grips, dy):
     """2026-12-20, on the iPhone: 20 notches in a second ran on for over 2 s. Out of room, the wheel kept aiming from
     the old grip, off the screen: each further notch gripped again and dragged the finger across the screen."""
     moved, ran_on, gripped, waiting = spin([1 + k / per_second for k in range(notches)], dy)
     assert moved == pytest.approx(dy * notches * tc.WheelScroll.NOTCH, abs=0.02)
-    assert ran_on < 0.5
+    assert ran_on < (0.5 if notches <= 20 else 0.8)
     assert gripped <= grips
     assert waiting < 5  # the pump has five fingers: a sixth grip would be lost
+
+
+@pytest.mark.parametrize("dy", [-1, 1])
+def test_wheel_grips_again_clear_of_the_apps_bars(dy):
+    """On the iPhone, a finger put down 28-90 pt from the top or bottom edge didn't scroll Settings (its bars are
+    there): after the first grip ran out, nothing moved. 130 pt did."""
+    w, out = tc.WheelScroll(), []
+    for k in range(20):
+        out += w.feed(1 + k / 20, (127, 276), 0, dy, SCR)
+    lands = [e[4] * SCR.pt for e in out if e[2] == "down"][1:]
+    assert lands and all(130 <= y <= SCR.h * SCR.pt - 130 for y in lands)
 
 
 def test_wheel_sideways_goes_its_distance_too():
