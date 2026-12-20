@@ -61,7 +61,7 @@ def test_the_panel_knows_where_the_fold_is(ui):
     assert shut[0] == geom[0]  # its top doesn't move
     assert end - shut_end == geom[1]  # the rows below move down by exactly its height
     rows = [(r, parts) for r, parts in sp.placed if r.inside == "developer"]
-    assert len(rows) == 3
+    assert len(rows) == 4
 
 
 def test_the_arrow_at_rest_is_drawn_as_before():

@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing
+from phonyscreen import capture, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing, pacing
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -206,6 +206,7 @@ class Stats:
         self.decode_ms: deque[float] = deque(maxlen=120)
         self.convert_ms: deque[float] = deque(maxlen=120)
         self.pipeline_ms: deque[float] = deque(maxlen=120)  # packet in -> on screen
+        self.held_ms: deque[float] = deque(maxlen=120)  # of that, in the picture buffer (pacing.py; only while on)
         self.shown: deque[float] = deque(maxlen=240)  # display timestamps
         self.decoded = 0
         self.skipped = 0
@@ -341,6 +342,11 @@ def parse_battery(info: dict[str, Any]) -> Optional[tuple[int, bool]]:
     return max(0, min(100, int(pct))), charging
 
 
+def smooth_picture(saved: dict[str, Any]) -> bool:
+    """Whether the saved settings want the picture buffer: on unless it was turned off (owner 2026-12-20)."""
+    return bool(saved.get("smooth_picture", True))
+
+
 class LeanDecoder:
     """Drop-in for pymobiledevice3's HevcToBgraTranscoder (feed/close/width/height)."""
 
@@ -358,8 +364,10 @@ class LeanDecoder:
         self._codec.thread_count = max(2, min(8, os.cpu_count() or 2))
         with contextlib.suppress(Exception):
             list(self._codec.decode(av.Packet(b"".join(b"\x00\x00\x00\x01" + n for n in (vps, sps, pps)))))
-        self._q: queue.Queue[Optional[tuple[bytes, float]]] = queue.Queue()
+        self._q: queue.Queue[Optional[tuple[bytes, float, Optional[int]]]] = queue.Queue()
         self._last_shown = 0.0
+        self._pacer = pacing.Pacer()
+        self._shelf: Optional[pacing.Shelf] = None  # made when the picture buffer is first used
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="lean-hevc", daemon=True)
         self._thread.start()
@@ -381,12 +389,29 @@ class LeanDecoder:
         srv.last_feed_t = now
         if srv.dirty_since and _has_key_nal(annexb):
             srv.dirty_since = 0.0  # a full frame arrived: references are clean again
-        self._q.put((annexb, now))
+        self._q.put((annexb, now, srv.frame_ts))
 
     def close(self) -> None:
         self._stop.set()
         self._q.put(None)
         self._thread.join(timeout=2.0)
+        if self._shelf is not None:
+            self._shelf.close()
+
+    def _hand_on(self, paced: bool, *picture: Any) -> None:
+        """To the window: at once, or through the picture buffer (also after it's turned off, until it's empty:
+        the pictures stay in order)."""
+        now = time.perf_counter()
+        if not paced and (self._shelf is None or self._shelf.empty):
+            self._server.deliver(*picture)
+            return
+        due = self._pacer.due(now) if paced else now
+        if paced:
+            with self._server.stats.lock:
+                self._server.stats.held_ms.append((due - now) * 1000)
+        if self._shelf is None:
+            self._shelf = pacing.Shelf(self._server.deliver)
+        self._shelf.put(due, *picture)
 
     def _run(self) -> None:
         stats = self._server.stats
@@ -397,7 +422,9 @@ class LeanDecoder:
                 continue
             if item is None:
                 break
-            annexb, t_in = item
+            annexb, t_in, ts = item
+            paced = self._server.picture_buffer
+            self._pacer.note(t_in, ts)  # also while it's off: it knows the arrivals when it's turned on
             t0 = time.perf_counter()
             try:
                 frames = list(self._codec.decode(av.Packet(annexb)))
@@ -419,8 +446,9 @@ class LeanDecoder:
                     rec.add_frame(f)
             # Every AU must be decoded (later frames reference it), but only the
             # newest one needs converting for display -- yet show one at least every
-            # 0.1 s, or a decoder that's behind never shows anything.
-            if not self._q.empty() and t1 - self._last_shown < 0.1:
+            # 0.1 s, or a decoder that's behind never shows anything. With the picture buffer
+            # on, frames that came together are all shown, unless the decoder itself is behind.
+            if not self._q.empty() and t1 - self._last_shown < 0.1 and (not paced or t1 - t_in > 0.1):
                 with stats.lock:
                     stats.skipped += 1
                 continue
@@ -439,7 +467,7 @@ class LeanDecoder:
                     data = b"".join(data[i * pitch : i * pitch + row] for i in range(self.out_h))
             with stats.lock:
                 stats.convert_ms.append((time.perf_counter() - t1) * 1000)
-            self._server.deliver(data, surf_w, self.out_h, self.view_w, self.view_h, t_in)
+            self._hand_on(paced, data, surf_w, self.out_h, self.view_w, self.view_h, t_in)
 
 
 class LeanMirror(vs.VncStreamServer):
@@ -451,6 +479,8 @@ class LeanMirror(vs.VncStreamServer):
     idle_paused = False  # nothing used PhonyScreen for a while (v0.7 R14): streams stopped until a click
     lock_on_stop = False  # press Lock as the session ends (the window sets it on a quit: "Lock the iPhone when PhonyScreen quits")
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
+    picture_buffer = True  # even out the pictures (pacing.py): setting "smooth_picture", Settings > About > Developer
+    frame_ts: Optional[int] = None  # the iPhone's timestamp on the newest video packet (RTP)
     phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
     last_input_t = 0.0  # when the window last sent the phone a touch, key or button
 
@@ -1613,6 +1643,8 @@ class LeanMirror(vs.VncStreamServer):
             data = await recv()
             if len(data) >= 8 and 200 <= data[1] <= 204:  # RTCP SR / RR / SDES / BYE / APP
                 self.phone_rtcp_t = time.perf_counter()
+            elif len(data) >= 12:  # a piece of a picture: the base class feeds the decoder on its last one
+                self.frame_ts = int.from_bytes(data[4:8], "big")
             return data
 
         transport.recv = recv_noting_reports
@@ -2008,6 +2040,7 @@ def run_backend(
                 saved = load_config().get("settings") or {}
                 mirror.sound_wanted = bool(saved.get("sound", True))
                 mirror.mute_phone_wanted = bool(saved.get("mute_phone", True))
+                mirror.picture_buffer = smooth_picture(saved)
                 mirror.pc_level = float(saved.get("pc_volume", 1.0))
             if state["muted"] is None:
                 with contextlib.suppress(Exception):

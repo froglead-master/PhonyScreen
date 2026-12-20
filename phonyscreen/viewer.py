@@ -231,6 +231,7 @@ DEFAULT_SETTINGS = {
     "size": 0.70, "size_mode": "medium", "scroll": 0.45, "pinch_speed": 0.5, "sound": True, "mute_phone": True,
     "pc_volume": 1.0,  # PhonyScreen's own volume, 0..1 in 16 steps (v0.6 R18)
     "clipboard": True, "on_top": False, "stats": False,
+    "smooth_picture": True,  # the picture buffer (pacing.py); "picture_buffer" in its first test build, off then
     # Settings > Input shows these inputs: None = the ones this PC has (owner 2026-12-10), else the ones picked
     "shortcut_inputs": None,
     # Ctrl + 1 .. 0 and F1 .. F10 ("both"), or F keys only ("fkeys": Ctrl + numbers go to the iPhone); shortcuts.py
@@ -2061,6 +2062,8 @@ def main(
                         mirror.set_sound(bool(settings["sound"]))
                     if key == "mute_phone" and mirror is not None:
                         mirror.set_mute_phone(bool(settings["mute_phone"]))
+                    if key == "smooth_picture" and mirror is not None:
+                        mirror.picture_buffer = bool(settings["smooth_picture"])
                     if key == "on_top":
                         set_always_on_top(on_top_now())
                     update_config(settings=settings)
@@ -3879,7 +3882,8 @@ def main(
             st = mirror.stats
             with st.lock:
                 fps = sum(1 for t in st.shown if now - t <= 2.0) / 2.0  # frames shown in the last 2 s
-                lines.append(f"{fps:4.1f} fps | in->screen {Stats.avg(st.pipeline_ms):4.0f} ms")
+                lines.append(f"{fps:4.1f} fps | in->screen {Stats.avg(st.pipeline_ms):4.0f} ms"
+                             + (f" | buffer {Stats.avg(st.held_ms):2.0f} ms" if settings["smooth_picture"] else ""))
                 lines.append(
                     f"decode {Stats.avg(st.decode_ms):4.1f} ms | convert {Stats.avg(st.convert_ms):4.1f} ms"
                     f" | restarts {st.restarts}"
