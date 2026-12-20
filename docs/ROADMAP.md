@@ -1347,12 +1347,14 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
   - **Keeping Wi-Fi awake: tested and dropped** (owner's condition, 2026-12-20): it saves pictures that look the same,
     and would cost 30 questions a second, iPhone battery (not measured) and a dependency on how iOS sends over Wi-Fi.
     Not tested: something small that moves, such as a loading spinner.
-- [ ] **Mouse wheel: a fast spin runs on** (found 2026-12-20, next): 20 notches in one second keep the picture moving
+- [x] **Mouse wheel: a fast spin runs on** (found and fixed 2026-12-20): 20 notches in one second keep the picture moving
   2.2-2.6 s after the last notch (six tests on the iPhone), 8 notches about 1 s. Cause: once the virtual finger runs
   out of screen and grips again, `WheelScroll` keeps aiming from the old finger position, off the screen. Every further
   notch then lifts and grips once more (~0.13 s each), and each lift first drags the finger to that off-screen point:
   in a simulation the 20 notches scroll 5.4 screens instead of 2. Measuring the rest of the way from the new grip
-  gives 2.0 screens, done 0.1 s after the last notch there. One PR.
+  gives 2.0 screens, done 0.1 s after the last notch there. A free-spinning wheel
+  (100 notches a second) gets at most `MAX_BEHIND` 0.7 s behind; notches past that add nothing. If fast spins now feel
+  too short next to Apple's iPhone Mirroring (owner to judge), a mild speed-up for them is its own PR.
 - [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20, after the wheel): hold
   a picture only as long as the arrivals vary, at most 50 ms. Replayed on the recorded scrolling at 60 Hz (the owner's
   screen): 55 new pictures a second instead of 50, jumps over 34 ms 0.8 a second instead of 1.8, ~16 ms typical added

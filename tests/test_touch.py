@@ -324,3 +324,69 @@ def test_wheel_notches_add_up():
     engage_end = 400 - tc.SLOP_PT / SCR.pt * tc.Stroke.ENGAGE
     # the last sample of each feed replaces later ones; the final target is three notches up
     assert moves[-1][4] == pytest.approx(engage_end - 3 * SCR.h * w.NOTCH, abs=0.5)
+
+
+def spin(times, dy=-1, at=(127, 276), dx=0):
+    """Notches at these seconds through WheelScroll and the pump, as the window does it. Returns (screens the content
+    moves, seconds the finger still moves after the last notch, grips, most fingers waiting at once). What iOS
+    swallows before it scrolls (the engage part of each grip) isn't counted."""
+    w, clock = tc.WheelScroll(), Clock(0.0)
+    pump = make_pump(clock)
+    engage = tc.SLOP_PT / SCR.pt * tc.Stroke.ENGAGE
+    axis, size = (1, SCR.w) if dx else (2, SCR.h)
+    times, fingers, moved, last, grips, waiting = sorted(times), {}, 0.0, 0.0, 0, 0
+    todo = list(times)
+    while todo or w.active or pump.fingers:
+        while todo and todo[0] <= clock.t:
+            todo.pop(0)
+            for e in w.feed(clock.t, at, dx, 0 if dx else dy, SCR):
+                pump.feed(*e[1:])
+        for e in w.tick(clock.t):
+            pump.feed(*e[1:])
+        waiting = max(waiting, len(pump.fingers))
+        for c in pump.step():
+            pos = c[axis] / 65535 * (size - 1)
+            if c[0] not in fingers:
+                fingers[c[0]] = [pos, pos]
+                grips += 1
+            if abs(pos - fingers[c[0]][1]) > 1.0:  # more than the resting tremor
+                last = clock.t
+            fingers[c[0]][1] = pos
+            if not c[3]:
+                a, b = fingers.pop(c[0])
+                moved += math.copysign(max(0.0, abs(b - a) - engage), b - a)
+        clock.t += tc.PUMP_DT
+        assert clock.t < times[-1] + 30, "the wheel never came to rest"
+    return moved / SCR.h, last - times[-1], grips, waiting
+
+
+@pytest.mark.parametrize("notches, per_second, grips", [(1, 1, 1), (3, 3, 1), (8, 8, 2), (20, 20, 3), (40, 40, 5)])
+@pytest.mark.parametrize("dy", [-1, 1])
+def test_wheel_scrolls_its_distance_and_stops(notches, per_second, grips, dy):
+    """2026-12-20, on the iPhone: 20 notches in a second ran on for over 2 s. Out of room, the wheel kept aiming from
+    the old grip, off the screen: each further notch gripped again and dragged the finger across the screen."""
+    moved, ran_on, gripped, waiting = spin([1 + k / per_second for k in range(notches)], dy)
+    assert moved == pytest.approx(dy * notches * tc.WheelScroll.NOTCH, abs=0.02)
+    assert ran_on < 0.5
+    assert gripped <= grips
+    assert waiting < 5  # the pump has five fingers: a sixth grip would be lost
+
+
+def test_wheel_sideways_goes_its_distance_too():
+    moved, ran_on, _, waiting = spin([1 + k / 10 for k in range(10)], dx=1)  # screens as high as the screen
+    assert abs(moved) == pytest.approx(1.0, abs=0.02)
+    assert ran_on < 0.7 and waiting < 5
+
+
+def test_wheel_turned_back_at_once_comes_back():
+    w, out = tc.WheelScroll(), []
+    for k in range(30):
+        out += w.feed(1 + k / 20, (127, 276), 0, -1 if k < 15 else 1, SCR)
+    assert all(0 <= e[4] <= SCR.h for e in out)  # never off the screen
+    assert w.end_t - (1 + 29 / 20) < 0.7
+
+
+def test_free_spinning_wheel_never_falls_far_behind():
+    moved, ran_on, _, waiting = spin([1 + k / 100 for k in range(300)])
+    assert moved < -5  # it does scroll on
+    assert ran_on < 1.5 and waiting <= 5
