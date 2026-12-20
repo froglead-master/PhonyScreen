@@ -5,16 +5,33 @@
 # (2026-12-19, docs/ROADMAP.md 10d).
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "damaged", "uninstall")][string]$Part
+    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall")][string]$Part
 )
 $ErrorActionPreference = "Stop"
 $app = Join-Path $env:ProgramFiles "PhonyScreen"
 $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{9A76524A-39D4-4303-AE23-5E06A1A3694E}_is1"
 $exe = Join-Path $app "PhonyScreen.exe"
+# every setup and uninstall writes its log here; the job keeps the folder as an artifact (2026-12-20: what the setup did
+# when GitHub lost a machine was never on record). The lines about closing programs and files in use show in the step too.
+$logs = Join-Path $PWD "setup-logs"
+New-Item -ItemType Directory -Force $logs | Out-Null
+function Run-Setup([string]$log, [string[]]$more = @("/VERYSILENT", "/SUPPRESSMSGBOXES")) {
+    $file = Join-Path $logs "$log.log"
+    $p = Start-Process $Setup -ArgumentList ($more + @("/NORESTART", "`"/LOG=$file`"")) -Wait -PassThru
+    Show-Notable $file
+    return $p.ExitCode
+}
+function Show-Notable([string]$file) {
+    Get-Content $file | Select-String "RestartManager|using our files|using one of our files|in use|DeleteFile|Shutting down" | ForEach-Object { Write-Host "  log: $($_.Line)" }
+}
+function Assert-Whole([string]$after) {  # the installed files are exactly the build's own list
+    $n = (python -c 'import sys; from pathlib import Path; from phonyscreen import damaged; print(len(damaged.missing_files(Path(sys.argv[1]))))' $app) -join ""
+    if ($n -ne "0") { throw "files missing or changed after $after`: $n" }
+}
 
 if ($Part -eq "install") {
-    $p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=setup.log" -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40; throw "silent install failed: $($p.ExitCode)" }
+    $code = Run-Setup "install"
+    if ($code -ne 0) { Get-Content "$logs\install.log" -Tail 40; throw "silent install failed: $code" }
     $loc = (Get-ItemProperty $key).InstallLocation
     Write-Host "installed into $loc, version $((Get-ItemProperty $key).DisplayVersion)"
     if ($loc.TrimEnd('\') -ne $app) { throw "InstallLocation is $loc, expected $app" }
@@ -44,8 +61,9 @@ if ($Part -eq "install") {
     # an update: the same setup again over the installed copy, the service running (0.8.0's first hand pass stopped
     # with "The specified service has been marked for deletion": the service was deleted and created again at once)
     Start-Service PhonyScreenTunnel
-    $p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=setup2.log" -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Get-Content setup2.log -Tail 40; throw "the setup over the installed copy failed: $($p.ExitCode)" }
+    $code = Run-Setup "over-service-running"
+    if ($code -ne 0) { Get-Content "$logs\over-service-running.log" -Tail 40; throw "the setup over the installed copy failed: $code" }
+    Assert-Whole "the setup over a running service"
     $qc = (& sc.exe qc PhonyScreenTunnel) -join "`n"
     if ($qc -notmatch "PhonyScreen\.exe.? tunnel-service") { throw "the service isn't set up after the update: $qc" }
     $sd = (& sc.exe sdshow PhonyScreenTunnel) -join ""
@@ -64,7 +82,7 @@ $env:PHONYSCREEN_NO_STANDBY = "1"
 # iPhone), the checklist started as "setup" (Open setup), and PhonyScreen's window.
 $cfg = Join-Path $env:APPDATA "PhonyScreen"
 New-Item -ItemType Directory -Force $cfg | Out-Null
-function Test-SetupWithOpen([string]$what, [string]$title, [string[]]$launchArgs, [bool]$paired, [string]$log) {
+function Test-SetupWithOpen([string]$what, [string]$title, [string[]]$launchArgs, [bool]$paired, [string]$log, [switch]$hide) {
     if ($paired) {  # a paired iPhone in its settings (made up): the window opens, not the checklist
         Set-Content -Path (Join-Path $cfg "config.json") -Value '{"udid": "00000000-0000000000000000", "tips_shown": true}' -Encoding utf8
     } else {
@@ -76,15 +94,67 @@ function Test-SetupWithOpen([string]$what, [string]$title, [string[]]$launchArgs
     if (-not (& $open)) { throw "$what didn't open (no '$title' window)" }
     Start-Sleep -Seconds 3
     Write-Host "open: $what ('$title')"
-    $p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log" -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "the setup with $what open failed: $($p.ExitCode)" }
+    if ($hide) {  # in the tray: it runs on with its window hidden
+        Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);'
+        $w = (& $open | Select-Object -First 1).MainWindowHandle
+        [void][W.U]::ShowWindow($w, 0); Start-Sleep -Seconds 1
+        if ([W.U]::IsWindowVisible($w)) { throw "the window didn't hide" }
+    }
+    $code = Run-Setup $log
+    if ($code -ne 0) { Get-Content "$logs\$log.log" -Tail 40; throw "the setup with $what open failed: $code" }
     $left = Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
     if ($left) { throw "PhonyScreen still runs from the install folder after the setup with $what open: $($left.Id)" }
+    Assert-Whole "the setup with $what open"
     Write-Host "setup with $what open ok"
 }
-if ($Part -eq "checklist") { Test-SetupWithOpen "the first-run setup checklist" "PhonyScreen setup" @() $false "setup3.log" }
-if ($Part -eq "checklist-setup") { Test-SetupWithOpen "the setup checklist started as 'setup'" "PhonyScreen setup" @("setup") $false "setup4.log" }
-if ($Part -eq "window") { Test-SetupWithOpen "PhonyScreen's window" "PhonyScreen" @() $true "setup5.log" }
+if ($Part -eq "checklist") { Test-SetupWithOpen "the first-run setup checklist" "PhonyScreen setup" @() $false "over-checklist" }
+if ($Part -eq "checklist-setup") { Test-SetupWithOpen "the setup checklist started as 'setup'" "PhonyScreen setup" @("setup") $false "over-checklist-setup" }
+if ($Part -eq "window") { Test-SetupWithOpen "PhonyScreen's window" "PhonyScreen" @() $true "over-window" }
+if ($Part -eq "tray") { Test-SetupWithOpen "PhonyScreen hidden in the tray" "PhonyScreen" @() $true "over-tray" -hide }
+
+if ($Part -eq "in-use") {
+    # another program has one of our files open (CloseApplications=no: nobody closes it). Silent with its messages
+    # suppressed, the setup must fail and say so in its exit code; as an update runs it, its message asks to try again
+    $held = [IO.File]::Open((Join-Path $app "LICENSE"), "Open", "Read", "None")
+    try {
+        $code = Run-Setup "in-use-suppressed"
+        if ($code -eq 0) { throw "the setup says it worked with a file in use" }
+        Write-Host "in use, messages suppressed: exit code $code"
+        $file = Join-Path $logs "in-use-retry.log"
+        $p = Start-Process $Setup -ArgumentList "/SILENT", "/NORESTART", "`"/LOG=$file`"" -PassThru
+        $null = $p.Handle
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $ae = [System.Windows.Automation.AutomationElement]; $again = $null; $said = ""; $dialog = [IntPtr]::Zero
+        for ($i = 0; $i -lt 240 -and -not $again -and -not $p.HasExited; $i++) {
+            Start-Sleep -Milliseconds 500
+            foreach ($s in Get-Process | Where-Object { $_.Name -like "PhonyScreen-Setup*" }) {
+                $mine = [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty, $s.Id)
+                foreach ($w in $ae::RootElement.FindAll("Children", $mine)) {
+                    $all = $w.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)
+                    $b = @($all | Where-Object { $_.Current.Name -match "^(&?Try again|&?Retry)" })
+                    if ($b) { $again = $b; $dialog = [IntPtr]$w.Current.NativeWindowHandle; $said = ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | " }
+                }
+            }
+        }
+        if (-not $again) { throw "no 'Try again' message with a file in use (the setup ended: $($p.HasExited))" }
+        Write-Host "the setup asks: $said"
+    } finally { $held.Dispose() }
+    Write-Host "Try again is: $(($again | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) window $($_.Current.NativeWindowHandle)" }) -join '; ')"
+    Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr w);'
+    $press = $null; $by = $null
+    foreach ($b in $again) { if (-not $by -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" } }
+    foreach ($b in $again) { if (-not $by -and $b.Current.NativeWindowHandle) { [void][W.B]::SendMessageW([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); $by = "a click" } }  # BM_CLICK
+    Start-Sleep -Seconds 2
+    if ($dialog -ne [IntPtr]::Zero -and [W.B]::IsWindow($dialog) -and -not $p.HasExited) {  # still there: through the dialog (TDM_CLICK_BUTTON, IDRETRY)
+        [void][W.B]::SendMessageW($dialog, 0x466, [IntPtr]4, [IntPtr]::Zero); $by = "$by, then the dialog's own command"
+    }
+    Write-Host "pressed by $by"
+    if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the setup didn't finish after Try again" }
+    Show-Notable $file
+    if ($p.ExitCode -ne 0) { throw "the setup failed after Try again: $($p.ExitCode)" }
+    Assert-Whole "Try again"
+    Write-Host "a file in use: asked, tried again, installed ok"
+}
 
 if ($Part -eq "damaged") {
     # the installed copy matches the build's file list, and a helper of a damaged copy prints its error and ends
@@ -106,7 +176,7 @@ if ($Part -eq "damaged") {
 }
 
 if ($Part -eq "uninstall") {
-    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\uninstall.log`"" -Wait
     # the uninstaller runs on as a copy in TEMP: wait for it to finish
     for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
     if (Test-Path $key) { throw "the uninstall entry is still there" }

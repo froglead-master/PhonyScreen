@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **The setup leaves other programs alone**: to replace its files, the setup let Windows close any program or service that had one of them open, which could also hit ones that have nothing to do with PhonyScreen. It now closes only PhonyScreen itself. If another program is using one of the files, the setup asks you to try again, also during an update, where it used to stop without saying so
+
 ## 0.8.1 (2026-12-20)
 
 - **Smoother motion**: the iPhone's pictures arrive a little early or late, above all over Wi-Fi, which showed as small jumps while scrolling. Each one now waits until its turn, at most 50 ms and not at all while they arrive evenly, so motion is steadier and the picture a few milliseconds later. To turn it off: Settings › About › Developer › **Smooth out the picture**

@@ -130,6 +130,16 @@ jobs:
         timeout-minutes: 4
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part window
 
+      - name: "Setup smoke: PhonyScreen hidden in the tray"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part tray
+
+      - name: "Setup smoke: a file in use"
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part in-use
+
       - name: "Setup smoke: a damaged copy"
         shell: pwsh
         timeout-minutes: 3
@@ -139,6 +149,15 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part uninstall
+
+      # what each setup did (files in use, programs closed), also when a part failed
+      - name: Keep the setup logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: setup-logs-x64
+          path: setup-logs
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
@@ -268,6 +287,16 @@ jobs:
         timeout-minutes: 4
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part window
 
+      - name: "Setup smoke: PhonyScreen hidden in the tray"
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part tray
+
+      - name: "Setup smoke: a file in use"
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part in-use
+
       - name: "Setup smoke: a damaged copy"
         shell: pwsh
         timeout-minutes: 3
@@ -277,6 +306,15 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part uninstall
+
+      # what each setup did (files in use, programs closed), also when a part failed
+      - name: Keep the setup logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: setup-logs-arm64
+          path: setup-logs
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:

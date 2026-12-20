@@ -8,7 +8,8 @@
 ; firewall rule. Not code-signed on purpose
 ; (README: SmartScreen's "More info > Run anyway"); the release signs it with minisign like the zip.
 ;
-; Silent use (the app's own "Install PhonyScreen"): /SILENT /SUPPRESSMSGBOXES /NORESTART /LAUNCH=1
+; Silent use (the app's own "Install PhonyScreen" and updates): /SILENT /NORESTART /LAUNCH=1 (until 0.8.1 also
+; /SUPPRESSMSGBOXES: a file in use then ended the update without a word)
 ; waits for a running PhonyScreen to close (closing it after ~10 s), installs, and starts the installed copy.
 ; Run by hand it closes a running PhonyScreen itself, as the uninstaller does.
 
@@ -60,9 +61,11 @@ WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMANumBlockThreads=4
-; files in use by a PhonyScreen running from the install folder: Windows' Restart Manager closes it
-CloseApplications=yes
-RestartApplications=no
+; PrepareToInstall closes PhonyScreen and stops its service itself. Windows' Restart Manager must not: it closes
+; whatever else has one of our files open, and console programs by Ctrl+C on their whole console. On CI that ended
+; GitHub's own agent (2026-12-20, docs/ROADMAP.md 10f), and on a PC it stopped an unrelated Windows service (XtaCache).
+; A file that's still in use: the setup's own "Try again" message.
+CloseApplications=no
 ; the uninstaller asks whether to remove the user's settings (%APPDATA%\PhonyScreen)
 UsedUserAreasWarning=no
 
@@ -168,8 +171,8 @@ begin
   end;
   { Still open (run by hand, or the app didn't close): closed the way the uninstaller does it ("close": as a new
     launch takes over; it unmutes the iPhone if PhonyScreen muted it), as an update ("--setup": it doesn't lock the
-    iPhone; a copy older than 0.8.0 ignores it and may). Windows' Restart Manager didn't always offer
-    to (0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
+    iPhone; a copy older than 0.8.0 ignores it and may). Nothing else does
+    it (CloseApplications=no; 0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
   if (CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)) and FileExists(Exe) then
     Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);  { (any of ours: the first-run checklist too) }
