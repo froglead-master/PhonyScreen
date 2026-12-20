@@ -1358,14 +1358,15 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     after the last notch; 20 2.8 s -> 0.8-1.0 s. 1 and 3 notches the same.
   - A free-spinning wheel (100 notches a second) gets at most `MAX_BEHIND` 0.7 s behind; notches past that add nothing.
     If fast spins feel too short next to Apple's iPhone Mirroring (owner to judge), a mild speed-up is its own PR.
-- [ ] **Touchpad: long scrolls grip again 28 pt from the edge too** (found 2026-12-20, not checked on the iPhone): the
-  same spot the wheel's grips were ignored at, so a long two-finger scroll may stop following there. The touchpad was
-  left as it is in the wheel's PR. Findings first.
-- [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20, after the wheel): hold
+- [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20): hold
   a picture only as long as the arrivals vary, at most 50 ms. Replayed on the recorded scrolling at 60 Hz (the owner's
   screen): 55 new pictures a second instead of 50, jumps over 34 ms 0.8 a second instead of 1.8, ~16 ms typical added
   delay (28 ms for 1 in 100). Skipping only when 3 or more wait gave nothing there (50), a fixed 50 ms buffer 57 at
   ~36 ms. One PR.
+  - Built (`pacing.py`): Settings › About › Developer › Smooth out the picture, off until the owner has compared. It
+    reads the iPhone's own RTP timestamps (24,000 a second on iOS 27.3); a clock that runs differently holds nothing.
+    Through the real code the recordings give the same numbers as above. Next: the owner compares, then it goes on by
+    default or away.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
@@ -1395,6 +1396,8 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
+  - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
+    2026-12-20). The owner's long scrolls didn't stall: fix it only if it shows up.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
   - The passcode card doesn't show every time a click wakes the locked iPhone (owner's 0.8.0 hand pass,
     2026-12-19; the owner: maybe it isn't even needed). Look at when it doesn't: `LeanMirror.has_passcode` reads
