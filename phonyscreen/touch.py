@@ -226,8 +226,10 @@ class Stroke:
     CATCH_UP = 0.15  # with timeshift: play up to 15 % faster until the engage delay is gone
 
     def __init__(self, key: str, scr: Screen, at: tuple[float, float], lock: tuple[float, float],
-                 first: tuple[float, float], t: float, out: list, timeshift: bool = False) -> None:
+                 first: tuple[float, float], t: float, out: list, timeshift: bool = False,
+                 regrip_pt: float = 0.0) -> None:
         self.key, self.scr, self.lock = key, scr, lock
+        self.regrip_pt = regrip_pt  # a re-grip up or down lands at least this far from the top and bottom edge
         self.timeshift = timeshift
         self.offset = 0.0  # with timeshift: real motion at t is played at t + offset
         self.last_real = t
@@ -260,6 +262,8 @@ class Stroke:
                 y = min(scr.h - 1 - m, m + need)
             elif self.dir[1] > 0 and scr.h - 1 - m - y < need:
                 y = max(m, scr.h - 1 - m - need)
+            inside = min(self.regrip_pt / scr.pt, scr.h * 0.25)
+            y = min(max(y, inside), scr.h - 1 - inside)
         if self.lock == (1.0, 0.0) or self.lock == (1.0, 1.0):
             span = scr.w - 1 - 2 * m
             need = span * self.RUNWAY
@@ -574,11 +578,20 @@ class PadGesture:
 class WheelScroll:
     """Mouse-wheel notches -> smooth scrolling: each notch glides the content a fixed distance
     (ease-out over ANIM), notches in a row keep one finger down, and the finger rests before it
-    lifts, so nothing flings. Shift + wheel scrolls sideways."""
+    lifts, so nothing flings. Shift + wheel scrolls sideways.
+
+    Out of room, the finger grips again at the far side and goes on with the rest of the way, measured
+    from where it is now. Until 2026-12-20 the target stayed where the old grip had put it, off the
+    screen: every further notch then gripped again (~0.13 s each), and each lift first dragged the
+    finger to that point. 20 notches in a second ran on for over 2 s and scrolled 5 screens, not 2."""
 
     NOTCH = 0.10  # of the screen height per notch at "Scroll speed" 1.0x
     ANIM = 0.15  # s per notch glide
     LIFT_AFTER = 0.2  # rest this long after the glide ends, then lift
+    REGRIP_PT = 150.0  # grip again this far in: an app's bars at the top and bottom don't scroll the list behind them
+    # (iPhone's Settings, 2026-12-20: grips 28-90 pt from the edge were ignored, 130 pt worked)
+    MAX_GRIPS = 12  # at most this many grips planned ahead at once
+    MAX_BEHIND = 0.7  # this far behind (a free-spinning wheel, 100 notches a second), more notches add nothing
 
     def __init__(self) -> None:
         self.stroke: Optional[Stroke] = None
@@ -599,9 +612,12 @@ class WheelScroll:
             return out
         if self.stroke is None:
             lock = (1.0, 0.0) if dx and not dy else (0.0, 1.0) if dy and not dx else (1.0, 1.0)
-            self.stroke = Stroke("wheel", scr, pointer, lock, (dx or 1.0, dy or 1.0), t, out)
+            self.stroke = Stroke("wheel", scr, pointer, lock, (dx or 1.0, dy or 1.0), t, out,
+                                 regrip_pt=self.REGRIP_PT)
             self.target = self.stroke.pos
             self.glide = None
+        elif self.end_t - t > self.MAX_BEHIND:
+            return out
         t0 = max(t, self.stroke.ready_t)  # glide once engaged
         cur = self._pos_at(t0)
         if self.stroke.rest_until <= t0:
@@ -623,17 +639,30 @@ class WheelScroll:
     def _emit(self, t: float, out: list) -> None:
         """The glide as future samples, fed through the stroke (room checks, re-grips)."""
         assert self.stroke is not None and self.glide is not None
-        t0 = self.glide[0]
-        prev = self._pos_at(t)
+        s = self.stroke
         steps = max(1, int(self.ANIM / PUMP_DT))
-        for i in range(1, steps + 1):
-            ti = t0 + self.ANIM * i / steps
-            if ti <= t:
-                continue
-            p = self._pos_at(ti)
-            self.stroke.move(p[0] - prev[0], p[1] - prev[1], ti, out)
-            prev = p
-        self.end_t = t0 + self.ANIM
+        for _ in range(self.MAX_GRIPS):
+            t0 = self.glide[0]
+            prev = self._pos_at(t)
+            for i in range(1, steps + 1):
+                ti = t0 + self.ANIM * i / steps
+                if ti <= t:
+                    continue
+                p = self._pos_at(ti)
+                s.move(p[0] - prev[0], p[1] - prev[1], ti, out)
+                if s.rest_until:
+                    break  # out of room: that move wasn't made
+                prev = p
+            self.end_t = t0 + self.ANIM
+            if not s.rest_until:
+                return
+            left = (self.target[0] - prev[0], self.target[1] - prev[1])
+            s.move(0.0, 0.0, s.rest_until, out)  # rested: lift, and grip at the far side
+            self.target = (s.pos[0] + left[0], s.pos[1] + left[1])
+            self.glide = (s.ready_t, s.pos, self.target)
+            self.end_t = t = s.ready_t
+        self.target = s.pos  # further than anyone scrolls in one go: the rest is dropped
+        self.glide = None
 
     def tick(self, t: float) -> list[Event]:
         out: list[Event] = []

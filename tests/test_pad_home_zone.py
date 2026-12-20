@@ -139,3 +139,25 @@ def test_real_swipe_then_real_rest_opens_the_app_switcher():
     shift = rest[-1][0] - last_t
     tail = [[r[0] + shift, r[1], r[2]] for r in tail]
     assert summary(replay(head + rest + tail, t["pointer"])) == {"touches": 0, "home": 0, "app_switcher": 1}
+
+
+SCROLLS = {  # touches, grips, where the finger lands and lifts, how far it goes (px), for how long (s): 2026-12-20
+    "up_from_screen_bottom": (26, 1, 552, 195.6, 356, 0.168),
+    "up_from_frame": (21, 1, 552, 249.7, 302, 0.134),
+    "up_mid_screen": (19, 1, 552, 245.9, 306, 0.121),
+    "up_upper_screen": (24, 1, 552, 267.7, 284, 0.156),
+    "down_lower_screen": (26, 1, 552, 792.1, 240, 0.170),
+    "long_touch_with_slow_part": (297, 1, 552, 637.3, 631, 2.320),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SCROLLS))
+def test_two_finger_scrolling_stays_as_it_was(name):
+    """The owner's own swipes with the pointer in the middle of the screen, recorded before the mouse wheel's fix
+    (it shares the finger's grips with the touchpad): the same touches as then."""
+    out = [e for e in replay(TOUCHES[name]["reports"], (0.5, 0.5)) if e[0] == "touch"]
+    count, grips, lands, lifts, far, long = SCROLLS[name]
+    assert len(out) == count and sum(e[2] == "down" for e in out) == grips
+    assert out[0][4] == pytest.approx(lands, abs=0.2) and out[-1][4] == pytest.approx(lifts, abs=0.2)
+    assert sum(abs(b[4] - a[4]) for a, b in zip(out, out[1:]) if b[2] == "move") == pytest.approx(far, abs=1)
+    assert out[-1][5] - out[0][5] == pytest.approx(long, abs=0.002)
