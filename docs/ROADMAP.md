@@ -1412,8 +1412,12 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     setup's process had attached to that console. Memory, processor, disk and network were normal; one was lost two
     minutes into its job.
   - Nothing in PhonyScreen sends Ctrl+C (it closes by WM_CLOSE, then TerminateProcess). Windows' Restart Manager does,
-    for the setup's `CloseApplications=yes`; on the owner's PC it also stopped XtaCache, not ours (2026-12-11). Its own
-    log wasn't caught at such a moment.
+    for the setup's `CloseApplications=yes`. Its log from a lost machine: "RestartManager found an application using one
+    of our files: provjobd.exe", "Shutting down applications using our files", and 28 ms later Ctrl+C. That's GitHub's
+    own helper, on the same console as its agent; a machine is lost only when it has one of our files open just then,
+    hence the bursts. Shown on purpose too: an unrelated console program holding `PhonyScreen.exe` gets Ctrl+C, or
+    "console closed" if its console has a window, and nothing with that closing off. On the owner's PC Restart Manager
+    also stopped XtaCache, not ours (2026-12-11).
   - **Fix: `CloseApplications=no`**: the setup closes PhonyScreen and its service itself. A file still in use shows the
     setup's "Try again", in updates too (`updater.SETUP_ARGS` without `/SUPPRESSMSGBOXES`; an update started by 0.8.1
     or older still suppresses it). CI keeps every setup log (`setup-logs-x64` / `-arm64`) and also runs the setup with
