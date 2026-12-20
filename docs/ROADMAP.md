@@ -1517,6 +1517,32 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   - **Link to 10f's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
     it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
 
+## 10g. 0.9.0: the bar redesigned 💤
+
+Added 2026-12-20 (owner). Nothing is built before 0.8.1 ships; then it runs like 10b: a short HIG check, 2-3 mockups
+for the owner to pick from, then one PR.
+
+The model: the toolbar of Apple's Xcode Simulator on macOS 26. One floating capsule above the phone: the window
+buttons, the iPhone's name with its iOS version below, then Home, Screenshot and Rotate as plain icons. Ours gets a
+PhonyScreen twist, chosen from the mockups. (The owner's reference screenshot goes into `docs/img`: still to come.)
+
+- [ ] **First: a short HIG check**: Apple's HIG pages on toolbars, windows, buttons, icons and accessibility, as a table
+  (what we'd do, what the HIG says, the pick).
+- [ ] **2-3 mockups**, side by side in both themes, at 150 % and in mini mode. Ideas to draw (owner):
+  - Windows-style window buttons on the right.
+  - The connection (Wi-Fi / USB) in place of the iOS version.
+  - In mini mode, the capsule shrinks to a dot when it fades.
+- [ ] **One PR** for the pick: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
+- To settle with the mockups (Claude's notes):
+  - Where the bar's other buttons go: App Switcher, the keypad while locked, Photos, Settings with its update dot,
+    "⋯". Home, Screenshot and Rotate alone would move them all into "⋯".
+  - The iPhone's own name often holds its owner's name, and the bar shows in screen shares; the model ("iPhone 17") is
+    the alternative.
+  - The bar stays dark in both themes (owner 2026-12-10) unless the mockups change that.
+  - The dot: today a faded bar is gone and clicks there reach the window behind (`pillfade.py`, `pillcatch.py`); a dot
+    stays visible, and has to say what a click on it does, also on a touchscreen.
+  - 10e's volume button sits on the same bar: draw it into these mockups, and build the bar first.
+
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
 - [ ] **Screenshots from code** [N7]: `tools/screenshots.py` draws the README's window pictures (with the shadow) at
