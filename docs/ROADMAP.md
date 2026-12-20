@@ -21,7 +21,8 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | Version | What |
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
-| 0.8.1 | 10d: lost frames (About redraws only the rows that changed; QR codes on / off), the two watch items if they're cheap, the flaky tests, a clear message when PhonyScreen's own files are damaged, the earbuds that stay with the iPhone |
+| 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (version bump 2026-12-20; tagged after the hand pass) |
+| 0.8.2 | 10f: the CI machines lost in the setup's smoke test (first), the flaky tests, the earbuds that stay with the iPhone, the watch items |
 | 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10 |
@@ -1292,7 +1293,7 @@ Accessibility, read that day; Apple's colour values checked in the page's data).
 | - | Switches in list rows; choices as wide as their words | switches belong in list rows; segments "usually equal in width" | Keep (word-sized choices: owner, 0.7.3) |
 | e | No keyboard focus or Tab in the panel or setup | let people use the keyboard alone | Stays with §12 R20 |
 
-## 10d. 0.8.1: follow-ups after the controls polish ⏳
+## 10d. 0.8.1: follow-ups after the controls polish ✅
 
 Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after this round" notes.
 
@@ -1369,47 +1370,6 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     pictures a second, 4.2 -> 2.2 jumps over 34 ms a second, typical delay 10 -> 24 ms, 1 in 100 29 -> 48 ms, longest
     hold 45 ms. Less than the replay of the earlier recordings; why isn't known.
   - **On by default** (owner 2026-12-20: can't feel the delay when typing, dragging or tapping); the switch stays.
-- [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
-  - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
-    local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
-    5 of 5 run alone. It asserts wall-clock time (0.9-1.5 s for a 1 s knock) and exactly 4 tries (0, 0.3, 0.6,
-    0.9 s), so a busy machine can stretch either. It failed a second time the same day, again in a full local run
-    (the hover-and-press branch, 973 passed), then not in the next full run (978 passed), and 0 of 40 alone with six
-    processes keeping the CPU busy: which check fails is still unknown. The two checks are separate asserts now,
-    each saying the time taken and the tries, so the next failure names itself; then check it against the knock's
-    own timing instead of the wall clock if that's the cause.
-  - `tests/test_tile_animation.py::test_window_plays_the_hovered_tile_and_only_updates_it` (owner 2026-12-18):
-    failed once in #263's full run, then ~1 in 6 run alone, on `main` too (1 of 6) and on that branch (2 of 13). It
-    reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
-    corner pixel different between frames (43 against 51 grey), as if the tile's hover-in cross-fade from its still
-    (`tileanim.HOVER_IN`) were still blending when read. Find whether the test or the drawing is at fault.
-  - Tests that depend on their order: run alone,
-    back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
-    test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
-    same on `main` without this round's changes, and both pass in the full suite. Some cache keeps a
-    `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
-    `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
-    those files in both orders).
-  - CI loses its runner during the setup's smoke test (2026-12-19): "The hosted runner lost communication with the
-    server", about 45 minutes after the step began, with no log kept. 0 of 88 jobs before #275 made CI open the real
-    app windows, 1 of 26 since then (the v0.8.0 tag's Arm64 job, cancelled by the owner after 30 minutes), then 2 of 11
-    on #279's branch. Those two (x64 on its first push, Arm64 on its second) were among its 5 jobs with the one long
-    step; since it's six steps, each with a time limit, 0 of 6 (three full runs of 17deb43, both architectures).
-    Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
-    **It did (2026-12-20): 2 of 31 jobs since the split, both in a step that opens a real window.** #283's first push:
-    x64, "the first-run checklist open"; #284's first run: Arm64, "PhonyScreen's window open". Each sat there ~45
-    minutes past the step's own time limit; the other four steps never. Start with what opening the window does there.
-- [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
-  back before changing anything.
-  - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
-    2026-12-20). The owner's long scrolls didn't stall: fix it only if it shows up.
-  - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
-  - The passcode card doesn't show every time a click wakes the locked iPhone (owner's 0.8.0 hand pass,
-    2026-12-19; the owner: maybe it isn't even needed). Look at when it doesn't: `LeanMirror.has_passcode` reads
-    "no" on some connections (`passcode_from`, `NO_PASSCODE_AFTER`), and the card waits on other cards and the
-    keypad. Then decide with the owner whether the card stays.
-  - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
-    line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
 - [x] **Say when PhonyScreen's own files are damaged** (owner 2026-12-19). A setup cancelled at "Access is denied"
   left 181 of the installed copy's 2,308 files. The open window went on from memory; its next connection failed every
   time with `PackageNotFoundError: No package metadata was found for pyimg4`, while the screen blamed Wi-Fi.
@@ -1436,6 +1396,43 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
     no output) is ended once the build's file list (`phonyscreen-files.txt`, 23 ms for 2,305 files) shows damage.
     The start isn't checked ahead: a missing file that isn't needed must not stop a mirror that works. A copy
     whose window can't load says it in a message box; without python313.dll only the exe's own box can show.
+
+The earbuds, the flaky tests, the lost CI machines and the watch items moved to 10f (owner 2026-12-20).
+
+## 10f. 0.8.2: what 0.8.1 left ⏳
+
+Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
+
+- [ ] **First: CI loses its machine in the setup's smoke test** (2026-12-19): "The hosted runner lost communication
+  with the server", about 45 minutes after the step began, with no log kept. 0 of 88 jobs before #275 made CI open the real
+  app windows, 1 of 26 since then (the v0.8.0 tag's Arm64 job, cancelled by the owner after 30 minutes), then 2 of 11
+  on #279's branch. Those two (x64 on its first push, Arm64 on its second) were among its 5 jobs with the one long
+  step; since it's six steps, each with a time limit, 0 of 6 (three full runs of 17deb43, both architectures).
+  Cause unknown: six passes don't rule it out at the earlier rate. The next one names its step; start from there.
+  **It did (2026-12-20): 2 of 31 jobs since the split, both in a step that opens a real window.** #283's first push:
+  x64, "the first-run checklist open"; #284's first run: Arm64, "PhonyScreen's window open". Each sat there ~45
+  minutes past the step's own time limit; the other four steps never. Start with what opening the window does there.
+- [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
+  - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
+    local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
+    5 of 5 run alone. It asserts wall-clock time (0.9-1.5 s for a 1 s knock) and exactly 4 tries (0, 0.3, 0.6,
+    0.9 s), so a busy machine can stretch either. It failed a second time the same day, again in a full local run
+    (the hover-and-press branch, 973 passed), then not in the next full run (978 passed), and 0 of 40 alone with six
+    processes keeping the CPU busy: which check fails is still unknown. The two checks are separate asserts now,
+    each saying the time taken and the tries, so the next failure names itself; then check it against the knock's
+    own timing instead of the wall clock if that's the cause.
+  - `tests/test_tile_animation.py::test_window_plays_the_hovered_tile_and_only_updates_it` (owner 2026-12-18):
+    failed once in #263's full run, then ~1 in 6 run alone, on `main` too (1 of 6) and on that branch (2 of 13). It
+    reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
+    corner pixel different between frames (43 against 51 grey), as if the tile's hover-in cross-fade from its still
+    (`tileanim.HOVER_IN`) were still blending when read. Find whether the test or the drawing is at fault.
+  - Tests that depend on their order: run alone,
+    back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
+    test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
+    same on `main` without this round's changes, and both pass in the full suite. Some cache keeps a
+    `pygame.font.Font` past a `pygame.quit()` that `style.reset()` doesn't clear. Find which, clear it in
+    `style.reset()` (or don't cache Font objects there), and make the tests pass in any order (a check that runs
+    those files in both orders).
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
@@ -1456,6 +1453,17 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
   - Depends on Apple and Sony not changing things: the audio stream is the undocumented CoreDevice DisplayService
     one (already behind the mirroring, the camera pause and the call fix), and which device multipoint earbuds
     follow is the earbuds' and iOS's own rule, which an update to either can change.
+- [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
+  back before changing anything.
+  - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
+    2026-12-20). The owner's long scrolls didn't stall: fix it only if it shows up.
+  - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
+  - The passcode card doesn't show every time a click wakes the locked iPhone (owner's 0.8.0 hand pass,
+    2026-12-19; the owner: maybe it isn't even needed). Look at when it doesn't: `LeanMirror.has_passcode` reads
+    "no" on some connections (`passcode_from`, `NO_PASSCODE_AFTER`), and the card waits on other cards and the
+    keypad. Then decide with the owner whether the card stays.
+  - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
+    line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
 
 ## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
@@ -1500,7 +1508,7 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   - **The full-size bar too** (Claude's view, the owner to decide): yes, for consistency. The full-size bar has room
     for it, and the same control in both places is easier to learn; F11 / F12 and Settings › Sound stay as other
     ways to the same volume.
-  - **Link to 10d's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
+  - **Link to 10f's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
     it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
@@ -1604,6 +1612,10 @@ simple documented protocol.
 
 ## Ideas, not planned
 
+- **USB only, unless Wi-Fi is turned on** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
+  2026-12-20; owner: later): a setting "Allow Wi-Fi mirroring", so that PhonyScreen waits for the cable and stops when it's unplugged, and setup
+  turns on the iPhone's Wi-Fi access only with it. Today that's the `--usb` launch option. Against the owner's
+  requirement that it connects by itself (USB or Wi-Fi) if it were off by default.
 - **Lock the iPhone after a crash** (R12's gap, owner 2026-12-13: later): the installed copy's tunnel service
   outlives the window and could press Lock when the window's pipe drops, if the window asked for it. The service
   would then talk to the phone itself (RSD + IndigoHID over the tunnel), not only start its two fixed helpers: a
@@ -1740,3 +1752,5 @@ simple documented protocol.
 - 2026-12-19: the owner added 10e, a volume button on the bar (0.9.0: a feature with a pop-out, not a follow-up).
 - 2026-12-19: the owner added to 10d (0.8.1) a clear message when PhonyScreen's own files are damaged.
 - 2026-12-19: 0.8.0 released (tag on 66984ae), with two setup fixes from its hand pass (#273, #275). 10d (0.8.1) is next.
+- 2026-12-20: 10d done for 0.8.1 (#279, #280, #283, #284; keeping Wi-Fi awake tested and dropped, #281); 0.8.1's version
+  bump. The owner moved the earbuds, the flaky tests, the lost CI machines and the watch items to a new 10f (0.8.2).

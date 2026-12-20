@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+## 0.8.1 (2026-12-20)
+
 - **Smoother motion**: the iPhone's pictures arrive a little early or late, above all over Wi-Fi, which showed as small jumps while scrolling. Each one now waits until its turn, at most 50 ms and not at all while they arrive evenly, so motion is steadier and the picture a few milliseconds later. To turn it off: Settings › About › Developer › **Smooth out the picture**
 - **The mouse wheel stops when you do**: after a fast spin of the wheel, the iPhone's list went on scrolling for up to a few seconds, and much too far. Now it scrolls the distance you turned and stops almost at once. Slow scrolling and the touchpad are as before
 - **Smoother picture with Settings open**: with Settings open, the window spent time on every frame that the iPhone's next picture sometimes needed. The frame rate shown in Settings › About made the whole panel draw again about 12 times a second, on every page; now only the changed line is drawn, and only on About. And the PC's mouse, touchpad and touchscreen are looked up once, not on every frame

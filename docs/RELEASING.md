@@ -58,38 +58,22 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.0** (10b, the controls polish: look
-and feel, at the scale you use, in both themes; "Every release" below as usual):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.1** (10d, follow-ups: motion and
+scrolling, over Wi-Fi; "Every release" below as usual):
 
-- [ ] **Switches** (#254, #256): in Settings, press a switch and hold: the knob widens toward the other side, nothing
-  else moves; let go: it slides across as the colour changes. Press, drag the pointer far off, let go: it still
-  flips (as on the iPhone). Drag the knob to one side and let go: it stays there.
-- [ ] **Choices and the Photos tabs** (#257): click another choice (Theme, Phone size): the capsule glides there and
-  the setting changes on release; press one, drag along the bar: the capsule follows segment by segment, and off the
-  bar it goes back and nothing changes. Phone size: the capsule arrives before the window resizes.
-- [ ] **Hover and press** (#260): the highlight under the pointer fades in and out (Settings pages, buttons, chips,
-  the pill's buttons, Photos' tiles and tabs); a held button dims; let go over it and it acts, slide off first and
-  nothing happens. The pill's empty part still moves the window at once.
-- [ ] **Theme** (#262): switch Light / Dark (and Auto with Windows' own switch): the settings panel and the setup
-  window cross-fade; the Theme bar fades with the panel, nothing jumps.
-- [ ] **Photos** (#263): open Photos: thumbnails fade in over their grey tiles as they load (with the iPhone's screen
-  still, too); switch All / Videos / Screenshots: the grid cross-fades, the tabs' capsule glides.
-- [ ] **About › Developer** (#266): it slides open and closed, the rows below moving with it, the arrow turning.
-- [ ] **Steam** (#267): rest the pointer on About's "Support PhonyScreen": the cup steams, and settles back to the
-  still cup when the pointer leaves; no shimmer at your scale.
-- [ ] **Colours** (#268): in Light, the switches' green is Apple's and the grey hints read well; the selected page's
-  name is semibold in both themes.
-- [ ] **The first click on a fading pill** (#270): with "Hide the bar" on Always (or in mini mode), click another
-  window, wait for the pill to fade, then move to the pill's place and click Settings (mini mode: expand) at once:
-  the first click acts. With the pill fully hidden and the pointer away, a click where it was still reaches the
-  window behind.
-- [ ] **Animation effects off** (Windows Settings › Accessibility › Visual effects): all of the above change at once,
-  as before.
-- [ ] **The setup by hand with PhonyScreen open in the tray** finishes without an error box (0.8.0's hand pass:
-  "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe): the setup closes it itself.
-- [ ] **The setup over the installed copy** finishes without an error box (0.8.0's first hand pass stopped with "The
-  specified service has been marked for deletion"), and `sc.exe qc PhonyScreenTunnel` shows the installed exe with
-  `tunnel-service`.
+- [ ] **Steadier motion** (#284): Settings › About › Developer › Smooth out the picture is on without having been
+  touched. Scroll a long list steadily: the motion is even. Typing, dragging and quick taps feel direct. Switching it
+  off and on while scrolling takes effect at once, nothing flashes or jumps back.
+- [ ] **The mouse wheel** (#283): a fast spin on a long list scrolls and stops within about a second of your hand; a
+  slow scroll goes notch by notch; two-finger touchpad scrolling and flicks are as before. (Let go of the touchpad
+  for a second or two before the wheel: it's ignored just after a touch.)
+- [ ] **Settings open** (#280): scroll the iPhone with Settings on About, then on General: as smooth as with Settings
+  closed. On About the Video value keeps changing cleanly, also half scrolled out of view.
+- [ ] **Damaged files** (#279): quit PhonyScreen, rename `C:\Program Files\PhonyScreen\_internal\pyimg4-….dist-info`
+  (Windows asks for admin), start it: "PhonyScreen's files are damaged. Run the setup again." within a few seconds,
+  with Open download page. Then run the setup over it: it connects again.
+- [ ] **The setup by hand with PhonyScreen open in the tray** finishes without an error box: it closes PhonyScreen
+  itself, the iPhone isn't locked, and it connects afterwards.
 
 ### Every release
 
