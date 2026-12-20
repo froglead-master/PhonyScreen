@@ -21,7 +21,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | Version | What |
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
-| 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (version bump 2026-12-20; tagged after the hand pass) |
+| 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the CI machines lost in the setup's smoke test (first), the flaky tests, the earbuds that stay with the iPhone, the watch items |
 | 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned; 10e, a volume button on it. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
@@ -1412,6 +1412,12 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
   **It did (2026-12-20): 2 of 31 jobs since the split, both in a step that opens a real window.** #283's first push:
   x64, "the first-run checklist open"; #284's first run: Arm64, "PhonyScreen's window open". Each sat there ~45
   minutes past the step's own time limit; the other four steps never. Start with what opening the window does there.
+  **Not only those steps (2026-12-20, evening): 4 of 47 finished jobs since the split**, the new two both x64: "the
+  checklist started as 'setup' open" (`main` after #284) and "the first-run checklist open" again (#286). And two Arm64
+  jobs on `main` (after #287 and #286) sat in "install, service, update over it", 10 and 31 minutes in with a 6-minute
+  limit; that step opens no PhonyScreen window (two silent setups, `--version`, the Tunnel service). So the window
+  isn't the whole answer: look first at what all these steps share (the installed copy, its service, the firewall
+  rule), and whether the machine loses its network. 0.8.1's own release run passed at the first try.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
@@ -1786,3 +1792,5 @@ simple documented protocol.
 - 2026-12-19: 0.8.0 released (tag on 66984ae), with two setup fixes from its hand pass (#273, #275). 10d (0.8.1) is next.
 - 2026-12-20: 10d done for 0.8.1 (#279, #280, #283, #284; keeping Wi-Fi awake tested and dropped, #281); 0.8.1's version
   bump. The owner moved the earbuds, the flaky tests, the lost CI machines and the watch items to a new 10f (0.8.2).
+- 2026-12-20: 0.8.1 released (tag on 45ab4b7; the owner's hand pass passed). The owner added 10g, the bar redesigned
+  (0.9.0). 10f (0.8.2) is next, the lost CI machines first.
