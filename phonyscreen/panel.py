@@ -569,6 +569,7 @@ class SettingsPanel:
     column: tuple = (0, 0)  # the rows' column: (left, width)
     overflows: bool = False  # the page is taller than the panel (it scrolls)
     icon_at: dict = field(default_factory=dict)  # a button's animated icon (steam.py): key: (centre, size, colour)
+    _info: dict = field(default_factory=dict)  # a value row as last drawn: label: [its value, its rect in the page]
 
     # -- drawing -------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, rect: pygame.Rect, ui: float, settings: dict, info: dict[str, Any]) -> None:
@@ -577,6 +578,7 @@ class SettingsPanel:
 
         self._hits, self._sliders, self._tips, self._switches, self._bars = {}, {}, {}, {}, {}
         self._arrow_at: dict = {}
+        self._info = {}
         self.icon_at = {}  # a button's animated icon: key: (centre (window px), size, colour)
         self._tiles: dict[str, tuple[pygame.Rect, tuple]] = {}  # tile: (its window rect, (action, input, frame, motion))
         self._settings = settings
@@ -664,6 +666,43 @@ class SettingsPanel:
             bar_h = max(p(24), content.h * content.h // total)
             by = content.y + int((content.h - bar_h) * self.scroll / max(1, total - content.h))
             surf.blit(style.round_rect(p(4), bar_h, p(2), style.SCROLLBAR), (content.right - p(7), by))
+
+    @staticmethod
+    def _draw_info(s: pygame.Surface, label: str, value: str, x: int, y: int, w: int, ui: float) -> None:
+        """A value row: its label at the left, its value at the right, a line under them."""
+        h, fs = max(1, round(28 * ui)), max(11, round(12.5 * ui))
+        a = style.text(label, fs, style.MUTED)
+        room = w - a.get_width() - max(1, round(16 * ui))  # a long value ends in "…", never over the label
+        while value and style.font(fs).size(value)[0] > room:
+            value = value[:-2].rstrip() + "…" if len(value) > 2 else ""
+        b = style.text(value, fs, style.TEXT)
+        s.blit(a, (x, y + (h - a.get_height()) // 2))
+        s.blit(b, (x + w - b.get_width(), y + (h - b.get_height()) // 2))
+        pygame.draw.line(s, style.ROW_LINE, (x, y + h - 1), (x + w, y + h - 1))
+
+    def live_rows(self, info: dict[str, Any]) -> tuple[str, ...]:
+        """The connection's rows this page shows (only About does): when these change the whole panel is drawn again,
+        a new value alone is ``draw_values``'."""
+        return tuple(label for label, _value in info.get("connection") or ()) if self.page == "About" else ()
+
+    def draw_values(self, cache: pygame.Surface, rect: pygame.Rect, ui: float, info: dict[str, Any]) -> int:
+        """The connection's values that changed since the panel was drawn, drawn into ``cache`` (the picture of the
+        panel, ``rect`` in the window) over their old rows: exactly what drawing the whole panel would give (2026-12-19:
+        the frame rate changes ~12 times a second, and each time the whole panel was drawn, ~25 ms in which the next
+        frame from the phone was lost; a row takes ~0.5 ms). Returns how many rows."""
+        shown, n = self.live_rows(info), 0
+        for label, value in info.get("connection") or ():
+            got = self._info.get(label) if label in shown else None
+            if got is None or got[0] == value:
+                continue
+            got[0], r = value, got[1]
+            row = pygame.Surface(r.size, pygame.SRCALPHA)
+            row.fill(style.PANEL)
+            self._draw_info(row, label, value, 0, 0, r.w, ui)
+            page = self._content.move(-rect.x, -rect.y)  # (a row scrolled half out of it is cut there)
+            cache.subsurface(page.clip(cache.get_rect())).blit(row, r.topleft)
+            n += 1
+        return n
 
     def _tiles_h(self, row: Row, ui: float, cw: int) -> int:
         tw, th, gap, per = tile_layout(ui, cw)
@@ -909,15 +948,8 @@ class SettingsPanel:
                 mark("label", area)
             pygame.draw.line(s, style.ROW_LINE, (x, y + rh - 1), (x + w, y + rh - 1))
         elif row.kind == "info":
-            fs = max(11, round(12.5 * ui))
-            a = style.text(row.label, fs, style.MUTED)
-            value, room = row.value, w - a.get_width() - p(16)  # a long value ends in "…", never over the label
-            while value and style.font(fs).size(value)[0] > room:
-                value = value[:-2].rstrip() + "…" if len(value) > 2 else ""
-            b = style.text(value, fs, style.TEXT)
-            s.blit(a, (x, y + (p(28) - a.get_height()) // 2))
-            s.blit(b, (x + w - b.get_width(), y + (p(28) - b.get_height()) // 2))
-            pygame.draw.line(s, style.ROW_LINE, (x, y + p(28) - 1), (x + w, y + p(28) - 1))
+            self._info[row.label] = [row.value, pygame.Rect(x, y, w, p(28))]
+            self._draw_info(s, row.label, row.value, x, y, w, ui)
         elif row.kind == "button":
             r = pygame.Rect(x, y + p(4), w, p(34))
             hov = self.hover == "button:" + row.key
