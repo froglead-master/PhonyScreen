@@ -1328,13 +1328,34 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
   - **Phone check (2026-12-19, Wi-Fi, each version twice, the second time in reverse order):** full panel redraws 10.5 a
     second -> 0, a turn of the window loop on About 25.5 -> 10.6 ms (p90), frames not shown on About 1.6 -> 0.2 %, on
     General 1.4 -> 0.3 %, Settings closed 0.3 / 0.2 %.
-  - **Then, only if needed: frames the decoder skips** (owner 2026-12-19). Settings › About › Video counts frames
-    *shown* (taken by the window in the last 2 s), not received or decoded ones. The owner's installed 0.8.0, About
-    open, the iPhone's Settings list scrolled: 38-42 fps, with this bug's redraws in it. They read it again on the
-    installed build once the fix is in: **the decoder is next only if it stays under ~50**. In the phone check (from
-    source: x64 Python under emulation, the in-process tunnel) the iPhone sent ~55 frames a second, all were decoded,
-    and `LeanDecoder` skipped 17-27 of them because more were waiting; how many drifted from run to run, also with
-    Settings closed. Findings before any fix, starting with the 0.1 s rule.
+  - **Frames the decoder skips: measured (2026-12-20)**, on the installed native Arm64 build over its own tunnel
+    service (the owner asked for it whatever the Video line said). `LeanDecoder` skips a picture when another is
+    already waiting and one was shown less than 0.1 s ago. It has time to spare (decode ~4 ms, convert ~3 ms, thread
+    22-44 % busy), and 10 minutes didn't slow it. Skips come from frames that arrive bunched.
+    - Really scrolled (a paced finger): 3 % skipped over Wi-Fi, 4 % over USB, ~55 of 57 frames a second shown.
+      #280's phone check hardly scrolled: its wheel turned faster than a hand can, and the moves piled up.
+    - Left alone on a list: 25-50 % skipped over Wi-Fi, under 0.3 % over USB. The iPhone's frames are one packet each
+      then. The PC isn't the cause: the same on the charger (Windows' Wi-Fi power saving off) and on battery
+      (Medium), with Windows' media streaming mode on, and with 35 pings a second to the router.
+    - Only questions the iPhone must answer even it out: 10-20 a second leave 15-24 %, 30 a second 3-5 %, 40-50
+      0-3 %. One-way RTCP reports do nothing, even 40 a second. Likely, not proven: the iPhone sends its smallest
+      packets in batches.
+    - Those pictures show next to nothing new: 88-93 % were the same as the one before, all changed under 0.1 % of
+      their pixels. The Home Screen: 5 % skipped (the iPhone sends ~43 a second there).
+    - A playing video (YouTube, 60 s each way): 3.6 % skipped with nothing sent, 2.7 % with 30 questions a second;
+      skipped pictures that had changed: 87 and 81 of 3,600.
+  - **Keeping Wi-Fi awake: tested and dropped** (owner's condition, 2026-12-20): it saves pictures that look the same,
+    and would cost 30 questions a second, iPhone battery (not measured) and a dependency on how iOS sends over Wi-Fi.
+    Not tested: something small that moves, such as a loading spinner.
+- [ ] **Mouse wheel: a fast spin runs on** (found 2026-12-20, next): 20 notches in one second keep the picture moving
+  2.2-2.6 s after the last notch (six tests on the iPhone), 8 notches about 1 s. Cause: after the finger runs out of screen and grips again, the wheel keeps aiming from the old
+  finger position, off the screen, so every further notch lifts and grips once more (~0.13 s each) and hardly scrolls.
+  One PR.
+- [ ] **An adaptive picture buffer, with a switch so the owner can compare** (owner 2026-12-20, after the wheel): hold
+  a picture only as long as the arrivals vary, at most 50 ms. Replayed on the recorded scrolling at 60 Hz (the owner's
+  screen): 55 new pictures a second instead of 50, jumps over 34 ms 0.8 a second instead of 1.8, ~16 ms typical added
+  delay (28 ms for 1 in 100). Skipping only when 3 or more wait gave nothing there (50), a fixed 50 ms buffer 57 at
+  ~36 ms. One PR.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
