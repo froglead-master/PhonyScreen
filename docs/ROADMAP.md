@@ -23,7 +23,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (version bump 2026-12-20; tagged after the hand pass) |
 | 0.8.2 | 10f: the CI machines lost in the setup's smoke test (first), the flaky tests, the earbuds that stay with the iPhone, the watch items |
-| 0.9.0 | 10c, notifications and cards; 10e, a volume button on the bar. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned; 10e, a volume button on it. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10 |
 
@@ -1426,6 +1426,12 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
     corner pixel different between frames (43 against 51 grey), as if the tile's hover-in cross-fade from its still
     (`tileanim.HOVER_IN`) were still blending when read. Find whether the test or the drawing is at fault.
+    Another gap (2026-12-20, 0.8.1's full run): its helper reads `SettingsPanel._tiles` before Settings has drawn
+    them (`AttributeError`).
+  - `tests/test_system_gestures.py::test_window_bottom_frame_drags_are_system_gestures` (2026-12-20, owner: add it):
+    failed once in 0.8.1's full run on the owner's PC, then 0 of 3. The window it opens reads the PC's real clipboard:
+    a picture was on it, so `clip_image_to_phone` came before the expected `app_switcher`. Tests must never depend on
+    (or send) what's on the real clipboard: give every window test an empty one.
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
