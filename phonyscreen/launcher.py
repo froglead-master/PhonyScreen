@@ -1090,7 +1090,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import tunnelsteps
 
         if tunnelsteps.wants(argv[1:]):  # a tunnel helper says each step and its timing (a hang shows where)
-            tunnelsteps.install()
+            tunnelsteps.install_quietly()
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
     if argv[:1] == ["pmd3-wait"]:  # a tunnel helper started ahead of time (standby.py): load, then wait
@@ -1104,7 +1104,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import tunnelsteps
 
         if tunnelsteps.wants(command):
-            tunnelsteps.install()
+            tunnelsteps.install_quietly()
         sys.argv = ["pymobiledevice3", *command]
         return int(pmd3_main() or 0)
 

@@ -78,3 +78,14 @@ def install() -> None:
                  lambda self, name, *a, **k: name.rsplit(".", 1)[-1])
     _wrap_method(tunnel_service.RemotePairingTcpTunnel, "request_tunnel_establish", "4. tunnel handshake")
     _wrap_method(tunnel_service.RemotePairingTcpTunnel, "start_tunnel", "5. tunnel interface")
+
+
+def install_quietly() -> None:
+    """``install``, unless pymobiledevice3's modules don't load: then pymobiledevice3's own start fails as it would
+    have, with its usual error line. A damaged copy is recognised by that line ("PackageNotFoundError: ...", the
+    window's ``damaged.in_output``); an error raised here first came out as "importlib.metadata.
+    PackageNotFoundError: ..." and the copy wasn't called damaged (CI's damaged-copy check, 2026-12-21)."""
+    try:
+        install()
+    except Exception:  # noqa: BLE001 - see above: the CLI meets the same error and says it
+        pass
