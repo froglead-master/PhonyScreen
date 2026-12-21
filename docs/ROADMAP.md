@@ -1444,6 +1444,29 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     still there while it asks, the copy back) and Try again (installed, no Cancel button to press while installing);
     `from-081` = the published 0.8.1, updated the way its updater runs the setup: Cancel keeps 0.8.1 whole and starts
     it again, then the update goes through and the new version starts.
+- [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
+  PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
+  - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
+    isn't the cause.
+  - At 09:40:40 the iPhone dropped the tunnel while PhonyScreen sat paused in the tray (it can auto-lock then). From
+    then until 11:48 every new Wi-Fi tunnel helper hung without a word for 47 s until the window gave up, 30 times,
+    also once the owner had the iPhone unlocked and awake, and it answered the knock on its lockdown port. It came
+    back after a USB connection (11:49); then Wi-Fi took 8.4 s, later under 1 s.
+  - The helper prints nothing before "tunnel created", so the log can't say where it stopped. **Diagnostics
+    (2026-12-21, owner's ask, either way):** `phonyscreen/tunnelsteps.py`: the helper (`pmd3` and the preloaded
+    `pmd3-wait`, only for `lockdown start-tunnel`) logs each step with its timing: the TCP connection, the lockdown
+    session, starting CoreDeviceProxy, the tunnel handshake, the tunnel's interface ("started", "took N s",
+    "failed after N s"), relayed to the window's log as the helper's own lines.
+  - **Reproduction (2026-12-21 evening, the installed copy, not reproduced):** in the tray at 20:05 (paused, iPhone
+    locked by the setting), the iPhone dropped the tunnel at 20:16 ("lost the heartbeat"), searches while it slept;
+    unlocked at 20:18: reconnected in 3.4 s. The morning had two drops and ~2 hours asleep before the hangs.
+  - **Seen the same day while the iPhone dozed** (tunnels requested from the service by a test script): the helper
+    gave up after ~3 s ("No device is answering ... TimeoutError"), and once hung 45 s; its traceback ended where the
+    window stopped it (a 1 s close), not where it was stuck. A guess to check with the step lines: pymobiledevice3's
+    TLS handshake waits up to 30 s (`DEFAULT_SSL_HANDSHAKE_TIMEOUT`) when the iPhone accepts the connection but
+    doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
+    iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
+  - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
 - [ ] **Big files over Wi-Fi** (owner 2026-12-21: a bug, probably what a friend saw as stutter; 0.8.2 if small, else
   0.9.0). The owner's 44 MB PDF over Wi-Fi: the iPhone closed the tunnel mid-send ("tunnel was closed"); sent again,
   it went through in 8.4 s with the picture at ~37 frames in 2 s and decode errors.

@@ -1087,6 +1087,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if argv[:1] == ["pmd3"]:  # pymobiledevice3 passthrough (the .exe calls itself this way)
         from pymobiledevice3.__main__ import main as pmd3_main
 
+        from phonyscreen import tunnelsteps
+
+        if tunnelsteps.wants(argv[1:]):  # a tunnel helper says each step and its timing (a hang shows where)
+            tunnelsteps.install_quietly()
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
     if argv[:1] == ["pmd3-wait"]:  # a tunnel helper started ahead of time (standby.py): load, then wait
@@ -1097,6 +1101,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         command = read_command(sys.stdin)
         if command is None:  # closed unused
             return 0
+        from phonyscreen import tunnelsteps
+
+        if tunnelsteps.wants(command):
+            tunnelsteps.install_quietly()
         sys.argv = ["pymobiledevice3", *command]
         return int(pmd3_main() or 0)
 
