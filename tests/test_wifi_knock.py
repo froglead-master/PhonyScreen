@@ -28,21 +28,24 @@ def test_a_later_knock_gets_in_when_the_first_is_lost(monkeypatch):
 
 
 def test_nobody_there_means_no_after_the_timeout(monkeypatch):
-    calls = []
+    starts = []
+    t0 = time.monotonic()
 
     async def port_open(host, port=discovery.LOCKDOWN_PORT, timeout=discovery.PROBE_TIMEOUT):
-        calls.append(timeout)
+        starts.append(round(time.monotonic() - t0, 3))
         await asyncio.sleep(timeout)
         return False
 
     monkeypatch.setattr(discovery, "port_open", port_open)
-    t0 = time.monotonic()
     assert not asyncio.run(discovery.knock("10.0.0.7", timeout=1.0, every=0.3))
     took = time.monotonic() - t0
-    # tries at 0, 0.3, 0.6, 0.9 s, all ending by 1 s. Two checks in one: it failed twice in full local runs on
-    # 2026-12-18 without saying which (roadmap 10b, flaky tests), so each says what it saw
-    assert 0.9 < took < 1.5, f"the knock took {took:.3f} s (tries: {calls})"
-    assert len(calls) == 4, f"{len(calls)} tries in {took:.3f} s: {calls}"
+    # tries at about 0, 0.3, 0.6 (and 0.9 s when the timer is on time: Windows' waits end up to ~16 ms late,
+    # and a try with 0.05 s or less left isn't started; 15 of 100 quiet runs made 3 tries, roadmap 10f), all
+    # ending by the timeout
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert starts[0] < 0.1 and len(starts) in (3, 4), f"tries at {starts}"
+    assert all(0.25 < g < 0.4 for g in gaps), f"tries at {starts}"
+    assert 0.9 < took < 1.5, f"the knock took {took:.3f} s (tries at {starts})"
 
 
 def test_knock_on_real_sockets():

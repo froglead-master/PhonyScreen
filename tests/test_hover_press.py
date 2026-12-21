@@ -11,6 +11,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from phonyscreen import chrome, panel, style, uianim, viewer, winwindow  # noqa: E402
+from tests.windowloop import find_live  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -200,15 +201,13 @@ def test_hover_fade_redraws_only_the_item(monkeypatch, tmp_path):
     got = {}
 
     def script(mirror):
-        import gc
-
         bz = viewer.bezel_width(W, H)
         lay = chrome.compute((W, H), bz, 1.0)
         btn = chrome.bar_rects(lay, chrome.BarState())["settings"].center
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=btn, button=1, touch=False))
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=btn, button=1, touch=False))
         time.sleep(0.8)
-        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel))
+        sp = find_live(panel.SettingsPanel, lambda o: "page:Sound" in o._hits, "Settings drawn")
         page = sp._hits["page:Sound"]
         updates.clear()
         pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=page.center, rel=(0, 0), buttons=(0, 0, 0),
