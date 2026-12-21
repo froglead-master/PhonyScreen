@@ -135,16 +135,30 @@ function Start-Setup([string]$log, [string[]]$switches) {
     $null = $p.Handle  # (or PowerShell doesn't know its exit code)
     return $p
 }
-function Wait-InUse($p) {  # the setup's "in use" question, before it changed anything: its window
+function Find-Dialog($wins, [string]$match) {  # a message of the setup's (#32770, its own window or inside the wizard's)
+    $box = [System.Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty, "#32770")
+    foreach ($w in $wins) {
+        foreach ($d in @($w[2]) + @($w[2].FindAll("Descendants", $box))) {
+            if ($d.Current.ClassName -ne "#32770") { continue }
+            $said = ($d.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | "
+            if ($said -match $match) { return , @($d, $said) }
+        }
+    }
+}
+function Wait-InUse($p) {  # the setup's "in use" question, before it changed anything: the dialog
     for ($i = 0; $i -lt 240 -and -not $p.HasExited; $i++) {
-        foreach ($w in (Setup-Windows $p)) { if ($w[1] -match "in use by another program") { Write-Host "the setup asks: $($w[1])"; return $w[0] } }
+        $d = Find-Dialog (Setup-Windows $p) "in use by another program"
+        if ($d) { Write-Host "the setup asks: $($d[1])"; return $d[0] }
         Start-Sleep -Milliseconds 500
     }
     throw "no 'in use' question (the setup ended: $($p.HasExited))"
 }
-function Press([IntPtr]$dialog, [int]$id, [string]$name) {  # a task dialog's button (TDM_CLICK_BUTTON)
-    [void][W.B]::SendMessageW($dialog, 0x466, [IntPtr]$id, [IntPtr]::Zero)
-    Write-Host "pressed $name"
+function Press($dialog, [int]$id, [string]$name) {  # a dialog's button: its invoke action, else TDM_CLICK_BUTTON
+    $b = $dialog.FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new($ae::NameProperty, $name))
+    $press = $null
+    if ($b -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" }
+    else { [void][W.B]::SendMessageW([IntPtr]$dialog.Current.NativeWindowHandle, 0x466, [IntPtr]$id, [IntPtr]::Zero); $by = "the dialog's command" }
+    Write-Host "pressed $name ($by)"
 }
 function Wait-Setup($p, [string]$log, [scriptblock]$watch) {  # until it ends; $watch looks at its windows meanwhile
     for ($i = 0; $i -lt 1200 -and -not $p.HasExited; $i++) { if ($watch) { & $watch (Setup-Windows $p) }; Start-Sleep -Milliseconds 100 }
@@ -180,11 +194,10 @@ function Test-CancelInUse([string]$log, [string[]]$switches) {
         Press $dialog 2 "Cancel"
         $told = @{ n = 0 }
         $code = Wait-Setup $p $log { param($wins)  # (messages shown: the setup then says so; OK)
-            foreach ($w in $wins) {
-                if ($w[1] -match "Nothing was changed" -and $w[1] -notmatch "in use by another program") {
-                    if (-not $told.n) { Write-Host "the setup says: $($w[1])" }
-                    $told.n++; Press $w[0] 1 "OK"; [void][W.B]::SendMessageW($w[0], 0x111, [IntPtr]1, [IntPtr]::Zero)
-                }
+            $d = Find-Dialog $wins "Nothing was changed"
+            if ($d -and $d[1] -notmatch "in use by another program" -and $told.n -lt 5) {
+                if (-not $told.n) { Write-Host "the setup says: $($d[1])" }
+                $told.n++; Press $d[0] 1 "OK"
             }
         }
     } finally { $held.Dispose() }
