@@ -1215,6 +1215,15 @@ def main(
             x, y = snap_to_edges(x, y, disp[0], disp[1])
         return x, y
 
+    # What PhonyScreen drew over the phone at its last drawing: the cards, the passcode card, the number pad, the "⋯"
+    # menu, the app search (owner 2026-12-21: what's under the pointer or finger when it's pressed decides where the
+    # input goes). A press there stays with PhonyScreen and never reaches the iPhone: not a right or middle click, not
+    # a finger, not a second quick click after the first closed it, not while the window was busy. ``card_at`` =
+    # each card as its drawing placed it; ``gen`` counts layout changes: a press aimed at a layout that has gone
+    # since the last drawing reaches nothing.
+    shown: dict = {"ui": {}, "gen": 0, "drawn_gen": 0}
+    card_at: dict[str, pygame.Rect] = {}
+
     def relayout(force: bool = False) -> None:
         """Window size and shape for the current picture size, orientation and panel."""
         nonlocal lay, y0, win_size, screen, panel_shift, place_mini, layout_waits
@@ -1245,6 +1254,8 @@ def main(
             # black for a frame each time the window changed size; the morph hides the window while it does, and
             # fades the panel in or out, morphplan.py). Before ``lay`` changes: the morph starts from the old one.
             begin_resize_morph()
+        if (new.frame, new.bar, new.panel, new.size) != (lay.frame, lay.bar, lay.panel, lay.size):
+            shown["gen"] += 1  # moved: presses still queued were aimed at the old layout
         lay = new
         set_phone_origin_y(lay.y0)
         y0 = lay.y0
@@ -1676,8 +1687,7 @@ def main(
                 logger.info("report: e-mail opened")
             elif hit == "close":
                 report_state["card"] = None
-            report_hits.clear()
-            return True
+            return True  # (its buttons stay where they were drawn until the next drawing: a quick next click counts)
 
         def draw_report_card() -> None:
             """Near the bottom of the phone (the drop card's place: one of the two at a time), until × or
@@ -1852,7 +1862,7 @@ def main(
             """A click on the QR chip: open the link, copy the text, or close the chip. True if it was the chip's."""
             nonlocal qr_dismissed, toast, last_clip_seqno
             found = qr.found
-            if found is None or not qr_hits:
+            if found is None or not qr_hits or found.text == qr_dismissed:
                 return False
             hit = next((k for k, r in qr_hits.items() if r.collidepoint(pos)), None)
             if hit is None:
@@ -1899,6 +1909,7 @@ def main(
                 w = sum(bw) + px_ui(4) * (len(parts) + 1)
                 x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
             chip = pygame.Rect(x, y, w, h)
+            card_at["qr"] = chip
             screen.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 238)), chip.topleft)
             if room >= px_ui(48):
                 style.blit_center(screen, style.icon("qr", px_ui(16), style.ON_DARK), (x + pad + px_ui(8), chip.centery))
@@ -2104,13 +2115,28 @@ def main(
 
                     webbrowser.open(upd.release.page)
 
+        def layout_moved() -> bool:
+            """The layout changed since the last picture: a press now was aimed at a picture that's gone."""
+            return shown["gen"] != shown["drawn_gen"]
+
+        def ui_under(pos: tuple[int, int]) -> Optional[str]:
+            """PhonyScreen's own UI under ``pos`` in the last picture (``shown``): its name, "layout" when the layout
+            changed since that picture, None when it was the phone's."""
+            if layout_moved():
+                return "layout"
+            return next((k for k, r in shown["ui"].items() if r.collidepoint(pos)), None)
+
+        def card_press(pos: tuple[int, int]) -> bool:
+            """A left click or a finger on one of the cards over the phone (the order the window checks them in)."""
+            return (tips_press(pos) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
+                    or old_copy_press(pos) or qr_press(pos))
+
         def tips_press(pos: tuple[int, int]) -> bool:
             """The tips card: Got it / × put it away for good."""
             nonlocal tips_on
-            if not any(r.collidepoint(pos) for r in tips_hits.values()):
+            if not tips_on or not any(r.collidepoint(pos) for r in tips_hits.values()):
                 return False
             tips_on = False
-            tips_hits.clear()
             with contextlib.suppress(Exception):
                 update_config(tips_shown=True)
             logger.info("tips: put away")
@@ -2128,16 +2154,16 @@ def main(
             card, hits = tips_card(w, ui, hover)
             x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
             screen.blit(card, (x, y))
+            card_at["tips"] = card.get_rect(topleft=(x, y))
             tips_hits.update({k: r.move(x, y) for k, r in hits.items()})
 
         def support_press(pos: tuple[int, int]) -> bool:
             """The support card: Support opens the page; Support, Not now and × all put it away."""
             nonlocal support_on
             hit = next((k for k, r in support_hits.items() if r.collidepoint(pos)), None)
-            if hit is None:
+            if hit is None or not support_on:
                 return False
             support_on = False
-            support_hits.clear()
             if hit == "support":
                 support.open_page()
             logger.info("support card: %s", "page opened" if hit == "support" else "put away")
@@ -2163,6 +2189,7 @@ def main(
             card, hits = support_card(w, ui, hover, icon)
             x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
             screen.blit(card, (x, y))
+            card_at["support"] = card.get_rect(topleft=(x, y))
             support_hits.update({k: r.move(x, y) for k, r in hits.items()})
             if icon:
                 steam.warm(icon["size"], icon["color"])
@@ -2199,7 +2226,6 @@ def main(
                 drop_state["card"] = None
             elif hit == "close":
                 drop_state["card"] = None
-            drop_card_hits.clear()
             return True
 
         def pass_card_press(pos: tuple[int, int]) -> bool:
@@ -2254,7 +2280,6 @@ def main(
             folder = box.get("old_copy")
             if hit in ("install", "notnow") and box.get("offer_install"):
                 box["offer_install"] = False
-                old_hits.clear()
                 if hit == "install":
                     install_app()
                 else:
@@ -2264,7 +2289,6 @@ def main(
             if hit is None or folder is None:
                 return False
             box["old_copy"] = None
-            old_hits.clear()
             if hit == "keep":
                 with contextlib.suppress(Exception):
                     kept = list(load_config().get("kept_copies") or [])
@@ -2324,6 +2348,7 @@ def main(
             bh = px_ui(32)
             h = pad + sum(i.get_height() + px_ui(3) for i in imgs) + px_ui(8) + bh + pad
             x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
+            card_at["old_copy"] = pygame.Rect(x, y, w, h)
             screen.blit(style.round_rect(w, h, px_ui(16), (28, 28, 31, 245)), (x, y))
             screen.blit(style.round_rect(w, h, px_ui(16), (70, 70, 76), 1), (x, y))
             ty = y + pad
@@ -2931,6 +2956,9 @@ def main(
                 ev, "touch", False
             ):
                 continue  # synthesized from the touchscreen; handled as FINGER events
+            elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN) and layout_moved():
+                logger.debug("a press aimed at the layout before this one: used up")  # (it hasn't been drawn yet)
+                redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and apps_on and (ev.button != 1 or app_press(ev.pos)):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and tips_press(ev.pos):
@@ -2955,6 +2983,11 @@ def main(
                 if menu_on:
                     menu_on, redraw = False, True
                     continue
+                ui_here = ui_under(ev.pos)
+                if ui_here is not None and not (ev.button == 1 and ui_here in ("passcode", "keypad")):
+                    logger.debug("press on PhonyScreen's %s: not sent to the iPhone", ui_here)
+                    redraw = True
+                    continue
                 if mirror is None:
                     continue
                 if on_bezel(ev.pos, disp, bz):
@@ -2968,6 +3001,9 @@ def main(
                 if k:
                     if k != "panel":
                         keypad_press(k)
+                    redraw = True
+                    continue
+                if ui_here is not None:  # the passcode card or the pad, closed by an earlier press this turn
                     redraw = True
                     continue
                 right_hold = ev.button == 3 and settings["right_click"] == "hold"
@@ -3166,9 +3202,17 @@ def main(
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
-                if ev.type == pygame.FINGERDOWN and (drop_card_press((wx, wy)) or report_card_press((wx, wy))):
-                    redraw = True
-                    continue
+                if ev.type == pygame.FINGERDOWN and in_phone((wx, wy)):
+                    # as a left click: the app search, the "⋯" menu's rows, the cards; anything else PhonyScreen drew
+                    # there is used up (owner 2026-12-21: a tap on the tips card or the search box reached the iPhone)
+                    if (apps_on and app_press((wx, wy))) or (menu_on and press_chrome((wx, wy))) or card_press((wx, wy)):
+                        redraw = True
+                        continue
+                    ui_here = ui_under((wx, wy))
+                    if ui_here is not None and ui_here not in ("passcode", "keypad"):
+                        logger.debug("touch on PhonyScreen's %s: not sent to the iPhone", ui_here)
+                        redraw = True
+                        continue
                 if mirror is None:
                     continue
                 if ev.type == pygame.FINGERDOWN:
@@ -3182,6 +3226,9 @@ def main(
                     if k:
                         if k != "panel":
                             keypad_press(k)
+                        redraw = True
+                        continue
+                    if ui_under((wx, wy)) is not None:  # the passcode card or the pad, closed by an earlier touch
                         redraw = True
                         continue
                     if idle:
@@ -3848,6 +3895,7 @@ def main(
             pill = volume_hud(vol_hud[0], ui, fade)
             screen.blit(pill, (lay.screen.centerx - pill.get_width() // 2,
                                lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
+        card_at.clear()
         draw_old_copy_card()
         draw_tips()
         draw_support()
@@ -3869,6 +3917,17 @@ def main(
             chrome.draw_menu(screen, lay, bar, menu_hover)
         else:
             chrome.draw_tip(screen, lay, bar)
+        drawn = dict(card_at)  # what's PhonyScreen's over the phone in this picture (see ``shown``)
+        for name, hits in (("drop", drop_card_hits), ("report", report_hits), ("passcode", pass_hits)):
+            if "card" in hits:
+                drawn[name] = pygame.Rect(hits["card"])
+        if keypad_on and picture is not None and not hello_cover:
+            drawn["keypad"] = keypad_layout(*disp)[0].move(bz, y0 + bz)
+        if apps_on:
+            drawn["apps"] = pygame.Rect(lay.screen)  # (a click anywhere on the screen is the box's: it closes it)
+        if menu_on:
+            drawn["menu"] = chrome.menu_rects(lay, bar)[0]
+        shown.update(ui=drawn, drawn_gen=shown["gen"])
         if now < flash_until:  # screenshot taken
             a = int(200 * (flash_until - now) / 0.25)
             fl = pygame.Surface(disp, pygame.SRCALPHA)
