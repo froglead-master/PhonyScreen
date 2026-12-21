@@ -8,8 +8,11 @@ owner and to every Claude Code session. How releases are built and signed is in 
 - **About**: a one-line description and topics (`iphone`, `ios`, `windows`, `screen-mirroring`, `pymobiledevice3`,
   `python`, `remote-control`). Social preview: `assets/social-preview.png`, uploaded in Settings › General.
 - **Branches delete themselves** when their PR merges (Settings › General › Automatically delete head branches).
-- **`main` is protected** (ruleset "Protect main branch"): changes only through a PR, the `windows` check must pass,
-  no force pushes, no deletion.
+- **`main` is protected** (ruleset "Protect main"): changes only through a PR, the `windows` and `windows-arm64`
+  checks must pass, no force pushes, no deletion.
+- **`windows-arm64` is a required check** (owner 2026-12-21: #291 auto-merged with its Arm64 job red). Renaming that
+  job, or `windows`, in `.github/workflows/build.yml` means updating the "Protect main" ruleset in the same change,
+  or every PR waits for a check that never comes. A job GitHub lost blocks the merge: restart it.
 - **Release tags** `v*`: only admins can create, move or delete them (ruleset "Release tags v*"). The `release` job
   waits for approval in the `release` environment.
 - **Wiki and Projects are off**: documentation lives in `docs/`, plans in `docs/ROADMAP.md`.
