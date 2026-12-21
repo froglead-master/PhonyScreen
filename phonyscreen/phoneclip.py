@@ -12,10 +12,14 @@ picture, so such copies never reached Windows (owner 2026-12-15: a phone copy th
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import plistlib
 import re
 from html.parser import HTMLParser
 from typing import Any, Optional
+
+logger = logging.getLogger("phonyscreen.viewer")  # (the window's log, like the mirror's)
 
 UTI_HTML = "public.html"
 UTI_WEB_ARCHIVES = ("Apple Web Archive pasteboard type", "com.apple.webarchive")
@@ -196,6 +200,18 @@ def snapshot_types(snapshot: dict[str, Any]) -> list[str]:
     return named[:10] + ([f"{others} other(s)"] if others else [])
 
 
+def worth_reading(snapshot: dict[str, Any]) -> bool:
+    """Whether a copy offers anything PhonyScreen brings to Windows: a text type or a picture type on some item,
+    judged from its types alone (a snapshot with no data in it is enough)."""
+    from pymobiledevice3.remote.core_device import pasteboard_service as pb
+
+    for item in _items(snapshot):
+        for uti in item.get("types") or []:
+            if isinstance(uti, str) and (is_text_type(uti) or uti in pb.IMAGE_UTIS or uti in UTI_WEB_ARCHIVES):
+                return True
+    return False
+
+
 # Types a copy carries to say "don't keep or show this" (nspasteboard.org; password managers on Apple's
 # platforms add them). Such a phone copy is marked private on Windows too (winclip.private_formats).
 CONCEALED_UTIS = frozenset({
@@ -256,3 +272,42 @@ def install() -> None:
         return content
 
     pb.PasteboardContent.from_snapshot = classmethod(from_snapshot)
+
+    # Types first, data only for text or a picture (2026-12-21, docs/ROADMAP.md 10f): each read used to bring a
+    # copy's primary type in full, so a file dropped on the window (44 MB) came straight back from the phone after
+    # it was sent, again at every connection's start and every time the window lost focus, over the same Wi-Fi
+    # link as the picture (it froze for seconds; the next connection started at ~8 frames a second). PhonyScreen
+    # brings only text and pictures to Windows: a file is never read. One more small request per read (~0.2 s).
+    original_read = pb.read_pasteboard
+
+    async def read_pasteboard(rsd: Any, pasteboard_name: str = pb.GENERAL_PASTEBOARD,
+                              allow_full_pull: bool = False) -> tuple[dict[str, Any], Any]:
+        async with pb.PasteboardService(rsd) as service:
+            promised = await service.get(pasteboard_name, pb.POLICY_ALL_PROMISED)
+        if not worth_reading(promised):
+            logger.debug("phone clipboard: %s, not text or a picture: not read",
+                         ", ".join(snapshot_types(promised)) or "empty")
+            return promised, pb.PasteboardContent.from_snapshot(promised)
+        return await original_read(rsd, pasteboard_name, allow_full_pull)
+
+    pb.read_pasteboard = read_pasteboard
+
+    # A change PhonyScreen made itself (a drop, a typed ç, a picture from Windows) isn't read back: its change
+    # number comes with the SET's reply. Only what the types-only request says is compared.
+    original_check = pb.PasteboardMonitor._check
+
+    async def _check(self: Any) -> None:
+        try:
+            async with pb.PasteboardService(self._rsd) as service:
+                promised = await service.get(self._pasteboard_name, pb.POLICY_ALL_PROMISED)
+        except Exception:  # noqa: BLE001 - the full check below says what went wrong
+            return await original_check(self)
+        if self._set_tasks:  # (the daemon answers in order: a SET this change came from has its reply by now)
+            await asyncio.wait(list(self._set_tasks), timeout=1.0)
+        change = pb._change_id(promised)
+        if change is not None and (change == self._last_change or change in self._own_changes):
+            self._last_change = change
+            return None
+        return await original_check(self)
+
+    pb.PasteboardMonitor._check = _check

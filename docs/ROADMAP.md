@@ -1459,6 +1459,29 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     "failed after N s"), relayed to the window's log as the helper's own lines.
   - Next: a reproduction with the owner (in the tray, the iPhone asleep 10-15 min, then unlocked and PhonyScreen
     opened) to see which step hangs; the fix then.
+- [ ] **Big files over Wi-Fi** (owner 2026-12-21: a bug, probably what a friend saw as stutter; 0.8.2 if small, else
+  0.9.0). The owner's 44 MB PDF over Wi-Fi: the iPhone closed the tunnel mid-send ("tunnel was closed"); sent again,
+  it went through in 8.4 s with the picture at ~37 frames in 2 s and decode errors.
+  - **Measured (2026-12-21, Wi-Fi, the Tunnel service's tunnel, a window from source):** 1 / 5 / 10 / 25 / 44 MB
+    (and 44 MB three more times): all 9 arrived, the tunnel never dropped (the drop itself not reproduced). 1-10 MB
+    in 0.9-3.9 s, barely touching the picture; 44 MB in 13-93 s with 4-8 s at 0 frames a second, decode errors and
+    2-5 stream restarts. And a new connection while a big file was still on the iPhone's clipboard started at ~8
+    frames a second for 20-30 s before sending anything.
+  - **Cause of the second part, a bug:** every read of the phone's clipboard (pymobiledevice3's `read_pasteboard`:
+    each item's primary type inline) brought a dropped file back in full: right after the drop (the monitor's check
+    of the change it made itself), at every connection's start (`_clip_pull_loop`) and at every focus loss. Measured:
+    0.2 s with nothing on it, 13.8 s and 26 MB back with 25 MB on it. PhonyScreen only ever brings text and pictures
+    to Windows.
+  - **Sharing the link:** up to ~10 MB they share it; above, the file and the picture fight for the one tunnel over
+    one Wi-Fi link. No separate connection: the iPhone keeps one tunnel per PC and the clipboard service exists only
+    inside it.
+  - **Option 1, built (owner's pick for 0.8.2):** `phoneclip.install` asks for the clipboard's types first
+    (`POLICY_ALL_PROMISED`, no data) and fetches content only for a text or picture type (`worth_reading`); the
+    monitor recognises its own changes by their change number without reading them (`_check`). Then the same sends
+    again, to see whether option 2 is needed.
+  - **Option 2 (0.9.0 if still needed, owner: not option 3):** the file in small pieces between video packets: its
+    upload rate capped so the picture keeps its share (44 MB at ~3 MB/s = 15 s); a deeper patch into
+    pymobiledevice3's connection writer. Option 3 (pausing the picture while a file goes) is out.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
