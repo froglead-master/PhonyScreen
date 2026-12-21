@@ -289,10 +289,11 @@ def test_ci_keeps_every_setup_log():
 
     root = Path(__file__).resolve().parent.parent
     smoke = (root / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
-    starts = [line for line in smoke.splitlines() if "Start-Process $Setup" in line or "unins000.exe" in line]
-    assert len(starts) == 3 and all("/LOG=" in line for line in starts)
+    starts = [line for line in smoke.splitlines()
+              if any(k in line for k in ("Start-Process $Setup", "Start-Process $Old", "unins000.exe"))]
+    assert len(starts) >= 5 and all("/LOG=" in line for line in starts), starts
     build = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     for arch in ("x64", "arm64"):
         assert f"name: setup-logs-{arch}" in build
-    for part in ("tray", "in-use"):
+    for part in ("tray", "in-use", "from-081"):
         assert build.count(f"-Part {part}") == 2 and f'$Part -eq "{part}"' in smoke
