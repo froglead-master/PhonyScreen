@@ -75,6 +75,13 @@ scrolling, over Wi-Fi; "Every release" below as usual):
 - [ ] **The setup by hand with PhonyScreen open in the tray** finishes without an error box: it closes PhonyScreen
   itself, the iPhone isn't locked, and it connects afterwards.
 
+Already decided for **0.8.2** (owner 2026-12-21; the version-bump PR writes them into the list above):
+
+- [ ] **A big file over Wi-Fi** (#297): drop a file of 40 MB or more on the window over Wi-Fi. The card says it's on
+  the iPhone's clipboard, and the picture is back to smooth within a few seconds of it.
+- [ ] **Text from the iPhone to Windows** (#297): copy some text on the iPhone, click out of PhonyScreen, paste in
+  Notepad: it's the text you copied.
+
 ### Every release
 
 - [ ] **Start:** open PhonyScreen with the iPhone asleep. The three steps tick off and the picture comes within about
