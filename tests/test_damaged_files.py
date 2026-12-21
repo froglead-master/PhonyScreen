@@ -56,10 +56,13 @@ def test_errors_of_missing_parts_are_damage():
 
 
 def test_a_helpers_output_is_recognised():
-    for line in (NO_METADATA, NO_MODULE, NO_DLL, NO_WINTUN, NO_PYTHON, "importlib.metadata." + NO_METADATA):
+    # (with the module path in front too: the order the helper imports in decides which form it prints, 2026-12-21)
+    for line in (NO_METADATA, NO_MODULE, NO_DLL, NO_WINTUN, NO_PYTHON, "importlib.metadata." + NO_METADATA,
+                 "builtins." + NO_MODULE):
         assert damaged.in_output(line) and damaged.in_output("Traceback (most recent call last):\n  x\n" + line)
     for line in ("", "fd00::1 54321", "2026-12-19 10:00:00 host phonyscreen[1] ERROR Device is not connected",
-                 "INFO no ImportError: here", "TimeoutError", "ConnectionRefusedError: [WinError 1225] refused"):
+                 "INFO no ImportError: here", "TimeoutError", "ConnectionRefusedError: [WinError 1225] refused",
+                 "step: 2. lockdown session failed after 3.00 s: TimeoutError"):
         assert not damaged.in_output(line)
 
 
@@ -135,7 +138,10 @@ def test_the_workflow_writes_the_list_last_and_both_setups_check_it():
     assert len(jobs) == 2  # x64 and Arm64
     for job in jobs:
         assert 0 < job.index("phonyscreen-version.txt") < job.index("write_file_list.py") < job.index("Compress-Archive")
-    assert "missing_files" in (ROOT / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    smoke = (ROOT / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    assert "missing_files" in smoke
+    # its damaged helper is judged by the app's own rule, not a pattern of the script's (2026-12-21)
+    assert "damaged.in_output" in smoke and "PackageNotFoundError" not in smoke
 
 
 # -- the tunnel helper -------------------------------------------------------------------------------------
