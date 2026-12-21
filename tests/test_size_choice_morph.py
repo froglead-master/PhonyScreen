@@ -10,10 +10,13 @@ import pygame
 from phonyscreen import chrome, minimize, panel, segmented, style, viewer, winwindow
 from tests.test_lab_smoke import H, W
 from tests.test_overlays import run_window
+from tests.windowloop import find_live
 
 
 def _settings_panel() -> panel.SettingsPanel:
-    return next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel))
+    """This window's Settings, drawn (an earlier test's panel can still be uncollected garbage, and a fixed sleep
+    after opening it wasn't always enough on an Arm64 runner: KeyError 'size_mode', 2026-12-21)."""
+    return find_live(panel.SettingsPanel, lambda o: "size_mode" in o._bars, "Settings drawn")
 
 
 def _thumb_on(picture: pygame.Surface, r: pygame.Rect) -> bool:
@@ -26,8 +29,9 @@ def test_phone_size_morph_starts_from_the_new_choice(monkeypatch, tmp_path):
     taken = []  # (the morph's starting picture, the segment rects, when)
 
     def begin_morph(self, hwnd, window, snapshot, parts=None):
-        sp = _settings_panel()
-        got = sp._bars.get("size_mode")
+        # (on the window's thread: a look, never a wait)
+        sp = next((o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel) and "size_mode" in o._bars), None)
+        got = sp._bars.get("size_mode") if sp is not None else None
         if got is not None:
             bar, texts, _on, keys, ui, _area = got
             taken.append((snapshot(), dict(zip(keys, segmented.segment_rects(bar, texts, ui))), time.perf_counter()))
