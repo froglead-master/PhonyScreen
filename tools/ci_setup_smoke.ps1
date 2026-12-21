@@ -191,6 +191,8 @@ function Assert-StartedAgain([string]$after) {  # PhonyScreen's window back, fro
     if (-not (Get-Window)) { throw "PhonyScreen didn't start again after $after" }
     Write-Host "PhonyScreen started again after $after"
     Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+    Stop-Service PhonyScreenTunnel -ErrorAction SilentlyContinue  # (the window may have started it)
+    Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
     for ($i = 0; $i -lt 40 -and (Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }); $i++) { Start-Sleep -Milliseconds 500 }
 }
 function Installed-Version { (Get-Content (Join-Path $app "_internal\phonyscreen-version.txt") -ErrorAction SilentlyContinue) -join "" }

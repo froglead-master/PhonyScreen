@@ -201,20 +201,19 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function CloseOurs(First: Boolean): Boolean;
+{ PhonyScreen closed, its service stopped and their helpers gone (they hold the files); False if something still
+  runs from the install folder. Again before each Try again: it may have been started meanwhile (2026-12-21, CI: the
+  service started again while the question was up, and PhonyScreen.exe itself was in use). }
 var
   I, Code: Integer;
-  Exe, InUse: String;
-  WasOpen: Boolean;
+  Exe: String;
 begin
-  Result := '';
-  { An update (the app started this setup and is closing) or a window open now: started again after a Cancel. }
-  WasOpen := LaunchAfterSilentInstall or CheckForMutexes(ViewerMutex);
   { The tunnel service runs PhonyScreen.exe from the install folder: stop it before the files change (waited for
     below, with the rest: a fixed 3 s wasn't always enough). }
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop PhonyScreenTunnel', '', SW_HIDE, ewWaitUntilTerminated, Code);
   { The app started this setup and is closing (an update, its own Install): give it a moment. }
-  if WizardSilent then
+  if First and WizardSilent then
   begin
     I := 0;
     while CheckForMutexes(ViewerMutex) and (I < 20) do
@@ -230,14 +229,27 @@ begin
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
   if (CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)) and FileExists(Exe) then
     Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);  { (any of ours: the first-run checklist too) }
-  { Gone, all of it: the window, the service and its helpers (they hold the files). }
+  { Gone, all of it: the window, the service and its helpers. }
   I := 0;
   while (RunningFromApp > 0) and (I < 60) do
   begin
     Sleep(500);
     I := I + 1;
   end;
-  if RunningFromApp > 0 then
+  Result := RunningFromApp = 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
+  Exe, InUse: String;
+  WasOpen: Boolean;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\PhonyScreen.exe');
+  { An update (the app started this setup and is closing) or a window open now: started again after a Cancel. }
+  WasOpen := LaunchAfterSilentInstall or CheckForMutexes(ViewerMutex);
+  if not CloseOurs(True) then
   begin
     Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
     Exit;
@@ -264,6 +276,11 @@ begin
         if WasOpen then
           StartAgain(Exe);
         Result := 'Setup was canceled. Nothing was changed.';
+        Exit;
+      end;
+      if not CloseOurs(False) then
+      begin
+        Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
         Exit;
       end;
       I := 4;  { (asked again at once while it's still in use) }

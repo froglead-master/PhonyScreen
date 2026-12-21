@@ -1438,7 +1438,7 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     `AllowCancelDuringInstall=no`. Not covered: a full disk or a power cut halfway.
   - **Built (2026-12-21, owner: go ahead, CI to test both buttons and the update from 0.8.1):** `PrepareToInstall`
     checks every file after PhonyScreen has closed (a few quiet tries first), then asks "A PhonyScreen file is in use
-    by another program" with Try again / Cancel (a task dialog, shown even with `/SUPPRESSMSGBOXES`). Cancel ends the
+    by another program" with Try again / Cancel (a task dialog, shown even with `/SUPPRESSMSGBOXES`). Try again closes PhonyScreen and its service again first (on CI the service had started again meanwhile, and PhonyScreen.exe itself was then in use). Cancel ends the
     setup with nothing changed and starts the copy it closed again (an update, or a window open when it began);
     `AllowCancelDuringInstall=no`. CI (`tools/ci_setup_smoke.ps1`): `in-use` = Cancel with the window open (all files
     still there while it asks, the copy back) and Try again (installed, no Cancel button to press while installing);
