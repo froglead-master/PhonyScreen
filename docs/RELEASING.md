@@ -58,29 +58,23 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.1** (10d, follow-ups: motion and
-scrolling, over Wi-Fi; "Every release" below as usual):
-
-- [ ] **Steadier motion** (#284): Settings › About › Developer › Smooth out the picture is on without having been
-  touched. Scroll a long list steadily: the motion is even. Typing, dragging and quick taps feel direct. Switching it
-  off and on while scrolling takes effect at once, nothing flashes or jumps back.
-- [ ] **The mouse wheel** (#283): a fast spin on a long list scrolls and stops within about a second of your hand; a
-  slow scroll goes notch by notch; two-finger touchpad scrolling and flicks are as before. (Let go of the touchpad
-  for a second or two before the wheel: it's ignored just after a touch.)
-- [ ] **Settings open** (#280): scroll the iPhone with Settings on About, then on General: as smooth as with Settings
-  closed. On About the Video value keeps changing cleanly, also half scrolled out of view.
-- [ ] **Damaged files** (#279): quit PhonyScreen, rename `C:\Program Files\PhonyScreen\_internal\pyimg4-….dist-info`
-  (Windows asks for admin), start it: "PhonyScreen's files are damaged. Run the setup again." within a few seconds,
-  with Open download page. Then run the setup over it: it connects again.
-- [ ] **The setup by hand with PhonyScreen open in the tray** finishes without an error box: it closes PhonyScreen
-  itself, the iPhone isn't locked, and it connects afterwards.
-
-Already decided for **0.8.2** (owner 2026-12-21; the version-bump PR writes them into the list above):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.2** (10f: the setup, presses on
+PhonyScreen's own UI, big files over Wi-Fi; "Every release" below as usual):
 
 - [ ] **A big file over Wi-Fi** (#297): drop a file of 40 MB or more on the window over Wi-Fi. The card says it's on
-  the iPhone's clipboard, and the picture is back to smooth within a few seconds of it.
+  the iPhone's clipboard, and the picture is back to smooth within a few seconds of it. Quit and start PhonyScreen
+  again with that file still on the iPhone's clipboard: the picture comes as smoothly as usual.
 - [ ] **Text from the iPhone to Windows** (#297): copy some text on the iPhone, click out of PhonyScreen, paste in
   Notepad: it's the text you copied.
+- [ ] **Presses stay with PhonyScreen** (#296): with a card over the iPhone (drop a file: its card), right-click the
+  card and tap it with a finger away from its buttons: nothing happens on the iPhone; × still closes it. Open "⋯"
+  and tap a row with a finger: it acts (Control Center opens on the iPhone).
+- [ ] **The setup with a file in use** (#292): run `$f = [IO.File]::Open("$env:ProgramFiles\PhonyScreen\LICENSE",
+  "Open", "Read", "None")` in PowerShell (`$f.Dispose()` lets go), then the setup by hand: "A PhonyScreen file is in
+  use by another program" shows before anything changes. Cancel: PhonyScreen starts again, unchanged. Let go of the
+  file and run it again: it installs.
+- [ ] **The step lines** (#298): after it connects, the log (Settings › Help › Report an issue, or
+  `%APPDATA%\PhonyScreen\phonyscreen.log`) has `step: … took` lines for the tunnel.
 
 ### Every release
 
