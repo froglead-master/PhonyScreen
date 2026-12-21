@@ -157,7 +157,11 @@ function Press($dialog, [int]$id, [string]$name) {  # a dialog's button: its inv
     $b = $dialog.FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new($ae::NameProperty, $name))
     $press = $null
     if ($b -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" }
-    else { [void][W.B]::SendMessageW([IntPtr]$dialog.Current.NativeWindowHandle, 0x466, [IntPtr]$id, [IntPtr]::Zero); $by = "the dialog's command" }
+    else {  # TDM_CLICK_BUTTON for a task dialog, WM_COMMAND for a plain message box (the setup's "canceled" one)
+        $h = [IntPtr]$dialog.Current.NativeWindowHandle
+        [void][W.B]::SendMessageW($h, 0x466, [IntPtr]$id, [IntPtr]::Zero); [void][W.B]::SendMessageW($h, 0x111, [IntPtr]$id, [IntPtr]::Zero)
+        $by = "the dialog's command"
+    }
     Write-Host "pressed $name ($by)"
 }
 function Wait-Setup($p, [string]$log, [scriptblock]$watch) {  # until it ends; $watch looks at its windows meanwhile
