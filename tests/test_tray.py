@@ -13,6 +13,7 @@ import pygame  # noqa: E402
 from phonyscreen import panel, tray, viewer, winwindow  # noqa: E402
 from tests.test_lab_smoke import H, W  # noqa: E402
 from tests.test_overlays import Recorder, run_window  # noqa: E402
+from tests.windowloop import wait_until  # noqa: E402
 
 
 class FakeTray:
@@ -69,11 +70,13 @@ def test_close_button_hides_and_the_tray_brings_it_back(monkeypatch, tmp_path, f
 
     def script(mirror):
         close_button(mirror)
+        wait_until(lambda: fake_tray, what="hidden in the tray")
         time.sleep(0.4)
         got["after_close"] = list(fake_tray)
         t = FakeTray.instances[0]
         got["state_hidden"] = t.state()
         t.on_event("toggle")  # tray click / Win + Shift + I
+        wait_until(lambda: len(fake_tray) >= 2, what="back from the tray")
         time.sleep(0.4)
         got["after_toggle"] = list(fake_tray)
         got["notes"] = list(t.notes)
@@ -114,12 +117,15 @@ def test_it_comes_back_from_the_tray_without_settings_or_photos(monkeypatch, tmp
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=pos, button=1, touch=False))
             time.sleep(0.05)
+        wait_until(lambda: pygame.display.get_surface().get_size()[0] > start[0], what="the panel open")
         time.sleep(0.4)
         got["open"] = pygame.display.get_surface().get_size()
         close_button(mirror)  # into the tray
+        wait_until(lambda: fake_tray and pygame.display.get_surface().get_size() == start, what="hidden, the panel shut")
         time.sleep(0.4)
         got["hidden"] = pygame.display.get_surface().get_size()
         FakeTray.instances[0].on_event("toggle")  # back
+        wait_until(lambda: len(fake_tray) >= 2, what="back from the tray")
         time.sleep(0.4)
         got["back"] = (pygame.display.get_surface().get_size(), list(fake_tray))
         got["start"] = start
@@ -251,6 +257,11 @@ def test_when_hidden_choices(monkeypatch, tmp_path, fake_tray, when, paused, loc
     def script(mirror):
         mirror.request_lock = lambda why: got["locks"].append(why)
         close_button(mirror)
+        # (a fixed 0.4 s wasn't always enough on an Arm64 runner, 2026-12-21: the pause came later. Waited for when
+        # one is due; then 0.4 s more, in which nothing else may come)
+        if paused or locked:
+            wait_until(lambda: len(mirror.tray_calls) >= len(paused) and len(got["locks"]) >= len(locked),
+                       what="the pause (and the lock)")
         time.sleep(0.4)
         got["paused"] = list(mirror.tray_calls)
 
@@ -269,7 +280,7 @@ def test_no_lock_while_recording(monkeypatch, tmp_path, fake_tray):  # "Lock" = 
         time.sleep(0.4)
         got["recording"] = (list(mirror.tray_calls), list(got["locks"]))
         mirror.recorder = None  # recording over, still hidden: now it pauses and locks
-        time.sleep(0.4)
+        wait_until(lambda: got["locks"], what="the lock once the recording is over")
 
     run_window(monkeypatch, tmp_path, script, cfg={"settings": {"when_hidden": "lock"}})
     assert got["recording"] == ([], [])
