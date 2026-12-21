@@ -1444,6 +1444,21 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     still there while it asks, the copy back) and Try again (installed, no Cancel button to press while installing);
     `from-081` = the published 0.8.1, updated the way its updater runs the setup: Cancel keeps 0.8.1 whole and starts
     it again, then the update goes through and the new version starts.
+- [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
+  PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
+  - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
+    isn't the cause.
+  - At 09:40:40 the iPhone dropped the tunnel while PhonyScreen sat paused in the tray (it can auto-lock then). From
+    then until 11:48 every new Wi-Fi tunnel helper hung without a word for 47 s until the window gave up, 30 times,
+    also once the owner had the iPhone unlocked and awake, and it answered the knock on its lockdown port. It came
+    back after a USB connection (11:49); then Wi-Fi took 8.4 s, later under 1 s.
+  - The helper prints nothing before "tunnel created", so the log can't say where it stopped. **Diagnostics
+    (2026-12-21, owner's ask, either way):** `phonyscreen/tunnelsteps.py`: the helper (`pmd3` and the preloaded
+    `pmd3-wait`, only for `lockdown start-tunnel`) logs each step with its timing: the TCP connection, the lockdown
+    session, starting CoreDeviceProxy, the tunnel handshake, the tunnel's interface ("started", "took N s",
+    "failed after N s"), relayed to the window's log as the helper's own lines.
+  - Next: a reproduction with the owner (in the tray, the iPhone asleep 10-15 min, then unlocked and PhonyScreen
+    opened) to see which step hangs; the fix then.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
