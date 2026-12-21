@@ -3,7 +3,6 @@
 back into it when the pointer leaves (the wisps keep rising: no snap, no freeze), a touch tap plays one loop; only
 the icon's box is drawn, nothing once it has settled; Windows' Animation effects off = the still icon."""
 
-import gc
 import os
 import sys
 import time
@@ -14,6 +13,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from phonyscreen import chrome, minimize, panel, steam, style, viewer, winwindow  # noqa: E402
+from tests.windowloop import find_live, wait_until  # noqa: E402
 
 WHITE = (235, 235, 240)
 
@@ -158,12 +158,13 @@ def _about(monkeypatch, tmp_path, enabled):
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=btn, button=1, touch=False))
         time.sleep(0.8)
-        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel) and o._hits)
+        sp = find_live(panel.SettingsPanel, lambda o: "page:About" in o._hits, "Settings drawn")
         page = sp._hits["page:About"].center
         move(page)
         for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             pygame.event.post(pygame.event.Event(t, pos=page, button=1, touch=False))
         time.sleep(0.8)
+        wait_until(lambda: "support" in sp.icon_at and "button:support" in sp._hits, what="About drawn")
         centre, size, _color = sp.icon_at["support"]
         got["box"] = pygame.Rect(0, 0, size, size)
         got["box"].center = centre

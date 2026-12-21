@@ -32,3 +32,44 @@ def _dark_theme(monkeypatch):
     style.set_theme("dark")
     yield
     style.set_theme("dark")
+    # loaded fonts die with pygame.quit(), which many tests call without style.reset() (the app always resets):
+    # a later test drawing with them failed, in some orders only (roadmap 10f)
+    style.reset()
+
+
+class FakeClipboard:
+    """Windows' clipboard for tests: empty at the start, holding only what the test itself puts there.
+    Window tests used to read this PC's real clipboard (whatever its owner had copied reached the fake
+    phone and test output); a test of the real one is marked `real_clipboard` (CI only)."""
+
+    def __init__(self):
+        self.seq, self.text, self.private, self.image = 0, None, False, None
+
+    def _put(self, text=None, private=False, image=None):
+        self.seq += 1
+        self.text, self.private, self.image = text, private, image
+        return True
+
+    def install(self, monkeypatch):
+        from phonyscreen import winclip
+
+        monkeypatch.setattr(winclip, "sequence_number", lambda: self.seq)
+        monkeypatch.setattr(winclip, "read_text", lambda: (self.text, self.private))
+        monkeypatch.setattr(winclip, "get_text", lambda: self.text)
+        monkeypatch.setattr(winclip, "is_private", lambda: self.private)
+        monkeypatch.setattr(winclip, "has_image", lambda: self.image is not None)
+        monkeypatch.setattr(winclip, "get_image_png", lambda: self.image)
+        monkeypatch.setattr(winclip, "set_text", lambda text, hwnd=None, private=False: self._put(text, private))
+        monkeypatch.setattr(winclip, "set_formats", lambda formats, hwnd=None: self._put())
+        monkeypatch.setattr(winclip, "set_image", lambda data, hwnd=None: self._put(image=data))
+
+
+@pytest.fixture(autouse=True)
+def fake_clipboard(request, monkeypatch):
+    """Every test gets an empty fake clipboard (`FakeClipboard`) unless marked `real_clipboard`."""
+    if request.node.get_closest_marker("real_clipboard"):
+        yield None
+        return
+    clip = FakeClipboard()
+    clip.install(monkeypatch)
+    yield clip

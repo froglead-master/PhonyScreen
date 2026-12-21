@@ -2,7 +2,6 @@
 spring, the section is uncovered and fades in, the arrow turns from > to v; only the fold's area and its arrow
 reach the screen; Windows' Animation effects off = at once (as before)."""
 
-import gc
 import os
 import threading
 import time
@@ -13,6 +12,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from phonyscreen import chrome, minimize, panel, style, uianim, viewer, winwindow  # noqa: E402
+from tests.windowloop import find_live, wait_until  # noqa: E402
 
 INFO = {"version": "0.7.5", "update_status": "Up to date", "status_short": "", "connected": True,
         "connection": [("iPhone", "iPhone 17"), ("Connection", "Wi-Fi")]}
@@ -165,9 +165,10 @@ def _run(monkeypatch, tmp_path, enabled, busy=False):
         lay = chrome.compute((W, H), bz, 1.0)
         click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)
         time.sleep(0.8)
-        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel) and o._hits)
+        sp = find_live(panel.SettingsPanel, lambda o: "page:About" in o._hits, "Settings drawn")
         click(sp._hits["page:About"].center)
         time.sleep(0.8)
+        wait_until(lambda: "developer" in getattr(sp, "folds", {}) and "fold:developer" in sp._hits, what="About drawn")
         got["overflows"], got["content"] = sp.overflows, sp._content.copy()
         mirror.battery = (50, False)  # (its row first: the page settles with it before the fold is read)
         pygame.event.post(pygame.event.Event(viewer.NEWFRAME))

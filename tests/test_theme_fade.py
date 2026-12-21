@@ -2,7 +2,6 @@
 theme's picture to the new one over ~0.22 s, no wipe; also when Auto follows Windows; the shadow's panel hairline
 changes half-way through; Windows' Animation effects off = at once."""
 
-import gc
 import threading
 import time
 
@@ -11,7 +10,7 @@ import pygame
 from phonyscreen import chrome, minimize, panel, segmented, setupwin, style, uianim, viewer, winwindow
 from tests.test_lab_smoke import H, W
 from tests.test_overlays import run_window
-from tests.windowloop import deadline, post_quit, wait_until
+from tests.windowloop import deadline, find_live, post_quit, wait_until
 
 
 def _record_fades(monkeypatch):
@@ -70,7 +69,7 @@ def test_theme_choice_cross_fades_the_whole_panel(monkeypatch, tmp_path):
         lay = chrome.compute((W, H), bz, 1.0)
         click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)
         time.sleep(0.8)
-        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel))
+        sp = find_live(panel.SettingsPanel, lambda o: "theme" in o._bars, "Settings drawn")
         bar, texts, _on, keys, ui, _area = sp._bars["theme"]
         light = segmented.segment_rects(bar, texts, ui)[keys.index("light")]
         starts.clear()
@@ -127,7 +126,7 @@ def test_theme_change_is_at_once_with_animations_off(monkeypatch, tmp_path):
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=btn, button=1, touch=False))
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=btn, button=1, touch=False))
         time.sleep(0.8)
-        sp = next(o for o in gc.get_objects() if isinstance(o, panel.SettingsPanel))
+        sp = find_live(panel.SettingsPanel, lambda o: "theme" in o._bars, "Settings drawn")
         bar, texts, _on, keys, ui, _area = sp._bars["theme"]
         light = segmented.segment_rects(bar, texts, ui)[keys.index("light")]
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=light.center, button=1, touch=False))

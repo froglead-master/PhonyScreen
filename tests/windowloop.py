@@ -44,6 +44,17 @@ def wait_until(cond, timeout: float = 20.0, what: str = "condition"):
         time.sleep(0.02)
 
 
+def find_live(cls, ready=lambda o: True, what: str = "", timeout: float = 20.0):
+    """The first live object of `cls` for which `ready(o)` holds, waiting for it. A script's fixed sleep after a
+    click and then a lookup of what it opened failed with a KeyError on slow CI runners (roadmap 10f): the sleep
+    stays as the least wait, this waits on when the window took longer."""
+    import gc
+
+    gc.collect()  # (an earlier test's window can still be uncollected garbage: never take its objects)
+    return wait_until(lambda: next((o for o in gc.get_objects() if isinstance(o, cls) and ready(o)), None),
+                      timeout, what or cls.__name__)
+
+
 def wait_for_surface(timeout: float = 20.0) -> pygame.Surface:
     return wait_until(pygame.display.get_surface, timeout, "the window to open")
 
