@@ -115,7 +115,7 @@ if ($Part -eq "tray") { Test-SetupWithOpen "PhonyScreen hidden in the tray" "Pho
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $ae = [System.Windows.Automation.AutomationElement]
-Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);'
+Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr w);'
 $old081 = @("/SILENT", "/SUPPRESSMSGBOXES", "/LAUNCH=1")  # what 0.8.1's updater passes (and /NORESTART)
 $now = @("/SILENT", "/LAUNCH=1")  # what the updater passes since 0.8.2 (updater.SETUP_ARGS)
 function Setup-Windows($p) {  # the setup's windows: (window handle, everything it says, its UI element)
@@ -153,14 +153,22 @@ function Wait-InUse($p) {  # the setup's "in use" question, before it changed an
     }
     throw "no 'in use' question (the setup ended: $($p.HasExited))"
 }
-function Press($dialog, [int]$id, [string]$name) {  # a dialog's button: its invoke action, else TDM_CLICK_BUTTON
-    $b = $dialog.FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new($ae::NameProperty, $name))
-    $press = $null
+function Press($dialog, [int]$id, [string]$name) {  # a dialog's button, as a user would; the way that worked is logged
+    $h = [IntPtr]$dialog.Current.NativeWindowHandle
+    $buttons = @($dialog.FindAll("Descendants", [System.Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+    $b = $buttons | Where-Object { $_.Current.Name -replace "&", "" -eq $name } | Select-Object -First 1
+    $press = $null; $by = "nothing"
     if ($b -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" }
-    else {  # TDM_CLICK_BUTTON for a task dialog, WM_COMMAND for a plain message box (the setup's "canceled" one)
-        $h = [IntPtr]$dialog.Current.NativeWindowHandle
-        [void][W.B]::SendMessageW($h, 0x466, [IntPtr]$id, [IntPtr]::Zero); [void][W.B]::SendMessageW($h, 0x111, [IntPtr]$id, [IntPtr]::Zero)
+    elseif ($b -and $b.Current.NativeWindowHandle) { [void][W.B]::PostMessageW([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); $by = "a click on it" }  # BM_CLICK
+    else {  # TDM_CLICK_BUTTON for a task dialog, WM_COMMAND for a plain message box
+        [void][W.B]::PostMessageW($h, 0x466, [IntPtr]$id, [IntPtr]::Zero); [void][W.B]::PostMessageW($h, 0x111, [IntPtr]$id, [IntPtr]::Zero)
         $by = "the dialog's command"
+    }
+    Start-Sleep -Milliseconds 700
+    if ($h -ne [IntPtr]::Zero -and [W.B]::IsWindow($h)) {
+        $seen = ($buttons | ForEach-Object { "'$($_.Current.Name)' $($_.Current.ClassName) $($_.Current.NativeWindowHandle)" }) -join "; "
+        Write-Host "  still there after $by (window $h, buttons: $seen)"
+        if ($name -eq "OK") { [void][W.B]::PostMessageW($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $by = "$by, then closed" }  # WM_CLOSE: a plain OK box takes it as OK
     }
     Write-Host "pressed $name ($by)"
 }
@@ -199,7 +207,7 @@ function Test-CancelInUse([string]$log, [string[]]$switches) {
         $told = @{ n = 0 }
         $code = Wait-Setup $p $log { param($wins)  # (messages shown: the setup then says so; OK)
             $d = Find-Dialog $wins "Nothing was changed"
-            if ($d -and $d[1] -notmatch "in use by another program" -and $told.n -lt 5) {
+            if ($d -and $d[1] -notmatch "in use by another program" -and $told.n -lt 3) {
                 if (-not $told.n) { Write-Host "the setup says: $($d[1])" }
                 $told.n++; Press $d[0] 1 "OK"
             }
