@@ -50,6 +50,7 @@ def find_live(cls, ready=lambda o: True, what: str = "", timeout: float = 20.0):
     stays as the least wait, this waits on when the window took longer."""
     import gc
 
+    gc.collect()  # (an earlier test's window can still be uncollected garbage: never take its objects)
     return wait_until(lambda: next((o for o in gc.get_objects() if isinstance(o, cls) and ready(o)), None),
                       timeout, what or cls.__name__)
 
