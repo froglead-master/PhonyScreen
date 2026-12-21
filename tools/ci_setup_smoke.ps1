@@ -287,7 +287,12 @@ if ($Part -eq "damaged") {
     $null = $p.Handle  # (or PowerShell doesn't know its exit code)
     if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "the helper of a damaged copy doesn't end" }
     Get-Content dmg.err -Tail 3
-    if ($p.ExitCode -ne 1 -or (Get-Content dmg.err -Raw) -notmatch "(?m)^PackageNotFoundError: ") { throw "the helper of a damaged copy: exit code $($p.ExitCode)" }
+    # judged by the app's own rule (damaged.in_output), not a pattern of this script's: on 2026-12-21 this check
+    # wanted the error at the line's very start while the app also takes it with its module path, so a change in
+    # import order failed CI though the window would still have said "damaged"
+    $judge = 'import sys; from phonyscreen import damaged; print(damaged.in_output(open(sys.argv[1], encoding="utf-8", errors="replace").read()))'
+    $recognised = (python -c $judge dmg.err) -join ""
+    if ($p.ExitCode -ne 1 -or $recognised -ne "True") { throw "the helper of a damaged copy: exit code $($p.ExitCode), recognised as damaged: $recognised" }
     $n = (python -c $missing $app) -join ""
     if ([int]$n -lt 1) { throw "the missing files weren't noticed" }
     Move-Item "$env:TEMP\pyimg4.away" $meta
