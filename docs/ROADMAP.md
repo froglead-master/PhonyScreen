@@ -22,8 +22,9 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
-| 0.8.2 | 10f: the CI machines lost in the setup's smoke test (first), the flaky tests, the earbuds that stay with the iPhone, the watch items |
-| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame and files both ways. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (version bump 2026-12-21; tagged after the hand pass) |
+| 0.8.3 | 10i: ask the iPhone for more than 60 fps (investigation), the earbuds that stay with the iPhone, the Wi-Fi reconnect after the tray, the watch items |
+| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -1399,11 +1400,13 @@ Planned 2026-12-18 (owner): after 0.8.0. The first three items were 10b's "after
 
 The earbuds, the flaky tests, the lost CI machines and the watch items moved to 10f (owner 2026-12-20).
 
-## 10f. 0.8.2: what 0.8.1 left ⏳
+## 10f. 0.8.2: what 0.8.1 left ✅
 
-Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
+Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix. Released as 0.8.2 (owner 2026-12-21:
+"release 0.8.2 with what's merged"); the earbuds, the Wi-Fi reconnect after the tray (its step logging shipped here)
+and the watch items moved to 10i (0.8.3), option 2 of the big files to 10h (0.9.0).
 
-- [ ] **First: CI loses its machine in the setup's smoke test** (2026-12-19; cause found 2026-12-20): "The hosted runner
+- [x] **First: CI loses its machine in the setup's smoke test** (2026-12-19; cause found 2026-12-20): "The hosted runner
   lost communication with the server", about 45 minutes after the step began, with no log kept.
   - All 9 losses (of ~440 setup runs since 2026-12-19) were in steps that run the setup, none anywhere else. Before,
     98 jobs with one fresh install each lost none. They come in bursts: later 800 runs in a row lost none.
@@ -1421,8 +1424,8 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
   - **Fix: `CloseApplications=no`**: the setup closes PhonyScreen and its service itself. A file still in use shows the
     setup's "Try again", in updates too (`updater.SETUP_ARGS` without `/SUPPRESSMSGBOXES`; an update started by 0.8.1
     or older still suppresses it). CI keeps every setup log (`setup-logs-x64` / `-arm64`) and also runs the setup with
-    PhonyScreen hidden in the tray and with a file in use. Ticked once no job has been lost for a while.
-- [ ] **The setup checks for files in use before it deletes anything** (owner 2026-12-20; findings the same day, fix to
+    PhonyScreen hidden in the tray and with a file in use. Ticked with 0.8.2 (#289); a lost job reopens it.
+- [x] **The setup checks for files in use before it deletes anything** (owner 2026-12-20; findings the same day, fix to
   be agreed). Today `[InstallDelete]` removes `_internal` first, and only then does the setup meet the file in use. Its
   undo doesn't bring files back, so ending it there leaves 5 or 6 of 2,341 files.
   - **An update started by 0.8.1 or older** (messages hidden), tried on CI with a real 0.8.1: PhonyScreen closes, the
@@ -1444,30 +1447,7 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     still there while it asks, the copy back) and Try again (installed, no Cancel button to press while installing);
     `from-081` = the published 0.8.1, updated the way its updater runs the setup: Cancel keeps 0.8.1 whole and starts
     it again, then the update goes through and the new version starts.
-- [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
-  PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
-  - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
-    isn't the cause.
-  - At 09:40:40 the iPhone dropped the tunnel while PhonyScreen sat paused in the tray (it can auto-lock then). From
-    then until 11:48 every new Wi-Fi tunnel helper hung without a word for 47 s until the window gave up, 30 times,
-    also once the owner had the iPhone unlocked and awake, and it answered the knock on its lockdown port. It came
-    back after a USB connection (11:49); then Wi-Fi took 8.4 s, later under 1 s.
-  - The helper prints nothing before "tunnel created", so the log can't say where it stopped. **Diagnostics
-    (2026-12-21, owner's ask, either way):** `phonyscreen/tunnelsteps.py`: the helper (`pmd3` and the preloaded
-    `pmd3-wait`, only for `lockdown start-tunnel`) logs each step with its timing: the TCP connection, the lockdown
-    session, starting CoreDeviceProxy, the tunnel handshake, the tunnel's interface ("started", "took N s",
-    "failed after N s"), relayed to the window's log as the helper's own lines.
-  - **Reproduction (2026-12-21 evening, the installed copy, not reproduced):** in the tray at 20:05 (paused, iPhone
-    locked by the setting), the iPhone dropped the tunnel at 20:16 ("lost the heartbeat"), searches while it slept;
-    unlocked at 20:18: reconnected in 3.4 s. The morning had two drops and ~2 hours asleep before the hangs.
-  - **Seen the same day while the iPhone dozed** (tunnels requested from the service by a test script): the helper
-    gave up after ~3 s ("No device is answering ... TimeoutError"), and once hung 45 s; its traceback ended where the
-    window stopped it (a 1 s close), not where it was stuck. A guess to check with the step lines: pymobiledevice3's
-    TLS handshake waits up to 30 s (`DEFAULT_SSL_HANDSHAKE_TIMEOUT`) when the iPhone accepts the connection but
-    doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
-    iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
-  - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
-- [ ] **Big files over Wi-Fi** (owner 2026-12-21: a bug, probably what a friend saw as stutter; 0.8.2 if small, else
+- [x] **Big files over Wi-Fi** (owner 2026-12-21: a bug, probably what a friend saw as stutter; 0.8.2 if small, else
   0.9.0). The owner's 44 MB PDF over Wi-Fi: the iPhone closed the tunnel mid-send ("tunnel was closed"); sent again,
   it went through in 8.4 s with the picture at ~37 frames in 2 s and decode errors.
   - **Measured (2026-12-21, Wi-Fi, the Tunnel service's tunnel, a window from source):** 1 / 5 / 10 / 25 / 44 MB
@@ -1487,10 +1467,10 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     (`POLICY_ALL_PROMISED`, no data) and fetches content only for a text or picture type (`worth_reading`); the
     monitor recognises its own changes by their change number without reading them (`_check`). Then the same sends
     again, to see whether option 2 is needed.
-  - **Option 2 (0.9.0 if still needed, owner: not option 3):** the file in small pieces between video packets: its
+  - **Option 2 (moved to 10h, 0.9.0; still needed after option 1, owner: not option 3):** the file in small pieces between video packets: its
     upload rate capped so the picture keeps its share (44 MB at ~3 MB/s = 15 s); a deeper patch into
     pymobiledevice3's connection writer. Option 3 (pausing the picture while a file goes) is out.
-- [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
+- [x] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
     5 of 5 run alone. It asserts wall-clock time (0.9-1.5 s for a 1 s knock) and exactly 4 tries (0, 0.3, 0.6,
@@ -1562,7 +1542,19 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     clear it, but 16 test files call `pygame.quit()` without it. With a reset after every quit both orders pass. The app
     isn't affected: its windows reset as they start.
     **Fixed (2026-12-21, tests PR):** `tests/conftest.py` calls `style.reset()` after every test; both orders pass.
-- [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
+
+## 10i. 0.8.3: what 0.8.2 left 💤
+
+Planned 2026-12-21 (owner), from 10f. Findings before any fix.
+
+- [ ] **Ask the iPhone for more than 60 fps** (owner 2026-12-21; investigation only): check whether the DisplayService
+  stream request takes a frame-rate (or maximum frame rate) option, and if it does, ask for more than 60 and measure
+  what arrives. Today the iPhone sends at most about 58-60 a second.
+  - Depends on Apple, which may ignore it.
+  - Two tunnels for more frames are ruled out: the iPhone keeps one tunnel per computer (docs/FINDINGS.md #11), and
+    both streams would carry the same frames.
+  - Showing more than 60 also needs the screen at 120 Hz (the owner's is set to 60 and supports 120).
+- [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; from 10f, owner 2026-12-21; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
   the laptop's microphone is the input (no headset mode); the iPhone's audio route is the same earbuds while
@@ -1582,6 +1574,29 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
   - Depends on Apple and Sony not changing things: the audio stream is the undocumented CoreDevice DisplayService
     one (already behind the mirroring, the camera pause and the call fix), and which device multipoint earbuds
     follow is the earbuds' and iOS's own rule, which an update to either can change.
+- [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
+  PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
+  - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
+    isn't the cause.
+  - At 09:40:40 the iPhone dropped the tunnel while PhonyScreen sat paused in the tray (it can auto-lock then). From
+    then until 11:48 every new Wi-Fi tunnel helper hung without a word for 47 s until the window gave up, 30 times,
+    also once the owner had the iPhone unlocked and awake, and it answered the knock on its lockdown port. It came
+    back after a USB connection (11:49); then Wi-Fi took 8.4 s, later under 1 s.
+  - The helper prints nothing before "tunnel created", so the log can't say where it stopped. **Diagnostics
+    (2026-12-21, owner's ask, either way):** `phonyscreen/tunnelsteps.py`: the helper (`pmd3` and the preloaded
+    `pmd3-wait`, only for `lockdown start-tunnel`) logs each step with its timing: the TCP connection, the lockdown
+    session, starting CoreDeviceProxy, the tunnel handshake, the tunnel's interface ("started", "took N s",
+    "failed after N s"), relayed to the window's log as the helper's own lines.
+  - **Reproduction (2026-12-21 evening, the installed copy, not reproduced):** in the tray at 20:05 (paused, iPhone
+    locked by the setting), the iPhone dropped the tunnel at 20:16 ("lost the heartbeat"), searches while it slept;
+    unlocked at 20:18: reconnected in 3.4 s. The morning had two drops and ~2 hours asleep before the hangs.
+  - **Seen the same day while the iPhone dozed** (tunnels requested from the service by a test script): the helper
+    gave up after ~3 s ("No device is answering ... TimeoutError"), and once hung 45 s; its traceback ended where the
+    window stopped it (a 1 s close), not where it was stuck. A guess to check with the step lines: pymobiledevice3's
+    TLS handshake waits up to 30 s (`DEFAULT_SSL_HANDSHAKE_TIMEOUT`) when the iPhone accepts the connection but
+    doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
+    iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
+  - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
@@ -1687,6 +1702,11 @@ then mockups where it shows, then one PR.
   - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual.
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
+- [ ] **Big files over Wi-Fi, option 2** (from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
+  file in small pieces between video packets, its upload rate capped so the picture keeps its share (44 MB at ~3 MB/s
+  = 15 s); a deeper patch into pymobiledevice3's connection writer. After option 1 (0.8.2) a 44 MB send still left
+  the picture at 0 frames a second for a few seconds and restarted the stream 1-4 times (each restart can show the
+  iPhone's "viewed remotely" banner). Measure the same sends before and after.
 - [ ] **Files both ways by drag and drop** (feasibility first, findings before anything is built):
   - (a) Can PhonyScreen learn which file is being dragged inside the iPhone's picture, without an iPhone app?
   - (b) If not: what a Files panel like the Photos panel could reach (today AFC reaches the camera roll's `/DCIM`;
@@ -1949,3 +1969,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   volume on the bar (maybe mini mode); a new 10h (0.9.0) = sizes "Auto" and "Actual" (replacing the "resizing set
   aside" note), the frame sharp at every scale, files both ways by drag and drop (findings first); 16, a final
   optimization pass later (a friend's stutter report).
+- 2026-12-21: 0.8.2 = 10f as merged (owner); a new 10i (0.8.3): more than 60 fps (investigation), the earbuds, the
+  Wi-Fi reconnect after the tray, the watch items; big files' option 2 to 10h (0.9.0).
