@@ -1486,6 +1486,14 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     next drawing. When the window is held up and two clicks arrive in one turn, the second finds no card: it's lost, and
     goes to the iPhone as a tap behind the card. Reproduced on purpose (a 1 s hold-up: the same `IndexError`, and the
     fake phone got the tap). The update, drop, passcode, tips, support and QR cards empty theirs the same way: not tried yet.
+    **Fixed (2026-12-21, owner: "what's under the pointer or finger at the moment of the press decides"):** checked
+    first: a finger on the tips card or the app search box, a right-click on a card, and a second click after the
+    first closed a card all reached the iPhone; the "⋯" menu's rows did nothing by finger. Now the window keeps what
+    it drew over the phone at its last drawing (`viewer.shown`: the cards, the passcode card, the number pad, the
+    menu, the app search) and a press there stays with PhonyScreen, any button or finger; cards keep their buttons
+    until the next drawing (a closed one uses the press up); a finger works the app search, the menu's rows and every
+    card; a press queued before a layout change (mini mode, Rotate, a panel opening) reaches nothing.
+    `tests/test_presses_stay.py` (21 cases, incl. a held-up window; 19 of them fail without the fix).
   - Two more of the kind, once each on CI (2026-12-18): `test_fold_motion.py` (`KeyError: 'developer'`) and
     `test_theme_fade.py` (`KeyError: 'theme'`) wait a fixed 0.8 s, then read what Settings should have drawn. About 22
     window scripts in 15 files wait like that; `windowloop.wait_until` is the way.
