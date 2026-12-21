@@ -1491,6 +1491,10 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     window scripts in 15 files wait like that; `windowloop.wait_until` is the way.
     **Fixed (2026-12-21, tests PR):** the scripts that read Settings after a fixed sleep keep it as the least wait,
     then wait until what they read is drawn (`windowloop.find_live`, `wait_until`): fold, theme, hover and steam.
+  - `tests/test_tray.py::test_when_hidden_choices[pause]` (2026-12-21, #291's Arm64 run; x64 passed): the same kind,
+    a fixed 0.4 s after the close button, then the pause read; the pause came later on that runner.
+    **Fixed (2026-12-21, tests PR):** it waits for the pause (and the lock) when one is due, then 0.4 s more in which
+    nothing else may come; the file's other two tray tests wait for what they read the same way.
   - **Watch:** `tests/test_usb_tunnel_no_port.py`'s tunneld check failed once (owner 2026-12-21: note it as unknown
     and watch it). Cause unknown; if it fails again, keep the run's log and look before rerunning.
   - Tests that depend on their order: run alone,
