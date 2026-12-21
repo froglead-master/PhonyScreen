@@ -1669,7 +1669,7 @@ PhonyScreen twist, chosen from the mockups. (The owner's reference screenshot go
     stays visible, and has to say what a click on it does, also on a touchscreen.
   - 10e's volume button sits on the same bar: draw it into these mockups, and build the bar first.
 
-## 10h. 0.9.0: sizes, a sharp frame, files both ways 💤
+## 10h. 0.9.0: sizes, a sharp frame, files both ways, a Wi-Fi mirroring switch 💤
 
 Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
 then mockups where it shows, then one PR.
@@ -1694,6 +1694,13 @@ then mockups where it shows, then one PR.
   - (c) Windows to iPhone: paste by itself where the file was dropped when the Files app is open on a folder (today
     a drop puts the file on the iPhone's clipboard and the drop card says how to paste it in Files: `dropfile.py`,
     `dropin.py`).
+- [ ] **Wi-Fi mirroring switch** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
+  2026-12-20; moved from "Ideas, not planned" by the owner 2026-12-21): Settings › General, **on by default**.
+  - **Off:** PhonyScreen waits for the cable, stops when it's unplugged, and never falls back to Wi-Fi.
+  - **Investigate first:** whether the iPhone's own Wi-Fi access (lockdown's Wi-Fi connections, which setup turns
+    on: `launcher.py`, `pmd3 lockdown wifi-connections on`) can be switched off and on again cleanly with it, so the
+    cable is the only way in while it's off. Findings before building.
+  - Replaces the `--usb` launch option (the shortcut it was until now).
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
@@ -1801,10 +1808,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 
 ## Ideas, not planned
 
-- **USB only, unless Wi-Fi is turned on** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
-  2026-12-20; owner: later): a setting "Allow Wi-Fi mirroring", so that PhonyScreen waits for the cable and stops when it's unplugged, and setup
-  turns on the iPhone's Wi-Fi access only with it. Today that's the `--usb` launch option. Against the owner's
-  requirement that it connects by itself (USB or Wi-Fi) if it were off by default.
 - **Lock the iPhone after a crash** (R12's gap, owner 2026-12-13: later): the installed copy's tunnel service
   outlives the window and could press Lock when the window's pipe drops, if the window asked for it. The service
   would then talk to the phone itself (RSD + IndigoHID over the tunnel), not only start its two fixed helpers: a
