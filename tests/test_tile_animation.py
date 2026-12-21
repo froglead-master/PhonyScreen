@@ -146,8 +146,10 @@ def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path
 
     def update(*a):
         updates.append(a)
-        if a and players and players[-1].rect is not None:  # the tile's soft corner, as each frame leaves it
-            r = players[-1].rect
+        r = players[-1].rect if players else None
+        # the tile's soft corner, as each of its frames leaves it (only the tile's own updates: a hover fade of
+        # the panel can reach the screen before the first frame, with the corner one step lighter; roadmap 10f)
+        if a and r is not None and a[0] == players[-1].clip:
             scr = pygame.display.get_surface()  # (the diagonal crosses the rounded corner's soft pixels)
             corners.append(tuple(tuple(scr.get_at((r.x + d, r.y + d))) for d in range(1, 8)))
         real_update(*a)
@@ -165,7 +167,8 @@ def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path
 
     def script(mirror):
         settings_button()
-        wait_until(lambda: panels and panels[-1]._tiles, what="Settings › Input drawn")
+        # (`_tiles` is made by the panel's first drawing)
+        wait_until(lambda: panels and getattr(panels[-1], "_tiles", None), what="Settings › Input drawn")
         sp = panels[-1]
         hk, (rect, _info) = next((k, v) for k, v in sp._tiles.items() if k in sp._hits)
         if touch:  # no hover on a touchscreen: a tap picks the tile
@@ -188,4 +191,5 @@ def test_window_plays_the_hovered_tile_and_only_updates_it(monkeypatch, tmp_path
                                                     "bar_note_shown": True})
     tile_updates = [a for a in got["updates"] if a and a[0] == got["tile"]]
     assert len(tile_updates) >= 10  # it played, the tile alone going to the screen (~30 a second)
-    assert len(set(got["corners"])) == 1, got["corners"][:8]  # its soft edge stays as the panel drew it
+    # its soft edge stays as the panel drew it
+    assert len(got["corners"]) >= 10 and len(set(got["corners"])) == 1, got["corners"][:8]

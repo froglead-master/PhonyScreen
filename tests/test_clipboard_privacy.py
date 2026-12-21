@@ -162,6 +162,7 @@ def test_phone_copy_keeps_its_privacy():
 
 # --- the real clipboard: only on CI ---------------------------------------------------------------------
 
+@pytest.mark.real_clipboard
 @pytest.mark.skipif(not os.environ.get("CI") or os.name != "nt", reason="changes the real clipboard: CI only")
 def test_real_clipboard_round_trip():
     assert winclip.set_text("not secret")

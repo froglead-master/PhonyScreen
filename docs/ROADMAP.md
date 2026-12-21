@@ -23,9 +23,9 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the CI machines lost in the setup's smoke test (first), the flaky tests, the earbuds that stay with the iPhone, the watch items |
-| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned; 10e, a volume button on it. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame and files both ways. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
-| none yet | 13, agent mode: a decision after 0.10 |
+| none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
 ---
 
@@ -1456,6 +1456,8 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     **Cause (2026-12-20): the test.** No load needed: 15 of 100 undisturbed runs made 3 tries, never a wrong time.
     Windows ends each 0.3 s wait up to ~16 ms late; three of them use up most of the 50 ms left for the 4th try
     (`knock` starts none with less than 0.05 s to go; the closest that passed had 0.052 s).
+    **Fixed (2026-12-21, tests PR):** the test takes 3 or 4 tries, each 0.25-0.4 s after the last, the knock ending
+    in 0.9-1.5 s.
   - `tests/test_tile_animation.py::test_window_plays_the_hovered_tile_and_only_updates_it` (owner 2026-12-18):
     failed once in #263's full run, then ~1 in 6 run alone, on `main` too (1 of 6) and on that branch (2 of 13). It
     reads the gesture tile's soft corner on each frame shown and expects it never to change; the failures had one
@@ -1467,12 +1469,17 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     screen before the tile's first frame was ready (30-33 ms in), and the test counted that picture too. The drawing
     does one thing worth knowing: one soft corner pixel goes from 43 to 51 grey as the first frame lands, then stays.
     `_tiles` is only made in `SettingsPanel.draw`, so reading it before the first drawing fails.
+    **Fixed (2026-12-21, tests PR):** it reads the corner only on the tile's own updates (at least 10), and waits
+    for `_tiles` without reading it before the first drawing.
   - `tests/test_system_gestures.py::test_window_bottom_frame_drags_are_system_gestures` (2026-12-20, owner: add it):
     failed once in 0.8.1's full run on the owner's PC, then 0 of 3. The window it opens reads the PC's real clipboard:
     a picture was on it, so `clip_image_to_phone` came before the expected `app_switcher`. Tests must never depend on
     (or send) what's on the real clipboard: give every window test an empty one.
     **Measured (2026-12-20):** 100 tests in 39 files read the real clipboard, and the window hands it to the fake phone;
     none writes to it. With an empty fake one in its place the whole suite passes (1,191).
+    **Fixed (2026-12-21, tests PR):** every test gets an empty fake clipboard (`tests/conftest.py`
+    `FakeClipboard`, holding only what the test itself puts there); only `real_clipboard` tests (CI only) use
+    the real one.
   - `tests/test_report.py::test_the_help_buttons_from_the_window` (2026-12-20): `IndexError: list index out of range`
     once on an x64 CI machine (1 failed, 1188 passed).
     **Cause (2026-12-20): a real bug in the window, small.** A press on the report card empties `report_hits` until the
@@ -1481,8 +1488,11 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     fake phone got the tap). The update, drop, passcode, tips, support and QR cards empty theirs the same way: not tried yet.
   - Two more of the kind, once each on CI (2026-12-18): `test_fold_motion.py` (`KeyError: 'developer'`) and
     `test_theme_fade.py` (`KeyError: 'theme'`) wait a fixed 0.8 s, then read what Settings should have drawn. About 22
-    window scripts in 15 files wait like that; `windowloop.wait_until` is the way. `test_usb_tunnel_no_port.py`'s
-    tunneld check failed once too: cause unknown.
+    window scripts in 15 files wait like that; `windowloop.wait_until` is the way.
+    **Fixed (2026-12-21, tests PR):** the scripts that read Settings after a fixed sleep keep it as the least wait,
+    then wait until what they read is drawn (`windowloop.find_live`, `wait_until`): fold, theme, hover and steam.
+  - **Watch:** `tests/test_usb_tunnel_no_port.py`'s tunneld check failed once (owner 2026-12-21: note it as unknown
+    and watch it). Cause unknown; if it fails again, keep the run's log and look before rerunning.
   - Tests that depend on their order: run alone,
     back to back, `python -m pytest tests/test_theme.py tests/test_window_design.py` fails 4 tests in
     test_window_design (`pygame.error: Invalid font (font module quit since font created)`, from `style.text`); the
@@ -1493,6 +1503,7 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     **Cause (2026-12-20): the tests.** No hidden cache: `style.font` itself keeps the fonts, and `style.reset()` does
     clear it, but 16 test files call `pygame.quit()` without it. With a reset after every quit both orders pass. The app
     isn't affected: its windows reset as they start.
+    **Fixed (2026-12-21, tests PR):** `tests/conftest.py` calls `style.reset()` after every test; both orders pass.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
@@ -1582,6 +1593,9 @@ PhonyScreen twist, chosen from the mockups. (The owner's reference screenshot go
 
 - [ ] **First: a short HIG check**: Apple's HIG pages on toolbars, windows, buttons, icons and accessibility, as a table
   (what we'd do, what the HIG says, the pick).
+- [ ] **Rotate and volume on the bar, maybe mini mode too** (owner 2026-12-21, from a friend's feedback): today Rotate
+  is in "⋯" (and mini mode's own bar), volume is F11 / F12 and Settings › Sound (10e adds its button), mini mode is
+  "⋯" or F7. Which of them sit on the bar is decided with the mockups.
 - [ ] **2-3 mockups**, side by side in both themes, at 150 % and in mini mode. Ideas to draw (owner):
   - Windows-style window buttons on the right.
   - The connection (Wi-Fi / USB) in place of the iOS version.
@@ -1596,6 +1610,32 @@ PhonyScreen twist, chosen from the mockups. (The owner's reference screenshot go
   - The dot: today a faded bar is gone and clicks there reach the window behind (`pillfade.py`, `pillcatch.py`); a dot
     stays visible, and has to say what a click on it does, also on a touchscreen.
   - 10e's volume button sits on the same bar: draw it into these mockups, and build the bar first.
+
+## 10h. 0.9.0: sizes, a sharp frame, files both ways 💤
+
+Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
+then mockups where it shows, then one PR.
+
+- [ ] **Sizes "Auto" and "Actual"** (replaces the "resizing set aside" note in "Ideas, not planned"):
+  - **Auto**: dragging the window's edges snaps to the nearest size that keeps the picture sharp, picked again when
+    the window moves to another monitor. (Edge resizing was removed on 2026-12-01; this brings it back, snapping.)
+  - **Actual**: the real iPhone's physical size on every screen. Today's Actual (`sizing.py`: monitor raw DPI x
+    2622/460 in, applied again on another monitor) is the start.
+  - Before building:
+    - (a) Measure how sharp text is at free sizes with high-quality scaling, against exact fractions (1/2, 1/3,
+      1/4 of the phone's pixels, `sizing.preset_heights`).
+    - (b) List the sharp sizes that fit on 1080p, 1440p and 4K at 100-200 % scale.
+    - (c) Say whether Actual can be both physical size and sharp, or which one must give.
+  - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual.
+- [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %)**: the bezel, its corners and the
+  hairline edge (`shadow.py`), checked at each scale in both themes.
+- [ ] **Files both ways by drag and drop** (feasibility first, findings before anything is built):
+  - (a) Can PhonyScreen learn which file is being dragged inside the iPhone's picture, without an iPhone app?
+  - (b) If not: what a Files panel like the Photos panel could reach (today AFC reaches the camera roll's `/DCIM`;
+    app folders and iCloud Drive are to be checked).
+  - (c) Windows to iPhone: paste by itself where the file was dropped when the Files app is open on a folder (today
+    a drop puts the file on the iPhone's clipboard and the drop card says how to paste it in Files: `dropfile.py`,
+    `dropin.py`).
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
@@ -1696,6 +1736,11 @@ simple documented protocol.
 
 ---
 
+## 16. Later: a final optimization pass 💤
+
+Added 2026-12-21 (owner). A friend reports stutter, maybe while sending a file. When this starts: ask for their PC,
+connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), then measure before changing anything.
+
 ## Ideas, not planned
 
 - **USB only, unless Wi-Fi is turned on** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
@@ -1709,7 +1754,7 @@ simple documented protocol.
 - **From the UX review (2026-12-12), set aside by the owner**: code signing [R1] ("not needed currently"; SignPath
   Foundation is free for open source, Azure Artifact Signing ~$10 a month) and a winget package with it [R3];
   resizing from the window and Ctrl +/- [R8] (owner: not keen; the grip and the keys were removed on 2026-12-01 /
-  02); the iPhone passcode stored under Windows Hello [R13, second level] (turned down: the phone's master key on
+  02; replaced on 2026-12-21 by 10h's "Auto" size, which snaps to sharp sizes); the iPhone passcode stored under Windows Hello [R13, second level] (turned down: the phone's master key on
   the PC); more than one iPhone per PC (no need seen yet). Protected video (Apple's mirroring plays it since macOS
   27): tried 2026-12-12, see "Protected video shows black" in v0.6.
 
@@ -1842,3 +1887,7 @@ simple documented protocol.
   bump. The owner moved the earbuds, the flaky tests, the lost CI machines and the watch items to a new 10f (0.8.2).
 - 2026-12-20: 0.8.1 released (tag on 45ab4b7; the owner's hand pass passed). The owner added 10g, the bar redesigned
   (0.9.0). 10f (0.8.2) is next, the lost CI machines first.
+- 2026-12-21: from a friend's feedback (owner), docs only, nothing built before 0.8.2 ships: 10g gains Rotate and
+  volume on the bar (maybe mini mode); a new 10h (0.9.0) = sizes "Auto" and "Actual" (replacing the "resizing set
+  aside" note), the frame sharp at every scale, files both ways by drag and drop (findings first); 16, a final
+  optimization pass later (a friend's stutter report).

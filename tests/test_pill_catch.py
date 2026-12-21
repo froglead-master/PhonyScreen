@@ -138,10 +138,15 @@ def _run(monkeypatch, tmp_path, mini, delay):
     got = {}
 
     def script(mirror):
+        # an earlier test's window can still be uncollected garbage: its Fader came first and never hid (CI, both
+        # machines, 2026-12-21, once the test order's allocations changed). Collect, then expect this window's alone
+        gc.collect()
         lay = next(o for o in gc.get_objects() if isinstance(o, chrome.Layout) and o.bar.w > 0 and o.mini == mini
                    and o.panel is None)
-        bs = next(o for o in gc.get_objects() if isinstance(o, chrome.BarState))
-        fader = next(o for o in gc.get_objects() if isinstance(o, pillfade.Fader))
+        states = [o for o in gc.get_objects() if isinstance(o, chrome.BarState)]
+        faders = [o for o in gc.get_objects() if isinstance(o, pillfade.Fader)]
+        assert len(states) == 1 and len(faders) == 1, (len(states), len(faders))
+        bs, fader = states[0], faders[0]
         name = "expand" if mini else "settings"
         target = chrome.bar_rects(lay, bs)[name].center
         pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 20, True)  # away: it fades
