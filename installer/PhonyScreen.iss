@@ -66,6 +66,9 @@ LZMANumBlockThreads=4
 ; GitHub's own agent (2026-12-20, docs/ROADMAP.md 10f), and on a PC it stopped an unrelated Windows service (XtaCache).
 ; A file that's still in use: the setup's own "Try again" message.
 CloseApplications=no
+; once files are being replaced there's no way back (nothing puts back what was deleted): no Cancel then. Files in use
+; are found before anything changes (PrepareToInstall), where Cancel leaves the old copy as it was.
+AllowCancelDuringInstall=no
 ; the uninstaller asks whether to remove the user's settings (%APPDATA%\PhonyScreen)
 UsedUserAreasWarning=no
 
@@ -150,17 +153,67 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function CreateFileW(Name: String; Access, Share: Cardinal; Sec: Cardinal; Disp, Flags: Cardinal; Template: Cardinal): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseHandle(H: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+function FirstInUse(Dir: String): String;
+{ The first file under Dir that couldn't be deleted or replaced now, or ''. Opened for writing and deleting while
+  sharing everything: that fails whenever deleting would (a loaded DLL, a running exe, a file opened without
+  sharing), and an ordinary scanner that shares everything doesn't count. }
+var
+  F: TFindRec;
+  H: THandle;
+  Err: Integer;
+begin
+  Result := '';
+  if FindFirst(Dir + '\*', F) then
+  try
+    repeat
+      if (F.Name <> '.') and (F.Name <> '..') then
+        if F.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+          Result := FirstInUse(Dir + '\' + F.Name)
+        else begin
+          H := CreateFileW(Dir + '\' + F.Name, $40010000, 7, 0, 3, $80, 0);  { GENERIC_WRITE + DELETE, OPEN_EXISTING }
+          if H = $FFFFFFFF then begin
+            Err := DLLGetLastError;
+            if (Err = 32) or (Err = 5) then  { in use (sharing violation), or access denied (a running exe) }
+              Result := Dir + '\' + F.Name;
+          end else
+            CloseHandle(H);
+        end;
+    until (Result <> '') or not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+procedure StartAgain(Exe: String);
+{ After a Cancel: the copy this setup closed runs again, as the signed-in user (Explorer starts it without admin
+  rights, as after an update). }
+var
+  Code: Integer;
+begin
+  if FileExists(Exe) then
+  begin
+    Log('Starting PhonyScreen again: nothing was changed');
+    Exec(ExpandConstant('{win}\explorer.exe'), '"' + Exe + '"', '', SW_SHOW, ewNoWait, Code);
+  end;
+end;
+
+function CloseOurs(First: Boolean): Boolean;
+{ PhonyScreen closed, its service stopped and their helpers gone (they hold the files); False if something still
+  runs from the install folder. Again before each Try again: it may have been started meanwhile (2026-12-21, CI: the
+  service started again while the question was up, and PhonyScreen.exe itself was in use). }
 var
   I, Code: Integer;
   Exe: String;
 begin
-  Result := '';
   { The tunnel service runs PhonyScreen.exe from the install folder: stop it before the files change (waited for
     below, with the rest: a fixed 3 s wasn't always enough). }
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop PhonyScreenTunnel', '', SW_HIDE, ewWaitUntilTerminated, Code);
   { The app started this setup and is closing (an update, its own Install): give it a moment. }
-  if WizardSilent then
+  if First and WizardSilent then
   begin
     I := 0;
     while CheckForMutexes(ViewerMutex) and (I < 20) do
@@ -176,15 +229,63 @@ begin
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
   if (CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)) and FileExists(Exe) then
     Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);  { (any of ours: the first-run checklist too) }
-  { Gone, all of it: the window, the service and its helpers (they hold the files). }
+  { Gone, all of it: the window, the service and its helpers. }
   I := 0;
   while (RunningFromApp > 0) and (I < 60) do
   begin
     Sleep(500);
     I := I + 1;
   end;
-  if RunningFromApp > 0 then
+  Result := RunningFromApp = 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
+  Exe, InUse: String;
+  WasOpen: Boolean;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\PhonyScreen.exe');
+  { An update (the app started this setup and is closing) or a window open now: started again after a Cancel. }
+  WasOpen := LaunchAfterSilentInstall or CheckForMutexes(ViewerMutex);
+  if not CloseOurs(True) then
+  begin
     Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
+    Exit;
+  end;
+  { Every file of the install folder must be free before anything is deleted: [InstallDelete] removes _internal
+    first, and nothing puts back what was deleted (2026-12-20, docs/ROADMAP.md 10f: a file in use left 6 of 2,341
+    files and a copy that couldn't start). A scanner lets go within moments: a few quiet tries, then the question. }
+  I := 0;
+  repeat
+    InUse := FirstInUse(ExpandConstant('{app}'));
+    if InUse = '' then
+      Break;
+    I := I + 1;
+    if I < 5 then
+      Sleep(1000)
+    else begin
+      Log('In use by another program: ' + InUse);
+      { (shown even with /SUPPRESSMSGBOXES, which 0.8.1's updater passes: unanswered, nothing is changed) }
+      if TaskDialogMsgBox('A PhonyScreen file is in use by another program',
+           InUse + #13#10#13#10 + 'Nothing has been changed yet. Close that program, then try again.',
+           mbError, MB_RETRYCANCEL, ['Try again', 'Cancel'], 0) <> IDRETRY then
+      begin
+        Log('Canceled with a file in use: nothing was changed');
+        if WasOpen then
+          StartAgain(Exe);
+        Result := 'Setup was canceled. Nothing was changed.';
+        Exit;
+      end;
+      if not CloseOurs(False) then
+      begin
+        Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
+        Exit;
+      end;
+      I := 4;  { (asked again at once while it's still in use) }
+    end;
+  until False;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -137,7 +137,7 @@ jobs:
 
       - name: "Setup smoke: a file in use"
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part in-use
 
       - name: "Setup smoke: a damaged copy"
@@ -149,6 +149,15 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part uninstall
+
+      # an update from 0.8.1 the way its updater runs the setup (docs/ROADMAP.md 10f): its published setup, checked
+      - name: "Setup smoke: an update from 0.8.1"
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          curl.exe -sSfL -o old-081.exe https://github.com/froglead-master/PhonyScreen/releases/download/v0.8.1/PhonyScreen-Setup.exe
+          if ((Get-FileHash old-081.exe -Algorithm SHA256).Hash -ne "0874ec4e1aebecc7756e0559bdd4c5db86737cf92659b89ad296ca1cc7544918") { throw "not 0.8.1's published setup" }
+          ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part from-081 -Old .\old-081.exe
 
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs
@@ -294,7 +303,7 @@ jobs:
 
       - name: "Setup smoke: a file in use"
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part in-use
 
       - name: "Setup smoke: a damaged copy"
@@ -306,6 +315,15 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part uninstall
+
+      # an update from 0.8.1 the way its updater runs the setup (docs/ROADMAP.md 10f): its published setup, checked
+      - name: "Setup smoke: an update from 0.8.1"
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          curl.exe -sSfL -o old-081.exe https://github.com/froglead-master/PhonyScreen/releases/download/v0.8.1/PhonyScreen-Setup-arm64.exe
+          if ((Get-FileHash old-081.exe -Algorithm SHA256).Hash -ne "12cacdc620597ae8b13d667ea1c9ad5df373af66e032d492c66a624266f7991b") { throw "not 0.8.1's published setup" }
+          ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part from-081 -Old .\old-081.exe
 
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs
