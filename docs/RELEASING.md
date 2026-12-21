@@ -28,6 +28,18 @@
      that edit into yours, or ask, before replacing anything. `gh release edit --notes-file` replaces the whole text.
      The 0.7.5 notes were updated first and checked after (nothing was lost); check first, every time.
 
+5. **Known issues, in step with the release** (owner 2026-12-21, every release): the
+   [`known issue`](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aopen+label%3A%22known+issue%22) issues
+   and open requests are what users check before reporting.
+   1. **Before the tag:** list the open known issues (and requests) this release fixes, and give the release notes a
+      **Fixed known issues** section linking each. None fixed: no section, and the version-bump PR says so.
+   2. **In the version-bump PR,** for the owner to read: one comment per fixed issue: "Fixed in X.Y.Z: update from
+      Settings › About › Check for updates", and the release's link.
+   3. **After the release is published:** post those comments and close those issues.
+   4. **Problems found during the release that users can hit** (in the hand pass, in measuring, in the logs): open a
+      known issue for each, written like the others (what you see, when, why, meanwhile, how to help), drafts shown
+      to the owner first.
+
 PhonyScreen checks `https://api.github.com/repos/froglead-master/PhonyScreen/releases/latest`
 about once a day (Settings › About). It ignores drafts, pre-releases and releases without a
 `.minisig`.
