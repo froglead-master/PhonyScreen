@@ -5,6 +5,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 ## Unreleased
 
 - **The setup leaves other programs alone**: to replace its files, the setup let Windows close any program or service that had one of them open, which could also hit ones that have nothing to do with PhonyScreen. It now closes only PhonyScreen itself. If another program is using one of the files, the setup asks you to try again, also during an update, where it used to stop without saying so
+- **A file in use no longer breaks PhonyScreen**: if another program had one of PhonyScreen's files open, the setup used to stop halfway, after removing most of the old files, and PhonyScreen couldn't start until the setup ran again. The setup now checks every file before it changes anything; you can try again or cancel, and Cancel leaves PhonyScreen as it was and starts it again. Once files are being replaced, there's no Cancel button
 
 ## 0.8.1 (2026-12-20)
 

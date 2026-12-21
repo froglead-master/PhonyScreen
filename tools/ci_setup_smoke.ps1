@@ -5,7 +5,8 @@
 # (2026-12-19, docs/ROADMAP.md 10d).
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall")][string]$Part
+    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall", "from-081")][string]$Part,
+    [string]$Old  # from-081: 0.8.1's published setup
 )
 $ErrorActionPreference = "Stop"
 $app = Join-Path $env:ProgramFiles "PhonyScreen"
@@ -112,48 +113,139 @@ if ($Part -eq "checklist-setup") { Test-SetupWithOpen "the setup checklist start
 if ($Part -eq "window") { Test-SetupWithOpen "PhonyScreen's window" "PhonyScreen" @() $true "over-window" }
 if ($Part -eq "tray") { Test-SetupWithOpen "PhonyScreen hidden in the tray" "PhonyScreen" @() $true "over-tray" -hide }
 
-if ($Part -eq "in-use") {
-    # another program has one of our files open (CloseApplications=no: nobody closes it). Silent with its messages
-    # suppressed, the setup must fail and say so in its exit code; as an update runs it, its message asks to try again
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$ae = [System.Windows.Automation.AutomationElement]
+Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);'
+$old081 = @("/SILENT", "/SUPPRESSMSGBOXES", "/LAUNCH=1")  # what 0.8.1's updater passes (and /NORESTART)
+$now = @("/SILENT", "/LAUNCH=1")  # what the updater passes since 0.8.2 (updater.SETUP_ARGS)
+function Setup-Windows($p) {  # the setup's windows: (window handle, everything it says, its UI element)
+    $out = @()
+    foreach ($s in Get-Process | Where-Object { $_.Name -like "PhonyScreen-Setup*" -or $_.Name -like "is-*" }) {
+        $mine = [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty, $s.Id)
+        foreach ($w in $ae::RootElement.FindAll("Children", $mine)) {
+            $said = ($w.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | "
+            $out += , @([IntPtr]$w.Current.NativeWindowHandle, "$($w.Current.Name) | $said", $w)
+        }
+    }
+    , $out
+}
+function Start-Setup([string]$log, [string[]]$switches) {
+    $file = Join-Path $logs "$log.log"
+    $p = Start-Process $Setup -ArgumentList ($switches + @("/NORESTART", "`"/LOG=$file`"")) -PassThru
+    $null = $p.Handle  # (or PowerShell doesn't know its exit code)
+    return $p
+}
+function Wait-InUse($p) {  # the setup's "in use" question, before it changed anything: its window
+    for ($i = 0; $i -lt 240 -and -not $p.HasExited; $i++) {
+        foreach ($w in (Setup-Windows $p)) { if ($w[1] -match "in use by another program") { Write-Host "the setup asks: $($w[1])"; return $w[0] } }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "no 'in use' question (the setup ended: $($p.HasExited))"
+}
+function Press([IntPtr]$dialog, [int]$id, [string]$name) {  # a task dialog's button (TDM_CLICK_BUTTON)
+    [void][W.B]::SendMessageW($dialog, 0x466, [IntPtr]$id, [IntPtr]::Zero)
+    Write-Host "pressed $name"
+}
+function Wait-Setup($p, [string]$log, [scriptblock]$watch) {  # until it ends; $watch looks at its windows meanwhile
+    for ($i = 0; $i -lt 1200 -and -not $p.HasExited; $i++) { if ($watch) { & $watch (Setup-Windows $p) }; Start-Sleep -Milliseconds 100 }
+    if (-not $p.HasExited) { $p.Kill(); throw "the setup didn't end ($log)" }
+    $p.WaitForExit(); Show-Notable (Join-Path $logs "$log.log")
+    return $p.ExitCode
+}
+function Open-Window {  # PhonyScreen's window, a paired iPhone made up in its settings
+    Set-Content -Path (Join-Path $cfg "config.json") -Value '{"udid": "00000000-0000000000000000", "tips_shown": true}' -Encoding utf8
+    Start-Process $exe | Out-Null
+    for ($i = 0; $i -lt 120 -and -not (Get-Window); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Get-Window)) { throw "PhonyScreen's window didn't open" }
+    Start-Sleep -Seconds 3
+}
+function Get-Window { Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq "PhonyScreen" } }
+function Assert-StartedAgain([string]$after) {  # PhonyScreen's window back, from the install folder; then closed
+    for ($i = 0; $i -lt 120 -and -not (Get-Window); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Get-Window)) { throw "PhonyScreen didn't start again after $after" }
+    Write-Host "PhonyScreen started again after $after"
+    Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+    for ($i = 0; $i -lt 40 -and (Get-Process PhonyScreen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }); $i++) { Start-Sleep -Milliseconds 500 }
+}
+function Installed-Version { (Get-Content (Join-Path $app "_internal\phonyscreen-version.txt") -ErrorAction SilentlyContinue) -join "" }
+# Cancel at the "in use" question: nothing changed, and the copy the setup closed starts again
+function Test-CancelInUse([string]$log, [string[]]$switches) {
+    $before = Installed-Version
+    Open-Window
     $held = [IO.File]::Open((Join-Path $app "LICENSE"), "Open", "Read", "None")
     try {
-        $code = Run-Setup "in-use-suppressed"
-        if ($code -eq 0) { throw "the setup says it worked with a file in use" }
-        Write-Host "in use, messages suppressed: exit code $code"
-        $file = Join-Path $logs "in-use-retry.log"
-        $p = Start-Process $Setup -ArgumentList "/SILENT", "/NORESTART", "`"/LOG=$file`"" -PassThru
-        $null = $p.Handle
-        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-        $ae = [System.Windows.Automation.AutomationElement]; $again = $null; $said = ""; $dialog = [IntPtr]::Zero
-        for ($i = 0; $i -lt 240 -and -not $again -and -not $p.HasExited; $i++) {
-            Start-Sleep -Milliseconds 500
-            foreach ($s in Get-Process | Where-Object { $_.Name -like "PhonyScreen-Setup*" }) {
-                $mine = [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty, $s.Id)
-                foreach ($w in $ae::RootElement.FindAll("Children", $mine)) {
-                    $all = $w.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)
-                    $b = @($all | Where-Object { $_.Current.Name -match "^(&?Try again|&?Retry)" })
-                    if ($b) { $again = $b; $dialog = [IntPtr]$w.Current.NativeWindowHandle; $said = ($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join " | " }
+        $p = Start-Setup $log $switches
+        $dialog = Wait-InUse $p
+        Assert-Whole "the 'in use' question showed (nothing may have changed yet)"
+        Press $dialog 2 "Cancel"
+        $told = @{ n = 0 }
+        $code = Wait-Setup $p $log { param($wins)  # (messages shown: the setup then says so; OK)
+            foreach ($w in $wins) {
+                if ($w[1] -match "Nothing was changed" -and $w[1] -notmatch "in use by another program") {
+                    if (-not $told.n) { Write-Host "the setup says: $($w[1])" }
+                    $told.n++; Press $w[0] 1 "OK"; [void][W.B]::SendMessageW($w[0], 0x111, [IntPtr]1, [IntPtr]::Zero)
                 }
             }
         }
-        if (-not $again) { throw "no 'Try again' message with a file in use (the setup ended: $($p.HasExited))" }
-        Write-Host "the setup asks: $said"
     } finally { $held.Dispose() }
-    Write-Host "Try again is: $(($again | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) window $($_.Current.NativeWindowHandle)" }) -join '; ')"
-    Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr w);'
-    $press = $null; $by = $null
-    foreach ($b in $again) { if (-not $by -and $b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke(); $by = "its invoke action" } }
-    foreach ($b in $again) { if (-not $by -and $b.Current.NativeWindowHandle) { [void][W.B]::SendMessageW([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); $by = "a click" } }  # BM_CLICK
-    Start-Sleep -Seconds 2
-    if ($dialog -ne [IntPtr]::Zero -and [W.B]::IsWindow($dialog) -and -not $p.HasExited) {  # still there: through the dialog (TDM_CLICK_BUTTON, IDRETRY)
-        [void][W.B]::SendMessageW($dialog, 0x466, [IntPtr]4, [IntPtr]::Zero); $by = "$by, then the dialog's own command"
+    if ($code -eq 0) { throw "the setup says it installed after Cancel" }
+    Write-Host "Cancel: exit code $code"
+    Assert-Whole "Cancel"
+    if ((Installed-Version) -ne $before) { throw "the version changed after Cancel: $(Installed-Version), was $before" }
+    Assert-StartedAgain "Cancel"
+}
+
+if ($Part -eq "in-use") {
+    # another program has one of our files open (CloseApplications=no: nobody closes it). The setup finds it before it
+    # changes anything (2026-12-20: Inno's own question came after _internal was deleted; docs/ROADMAP.md 10f).
+    # 1. Cancel, PhonyScreen open, run as the updater runs it (0.8.1's way, its messages suppressed, is in from-081)
+    Test-CancelInUse "in-use-cancel" $now
+    # 2. the program lets go, Try again: installed; and no Cancel button while the files are being replaced
+    $held = [IO.File]::Open((Join-Path $app "LICENSE"), "Open", "Read", "None")
+    try {
+        $p = Start-Setup "in-use-retry" $now
+        $dialog = Wait-InUse $p
+    } finally { $held.Dispose() }
+    Press $dialog 4 "Try again"
+    $seen = @{ installing = 0; cancel = 0 }
+    $code = Wait-Setup $p "in-use-retry" { param($wins)
+        foreach ($w in $wins) {
+            if ($w[1] -notmatch "Installing|Extracting") { continue }
+            $seen.installing++
+            $c = $w[2].FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new($ae::NameProperty, "Cancel"))
+            if ($c -and $c.Current.IsEnabled -and -not $c.Current.IsOffscreen) { $seen.cancel++ }
+        }
     }
-    Write-Host "pressed by $by"
-    if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the setup didn't finish after Try again" }
-    Show-Notable $file
-    if ($p.ExitCode -ne 0) { throw "the setup failed after Try again: $($p.ExitCode)" }
+    if ($code -ne 0) { throw "the setup failed after Try again: $code" }
+    Write-Host "while installing: seen $($seen.installing) times, a Cancel button to press $($seen.cancel) times"
+    if (-not $seen.installing) { throw "never saw the setup installing" }
+    if ($seen.cancel) { throw "a Cancel button while the files were being replaced" }
     Assert-Whole "Try again"
-    Write-Host "a file in use: asked, tried again, installed ok"
+    Assert-StartedAgain "the update"  # (/LAUNCH=1)
+    Write-Host "a file in use: asked before anything changed; Cancel kept the copy, Try again installed"
+}
+
+if ($Part -eq "from-081") {
+    # an update from 0.8.1 (the published setup, checked by its hash in the workflow), run the way 0.8.1's updater runs
+    # this setup (its messages suppressed, /LAUNCH=1) with its window open: a file in use + Cancel keeps 0.8.1 whole,
+    # then nothing in use installs this version
+    if (-not $Old) { throw "-Old: 0.8.1's setup" }
+    $p = Start-Process $Old -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\from-081-install.log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "0.8.1 didn't install: $($p.ExitCode)" }
+    if ((Installed-Version) -ne "0.8.1") { throw "not 0.8.1: '$(Installed-Version)'" }
+    Assert-Whole "0.8.1's setup"
+    Test-CancelInUse "from-081-cancel" $old081
+    Open-Window
+    $p = Start-Setup "from-081-update" $old081
+    $code = Wait-Setup $p "from-081-update"
+    if ($code -ne 0) { Get-Content "$logs\from-081-update.log" -Tail 40; throw "the update from 0.8.1 failed: $code" }
+    $want = (Get-Content (Join-Path $PWD "dist\PhonyScreen\_internal\phonyscreen-version.txt")) -join ""
+    if ((Installed-Version) -ne $want) { throw "after the update: '$(Installed-Version)', not $want" }
+    Assert-Whole "the update from 0.8.1"
+    Assert-StartedAgain "the update from 0.8.1"
+    Write-Host "the update from 0.8.1 ok (now $want)"
+    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\from-081-uninstall.log`"" -Wait
+    for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
 }
 
 if ($Part -eq "damaged") {

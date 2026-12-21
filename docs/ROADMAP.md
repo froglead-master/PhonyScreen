@@ -1436,6 +1436,14 @@ Planned 2026-12-20 (owner), from 10d. In this order; findings before any fix.
     message up, all files were still there, and 0.8.1 started. Its buttons aren't tried yet.
   - Proposed: the check with Try again / Cancel; after Cancel in an update, the old copy starts again;
     `AllowCancelDuringInstall=no`. Not covered: a full disk or a power cut halfway.
+  - **Built (2026-12-21, owner: go ahead, CI to test both buttons and the update from 0.8.1):** `PrepareToInstall`
+    checks every file after PhonyScreen has closed (a few quiet tries first), then asks "A PhonyScreen file is in use
+    by another program" with Try again / Cancel (a task dialog, shown even with `/SUPPRESSMSGBOXES`). Cancel ends the
+    setup with nothing changed and starts the copy it closed again (an update, or a window open when it began);
+    `AllowCancelDuringInstall=no`. CI (`tools/ci_setup_smoke.ps1`): `in-use` = Cancel with the window open (all files
+    still there while it asks, the copy back) and Try again (installed, no Cancel button to press while installing);
+    `from-081` = the published 0.8.1, updated the way its updater runs the setup: Cancel keeps 0.8.1 whole and starts
+    it again, then the update goes through and the new version starts.
 - [ ] **Flaky tests** (owner 2026-12-18, investigation first, not in the segments PR).
   - A timing test failed once: `tests/test_wifi_knock.py::test_nobody_there_means_no_after_the_timeout` in one full
     local run on the segments branch (2026-12-18, 958 passed, 1 failed; discovery.py untouched there), then passed
