@@ -255,7 +255,7 @@ def test_the_setup_closes_a_running_phonyscreen_and_waits_until_it_is_gone():
     from pathlib import Path
 
     iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
-    prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
+    prep = iss[iss.index("function CloseOurs"):iss.index("procedure CurUninstallStepChanged")]  # (and PrepareToInstall)
     assert "Exec(Exe, 'close --setup'" in prep and "CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)" in prep  # closed as the uninstaller does
     assert "RunningFromApp > 0" in prep  # then waited for: the window, the service and its helpers
     assert "Sleep(3000)" not in prep  # (no fixed wait for the service any more)
@@ -277,6 +277,24 @@ def test_the_setup_never_lets_windows_close_other_programs():
     assert not any(line.startswith(("CloseApplications=yes", "CloseApplications=force", "RestartApplications")) for line in lines)
 
 
+def test_the_setup_checks_for_files_in_use_before_it_changes_anything():
+    """2026-12-20 (docs/ROADMAP.md 10f): [InstallDelete] removed _internal before the setup met a file in use, and
+    nothing puts deleted files back. The check comes first; Cancel changes nothing and starts the closed copy again;
+    Try again closes ours again first; no Cancel once files are being replaced."""
+    from pathlib import Path
+
+    iss = (Path(__file__).resolve().parent.parent / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    lines = [line.strip() for line in iss.splitlines() if not line.lstrip().startswith(";")]
+    assert "AllowCancelDuringInstall=no" in lines
+    prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
+    assert prep.index("CloseOurs(True)") < prep.index("FirstInUse(") < prep.index("TaskDialogMsgBox(")
+    assert "['Try again', 'Cancel']" in prep and "StartAgain(Exe)" in prep and "CloseOurs(False)" in prep
+    assert "$40010000" in iss[iss.index("function FirstInUse"):]  # opened for writing and deleting: fails where deleting would
+    smoke = (Path(__file__).resolve().parent.parent / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    assert 'Test-CancelInUse "in-use-cancel"' in smoke and 'Test-CancelInUse "from-081-cancel" $old081' in smoke
+    assert 'Press $dialog 4 "Try again"' in smoke and "a Cancel button while the files were being replaced" in smoke
+
+
 def test_a_file_in_use_asks_to_try_again_also_in_an_update():
     """An update runs the setup without a wizard; with its messages suppressed, a file in use ended it without a word."""
     from phonyscreen import updater
@@ -289,10 +307,11 @@ def test_ci_keeps_every_setup_log():
 
     root = Path(__file__).resolve().parent.parent
     smoke = (root / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
-    starts = [line for line in smoke.splitlines() if "Start-Process $Setup" in line or "unins000.exe" in line]
-    assert len(starts) == 3 and all("/LOG=" in line for line in starts)
+    starts = [line for line in smoke.splitlines()
+              if any(k in line for k in ("Start-Process $Setup", "Start-Process $Old", "unins000.exe"))]
+    assert len(starts) >= 5 and all("/LOG=" in line for line in starts), starts
     build = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     for arch in ("x64", "arm64"):
         assert f"name: setup-logs-{arch}" in build
-    for part in ("tray", "in-use"):
+    for part in ("tray", "in-use", "from-081"):
         assert build.count(f"-Part {part}") == 2 and f'$Part -eq "{part}"' in smoke
