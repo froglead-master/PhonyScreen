@@ -1554,6 +1554,13 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - Two tunnels for more frames are ruled out: the iPhone keeps one tunnel per computer (docs/FINDINGS.md #11), and
     both streams would carry the same frames.
   - Showing more than 60 also needs the screen at 120 Hz (the owner's is set to 60 and supports 120).
+- [ ] **Update Pillow** (owner 2026-12-22): pip-audit reports GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) in Pillow 13.0.0,
+  ImageMath's integer divide and modulo crashing on a crafted TIFF. PhonyScreen never uses ImageMath, and no fixed
+  Pillow was out on 2026-12-22, so `.github/workflows/security.yml` ignores that one advisory. Once a fixed Pillow is
+  out: take it into the lock (`tools/lock_requirements.py`; Pillow isn't in requirements.txt, it comes in through
+  other packages, though PhonyScreen imports it directly: worth listing it there with the fixed version as the
+  minimum), check what uses it (pictures on the clipboard, Photos' thumbnails, the app and tray icons, HEIC to JPEG,
+  screenshots), and drop the `--ignore-vuln`.
 - [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; from 10f, owner 2026-12-21; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,

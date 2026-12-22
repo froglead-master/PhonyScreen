@@ -26,12 +26,20 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install --require-hashes --only-binary ":all:" -r requirements-audit.lock
       - name: Known vulnerabilities in what the app and its builds install
-        # the lock pins every package with hashes; --disable-pip: audit those exact versions, install nothing
+        # the lock pins every package with hashes; --disable-pip: audit those exact versions, install nothing.
+        # Every lock file is audited, also after one has failed (until 2026-12-22 the first failure ended the step
+        # and requirements-sign.lock went unchecked).
+        # Ignored, each with its reason; remove the --ignore-vuln once the lock has the fix:
+        # - GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Pillow 13.0.0: ImageMath's integer divide and modulo crash on
+        #   INT32_MIN / -1 from a crafted TIFF. PhonyScreen never uses ImageMath, and no fixed Pillow is out yet
+        #   (2026-12-22). docs/ROADMAP.md 10i: update Pillow when one is.
         run: |
+          failed=0
           for f in requirements.lock requirements-sign.lock; do
             echo "== $f"
-            python -m pip_audit --disable-pip --progress-spinner off -r "$f"
+            python -m pip_audit --disable-pip --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r "$f" || failed=1
           done
+          exit $failed
 
   codeql:
     runs-on: ubuntu-latest
