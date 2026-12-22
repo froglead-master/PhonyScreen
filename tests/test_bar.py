@@ -577,6 +577,7 @@ def test_a_click_on_the_dot_only_brings_the_bar_back(monkeypatch, tmp_path, mini
     monkeypatch.setattr(winwindow, "screen_to_client", lambda hwnd, x, y: (x, y))
     monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: shapes.append(bar))
     monkeypatch.setattr(viewer.bardot, "Dot", FakeDot)
+    monkeypatch.setattr(FakeDot, "last", None)  # (back to None after the test: it would keep this whole window alive)
     front = []
     monkeypatch.setattr(winwindow, "bring_forward", lambda hwnd: front.append(1))
     shapes, got = [], {}
