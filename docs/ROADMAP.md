@@ -1748,7 +1748,7 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     after picture for the owner.
   - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
     the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
-- [ ] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups, in the
+- [x] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups, in the
   code). **Known issue #322.** Since 0.4.0. A small fix on today's cards, on its own, without 10c's look.
   - **Tried by the owner (2026-12-22, the installed 0.8.2, Test call, a real mouse):** press Decline, slide to Answer,
     let go: it answers. Confirmed. Test notification, then Test call: the call goes on top and Decline covers the bottom
@@ -1768,6 +1768,11 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     swipe still closes a note; the three buttons 0.4 s and 0.6 s after the card appears and after it moves; a click
     at every 20 ms of the move, at the places where the message was: never Answer or Decline; a call arriving between
     press and release; the same with Animation effects off, and in the bottom-right corner.
+  - **Built for 0.8.3** (`cardwin.Stack.click_at`, `CALL_GUARD`): the press and the release each look up the hit under
+    them, and a call button's half second runs from `Stack.set`, where the hit areas change. A redraw in place (hover,
+    a call's clock) starts no new wait. While a button is held, no other one lights up. Tests:
+    `tests/test_card_clicks.py` (every 20 ms of the move at 100-200 %, both corners, with and without animation, also
+    on the real card window). They fail with either old rule put back, or with the wait counted from the move's end.
   - Once 0.8.3 is out: comment on #322 that the fix is in it, and close it.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.

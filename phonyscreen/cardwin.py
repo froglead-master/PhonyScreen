@@ -19,6 +19,11 @@ it resists), and on release goes out if it travelled ``SWIPE_FRACTION`` of its w
 (``SWIPE_SPEED``), else springs back. Going out = a click on its x (``on_event("click", "close:KEY")``),
 so the phone side does what the x does. Calls aren't swiped (their buttons stay); a press that doesn't
 move ``DRAG_START`` px sideways stays a click.
+
+Clicks (v0.8.3, #322): the press and the release must be on the same button (or the same card's free part),
+else nothing happens. Answer, Decline and Hang Up take no clicks for ``CALL_GUARD`` after their place changed
+(``Stack.set``: the hit areas move at once, the cards' picture follows): a click meant for a message that a
+call has just pushed away would land on them.
 """
 
 from __future__ import annotations
@@ -88,6 +93,7 @@ def _dlls() -> tuple[Any, Any, Any]:
     u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
                                   ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
     u.DestroyWindow.argtypes = [wt.HWND]
+    u.UnregisterClassW.argtypes = [wt.LPCWSTR, wt.HINSTANCE]
     u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
     u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
     u.PostQuitMessage.argtypes = [ctypes.c_int]
@@ -135,6 +141,8 @@ DRAG_FADE = 0.45  # how much a card fades on its way to the edge while dragged
 NUDGE = 0.07  # of the slide: a stack's card steps out this far and back when a note joins it
 NUDGE_SECONDS = 0.34
 FOLD_FADE = 0.16  # s: an unfolding card appears / a folding one goes within this, moving from / to its stack
+CALL_GUARD = 0.5  # s the call buttons take no clicks after their hit areas appeared or moved
+CALL_ACTIONS = ("answer:", "decline:", "hangup:")
 Hits = list[tuple[tuple[int, int, int, int], str]]
 
 
@@ -227,6 +235,7 @@ class Stack:
     cards: list = field(default_factory=list)  # _Card, top down
     leaving: list = field(default_factory=list)
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
+    placed: dict = field(default_factory=dict)  # a call button's hit name -> (its hit area, there since)
 
     def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True,
             area_h: Optional[int] = None) -> None:
@@ -284,6 +293,9 @@ class Stack:
                 self.leaving.append(c)
         self.cards = new
         self.leaving = [c for c in self.leaving if c.busy(now)]
+        was = self.placed
+        self.placed = {name: was[name] if name in was and was[name][0] == rect else (rect, now)
+                       for rect, name in self.hits() if name.startswith(CALL_ACTIONS)}
 
     def busy(self, now: float) -> bool:
         return any(c.busy(now) for c in self.cards + self.leaving)
@@ -342,6 +354,13 @@ class Stack:
         if c is not None and c.drag is not None:
             c.back_from, c.back_t0, c.drag = c.drag, now, None
 
+    def click_at(self, x: int, y: int, now: float) -> Optional[str]:
+        """What a click at (x, y) does at ``now``: the hit there, but not a call button that has only just
+        appeared or moved there (``CALL_GUARD``)."""
+        name = hit_at(self.hits(), x, y)
+        since = self.placed.get(name)
+        return None if since is not None and now - since[1] < CALL_GUARD else name
+
     def hits(self) -> Hits:
         """Hit rectangles of the cards as they rest (a card that's leaving takes no clicks)."""
         out: Hits = []
@@ -396,7 +415,7 @@ class CardWindow:
         self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
         self._tracking = False
-        self._press: Optional[dict] = None  # a press on a card: where, when, whether it became a swipe
+        self._press: Optional[dict] = None  # a press: where, when, on what, whether it became a swipe
         self._thread = threading.Thread(target=self._run, daemon=True, name="cards")
 
     def start(self, timeout: float = 3.0) -> bool:
@@ -512,6 +531,11 @@ class CardWindow:
             with self._lock:
                 return hit_at(self._hits, x, y)
 
+        def hover(t: Optional[str]) -> None:
+            if t != self._hover:
+                self._hover = t
+                self.on_event("hover", t)
+
         def proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
             try:
                 if msg == WM_MOUSEACTIVATE:
@@ -519,6 +543,7 @@ class CardWindow:
                 if msg == WM_LBUTTONDOWN:
                     x, y = point(lparam)
                     self._press = {"key": self._stack.swipeable_at(x, y), "x": x, "y": y, "swiping": False,
+                                   "target": self._stack.click_at(x, y, time.perf_counter()),
                                    "samples": [(time.perf_counter(), x)]}
                     u.SetCapture(hwnd)  # the swipe goes on outside the window
                     return 0
@@ -539,9 +564,9 @@ class CardWindow:
                         u.TrackMouseEvent(ctypes.byref(tme))
                         self._tracking = True
                     t = target(lparam)
-                    if t != self._hover:
-                        self._hover = t
-                        self.on_event("hover", t)
+                    if self._press is not None and t != self._press["target"]:
+                        t = None  # letting go here does nothing: don't light it up
+                    hover(t)
                     return 0
                 if msg == WM_MOUSELEAVE:
                     self._tracking = False
@@ -566,7 +591,11 @@ class CardWindow:
                         with self._lock:
                             self._hits = self._stack.hits()
                         return 0
-                    self.on_event("click", target(lparam))
+                    t = self._stack.click_at(*point(lparam), time.perf_counter())
+                    if pr is not None and t is not None and t == pr["target"]:
+                        self.on_event("click", t)
+                    elif self._tracking:  # nothing: what's under the pointer lights up again
+                        hover(target(lparam))
                     return 0
                 if msg == WM_CAPTURECHANGED and self._press is not None:  # taken away mid-swipe: back it goes
                     pr, self._press = self._press, None
@@ -646,4 +675,5 @@ class CardWindow:
                 time.sleep(1 / 60)
         g.DeleteDC(mem_dc)
         u.ReleaseDC(None, screen_dc)
+        u.UnregisterClassW(wc.lpszClassName, hinst)  # it holds this window's proc: a later one needs its own
         self.hwnd = None
