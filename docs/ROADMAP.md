@@ -23,8 +23,8 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (version bump 2026-12-21; tagged after the hand pass) |
-| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the "⋯" menu cut off on a sideways phone, the watch items |
-| 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the "⋯" menu cut off on a sideways phone, clicks that answer or decline a call by accident, the watch items |
+| 0.9.0 | 10c, the notification and call cards (new look, copying from a card, Windows' own notifications as a choice); 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -1719,6 +1719,20 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     after picture for the owner.
   - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
     the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
+- [ ] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups; from the
+  code, not tried in Windows yet: the owner tries the slide with About › Developer › Test call first). Since 0.4.0. A
+  small fix on today's cards, on its own, without 10c's look:
+  - **A press can end on another button.** `cardwin.py` looks only at where the button is let go (`WM_LBUTTONUP` ->
+    `target(lparam)`): press Decline, slide to Answer, let go, and it answers. **Fix:** a click counts only if the press
+    and the release are on the same button of the same card (or both on the card's free part); else nothing happens.
+  - **The cards move under the pointer.** A ringing call goes on top and pushes the others down, and the hit areas move
+    at once, before the cards do: on a 44 px strip where the first card ended and the second began, a click meant for a
+    message presses Decline or Answer. **Fix:** Answer, Decline and Hang Up ignore clicks for 0.5 s after their card
+    appears or moves (`_Card.in_t0` / `y_t0`, and the switch from ringing to in a call).
+  - **Tests:** press and release on the same button, on two buttons, on two cards, on the free part, off the card; a
+    swipe still closes a note; the three buttons 0.4 s and 0.6 s after the card appears and after it moves; a call
+    arriving between press and release; the same with Animation effects off, and in the bottom-right corner.
+  - A known issue is drafted (the owner posts it or says so, after the try). Once 0.8.3 is out: comment on it and close it.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
@@ -1733,25 +1747,83 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
 
 ## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
-Added 2026-12-18 (owner). Nothing is built before 10b is released; then it runs like 10b: one branch and PR per
-item, a screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
+Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
+screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
 
-Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`), the toasts
-in the window, the QR chip, the passcode card, the tips card, the "Couldn't reconnect" screen, and the setup
-window's buttons.
+Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
+2026-12-22); then, in round 2, the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
+reconnect" screen, and the setup window's buttons.
 
-- [ ] **First: the HIG check**, the same way as 10b's: read Apple's HIG pages on notifications, alerts, buttons,
-  motion, color and accessibility, then a table for the owner (what we do, what the HIG says, what to change) with
-  Claude's picks; the owner picks before anything is built. It covers at least:
-  - how cards come in and go away (macOS banners slide in from the right and can be swiped away), with Animation
-    effects off as the fallback;
-  - hover and press on their buttons, acting on release, through `uianim` like the settings panel;
-  - text sizes and contrast in both themes, at 100-200 %;
-  - several cards at once, and a call card among them.
+- [x] **The HIG check for the cards** (2026-12-22: notifications, managing notifications, alerts, buttons, motion, color,
+  accessibility). What it adds: a pressed look; 44 px to hit on a touchscreen (except Hang Up); white text on the green
+  and red buttons is 2.0 and 3.4 to 1 today (Apple asks for 4.5, or 3 for bold text); a person's picture with the app's
+  icon on it for messages; the kind of a message when its text is hidden; go easy on things that vanish by themselves.
+- [x] **The mockups for the cards** (three directions, then the pick; kept outside the repo). Turned down: today's look
+  repaired, and one card with a list (no stacks).
+- **Decided (owner 2026-12-22): "B", cards that look like 10g's bar.** px at 100 %:
+  - **Look:** dark in both themes, the bar's colour, 344 wide, corners 22. Name 14 semibold, then "app · time" 12, the
+    text 14 on two lines, "Show all" when it's cut (PhonyScreen asks the iPhone for 300 bytes at most). The time moves on
+    ("now", "2 min"). × always shows. Stacks as today, the count on a small button.
+  - **Ringing:** the name on its own line (two lines if long), "Incoming call · sound stays on the iPhone", wide Decline
+    and Answer under it (deeper red and green, 5.6 and 5.1 to 1, a handset beside the word), × in the top corner. × or a
+    swipe **folds it to a small capsule** with the caller: the iPhone keeps ringing, a click brings the card back, and it
+    goes when the ringing stops. In a call: one line with Hang Up; it folds to a capsule with the time.
+  - **People or apps:** the iPhone never says which (ANCS: app, title, subtitle, text, a rough category; "social" also
+    covers likes). Initials with the app's icon only for an app on a short list of messaging apps and a title that looks
+    like a name: letters, one to four words, not the app's name, not one word in capitals. **Unclear: the app's icon.**
+    Calls: initials, or a plain figure for a number. A group chat's name can look like a person's; accepted.
+  - **Message text off:** the kind instead of the text ("New message", "New email", "New notification"), from the category.
+  - **Times:** 7 s, 12 s when the text is cut, 30 s with a login code; waits under the pointer, a finger or the keyboard's
+    focus, then 4 s more.
+  - **Nothing moves while the pointer, a finger or the focus is on the cards:** what arrives waits below. 10i's two click
+    rules stay. A press that starts on a button is never a swipe.
+  - **Motion:** in from the right over 48 px with a fade, out the same way. Animation effects off: at once.
+  - **Keyboard: Win + Shift + K** goes to the cards (a proposal, for the owner to confirm: the owner's Win + Shift + N is
+    OneNote's "Open OneNote", Microsoft's own list). Arrows between cards, Tab to the buttons, Enter, Delete, Esc back. A
+    card never takes the focus by itself, and a redraw must not lose it. If another program has the key, Settings says so
+    (`RegisterHotKey` fails; Microsoft reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
+  - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
+- [ ] **1. The new cards:** large. Best as two PRs: the look with the calls, then the keyboard.
+- [ ] **2. Copying from a card:** medium, after 1, on its own.
+  - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
+    code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
+    app's stack (Claude's proposal), and stays 30 s.
+  - **Any message:** right-click › Copy message, Ctrl + C on the focused card, a finger held 0.5 s on a touchscreen. Not
+    while message text is off: the text isn't kept.
+  - Copying never opens the app; "Copied" shows on the card for 2 s.
+  - **Private:** a copied code, and a whole message with a code in it, is written with `winclip.set_text(private=True)`:
+    not in the clipboard history or the cloud, not sent to the iPhone. Other messages aren't sent back to the iPhone they
+    came from (as with a QR code's text). The log says "code copied" / "message copied", never what, who or which app.
+  - **When a number counts as a code; unsure = no button:** 4 to 8 digits (also 482 913, 482-913, G-482913) in the same
+    sentence as words such as "doğrulama kodu", "onay kodu", "güvenlik kodu", "tek kullanımlık şifre", "verification code",
+    "login code", "one-time password". "Kodunuz", "şifreniz" or "your code" alone need a second sign ("paylaşmayın",
+    "geçerli", "don't share", "expires"). Turkish letters are folded first (İ / I / ı, ş, ğ).
+    Never: prices, percentages, dates, times, phone numbers, card endings, numbers after "order", "sipariş no", "takip"
+    and the like; a discount, tracking, gate or postal code cancels it for the whole message. Two candidates: the one
+    right next to the words, else none. Letters in the code: none (a code we miss).
+  - The rule was written as a prototype with 46 made-up Turkish and English messages, all answered as wanted; they become
+    its tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
+- [ ] **3. Windows' own notifications as a choice, messages only:** medium with unknowns, after 1, best after 2 (it uses its
+  rule). One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
+  Windows' notifications. Calls stay cards.
+  - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
+    copies, as the notification itself goes to the list ("Keep them in Windows' list" is hidden); Windows decides how
+    long; Win + Shift + V and Win + N instead of our key. **The same:** the per-app switches (PhonyScreen filters first),
+    message text off, Do Not Disturb (Windows puts it straight into its list), a click (only while PhonyScreen runs).
+  - **Turned off for PhonyScreen in Windows:** nothing shows, and Settings › Notifications says so with a button to
+    Windows' settings (`ToastNotifier.setting` says DisabledForApplication); no cards instead, unasked (Claude's proposal).
+    If only its banners are off, no documented way to know was found.
+  - **Copying there:** Windows adds a copy button to login codes by itself, "only works for English" (Microsoft's release
+    note for build 22621.1926, June 2023). Not documented, as far as found: other languages since then, whether it works
+    for an app installed like ours, whether that copy is private, how an app turns it off. An app can add up to five
+    buttons of its own, but no ready-made copy one: PhonyScreen does the copying, so it's private and works in Turkish.
+  - **To try in Windows first:** one or two copy buttons on an English code; several at once; being told apart, closed by
+    hand or timed out ("Dismissing here clears it on the iPhone").
+- [ ] **Round 2: the HIG check and mockups for the rest of the scope above**, the same way (a table with what we do, what
+  the HIG says and Claude's picks), then one item per row the owner picks.
 - [ ] **"Report an issue" falls off "Couldn't reconnect" in the smallest mini mode** (2026-12-19, seen in 10d's
   screenshots): at 450 px high (150 %) the three stacked buttons don't fit under the text, and the last one is
   drawn below the window's edge.
-- [ ] Then one item per row the owner picks (added here after the check).
 
 ## 10e. 0.9.0: a volume button on the bar 💤
 
@@ -2130,3 +2202,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10g's design settled (owner): "A", one capsule no wider than the phone, the model as its title, a dot when
   faded, mini mode only in "⋯" and on F10; the tilted Rotate icon, the build after 0.8.3. Found on the way and
   added to 10i (0.8.3): the "⋯" menu is cut off on a sideways phone.
+- 2026-12-22: 10c's cards settled (owner): they look like 10g's bar, a ringing call folds instead of being closed; two new
+  items, copying from a card (login codes, private) and Windows' own notifications as a choice for messages. Found on the
+  way and added to 10i (0.8.3): two ways a click on the cards can answer or decline a call by accident.
