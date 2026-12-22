@@ -63,6 +63,29 @@ def test_build_makes_signs_and_publishes_the_setup():
     assert install.APP_ID in smoke  # the smoke test checks the uninstall entry
 
 
+def test_ci_updates_from_the_newest_published_release():
+    """Every build is installed over 0.8.1 and over the newest release. The pin moves after each release
+    (docs/RELEASING.md): a version-bump PR adds its own heading, so a pin that isn't one of the two newest was forgotten."""
+    yml = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    pin = re.search(r'^  NEWEST_RELEASE: "([\d.]+)"$', yml, re.M).group(1)
+    released = re.findall(r"^## (\d+\.\d+\.\d+) \(", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+    assert pin in released[:2], f"CI's update test starts from {pin}, not from the newest release ({released[:2]})"
+    hashes = [re.search(rf"^  {v}: ([0-9a-f]{{64}})$", yml, re.M).group(1)
+              for v in ("NEWEST_SETUP_SHA256", "NEWEST_SETUP_ARM64_SHA256")]
+    assert hashes[0] != hashes[1]
+    for m, v in (("x64", "NEWEST_SETUP_SHA256"), ("arm64", "NEWEST_SETUP_ARM64_SHA256")):
+        name = install.setup_asset(m)
+        assert f"v$env:NEWEST_RELEASE/{name}" in yml and f"-ne $env:{v})" in yml
+        assert f"-Setup .\\{name} -Part from-newest -Old .\\old-newest.exe -OldVersion $env:NEWEST_RELEASE" in yml
+        assert f"-Setup .\\{name} -Part from-081 -Old .\\old-081.exe" in yml  # 0.8.1's stays
+
+
+def test_ci_runs_the_setup_the_way_the_updater_does():
+    smoke = (ROOT / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    now = re.findall(r'"([^"]+)"', re.search(r"^\$now = @\((.+?)\)", smoke, re.M).group(1))
+    assert sorted([*now, "/NORESTART"]) == sorted(updater.SETUP_ARGS)  # (/NORESTART: Start-Setup adds it)
+
+
 # -- which copy is the installed one ---------------------------------------------------------------
 def test_is_installed(tmp_path):
     app = tmp_path / "PhonyScreen"

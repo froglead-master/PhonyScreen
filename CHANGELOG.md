@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **The setup asks less often about a file in use**: after "Try again", a file that another program held for just a moment more brought the same question straight back. The setup now waits a few seconds for it first, as it already did before asking the first time
+
 ## 0.8.3 (2026-12-22)
 
 - **Call cards no longer answer or decline by accident**: pressing Decline and sliding to Answer before letting go answered the call (and the other way round), and a click on a message just as a call came in could land on the call's buttons. Now a click on the notification cards counts only when you press and let go on the same button, and Answer, Decline and Hang Up wait half a second after they appear or move before they take a click (#322)

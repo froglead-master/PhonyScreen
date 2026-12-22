@@ -129,6 +129,16 @@ exists; the 0.7.3 pass left the tray dot for "when the next release is out"):
   page, installed over this one), start it, and Settings › About › Check for updates. The settings button and the
   tray icon get a blue dot, the tray menu says "Update available" and opens Settings › About; Install restarts it
   as the new version, which then shows its own number in About.
+- [ ] **CI's update test, moved to this release** (every build also updates from the newest published release, beside
+  0.8.1; owner 2026-12-22): in `.github/workflows/build.yml` set `NEWEST_RELEASE` and the two `NEWEST_SETUP_*` hashes,
+  from the release's own files:
+
+  ```powershell
+  gh release view --repo froglead-master/PhonyScreen --json tagName,assets --jq '.tagName, (.assets[] | select(.name | endswith(".exe")) | .name + " " + .digest)'
+  ```
+
+  If `updater.SETUP_ARGS` changed in this release, `$newest` in `tools/ci_setup_smoke.ps1` too. A PR of its own.
+  Forgotten, `tests/test_install.py` fails in the next version-bump PR.
 
 ### The result
 

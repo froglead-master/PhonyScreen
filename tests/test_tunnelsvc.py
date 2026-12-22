@@ -291,8 +291,25 @@ def test_the_setup_checks_for_files_in_use_before_it_changes_anything():
     assert "['Try again', 'Cancel']" in prep and "StartAgain(Exe)" in prep and "CloseOurs(False)" in prep
     assert "$40010000" in iss[iss.index("function FirstInUse"):]  # opened for writing and deleting: fails where deleting would
     smoke = (Path(__file__).resolve().parent.parent / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
-    assert 'Test-CancelInUse "in-use-cancel"' in smoke and 'Test-CancelInUse "from-081-cancel" $old081' in smoke
+    assert 'Test-CancelInUse "in-use-cancel"' in smoke and 'Test-CancelInUse "$log-cancel" $switches' in smoke
+    assert 'Test-UpdateFrom "0.8.1" "from-081" $old081 -cancelFirst' in smoke
     assert 'Press $dialog 4 "Try again"' in smoke and "a Cancel button while the files were being replaced" in smoke
+
+
+def test_the_setup_tries_quietly_after_try_again_too():
+    """2026-12-22, CI: PhonyScreen.exe was locked 0.13 s after "Try again", and the setup asked again at once. After
+    each Try again it now starts its quiet tries over."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    iss = (root / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
+    after = prep[prep.index("CloseOurs(False)"):]
+    assert "I := 0;" in after and "I := 4" not in prep and "Sleep(1000)" in prep
+    # CI lets the file go ~3 s after Try again and wants one question about it; another file's is answered once
+    smoke = (root / "tools" / "ci_setup_smoke.ps1").read_text(encoding="utf-8")
+    assert "if ($asked -ne 1) { throw" in smoke and "the setup asked a third time" in smoke
+    assert 'Press $d[0] 4 "Try again"' in smoke
 
 
 def test_a_file_in_use_asks_to_try_again_also_in_an_update():
@@ -313,5 +330,5 @@ def test_ci_keeps_every_setup_log():
     build = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     for arch in ("x64", "arm64"):
         assert f"name: setup-logs-{arch}" in build
-    for part in ("tray", "in-use", "from-081"):
+    for part in ("tray", "in-use", "from-081", "from-newest"):
         assert build.count(f"-Part {part}") == 2 and f'$Part -eq "{part}"' in smoke
