@@ -19,6 +19,13 @@ from phonyscreen.setupwin import SetupError, SetupFlow  # noqa: E402
 FRAME = (1216, 2656, 1206, 2622)  # iPhone 17 stream: coded size, visible size
 
 
+@pytest.fixture
+def fonts():
+    """The "⋯" menu's layout measures its words (v0.8.3)."""
+    pygame.font.init()
+    style.reset()
+
+
 # -- real iPhone shapes ---------------------------------------------------------------------------
 def test_corner_radius_comes_from_the_model():
     assert models.corner_fraction((1206, 2622)) == pytest.approx(62 * 3 / 1206)  # iPhone 17: 62 pt
@@ -95,7 +102,7 @@ def test_pill_above_the_phone_in_both_orientations():
     assert chrome.compute((420, 912), 15, 1.5).y0 == round(chrome.BAR_H * 1.5) + round(chrome.GAP * 1.5)
 
 
-def test_pill_items_and_keypad_only_while_locked():
+def test_pill_items_and_keypad_only_while_locked(fonts):
     lay = chrome.compute((420, 912), 15, 1.0)
     st = chrome.BarState()
     items = chrome.bar_items(st)
@@ -140,7 +147,7 @@ def test_pill_buttons_fit_a_small_window(disp, ui):
     assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
 
 
-def test_menu_has_screenshot_record_rotate():
+def test_menu_has_screenshot_record_rotate(fonts):
     lay = chrome.compute((420, 912), 15, 1.0)
     st = chrome.BarState(menu_on=True)
     box, rows = chrome.menu_rects(lay, st)

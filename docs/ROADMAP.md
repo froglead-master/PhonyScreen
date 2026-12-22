@@ -1722,7 +1722,7 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
     iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
   - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
-- [ ] **The "⋯" menu is cut off on a sideways phone, and a turn can't be undone from it** (found 2026-12-22 with 10g's
+- [x] **The "⋯" menu is cut off on a sideways phone, and a turn can't be undone from it** (found 2026-12-22 with 10g's
   mockups; from the layout code, not tried on the iPhone). `chrome.menu_rects` never checks the menu's height (354 px
   at 100 %) against the picture's, so the last rows lie below the window's edge.
   - **The row that turns the phone back** ("Rotate left" after a right turn, "Rotate right" after a left one):
@@ -1752,6 +1752,12 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - **Test:** that margin, and every row inside the window and hit by `menu_hit`, for the smallest phone and every
     preset, upright and turned both ways, at 100-200 %, with both label settings and while recording. Then a before /
     after picture for the owner.
+  - **Built for 0.8.3** (`chrome.menu_plan`, which `menu_rects`, `menu_hit` and `draw_menu` follow): one column as before where
+    it fits; else two, rows as high as the picture allows (36 px, 28 on the smallest phone), 12 px words and closer
+    icons where 13 px don't fit, and as a last resort no keys. A phone too narrow for two (upright) keeps one column
+    with slightly lower rows, and only a label that doesn't fit leaves out its key. Tests: `tests/test_sideways_menu.py`
+    (every size at 100-200 % and some scalings of one's own, both ways up, each turn, both label settings, recording;
+    turned and turned back through the menu in the real window).
   - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
     the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
 - [x] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups, in the
