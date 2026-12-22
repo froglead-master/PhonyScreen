@@ -2062,6 +2062,16 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   making it upright. On the 24-unit grid of `style.py`: a 9.6 x 14 rectangle, corners 2.3, turned 32 degrees to the
   left around (9.4, 13.9), line 1.8; the arrow an arc around (10.4, 13.2), radius 10.4, from 76 to 38 degrees, with a
   solid head, its tip at (20.8, 11.4).
+- **Decided with the build plan (owner 2026-12-22):**
+  - **The dot** is a small window of its own (44 px wide to hit). A click on it only brings the bar back; once the bar
+    is what shows, a click presses the button under it, as today.
+  - **Dragging:** a button pressed and moved more than a few px moves the window, at full size and in mini mode, and the
+    button doesn't act; let go without moving, it's pressed. A larger distance for touch. Volume is left out if it
+    clashes with its slider. Tests: a slightly shaky click is still a click; Close and Minimize never act after a drag.
+  - Update and recording both on "⋯": red there, blue on its Settings row. Volume's place stays empty until 10e.
+  - **No screen may lose a sharp size to the taller bar.** With today's `sizing.py` some would (24 of 336 combinations of
+    common screens, scaling and taskbar): the size no longer fits (2304x1536 and 1440p at 200 %), or the smaller room
+    moves the presets' shares (Medium at 1920 px high, 200 %). The fix is shown to the owner before the build.
 - [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤
