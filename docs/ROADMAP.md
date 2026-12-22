@@ -1581,6 +1581,26 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - Depends on Apple and Sony not changing things: the audio stream is the undocumented CoreDevice DisplayService
     one (already behind the mirroring, the camera pause and the call fix), and which device multipoint earbuds
     follow is the earbuds' and iOS's own rule, which an update to either can change.
+  - **Listening test 1 (2026-12-22, the owner's WF-1000XM5, a window from source over the Tunnel service):** not
+    reproduced. Six phases: PhonyScreen off; picture and sound; picture only (the sound stream stopped: our side,
+    and the iPhone ends its sound session ~20 s later, `RTCPTimeoutInterval`; no per-stream identifier for
+    `stop_media_stream` in the server status); the sound stream started again; quit; and the iPhone holding the
+    earbuds first (YouTube on the iPhone, paused), then picture and sound. In every phase YouTube on the PC played in
+    the earbuds at once, and the iPhone's ringtone sample played on its own speaker, so the owner's case (the
+    iPhone's sound going to the earbuds while mirroring) wasn't tested. Learned on the way: the sound stream stops
+    and starts on its own, the picture running on, and after the restart the iPhone's sound reached the earbuds
+    through the PC (laggy: Wi-Fi, PhonyScreen's buffer, then Bluetooth).
+  - **The network that day was the iPhone's Personal Hotspot** (it answered at 172.20.10.1), not the home Wi-Fi, and
+    the picture lost a lot (the owner: "lagging while changing windows"): the first window (10:19-10:24) restarted
+    its stream 13 times, 11 of them while YouTube played on the iPhone with its sound through the PC; 70 lines of
+    missing picture data; 17 of 53 two-second stretches under 30 frames a second; up to 6.9 s without a picture. The
+    second (10:25-10:26): 3 restarts, 10 lines, 5 of 24 stretches under 30, 11 s without a picture. To compare with
+    the home Wi-Fi in the retest.
+  - **Retest on the home Wi-Fi (owner's plan):** a song from the iPhone playing in the earbuds before PhonyScreen
+    starts, then paused, then YouTube on the PC. If it's silent for 15 s, stop only the sound stream. "Mute iPhone
+    speaker" off (the test window's `mute_phone_wanted`). Log the network and the picture loss. If it reproduces:
+    no new switch; the existing "Sound on this PC" stops the iPhone's sound stream when off (findings and its effect
+    on recording and muting first). If it doesn't: the earbuds move to the watch items.
 - [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
   PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
   - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
