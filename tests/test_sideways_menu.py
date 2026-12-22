@@ -34,11 +34,14 @@ def layout(ui, size, sideways):
     return chrome.compute(disp, viewer.bezel_width(*disp), ui)
 
 
-def every():
+def _every():
     for ui in SCALES:
         for size in SIZES:
             for sideways in (True, False):
                 yield pytest.param(ui, size, sideways, id=f"{ui}-{size}-{'sideways' if sideways else 'upright'}")
+
+
+EVERY = list(_every())
 
 
 def ends(plan, keys):
@@ -46,7 +49,7 @@ def ends(plan, keys):
     return {k: plan.rows[k].x + plan.text_x + style.text(plan.labels[k], plan.font, (255, 255, 255)).get_width() for k in keys}
 
 
-@pytest.mark.parametrize("ui,size,sideways", every())
+@pytest.mark.parametrize("ui,size,sideways", EVERY)
 def test_every_row_is_in_reach(ui, size, sideways):
     lay = layout(ui, size, sideways)
     for st in STATES:
@@ -70,7 +73,7 @@ def test_every_row_is_in_reach(ui, size, sideways):
                 assert ((bx - cx) ** 2 + (by - cy) ** 2) ** 0.5 + own <= rad + 1.5, where  # nor over the phone's frame
 
 
-@pytest.mark.parametrize("ui,size,sideways", every())
+@pytest.mark.parametrize("ui,size,sideways", EVERY)
 def test_the_words_stay_in_their_row(ui, size, sideways):
     lay = layout(ui, size, sideways)
     for st in STATES:
