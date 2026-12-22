@@ -1708,13 +1708,17 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     window, two: places on the iPhone and Gestures and keys on the left, PhonyScreen's tools on the right. At the
     smallest size also lower rows (36 -> 28 px) and 12 px text: by the font's widths about 355 of the 360 px there,
     labels included. It should only touch `menu_rects` and `draw_menu`.
+  - **The same margin on both sides** (owner 2026-12-22, from the mockup of the smallest phone sideways, where the
+    right column's labels almost touch the menu's edge): the longest row on the right ("Stop recording · Ctrl+9") ends
+    as far from the menu's edge as the icons' drawing starts on the left, about 12 px, in both label settings.
   - Upright, every row is in reach at every size, but the longest labels run past the menu's right edge on the smallest
     phone and a little at Small on the laptop ("Notification Center · Ctrl+5" needs 208 px of a 154 or 189 px menu):
     fix it along with it if it stays small.
-  - **Test:** every row inside the window, and hit by `menu_hit`, for the smallest phone and every preset, upright and
-    turned both ways, at 100-200 %, with both label settings and while recording. Then a before / after picture for
-    the owner.
-  - A known issue is drafted (the owner posts it or says so). Once 0.8.3 is out: comment on it and close it.
+  - **Test:** that margin, and every row inside the window and hit by `menu_hit`, for the smallest phone and every
+    preset, upright and turned both ways, at 100-200 %, with both label settings and while recording. Then a before /
+    after picture for the owner.
+  - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
+    the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
@@ -1820,9 +1824,14 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   slider lies over the top of the phone, inside the window, which 10e wondered about.
 - **The "⋯" menu:** the shortcut labels stay as today, by the setting `shortcut_keys` ("Ctrl+8" or "F8"); only the
   smallest phone, upright, has no room for them. One Rotate row, and only while Rotate isn't on the bar; no "Gestures
-  and keys" (it's in Settings › Help). Two columns when one doesn't fit (10i's fix does that for today's menu).
-- [ ] **The Rotate icon** (owner, before the build): today's looks like "refresh". Three of our own are drawn, a plain
-  rounded rectangle with one arrow: quarter turn (Claude's pick), tilted, upright and lying.
+  and keys" (it's in Settings › Help). Two columns when one doesn't fit (10i's fix does that for today's menu), with
+  10i's rule for the margin: the labels on the right end as far from the edge as the icons on the left start.
+- [x] **The Rotate icon** (owner 2026-12-22): today's looks like "refresh". Of three of our own (a plain rounded
+  rectangle with one arrow: quarter turn, tilted, upright and lying) **the tilted one**: beside App Switcher the other
+  two look too much like its two upright rectangles. In the build: sharpen it at 17 px if it can be done without
+  making it upright. On the 24-unit grid of `style.py`: a 9.6 x 14 rectangle, corners 2.3, turned 32 degrees to the
+  left around (9.4, 13.9), line 1.8; the arrow an arc around (10.4, 13.2), radius 10.4, from 76 to 38 degrees, with a
+  solid head, its tip at (20.8, 11.4).
 - [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0: sizes, a sharp frame, files both ways, a Wi-Fi mirroring switch 💤
@@ -2119,5 +2128,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
 - 2026-12-22: 10g's design settled (owner): "A", one capsule no wider than the phone, the model as its title, a dot when
-  faded, mini mode only in "⋯" and on F10; the Rotate icon still to pick, the build after 0.8.3. Found on the way and
+  faded, mini mode only in "⋯" and on F10; the tilted Rotate icon, the build after 0.8.3. Found on the way and
   added to 10i (0.8.3): the "⋯" menu is cut off on a sideways phone.
