@@ -13,8 +13,13 @@ from tests.test_overlays import FakeMirror, run_window
 PHONE = (1216, 2656, 1206, 2622)  # decoded, visible (iPhone 17)
 SCALES = {1.0: 1040, 1.25: 1300, 1.5: 1464, 1.75: 1540, 2.0: 2080}  # Windows' scaling -> a monitor's room at it
 SIZES = ("smallest", "small", "medium", "large")
-STATES = [chrome.BarState(menu_on=True, turn=turn, recording=rec, keys=keys)
-          for turn in (0, 90, 270) for rec in (False, True) for keys in ("both", "fkeys")]
+
+
+def states():
+    """Every state the menu can be drawn in. (Made for each test, never kept: test_pill_catch.py finds the window's own
+    BarState by looking through memory for the only one.)"""
+    return [chrome.BarState(menu_on=True, turn=turn, recording=rec, keys=keys)
+            for turn in (0, 90, 270) for rec in (False, True) for keys in ("both", "fkeys")]
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +57,7 @@ def ends(plan, keys):
 @pytest.mark.parametrize("ui,size,sideways", EVERY)
 def test_every_row_is_in_reach(ui, size, sideways):
     lay = layout(ui, size, sideways)
-    for st in STATES:
+    for st in states():
         plan = chrome.menu_plan(lay, st)
         where = (ui, size, sideways, st.turn, st.recording, st.keys)
         assert lay.screen.contains(plan.box), where
@@ -76,7 +81,7 @@ def test_every_row_is_in_reach(ui, size, sideways):
 @pytest.mark.parametrize("ui,size,sideways", EVERY)
 def test_the_words_stay_in_their_row(ui, size, sideways):
     lay = layout(ui, size, sideways)
-    for st in STATES:
+    for st in states():
         plan = chrome.menu_plan(lay, st)
         full = {k: label for k, label, _i in chrome.menu_items(st)}
         side = chrome.px(chrome.MENU_SIDE, ui)
@@ -92,7 +97,7 @@ def test_two_columns_have_the_same_margin_on_both_sides(ui, size):
     """Owner 2026-12-22: the longest words on the right end as far from the edge as the icons start on the left."""
     lay = layout(ui, size, True)
     two = 0
-    for st in STATES:
+    for st in states():
         plan = chrome.menu_plan(lay, st)
         right = [k for k in plan.rows if k not in chrome.MENU_LEFT]
         if plan.rows["screenshot"].x == plan.rows["apps"].x:
@@ -105,7 +110,7 @@ def test_two_columns_have_the_same_margin_on_both_sides(ui, size):
         assert abs(left_margin - right_margin) <= 1 and abs(left_margin - chrome.MENU_SIDE * ui) <= 1, (ui, size, st.keys)
         assert plan.rows["screenshot"].y == plan.rows["apps"].y  # both start at the top
     if size in ("smallest", "small"):
-        assert two == len(STATES)
+        assert two == len(states())
 
 
 @pytest.mark.parametrize("ui", [1.1, 1.35, 1.6, 2.25, 2.5, 3.0])
@@ -115,7 +120,7 @@ def test_any_scaling_keeps_every_row_in_reach(ui):
     _w, _h, vw, vh, _area = sizing.plan(*PHONE, h)
     for disp in ((vh, vw), (vw, vh), (round(vh * 0.8), vw)):
         lay = chrome.compute(disp, viewer.bezel_width(*disp), ui)
-        for st in STATES:
+        for st in states():
             plan = chrome.menu_plan(lay, st)
             assert lay.screen.contains(plan.box) and all(plan.box.contains(r) for r in plan.rows.values()), (ui, disp)
             assert min(r.h for r in plan.rows.values()) >= round(chrome.MENU_ROW_MIN * ui) - 1, (ui, disp)
