@@ -1554,6 +1554,21 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - Two tunnels for more frames are ruled out: the iPhone keeps one tunnel per computer (docs/FINDINGS.md #11), and
     both streams would carry the same frames.
   - Showing more than 60 also needs the screen at 120 Hz (the owner's is set to 60 and supports 120).
+  - **From the code (2026-12-22, no iPhone):** pymobiledevice3's video request (`DisplayService.start_video_stream`,
+    `startmediastream`) carries no frame rate: its options are the network type, the transport, display-by-ID, the
+    display, the session ID; its offer (`media_stream_offer.py`) codec banks, feature strings (`FLS;SW:1;`), bitrate
+    tiers and constants of unknown meaning. The iPhone's answer sets it: the video's `streamConfig` says
+    `"Framerate": 60` (the sound's 0; with `TXMaxBitrate` 6,000,000), seen in the 2026-12-22 test logs.
+  - **The developer disk image** (the copy pymobiledevice3 caches on the PC, unpacked in memory: UDIF with zlib
+    blocks; nothing from it is kept in the repo): the video comes from `dtremotedisplayd`, which calls `framerate` on
+    AVConference's `AVCMediaStreamConfig`, beside `customWidth`, `customHeight`, `hdrMode`, `captureSource`. Whether
+    it takes that value from the request can't be read from its strings (the program is stored compressed). Its
+    service offers two request types pymobiledevice3 doesn't use: `startvideooutput` and `startaudiooutput`, beside
+    `startmediastream`, `stopmediastream`, `getmediasupportinfo` and `getmediastreamserverstatus`.
+  - **Next, on the iPhone, read-only first:** (1) `getmediasupportinfo`: supported features, maybe frame rates or a
+    maximum; (2) `startvideooutput` with an empty request: Apple's services usually name the first missing field,
+    which shows its parameters one at a time (at worst it starts a stream, which is stopped); (3) only if 1 or 2 shows
+    a field for it: ask for 120 and count what arrives (the iPhone 17's screen runs at 120 Hz).
 - [ ] **Update Pillow** (owner 2026-12-22): pip-audit reports GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) in Pillow 13.0.0,
   ImageMath's integer divide and modulo crashing on a crafted TIFF. PhonyScreen never uses ImageMath, and no fixed
   Pillow was out on 2026-12-22, so `.github/workflows/security.yml` ignores that one advisory. Once a fixed Pillow is
