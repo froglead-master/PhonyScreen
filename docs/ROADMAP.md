@@ -16,7 +16,8 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later
 
 ## Versions ahead
 
-Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups.
+Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups. 0.9.0 split in two, with
+dates, on 2026-12-22 (owner).
 
 | Version | What |
 | --- | --- |
@@ -24,8 +25,9 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (version bump 2026-12-22; tagged after the hand pass) |
-| 0.9.0 | 10c, the notification and call cards (new look, copying from a card, Windows' own notifications as a choice); 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
-| 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
+| 0.9.0 (10 January 2027) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect" and the QR card; from 10h the Wi-Fi mirroring switch (#282). Also a recording of a still screen (10i), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.9.1 (24 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice, the other cards (passcode, tips, toasts, setup's buttons). The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways |
+| 0.10.0 (14 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
 ---
@@ -1819,10 +1821,11 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
   starts only there, the sound too. Likely fix: hand it the newest picture (`LeanMirror.last_av_frame`) as it starts. A
   known issue is drafted in the version-bump PR; the owner tries it in 0.8.3's hand pass before it's posted.
 
-## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
+## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish 💤
 
 Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
-screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
+screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR. **Split (owner
+2026-12-22):** items 1, 4 and 5 in 0.9.0; 2, 3 and 6 in 0.9.1.
 
 Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
 2026-12-22); then, in round 2 (settled the same day), the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
@@ -1860,8 +1863,8 @@ reconnect" screen, and the setup window's buttons.
     a redraw must not lose it. If another program has the key, Settings says so (`RegisterHotKey` fails; Microsoft
     reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
   - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
-- [ ] **1. The new cards:** large. Best as two PRs: the look with the calls, then the keyboard.
-- [ ] **2. Copying from a card:** medium, after 1, on its own.
+- [ ] **1. The new cards (0.9.0):** large. Best as two PRs: the look with the calls, then the keyboard.
+- [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
     app's stack, and stays 30 s.
@@ -1884,7 +1887,7 @@ reconnect" screen, and the setup window's buttons.
   - The rule was written as a prototype. It took no wrong number in the owner's 24 messages but missed four; the improved one
     gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
     tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
-- [ ] **3. Windows' own notifications as a choice, messages only:** medium with unknowns, after 1, best after 2 (it uses its
+- [ ] **3. Windows' own notifications as a choice, messages only (0.9.1):** medium with unknowns, after 1, best after 2 (it uses its
   rule). One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
   - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
@@ -1907,7 +1910,7 @@ reconnect" screen, and the setup window's buttons.
   unlike Settings and the bar), 44 px to hit on a touchscreen. **A deeper blue (10, 99, 201) under white words
   everywhere, Settings too:** today's `ACCENT` gives 3.6 to 1, the new one 5.8 (Apple asks for 4.5); marks and icons
   keep `ACCENT`. In and out: a short fade with an 8 px slide, at once with Animation effects off.
-- [ ] **4. "Couldn't reconnect": first of round 2, its own PR** ("Couldn't connect" uses the same `_failure` block).
+- [ ] **4. "Couldn't reconnect" (0.9.0): first of round 2, its own PR** ("Couldn't connect" uses the same `_failure` block).
   - **Buttons are cut off** (found 2026-12-19 for the smallest mini mode; measured 2026-12-22, it's much more): at 1080p
     and 100 % the last button is below the picture for all 11 problem texts in mini mode's default size, in the smallest
     mini mode and on the smallest phone; at 150 % for all 11 in the smallest mini mode, for 9 on the smallest phone, for
@@ -1919,7 +1922,7 @@ reconnect" screen, and the setup window's buttons.
     and Download for Open download page). On the smallest phone and in small mini mode a shorter sentence per problem.
   - **Test:** every problem text at every size preset, the smallest phone and mini mode's range, at 100-200 %: every
     button inside the picture, and at least 10 px between its words and its edge.
-- [ ] **5. The QR card: second, its own PR.** Today the site a link opens is left out when there's no room, which on the
+- [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).
   - **The new one:** the site on its own line, always; a long one wraps (two lines, up to four on a narrow phone), and
@@ -1932,7 +1935,7 @@ reconnect" screen, and the setup window's buttons.
   - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title, with the whole line under it, also in the
     smallest mini mode; "çiçek.example" stays, with xn--iek-1lab.example under it; a code that already holds an xn-- name
     shows it as it is; plain names show one line.
-- [ ] **6. The rest, after those two:**
+- [ ] **6. The rest, after those two (0.9.1):**
   - **Passcode card:** the words wrap (in mini mode they ran out of the card), Number pad as wide as the card, bigger dots
     for the digits typed. **The card keeps its height** however many digits are typed (the words keep their place under
     the dots; the mockup was measured with 0-14 digits at every size).
@@ -2030,12 +2033,22 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   solid head, its tip at (20.8, 11.4).
 - [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
-## 10h. 0.9.0: sizes, a sharp frame, files both ways, a Wi-Fi mirroring switch 💤
+## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤
 
 Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
-then mockups where it shows, then one PR.
+then mockups where it shows, then one PR. **Split (owner 2026-12-22):** the setup's quiet tries and the Wi-Fi mirroring
+switch in 0.9.0, the rest in 0.9.1.
 
-- [ ] **Sizes "Auto" and "Actual"** (replaces the "resizing set aside" note in "Ideas, not planned"):
+- [ ] **The setup tries quietly after "Try again" too (0.9.0, the first PR after 0.8.3;** owner 2026-12-22, who looks at
+  it before it merges**).** Before its "file in use" question the setup tries five times, a second apart; after "Try
+  again" it asks again at once (`PrepareToInstall` in `installer/PhonyScreen.iss` sets `I := 4`), so a lock of a moment
+  shows the question a second time. Nothing breaks: another "Try again" installs.
+  - Seen in CI (2026-12-22, `main` at 9c63fd4, x64, run 51077044311): PhonyScreen.exe was locked 0.13 s after "Try
+    again", by what the log doesn't say. The test answers only once, so it waited until it gave up. The same files
+    passed minutes before, and in the rerun.
+  - **The PR:** the same quiet tries after "Try again", and `tools/ci_setup_smoke.ps1`'s in-use-retry answers a second
+    question. If the step fails again before that, find out first what holds the file.
+- [ ] **Sizes "Auto" and "Actual" (0.9.1)** (replaces the "resizing set aside" note in "Ideas, not planned"):
   - **Auto**: dragging the window's edges snaps to the nearest size that keeps the picture sharp, picked again when
     the window moves to another monitor. (Edge resizing was removed on 2026-12-01; this brings it back, snapping.)
   - **Actual**: the real iPhone's physical size on every screen. Today's Actual (`sizing.py`: monitor raw DPI x
@@ -2046,21 +2059,21 @@ then mockups where it shows, then one PR.
     - (b) List the sharp sizes that fit on 1080p, 1440p and 4K at 100-200 % scale.
     - (c) Say whether Actual can be both physical size and sharp, or which one must give.
   - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual.
-- [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %)**: the bezel, its corners and the
+- [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.1)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
-- [ ] **Big files over Wi-Fi, option 2** (from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
+- [ ] **Big files over Wi-Fi, option 2 (0.9.1)** (known issue #305; from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
   file in small pieces between video packets, its upload rate capped so the picture keeps its share (44 MB at ~3 MB/s
   = 15 s); a deeper patch into pymobiledevice3's connection writer. After option 1 (0.8.2) a 44 MB send still left
   the picture at 0 frames a second for a few seconds and restarted the stream 1-4 times (each restart can show the
   iPhone's "viewed remotely" banner). Measure the same sends before and after.
-- [ ] **Files both ways by drag and drop** (feasibility first, findings before anything is built):
+- [ ] **Files both ways by drag and drop (0.9.1)** (feasibility first, findings before anything is built):
   - (a) Can PhonyScreen learn which file is being dragged inside the iPhone's picture, without an iPhone app?
   - (b) If not: what a Files panel like the Photos panel could reach (today AFC reaches the camera roll's `/DCIM`;
     app folders and iCloud Drive are to be checked).
   - (c) Windows to iPhone: paste by itself where the file was dropped when the Files app is open on a folder (today
     a drop puts the file on the iPhone's clipboard and the drop card says how to paste it in Files: `dropfile.py`,
     `dropin.py`).
-- [ ] **Wi-Fi mirroring switch** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
+- [ ] **Wi-Fi mirroring switch (0.9.0)** ([#282](https://github.com/froglead-master/PhonyScreen/issues/282), a user,
   2026-12-20; moved from "Ideas, not planned" by the owner 2026-12-21): Settings › General, **on by default**.
   - **Off:** PhonyScreen waits for the cable, stops when it's unplugged, and never falls back to Wi-Fi.
   - **Investigate first:** whether the iPhone's own Wi-Fi access (lockdown's Wi-Fi connections, which setup turns
@@ -2323,6 +2336,10 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
+- 2026-12-22: 0.9.0 split in two (owner). 0.9.0, 10 January: the bar with its volume button, the new cards, "Couldn't
+  reconnect", the QR card, the Wi-Fi mirroring switch. 0.9.1, 24 January: copying from a card, Windows' notifications,
+  the other cards, sizes, the frame, big files, files both ways. 0.10.0 moves to 14 February. New in 10h: the setup's
+  quiet tries after "Try again" (0.9.0).
 - 2026-12-22: 0.8.3 = 10i as merged (#326, #327, #328; owner). Left open there: Pillow, #306, the watch items and a new
   one, recording a still screen. The menu's remembered layout goes with 10g's menu.
 - 2026-12-22: 10i's home session: no more than 60 fps and no other picture size can be asked for (closed), the earbuds not
