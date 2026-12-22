@@ -1859,10 +1859,12 @@ reconnect" screen, and the setup window's buttons.
     only then its beginning is cut, never its end. Open link and Copy under it; "Copied" on the button for 2 s. A card too
     tall for the room under the code moves up over it.
   - **Foreign letters (owner):** a name that isn't plain ASCII also shows its xn-- form (the `idna` package, already in
-    the lock). Letters that aren't Latin: the xn-- form is the title, "Looks like ..." under it (Claude's addition: a small
-    line under a perfect "apple.com" is easy to miss). Latin ones, Turkish too: the name is the title, the xn-- form under.
-  - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title; "çiçek.example" stays, with
-    xn--iek-1lab.example under it; a code that already holds an xn-- name shows it as it is; plain names show one line.
+    the lock). Letters that aren't Latin: the xn-- form is the title, and under it "Foreign letters, looks like
+    apple.com" (owner's wording: "Looks like apple.com" alone can be read as "this is apple.com"), as a small line under a
+    perfect "apple.com" is easy to miss. Latin ones, Turkish too: the name is the title, the xn-- form under it.
+  - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title, with the whole line under it, also in the
+    smallest mini mode; "çiçek.example" stays, with xn--iek-1lab.example under it; a code that already holds an xn-- name
+    shows it as it is; plain names show one line.
 - [ ] **6. The rest, after those two:**
   - **Passcode card:** the words wrap (in mini mode they ran out of the card), Number pad as wide as the card, bigger dots
     for the digits typed. **The card keeps its height** however many digits are typed (the words keep their place under
