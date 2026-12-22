@@ -23,6 +23,9 @@
    file under the name it chose. Keep the x64 names as they are: every older version looks for them.
 4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
    notice.
+   - **Set the title to `PhonyScreen X.Y.Z`** (`gh release edit vX.Y.Z --title "PhonyScreen X.Y.Z"`): the workflow
+     names the release after its tag (`v0.8.2`), and every release before it is titled this way (docs/GITHUB.md;
+     0.8.2 went out as "v0.8.2" until the owner noticed, 2026-12-22).
    - **Before each edit of a published release's notes, read the live notes first** (`gh release view vX.Y.Z --json
      body`) and compare them with what you're about to send. If they differ, someone edited them on GitHub: work
      that edit into yours, or ask, before replacing anything. `gh release edit --notes-file` replaces the whole text.
