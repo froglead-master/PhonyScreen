@@ -42,6 +42,13 @@ and timings.
   pipe takes two fixed requests. Start at login only for a copy in Program Files.
 - **Releases are built on GitHub** from this repository, by its workflow only.
 
+## Known flaws in the parts we use
+
+GitHub checks every package PhonyScreen ships for known flaws: at each change to the code, and every Monday. Open now:
+
+- **Pillow 13.0.0**, CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): a crafted TIFF picture can crash Pillow's ImageMath.
+  PhonyScreen never uses ImageMath. No fixed Pillow was out on 22 December 2026; PhonyScreen takes it when one is.
+
 ## What you should know
 
 - **The pairing record** gives full access to the phone (as a Mac or PC that you trusted has). Apple's

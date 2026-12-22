@@ -6,7 +6,8 @@
    - **Before that, the ignored advisories** (owner 2026-12-22): for every `--ignore-vuln` in
      `.github/workflows/security.yml`, check whether a fixed version is out (`pip index versions PACKAGE`, the
      advisory's page). If it is, take it into the lock (`tools/lock_requirements.py`) and drop the ignore, in its own
-     PR before the version bump. Nothing else says so: an ignored advisory keeps pip-audit green.
+     PR before the version bump. Nothing else says so: an ignored advisory keeps pip-audit green. The same PR takes the
+     flaw out of SECURITY.md's "Known flaws in the parts we use"; a new ignore goes in there.
    - **The hand pass**, then: install that `main` build and go through [the checklist below](#the-hand-pass-before-a-tag),
      and write its result into the version-bump PR. No tag without it.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
@@ -113,7 +114,7 @@ this PC", the sideways "⋯" menu; "Every release" below as usual):
   at once; the phone's frame and bar stay dark.
 - [ ] **File drop:** drag a PDF from Explorer over the window: "Drop to send to iPhone". Drop it: the card with Open
   Files and Paste; Paste in Files makes the file.
-- [ ] **A notification:** Settings › Notifications › Test notification: a card at the top right with the Messages
+- [ ] **A notification:** Settings › About › Developer › Test notification: a card at the top right with the Messages
   icon. Then a real one (a message to yourself): its card, and a click on it opens the app on the iPhone; Windows'
   list (Win + N) has a silent copy.
 - [ ] **Quit** from the tray menu: the iPhone locks (if its screen was on), and no PhonyScreen process is left in
