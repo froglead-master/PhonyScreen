@@ -17,12 +17,13 @@ All sizes are physical pixels (the viewer is per-monitor DPI aware); ``ui`` is W
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
 import pygame
 
-from phonyscreen import shortcuts, style
+from phonyscreen import models, shortcuts, style
 
 
 def dark(name: str) -> tuple:
@@ -313,24 +314,100 @@ def menu_dividers(st: BarState) -> list[str]:
     return [g[0] for g in MENU_GROUPS[1:] if g[0] in keys]
 
 
+MENU_ROW, MENU_ROW_MIN = 36, 24  # row height at 100 %; a small phone gets lower rows (28 on the smallest, sideways)
+MENU_FONT, MENU_FONT_SMALL = 13, 12
+MENU_PAD, MENU_ICON = 6, 17  # px x ui: the box's edge to its rows; the icons' size
+MENU_SIDE = 12  # from the box's edge to the first icon, and from the longest label to the other edge
+MENU_LEFT = ("apps", "control_center", "notification_center", "gestures")  # two columns: the iPhone's places and help
+
+
+@dataclass
+class MenuPlan:
+    """The menu as laid out for this window: ``menu_rects``, ``menu_hit`` and ``draw_menu`` all follow it."""
+    box: pygame.Rect
+    rows: dict[str, pygame.Rect]
+    labels: dict[str, str]
+    dividers: list[str]  # the rows with a hairline above them
+    font: int
+    icon_x: float  # the icon's middle from the row's left edge
+    text_x: int
+
+
+def _without_key(label: str) -> str:
+    return label.split("  ·  ")[0]
+
+
+def menu_plan(lay: Layout, st: BarState) -> MenuPlan:
+    """Every row inside the picture, at every size (#318: a sideways phone cut the menu off, with the row that turns
+    it back). One column under the "⋯" where it fits; else two, the iPhone's places and help on the left,
+    PhonyScreen's tools on the right, with lower rows and then smaller words where they must; a phone too narrow
+    for two (upright) keeps one column, and a label that doesn't fit there leaves out its key."""
+    ui, scr = lay.ui, lay.screen
+    items = [(key, label) for key, label, _icon in menu_items(st)]
+    pad, gap, margin = px(MENU_PAD, ui), px(MENU_DIVIDER, ui), px(6, ui)
+    side, icon = px(MENU_SIDE, ui), max(12, round(MENU_ICON * ui))
+    room_w, room_h = scr.w - 2 * margin, scr.h - 2 * margin
+    fonts = [max(12, round(f * ui)) for f in (MENU_FONT, MENU_FONT_SMALL)]
+
+    def widest(keys: list[str], fs: int, labels: Optional[dict[str, str]] = None) -> int:
+        return max(style.measure(label, fs) for key, label in (labels or dict(items)).items() if key in keys)
+
+    def rows_of(keys: list[str], x: int, w: int, y: int, row_h: int, starts: list[str]) -> dict[str, pygame.Rect]:
+        out, top = {}, y + pad
+        for key in keys:
+            top += gap if key in starts else 0
+            out[key] = pygame.Rect(x, top, w, row_h)
+            top += row_h
+        return out
+
+    def place(w: int, side_room: int) -> int:  # under the "⋯", inside the picture
+        return min(max(scr.left + side_room, bar_rects(lay, st)["more"].centerx - w // 2), scr.right - w - side_room)
+
+    keys = [key for key, _label in items]
+    starts = menu_dividers(st)
+    y, row_h = scr.top + margin, px(MENU_ROW, ui)
+    fixed = 2 * pad + gap * len(starts)
+    tight = side - pad + icon + px(4, ui)  # the words, from the row's left edge, where room is short
+
+    if fixed + row_h * len(keys) > room_h:
+        left, right = [k for k in keys if k in MENU_LEFT], [k for k in keys if k not in MENU_LEFT]
+        lines = max(len(left), len(right))
+        low = min(row_h, (room_h - 2 * pad) // lines, (room_h - 2 * pad - gap) // len(left))
+        short = {key: _without_key(label) for key, label in items}
+        for fs, labels in ((fonts[0], dict(items)), (fonts[1], dict(items)), (fonts[1], short)):
+            lw, rw = widest(left, fs, labels), widest(right, fs, labels)
+            words = tight + (px(4, ui) if fs == fonts[0] else 0)
+            need = 2 * pad + words + lw + words + rw + side - pad  # the two columns' rows side by side
+            edge = margin if fs == fonts[0] else px(3, ui)
+            spare = min(px(10, ui), scr.w - 2 * edge - need)  # between the left column's words and the right one's row
+            if low < px(MENU_ROW_MIN, ui) or spare < px(1.5, ui):
+                continue
+            w = need + spare
+            # clear of the picture's rounded corner (the box's own is round too), where there's room for it
+            reach = max(4.0, min(lay.disp) * models.corner_fraction()) - px(12, ui)
+            clear = reach - max(0.0, reach ** 2 - max(0.0, reach - margin) ** 2) ** 0.5 if reach > 0 else 0.0
+            x = place(w, max(edge, min(math.ceil(clear), (scr.w - w) // 2)))
+            split = x + pad + words + lw + spare
+            rows = rows_of(left, x + pad, split - x - pad, y, low, ["gestures"])
+            rows |= rows_of(right, split, x + w - pad - split, y, low, [])
+            box = pygame.Rect(x, y, w, max(r.bottom for r in rows.values()) + pad - y)
+            return MenuPlan(box, {k: rows[k] for k in keys}, labels, ["gestures"], fs, side - pad + icon / 2, words)
+        row_h = min(row_h, (room_h - fixed) // len(keys))
+
+    fs, icon_x, words = fonts[0], px(18, ui), px(38, ui)
+    w = min(max(px(220, ui), 2 * pad + words + widest(keys, fs) + side - pad), room_w)
+    if 2 * pad + words + widest(keys, fs) + side - pad > w:  # too narrow (upright, small): closer together, smaller words
+        fs, icon_x, words = fonts[1], side - pad + icon / 2, tight
+    room = w - pad - words - side
+    labels = {k: t if style.measure(t, fs) <= room else _without_key(t) for k, t in items}
+    x = place(w, margin)
+    rows = rows_of(keys, x + pad, w - 2 * pad, y, row_h, starts)
+    return MenuPlan(pygame.Rect(x, y, w, fixed + row_h * len(keys)), rows, labels, starts, fs, icon_x, words)
+
+
 def menu_rects(lay: Layout, st: BarState) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
-    ui = lay.ui
-    more = bar_rects(lay, st)["more"]
-    items = menu_items(st)
-    starts = set(menu_dividers(st))
-    row_h, w, gap = px(36, ui), min(px(220, ui), lay.screen.w - px(12, ui)), px(MENU_DIVIDER, ui)
-    h = row_h * len(items) + gap * len(starts) + px(12, ui)
-    scr = lay.screen
-    x = min(max(scr.left + px(6, ui), more.centerx - w // 2), scr.right - w - px(6, ui))
-    y = scr.top + px(6, ui)
-    box = pygame.Rect(x, y, w, h)
-    rows, top = {}, y + px(6, ui)
-    for key, _label, _icon in items:
-        if key in starts:
-            top += gap
-        rows[key] = pygame.Rect(x + px(6, ui), top, w - px(12, ui), row_h)
-        top += row_h
-    return box, rows
+    plan = menu_plan(lay, st)
+    return plan.box, plan.rows
 
 
 def menu_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
@@ -342,23 +419,23 @@ def menu_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 
 
 def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[str] = None) -> None:
-    box, rows = menu_rects(lay, st)
+    plan = menu_plan(lay, st)
+    box, rows = plan.box, plan.rows
     ui = lay.ui
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("MENU_BG")), box.topleft)  # opaque: nothing shows through
     surf.blit(style.round_rect(box.w, box.h, px(12, ui), dark("PANEL_EDGE"), 1), box.topleft)
-    fs = max(12, round(13 * ui))
-    for key in menu_dividers(st):  # a hairline in the gap above each group
+    for key in plan.dividers:  # a hairline in the gap above each group
         r = rows[key]
         ly = r.top - px(MENU_DIVIDER, ui) // 2 - 1
         pygame.draw.line(surf, dark("PANEL_EDGE"), (r.x + px(8, ui), ly), (r.right - px(8, ui), ly), max(1, round(ui)))
-    for key, label, icon in menu_items(st):
+    for key, _label, icon in menu_items(st):
         r = rows[key]
         if hover == key:
             surf.blit(style.round_rect(r.w, r.h, px(8, ui), dark("PILL_HOVER")), r.topleft)
         color = dark("RED") if key == "record" and st.recording else dark("TEXT")
-        style.blit_center(surf, style.icon(icon, max(12, round(17 * ui)), color), (r.x + px(18, ui), r.centery))
-        img = style.text(label, fs, dark("TEXT"))
-        surf.blit(img, (r.x + px(38, ui), r.centery - img.get_height() // 2))
+        style.blit_center(surf, style.icon(icon, max(12, round(MENU_ICON * ui)), color), (r.x + plan.icon_x, r.centery))
+        img = style.text(plan.labels[key], plan.font, dark("TEXT"))
+        surf.blit(img, (r.x + plan.text_x, r.centery - img.get_height() // 2))
 
 
 def shape_rects(lay: Layout, screen_radius: float, bar: bool = True) -> list[tuple[int, int, int, int, int]]:
