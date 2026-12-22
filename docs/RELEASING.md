@@ -114,7 +114,7 @@ this PC", the sideways "⋯" menu; "Every release" below as usual):
   at once; the phone's frame and bar stay dark.
 - [ ] **File drop:** drag a PDF from Explorer over the window: "Drop to send to iPhone". Drop it: the card with Open
   Files and Paste; Paste in Files makes the file.
-- [ ] **A notification:** Settings › Notifications › Test notification: a card at the top right with the Messages
+- [ ] **A notification:** Settings › About › Developer › Test notification: a card at the top right with the Messages
   icon. Then a real one (a message to yourself): its card, and a click on it opens the app on the iPhone; Windows'
   list (Win + N) has a silent copy.
 - [ ] **Quit** from the tray menu: the iPhone locks (if its screen was on), and no PhonyScreen process is left in
