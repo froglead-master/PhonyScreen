@@ -356,15 +356,26 @@ def _icon_switcher(s, u):
 
 
 def _icon_rotate(s, u):
-    _stroke(s, _arc_pts(12, 12.5, 7, math.radians(70), math.radians(380)), 1.8, u)
-    tip = (12 + 7 * math.cos(math.radians(70)), 12.5 - 7 * math.sin(math.radians(70)))
-    pygame.draw.polygon(s, _WHITE, [((tip[0] - 1) * u, (tip[1] - 4) * u), ((tip[0] + 4.2) * u, tip[1] * u), ((tip[0] - 1) * u, (tip[1] + 4) * u)])
+    """A phone turned to the left, one arrow over its corner (owner 2026-12-22, "the tilted one": the arrow alone looked
+    like "refresh", an upright phone too much like App Switcher's)."""
+    cx, cy, a = 9.4, 13.9, math.radians(-32)
+    body = [(cx + (x - cx) * math.cos(a) - (y - cy) * math.sin(a), cy + (x - cx) * math.sin(a) + (y - cy) * math.cos(a))
+            for x, y in _rrect_pts(cx - 4.8, cy - 7, 9.6, 14, 2.3)]
+    _stroke(s, body, 1.8, u, closed=True)
+    _stroke(s, _arc_pts(10.4, 13.2, 10.4, math.radians(76), math.radians(38)), 1.8, u)
+    pygame.draw.polygon(s, _WHITE, [(x * u, y * u) for x, y in ((20.8, 11.4), (15.9, 8.3), (21.0, 5.6))])
 
 
-def _icon_rotate_left(s, u):  # the rotate arrow, mirrored (UX review: a single arrow, never two chasing ones)
-    m = pygame.Surface(s.get_size(), pygame.SRCALPHA)
-    _icon_rotate(m, u)
-    s.blit(pygame.transform.flip(m, True, False), (0, 0))
+def _icon_wifi(s, u):  # the bar's connection sign
+    pygame.draw.circle(s, _WHITE, (12 * u, 18.6 * u), 1.9 * u)
+    for r, half in ((6, 0.79), (10.6, 0.79), (15, 0.77)):
+        _stroke(s, _arc_pts(12, 18.6, r, math.pi / 2 - half, math.pi / 2 + half), 2.1, u)
+
+
+def _icon_usb(s, u):  # a plug
+    _stroke(s, _rrect_pts(7, 9, 10, 7.5, 2), 2.0, u, closed=True)
+    for pts in ([(9.8, 9), (9.8, 4)], [(14.2, 9), (14.2, 4)], [(12, 16.5), (12, 21.5)]):
+        _stroke(s, pts, 2.0, u)
 
 
 def _icon_keypad(s, u):
@@ -817,7 +828,7 @@ def _p_pinch(s, u):
 
 
 _ICONS = {
-    "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "rotate_left": _icon_rotate_left, "keypad": _icon_keypad,
+    "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "wifi": _icon_wifi, "usb": _icon_usb, "keypad": _icon_keypad,
     "speaker": _icon_speaker, "speaker_low": _icon_speaker_low, "speaker_off": _icon_speaker_off,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,

@@ -139,9 +139,8 @@ def test_curves_land_and_hide_never_overshoots():
         assert abs(v[0] - v0) < 1e-9 and abs(v[-1] - v1) < 1e-9
         if v1 < v0:
             assert np.all(np.diff(v) <= 1e-12) and v.min() >= -1e-9  # settles, never back
-    s, dy, a = pillfade.pose(np.array([0.0, 1.0, 1.01]), 1.5)
-    assert s[0] == pytest.approx(pillfade.SHRINK) and s[1] == pytest.approx(1.0)
-    assert dy[0] == pytest.approx(-pillfade.DRIFT * 1.5) and dy[1] == 0 and dy[2] == 0  # up as it goes
+    sx, sy, a = pillfade.pose(np.array([0.0, 1.0, 1.01]))
+    assert (sx[0], sy[0]) == pytest.approx(pillfade.SHRINK) and sx[1] == sy[1] == pytest.approx(1.0)  # to its dot
     assert a[0] == 0 and a[1] == 1 and a[2] == 1  # (the spring's overshoot is in its size only)
 
 
@@ -149,7 +148,7 @@ def test_pill_scene_motion_fits_the_curve():
     """What the compositor plays (cubic segments) is the curve: the scale and the opacity at a few times."""
     fn = pillfade.curve(0.0, 1.0, pillfade.SHOW_SECONDS)
     d = pillfade.SHOW_SECONDS
-    alpha = lambda t: pillfade.pose(fn(t), 1.0)[2]  # noqa: E731
+    alpha = lambda t: pillfade.pose(fn(t))[2]  # noqa: E731
     coeffs, end = gpuanim.fit(alpha, d, gpuanim._segments(d))
     for t in (0.0, 0.05, 0.1, 0.2, 0.3):
         assert abs(float(gpuanim.evaluate(coeffs, end, d, t)) - float(alpha(t))) < 0.01
@@ -257,7 +256,10 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
         for t in (pygame.FINGERDOWN, pygame.FINGERUP):
             pygame.event.post(pygame.event.Event(t, touch_id=1, finger_id=7, x=x, y=y, dx=0, dy=0, pressure=1.0))
             time.sleep(0.05)
-        time.sleep(0.1)  # (it goes again HIDE_AFTER later: the pointer isn't near)
+        for _ in range(40):  # (on a busy PC a fixed 0.1 s was too short once; it goes again HIDE_AFTER later)
+            if shapes[-1] is True:
+                break
+            time.sleep(0.05)
         got["tap"] = list(shapes)
 
         pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 30, True)  # the bottom of the phone

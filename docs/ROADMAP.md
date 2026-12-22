@@ -2072,6 +2072,18 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   - **No screen may lose a sharp size to the taller bar.** With today's `sizing.py` some would (24 of 336 combinations of
     common screens, scaling and taskbar): the size no longer fits (2304x1536 and 1440p at 200 %), or the smaller room
     moves the presets' shares (Medium at 1920 px high, 200 %). The fix is shown to the owner before the build.
+- **Built (2026-12-22), waiting for the phone check and the owner's try:**
+  - **Sizes:** they are still worked out from the room 0.8.3's bar left (`chrome.sizing_room`), so none changed;
+    `chrome.squeeze` lets the gap (6 -> 4) and then the bar (40 -> 35) give the few px a window misses.
+    `tests/test_bar.py` compares every iPhone model at every work area from 700 to 2880 px, 100-250 %, with 0.8.3's rule
+    written out there.
+  - From 175 % the smallest phone and the smallest mini mode are a few px narrower than the bar needs (their frame isn't
+    scaled): their buttons are 1-3 px narrower there.
+  - **The dot** (`bardot.py`): an owned layered window like the shadow's. While the bar fades, the dot counts below half of the
+    bar's visibility, the button above it.
+  - **Dragging:** 6 px with the mouse, 14 px with a finger (at 100 %; the owner judges them in the try). A finger moves the window
+    by itself (`finger_drag`), not through Windows' move loop, which follows the mouse.
+  - A press counts for the button that was drawn: the iPhone locking meanwhile doesn't make App Switcher the keypad.
 - [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤

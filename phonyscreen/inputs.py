@@ -156,13 +156,6 @@ def next_turn(turn: int) -> int:
     return TURNS[(TURNS.index(turn) + 1) % len(TURNS)] if turn in TURNS else 0
 
 
-def turned(turn: int, way: str) -> int:
-    """The "⋯" menu's Rotate right / Rotate left: a quarter turn that way, never past upright to upside down."""
-    if way == "right":
-        return {270: 0, 0: 90}.get(turn, turn)
-    return {90: 0, 0: 270}.get(turn, turn)
-
-
 def phone_origin_y() -> int:
     return _ORIGIN_Y
 

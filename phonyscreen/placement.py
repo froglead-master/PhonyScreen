@@ -57,8 +57,23 @@ def set_always_on_top(on: bool) -> None:
         winwindow.set_topmost(pygame.display.get_wm_info()["window"], on)
 
 
-def start_window_drag() -> None:
+def left_button_down() -> bool:
+    """The mouse's main button is down right now (not as of the last event read); swapped buttons count."""
     if sys.platform != "win32":
+        return False
+    with contextlib.suppress(Exception):
+        import ctypes
+
+        u = ctypes.windll.user32
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        return bool(u.GetAsyncKeyState(2 if u.GetSystemMetrics(23) else 1) & 0x8000)  # SM_SWAPBUTTON
+    return False
+
+
+def start_window_drag() -> None:
+    """Windows' own move loop until the button is let go. Not if it is up already (a flick, handled late): the loop
+    would hold the window on the pointer until the next click."""
+    if sys.platform != "win32" or not left_button_down():
         return
     with contextlib.suppress(Exception):
         import ctypes

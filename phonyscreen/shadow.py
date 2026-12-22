@@ -165,38 +165,46 @@ class ShadowWindow:
         if W is None or not owner:
             raise OSError("no Windows")
         self._W = W
-        ex = minimize.WS_EX_LAYERED | minimize.WS_EX_TRANSPARENT | minimize.WS_EX_TOOLWINDOW | minimize.WS_EX_NOACTIVATE
-        # (owned: hWndParent of a WS_POPUP is its owner)
-        self.hwnd = W.u.CreateWindowExW(ex, "STATIC", None, minimize.WS_POPUP, 0, 0, 1, 1, owner, None, W.hinst, None)
+        self.hwnd = self._make(owner)
         if not self.hwnd:
             raise OSError("couldn't create the shadow window")
         self.owner = owner
         self.screen_dc = W.u.GetDC(None)
         self.mem_dc = W.g.CreateCompatibleDC(self.screen_dc)
-        self.margin = 0
+        self.at = (0, 0)  # the picture's top-left from the owner's
         self.has_picture = False
         self.wanted = True  # shown whenever it has a picture (hide() / show() for the morph and the tray)
         self.shown = False
         self.alpha = 255  # the whole picture's opacity (fades: the resize morph, minimize / restore)
         self._fade_id = 0  # a newer fade (or hide / show) ends an older one
         self._fade_lock = threading.Lock()
-        self._pending: Optional[tuple[pygame.Surface, int]] = None  # a picture that waits for a fade-out to end
+        self._pending: Optional[tuple[pygame.Surface, Any]] = None  # a picture that waits for a fade-out to end
         self._draw_lock = threading.Lock()  # set_picture from the window's thread or a fade's end
         self._hook = self._follow
         minimize.POS_HOOKS.append(self._hook)
 
-    def set_picture(self, pic: pygame.Surface, margin_px: int) -> None:
-        """A new picture (premultiplied, BGRA in memory), placed ``margin_px`` up and left of the window. While the
-        old one fades out (the resize morph's start) it waits: the new layout's shadow never shows early."""
+    def _make(self, owner: int) -> Optional[int]:
+        """The window itself: click-through (bardot.py makes one that isn't)."""
+        from phonyscreen import minimize
+
+        ex = minimize.WS_EX_LAYERED | minimize.WS_EX_TRANSPARENT | minimize.WS_EX_TOOLWINDOW | minimize.WS_EX_NOACTIVATE
+        # (owned: hWndParent of a WS_POPUP is its owner)
+        return self._W.u.CreateWindowExW(ex, "STATIC", None, minimize.WS_POPUP, 0, 0, 1, 1, owner, None, self._W.hinst,
+                                         None)
+
+    def set_picture(self, pic: pygame.Surface, at: Any) -> None:
+        """A new picture (premultiplied, BGRA in memory), its top-left at ``at`` from the window's (a number: a margin,
+        that many px up and left). While the old one fades out (the resize morph's start) it waits: the new layout's
+        shadow never shows early."""
         with self._fade_lock:
             if self._fading_out:
-                self._pending = (pic, margin_px)
+                self._pending = (pic, at)
                 return
         with self._draw_lock:
-            self._draw(pic, margin_px)
+            self._draw(pic, at if isinstance(at, tuple) else (-at, -at))
         self._apply()
 
-    def _draw(self, pic: pygame.Surface, margin_px: int) -> None:
+    def _draw(self, pic: pygame.Surface, at: tuple[int, int]) -> None:
         from phonyscreen import minimize, winwindow
 
         wr = winwindow.window_rect(self.owner)
@@ -217,7 +225,7 @@ class ShadowWindow:
             else:
                 minimize.ctypes.memmove(bits, pygame.image.tobytes(pic, "BGRA"), w * h * 4)
             old = W.g.SelectObject(self.mem_dc, bmp)
-            pt = minimize.wintypes.POINT(wr[0] - margin_px, wr[1] - margin_px)
+            pt = minimize.wintypes.POINT(wr[0] + at[0], wr[1] + at[1])
             blend = minimize._BLEND(0, 0, self.alpha, 1)
             W.u.UpdateLayeredWindow(self.hwnd, self.screen_dc, minimize.ctypes.byref(pt),
                                     minimize.ctypes.byref(minimize.wintypes.SIZE(w, h)), self.mem_dc,
@@ -226,7 +234,7 @@ class ShadowWindow:
             W.g.SelectObject(self.mem_dc, old)
         finally:
             W.g.DeleteObject(bmp)
-        self.margin, self.has_picture = margin_px, True
+        self.at, self.has_picture = at, True
 
     _fading_out = False
 
@@ -281,7 +289,7 @@ class ShadowWindow:
             return
         if not changed and x is not None and y is not None and self.has_picture:
             # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW: just the position, at once
-            self._W.u.SetWindowPos(self.hwnd, None, x - self.margin, y - self.margin, 0, 0, 0x1 | 0x4 | 0x10 | 0x8)
+            self._W.u.SetWindowPos(self.hwnd, None, x + self.at[0], y + self.at[1], 0, 0, 0x1 | 0x4 | 0x10 | 0x8)
         elif changed and flags & 0x80:  # SWP_HIDEWINDOW (the tray)
             self._set_shown(False)
         elif changed and flags & 0x40:  # SWP_SHOWWINDOW

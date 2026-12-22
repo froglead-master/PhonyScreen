@@ -754,7 +754,7 @@ class MorphScene:
 
 class PillScene:
     """The pill bar fading away or coming back (v0.7 R7, pillfade.py): its picture (premultiplied BGRA) at
-    ``rect`` (screen pixels: x, y, w, h), scaled about its middle, drifting and fading as its visibility ``vis``
+    ``rect`` (screen pixels: x, y, w, h), scaled about its middle and fading as its visibility ``vis``
     (seconds -> 1 there .. 0 gone) goes for ``duration`` seconds. Never waits: the compositor plays it while the
     window loop goes on (the phone's picture keeps its frame rate); ``close`` once it is over or replaced."""
 
@@ -764,7 +764,7 @@ class PillScene:
 
         t0 = time.perf_counter()
         x, y, w, h = rect
-        pad = pillfade.DRIFT * ui + 0.05 * w + 4  # room for the drift and the spring's overshoot
+        pad = 0.05 * w + 4  # room for the spring's overshoot
         self.scene = Scene(compositor(), overlay_rect([(x, y, x + w, y + h)], pad))
         try:
             sc = self.scene
@@ -775,11 +775,11 @@ class PillScene:
             t2 = time.perf_counter()
 
             def matrix(t: Any) -> Any:
-                s, dy, _a = pillfade.pose(vis(t), ui)
-                return morphplan.affine(w, h, x + w / 2 - ox, y + h / 2 + dy - oy, s, s, 0.0)
+                sx, sy, _a = pillfade.pose(vis(t))
+                return morphplan.affine(w, h, x + w / 2 - ox, y + h / 2 - oy, sx, sy, 0.0)
 
             def alpha(t: Any) -> Any:
-                return pillfade.pose(vis(t), ui)[2]
+                return pillfade.pose(vis(t))[2]
 
             n = _segments(duration)
             sc.matrix_anim(outer, fit(matrix, duration, n), duration)
