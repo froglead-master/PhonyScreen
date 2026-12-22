@@ -1574,9 +1574,11 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     `content_size` takes a frame's width for the display's, so the visible part (and with it the touches) would be
     worked out wrong for a stream padded to multiples of 16.
   - **Sizes to try once (owner's OK, after 1 and 2 below, in the same session):** 402 x 874 (a third), 604 x 1312,
-    804 x 1748 (two thirds): even numbers in the iPhone's shape, the largest first, so a refused small size doesn't hide
-    a larger one that works. Stop at "Invalid Parameter". To report: the size that
-    really arrives, text sharpness against our scaled picture, decode time, bitrate, and touches landing right.
+    804 x 1748 (two thirds): even numbers in the iPhone's shape, the largest first, one try each, so a refused
+    size never hides another. After an "Invalid Parameter" (or a size that doesn't work), a normal PhonyScreen stream
+    first has to start and stop cleanly, then comes the next size. Everything stops only if that check fails, a stream
+    stays on, or the tunnel drops. To report: the size that really arrives, text sharpness against our scaled picture,
+    decode time, bitrate, and touches landing right.
   - **Next, on the iPhone, read-only first:** (1) `getmediasupportinfo`: supported features, maybe frame rates or a
     maximum; (2) `startvideooutput` with an empty request: Apple's services usually name the first missing field,
     which shows its parameters one at a time (at worst it starts a stream, which is stopped; only fields its errors
@@ -1632,7 +1634,8 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     no new switch; the existing "Sound on this PC" stops the iPhone's sound stream when off (the item below). If it
     doesn't: the earbuds move to the watch items. Added 2026-12-22 (owner): if YouTube is silent, after stopping the
     sound stream also a fresh start with "Sound on this PC" off, so the stream never starts. Before it, first at home, a
-    one-minute check of the test scripts' real tunnels and of the iPhone's clipboard saved and put back.
+    one-minute check of the test scripts' real tunnels and of the iPhone's clipboard saved and put back; then the cable
+    is unplugged, so the earbuds test runs over Wi-Fi (each round logs the connection it really used).
 - [ ] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
   earbuds do; nothing is built before the earbuds retest). Start PhonyScreen with the switch off, turn it on: the PC
   stays silent until the streams next start (a new connection, or after the camera's, the tray's or the idle pause).
