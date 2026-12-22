@@ -3,6 +3,10 @@
 ## Publishing a release
 
 1. Set the version in `phonyscreen/__init__.py` (`__version__ = "0.1.1"`), merge to `main`.
+   - **Before that, the ignored advisories** (owner 2026-12-22): for every `--ignore-vuln` in
+     `.github/workflows/security.yml`, check whether a fixed version is out (`pip index versions PACKAGE`, the
+     advisory's page). If it is, take it into the lock (`tools/lock_requirements.py`) and drop the ignore, in its own
+     PR before the version bump. Nothing else says so: an ignored advisory keeps pip-audit green.
    - **The hand pass**, then: install that `main` build and go through [the checklist below](#the-hand-pass-before-a-tag),
      and write its result into the version-bump PR. No tag without it.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
