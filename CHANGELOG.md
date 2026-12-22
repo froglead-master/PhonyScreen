@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Call cards no longer answer or decline by accident**: pressing Decline and sliding to Answer before letting go answered the call (and the other way round), and a click on a message just as a call came in could land on the call's buttons. Now a click on the notification cards counts only when you press and let go on the same button, and Answer, Decline and Hang Up wait half a second after they appear or move before they take a click (#322)
+
 ## 0.8.2 (2026-12-22)
 
 - **Sending a big file no longer stalls the picture as long**: after a file dropped on the window reached the iPhone, PhonyScreen downloaded it straight back from the iPhone's clipboard, and again at every connection's start and each time its window lost focus, over the same Wi-Fi link as the picture. A 44 MB file froze the picture for seconds, and the next connection started at a few frames a second. PhonyScreen now looks only at what kind of copy is on the iPhone's clipboard, and fetches it only when it's text or a picture, the only things it brings to Windows
