@@ -1650,6 +1650,8 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     itself has to refuse the sound too. Without sound the file holds only the picture and plays fine; sound that starts
     in the middle comes in at its place (both tried). `tests/test_recording_sound_off.py` checks a recording made with
     the switch off for sound: an expected failure (strict) until this item is built, which then has to take the mark off.
+    **Known issue #315** (posted 2026-12-22) tells users, with a workaround: once 0.8.3 is out, comment on it that the
+    fix is in 0.8.3 and close it.
   - **Muting the iPhone's speaker:** nothing changes for the user. Off already unmutes the iPhone, as muting needs the
     switch, a player and sound in the stream. The stop has to unmute at once (`phone_mute_sync` after the player is
     gone), and F11 / F12 are the iPhone's volume again, as they are today with the switch off.
