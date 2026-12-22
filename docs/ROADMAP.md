@@ -1760,34 +1760,37 @@ reconnect" screen, and the setup window's buttons.
   icon on it for messages; the kind of a message when its text is hidden; go easy on things that vanish by themselves.
 - [x] **The mockups for the cards** (three directions, then the pick; kept outside the repo). Turned down: today's look
   repaired, and one card with a list (no stacks).
-- **Decided (owner 2026-12-22): "B", cards that look like 10g's bar.** px at 100 %:
+- **Decided and approved (owner 2026-12-22): "B", cards that look like 10g's bar.** px at 100 %:
   - **Look:** dark in both themes, the bar's colour, 344 wide, corners 22. Name 14 semibold, then "app · time" 12, the
     text 14 on two lines, "Show all" when it's cut (PhonyScreen asks the iPhone for 300 bytes at most). The time moves on
     ("now", "2 min"). × always shows. Stacks as today, the count on a small button.
-  - **Ringing:** the name on its own line (two lines if long), "Incoming call · sound stays on the iPhone", wide Decline
+  - **Ringing:** the name on its own line (two lines if long), "Incoming call · sound on the iPhone", wide Decline
     and Answer under it (deeper red and green, 5.6 and 5.1 to 1, a handset beside the word), × in the top corner. × or a
     swipe **folds it to a small capsule** with the caller: the iPhone keeps ringing, a click brings the card back, and it
-    goes when the ringing stops. In a call: one line with Hang Up; it folds to a capsule with the time.
+    goes when the ringing stops. In a call: one line with Hang Up ("02:34 · on iPhone"); it folds to a capsule with the time.
+    These lines were shortened after measuring them in Segoe UI: today's words had 4-7 px to spare while ringing and
+    were cut in a call over an hour. Now each has 24 px or more.
   - **People or apps:** the iPhone never says which (ANCS: app, title, subtitle, text, a rough category; "social" also
     covers likes). Initials with the app's icon only for an app on a short list of messaging apps and a title that looks
     like a name: letters, one to four words, not the app's name, not one word in capitals. **Unclear: the app's icon.**
     Calls: initials, or a plain figure for a number. A group chat's name can look like a person's; accepted.
-  - **Message text off:** the kind instead of the text ("New message", "New email", "New notification"), from the category.
+  - **Message text off:** the kind instead of the text ("New message", "New email", "New notification"), from the category;
+    beside "Copy code" only the app's name.
   - **Times:** 7 s, 12 s when the text is cut, 30 s with a login code; waits under the pointer, a finger or the keyboard's
     focus, then 4 s more.
   - **Nothing moves while the pointer, a finger or the focus is on the cards:** what arrives waits below. 10i's two click
     rules stay. A press that starts on a button is never a swipe.
   - **Motion:** in from the right over 48 px with a fade, out the same way. Animation effects off: at once.
-  - **Keyboard: Win + Shift + K** goes to the cards (a proposal, for the owner to confirm: the owner's Win + Shift + N is
-    OneNote's "Open OneNote", Microsoft's own list). Arrows between cards, Tab to the buttons, Enter, Delete, Esc back. A
-    card never takes the focus by itself, and a redraw must not lose it. If another program has the key, Settings says so
-    (`RegisterHotKey` fails; Microsoft reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
+  - **Keyboard: Win + Shift + K** goes to the cards (approved; Win + Shift + N is OneNote's "Open OneNote", Microsoft's own
+    list). Arrows between cards, Tab to the buttons, Enter, Delete, Esc back. A card never takes the focus by itself, and
+    a redraw must not lose it. If another program has the key, Settings says so (`RegisterHotKey` fails; Microsoft
+    reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
   - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
 - [ ] **1. The new cards:** large. Best as two PRs: the look with the calls, then the keyboard.
 - [ ] **2. Copying from a card:** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
-    app's stack (Claude's proposal), and stays 30 s.
+    app's stack, and stays 30 s.
   - **Any message:** right-click › Copy message, Ctrl + C on the focused card, a finger held 0.5 s on a touchscreen. Not
     while message text is off: the text isn't kept.
   - Copying never opens the app; "Copied" shows on the card for 2 s.
@@ -1795,14 +1798,18 @@ reconnect" screen, and the setup window's buttons.
     not in the clipboard history or the cloud, not sent to the iPhone. Other messages aren't sent back to the iPhone they
     came from (as with a QR code's text). The log says "code copied" / "message copied", never what, who or which app.
   - **When a number counts as a code; unsure = no button:** 4 to 8 digits (also 482 913, 482-913, G-482913) in the same
-    sentence as words such as "doğrulama kodu", "onay kodu", "güvenlik kodu", "tek kullanımlık şifre", "verification code",
-    "login code", "one-time password". "Kodunuz", "şifreniz" or "your code" alone need a second sign ("paylaşmayın",
-    "geçerli", "don't share", "expires"). Turkish letters are folded first (İ / I / ı, ş, ğ).
+    sentence as words such as "doğrulama kodu", "onay kodu", "güvenlik kodu", "tek kullanımlık şifre", "tek seferlik kod",
+    "verification code", "login code", "one-time password". Weaker words ("kodunuz", "şifreniz", "482913 kodu ile",
+    "numaralı kodu", "your Apple Account code") need a second sign: "paylaşmayın", "don't share", "hesabını doğrula", "giriş
+    yap", or a validity in minutes or seconds ("geçerli" alone doesn't count: discounts say it too). They never count when
+    the message is about a delivery, an order, a discount, a door, a ticket or the like. Turkish letters are folded first
+    (İ / I / ı, ş, ğ).
     Never: prices, percentages, dates, times, phone numbers, card endings, numbers after "order", "sipariş no", "takip"
     and the like; a discount, tracking, gate or postal code cancels it for the whole message. Two candidates: the one
     right next to the words, else none. Letters in the code: none (a code we miss).
-  - The rule was written as a prototype with 46 made-up Turkish and English messages, all answered as wanted; they become
-    its tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
+  - The rule was written as a prototype. It took no wrong number in the owner's 24 messages but missed four; the improved one
+    gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
+    tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
 - [ ] **3. Windows' own notifications as a choice, messages only:** medium with unknowns, after 1, best after 2 (it uses its
   rule). One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
@@ -1811,7 +1818,7 @@ reconnect" screen, and the setup window's buttons.
     long; Win + Shift + V and Win + N instead of our key. **The same:** the per-app switches (PhonyScreen filters first),
     message text off, Do Not Disturb (Windows puts it straight into its list), a click (only while PhonyScreen runs).
   - **Turned off for PhonyScreen in Windows:** nothing shows, and Settings › Notifications says so with a button to
-    Windows' settings (`ToastNotifier.setting` says DisabledForApplication); no cards instead, unasked (Claude's proposal).
+    Windows' settings (`ToastNotifier.setting` says DisabledForApplication); no cards instead, unasked.
     If only its banners are off, no documented way to know was found.
   - **Copying there:** Windows adds a copy button to login codes by itself, "only works for English" (Microsoft's release
     note for build 22621.1926, June 2023). Not documented, as far as found: other languages since then, whether it works
@@ -2204,4 +2211,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   added to 10i (0.8.3): the "⋯" menu is cut off on a sideways phone.
 - 2026-12-22: 10c's cards settled (owner): they look like 10g's bar, a ringing call folds instead of being closed; two new
   items, copying from a card (login codes, private) and Windows' own notifications as a choice for messages. Found on the
-  way and added to 10i (0.8.3): two ways a click on the cards can answer or decline a call by accident.
+  way and added to 10i (0.8.3): two ways a click on the cards can answer or decline a call by accident. Approved the same
+  day with Win + Shift + K for the keyboard and an improved rule for finding codes.
