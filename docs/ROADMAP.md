@@ -1574,7 +1574,8 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     `content_size` takes a frame's width for the display's, so the visible part (and with it the touches) would be
     worked out wrong for a stream padded to multiples of 16.
   - **Sizes to try once (owner's OK, after 1 and 2 below, in the same session):** 402 x 874 (a third), 604 x 1312,
-    804 x 1748 (two thirds): even numbers in the iPhone's shape. Stop at "Invalid Parameter". To report: the size that
+    804 x 1748 (two thirds): even numbers in the iPhone's shape, the largest first, so a refused small size doesn't hide
+    a larger one that works. Stop at "Invalid Parameter". To report: the size that
     really arrives, text sharpness against our scaled picture, decode time, bitrate, and touches landing right.
   - **Next, on the iPhone, read-only first:** (1) `getmediasupportinfo`: supported features, maybe frame rates or a
     maximum; (2) `startvideooutput` with an empty request: Apple's services usually name the first missing field,
@@ -1630,26 +1631,31 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     speaker" off (the test window's `mute_phone_wanted`). Log the network and the picture loss. If it reproduces:
     no new switch; the existing "Sound on this PC" stops the iPhone's sound stream when off (the item below). If it
     doesn't: the earbuds move to the watch items. Added 2026-12-22 (owner): if YouTube is silent, after stopping the
-    sound stream also a fresh start with "Sound on this PC" off, so the stream never starts.
+    sound stream also a fresh start with "Sound on this PC" off, so the stream never starts. Before it, first at home, a
+    one-minute check of the test scripts' real tunnels and of the iPhone's clipboard saved and put back.
 - [ ] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
   earbuds do; nothing is built before the earbuds retest). Start PhonyScreen with the switch off, turn it on: the PC
   stays silent until the streams next start (a new connection, or after the camera's, the tray's or the idle pause).
   `LeanMirror.set_sound` notes the wish and tells the player, and there is no player: only `_first_streams` and
   `_start_streams` start the sound. Turned off, the stream runs on for nothing. What else listens to that stream
   (findings, from the code; the recording also tried without an iPhone):
-  - **Recording:** it takes the sound from the stream, not from the player, so today a recording made with the switch
-    off still has the iPhone's sound. With the stream stopped it has none (the file then holds only the picture and
-    plays fine); if the sound starts in the middle, it comes in at its place. To decide: silent recordings, or the
-    stream running while one records.
+  - **Recording:** it takes the sound from the stream, not from the player, so with the
+    switch turned off while PhonyScreen runs, a recording still has the iPhone's sound. **That's a privacy bug today**
+    (owner 2026-12-22): the window says "Recording without sound: Sound on this PC is off" (`viewer.toggle_recording`),
+    and docs/USING.md says recording sound needs the switch on. **Decided (owner 2026-12-22): off means silent, no
+    second option.** From the moment it's switched off: the iPhone ends its session ~20 s after ours, so the recording
+    itself has to refuse the sound too. Without sound the file holds only the picture and plays fine; sound that starts
+    in the middle comes in at its place (both tried). `tests/test_recording_sound_off.py` checks a recording made with
+    the switch off for sound: an expected failure (strict) until this item is built, which then has to take the mark off.
   - **Muting the iPhone's speaker:** nothing changes for the user. Off already unmutes the iPhone, as muting needs the
     switch, a player and sound in the stream. The stop has to unmute at once (`phone_mute_sync` after the player is
     gone), and F11 / F12 are the iPhone's volume again, as they are today with the switch off.
   - **Pause when not used:** the iPhone's sound holds the pause off (`audible_t`, heard in the last second). With no
     stream, music or a video's sound no longer does: with nobody touching the window, it pauses after the set time
-    (15 minutes by default), also in the middle of a video. That's so today for a start with the switch off. To
-    decide: accept it, or something else that holds it off.
+    (15 minutes by default), also in the middle of a video. **Accepted (owner 2026-12-22)**, as it is today after a
+    start with the switch off. docs/USING.md's "while the iPhone's sound plays" then needs "with Sound on this PC on".
   - **The protected-video note:** it shows for a black picture while sound is heard, so without the stream it never
-    does: a black picture with no word why. Also so today for a start with the switch off.
+    does: a black picture with no word why. **Accepted (owner 2026-12-22)**, as it is today after such a start.
   - **The iPhone's side:** its sound session ends ~20 s after ours (measured in listening test 1), so the earbuds may
     need that long; turning it on again starts a new one. The switch has to go through the pauses' lock
     (`_pause_lock`), or it could start the sound in the middle of a camera pause.
@@ -2054,4 +2060,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-21: 0.8.2 = 10f as merged (owner); a new 10i (0.8.3): more than 60 fps (investigation), the earbuds, the
   Wi-Fi reconnect after the tray, the watch items; big files' option 2 to 10h (0.9.0).
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
-  the earbuds retest); picture sizes to try beside the frame rate (owner).
+  the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
+  recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
