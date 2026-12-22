@@ -77,23 +77,22 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.2** (10f: the setup, presses on
-PhonyScreen's own UI, big files over Wi-Fi; "Every release" below as usual):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.3** (10i: the call buttons, "Sound on
+this PC", the sideways "⋯" menu; "Every release" below as usual):
 
-- [ ] **A big file over Wi-Fi** (#297): drop a file of 40 MB or more on the window over Wi-Fi. The card says it's on
-  the iPhone's clipboard, and the picture is back to smooth within a few seconds of it. Quit and start PhonyScreen
-  again with that file still on the iPhone's clipboard: the picture comes as smoothly as usual.
-- [ ] **Text from the iPhone to Windows** (#297): copy some text on the iPhone, click out of PhonyScreen, paste in
-  Notepad: it's the text you copied.
-- [ ] **Presses stay with PhonyScreen** (#296): with a card over the iPhone (drop a file: its card), right-click the
-  card and tap it with a finger away from its buttons: nothing happens on the iPhone; × still closes it. Open "⋯"
-  and tap a row with a finger: it acts (Control Center opens on the iPhone).
-- [ ] **The setup with a file in use** (#292): run `$f = [IO.File]::Open("$env:ProgramFiles\PhonyScreen\LICENSE",
-  "Open", "Read", "None")` in PowerShell (`$f.Dispose()` lets go), then the setup by hand: "A PhonyScreen file is in
-  use by another program" shows before anything changes. Cancel: PhonyScreen starts again, unchanged. Let go of the
-  file and run it again: it installs.
-- [ ] **The step lines** (#298): after it connects, the log (Settings › Help › Report an issue, or
-  `%APPDATA%\PhonyScreen\phonyscreen.log`) has `step: … took` lines for the tunnel.
+- [ ] **The setup over 0.8.2:** with 0.8.2 open, run the new setup by hand. It closes PhonyScreen, installs and starts it
+  again; Settings › About says 0.8.3, and your settings are as they were. (The update from inside PhonyScreen can only be
+  tried once 0.8.3 is published: "After publishing" below.)
+- [ ] **The call buttons** (#326): Settings › About › Developer › Test call. Press Decline, slide to Answer, let go:
+  nothing happens; the same the other way round. Answer, then Hang Up: both work. Test notification, then Test call, and
+  a click at once where the message was: the call stays.
+- [ ] **A recording with the sound turned off halfway** (#327): with a song playing on the iPhone, record (Ctrl+9), turn
+  Settings › Sound › Sound on this PC off after a few seconds, record a few more, stop. The video has the song up to that
+  moment and is silent after it. As you turn it off, the PC goes silent and the iPhone plays the song itself.
+- [ ] **On after a start with it off** (#327): leave the switch off, quit from the tray menu, start PhonyScreen again,
+  turn it on: the song plays on the PC within a second, without reconnecting.
+- [ ] **The sideways menu at Small** (#328): Phone size Small, "⋯" › Rotate right, then "⋯" again: two columns, every
+  row whole, Rotate left among them; it turns the picture back. The same while recording.
 
 ### Every release
 

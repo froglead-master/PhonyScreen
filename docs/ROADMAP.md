@@ -22,8 +22,8 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | --- | --- |
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
-| 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (version bump 2026-12-21; tagged after the hand pass) |
-| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the "⋯" menu cut off on a sideways phone, clicks that answer or decline a call by accident, the watch items |
+| 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
+| 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (version bump 2026-12-22; tagged after the hand pass) |
 | 0.9.0 | 10c, the notification and call cards (new look, copying from a card, Windows' own notifications as a choice); 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
@@ -1543,9 +1543,11 @@ and the watch items moved to 10i (0.8.3), option 2 of the big files to 10h (0.9.
     isn't affected: its windows reset as they start.
     **Fixed (2026-12-21, tests PR):** `tests/conftest.py` calls `style.reset()` after every test; both orders pass.
 
-## 10i. 0.8.3: what 0.8.2 left 💤
+## 10i. 0.8.3: what 0.8.2 left ✅
 
-Planned 2026-12-21 (owner), from 10f. Findings before any fix.
+Planned 2026-12-21 (owner), from 10f. Findings before any fix. Closed with 0.8.3 (owner 2026-12-22: "that's everything
+for 0.8.3"). **Still open, with no version yet:** Pillow (no fixed version out), the Wi-Fi reconnect after the tray (known
+issue #306, waits for a hang caught in the log), the watch items, and recording a still screen (the last item).
 
 - [x] **Ask the iPhone for more than 60 fps, or another picture size** (owner 2026-12-21; investigation only).
   **Closed 2026-12-22: not possible with what we know.** Look again only when a new iOS changes the service (its
@@ -1811,6 +1813,11 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     - Such text on the iPhone as PhonyScreen connects: after typing a letter the virtual keyboard can't (ç, ş, an emoji),
       that letter stays on the iPhone's clipboard instead of the text that was there (`_clip_known` is empty, so
       `_restore_phone_clipboard` has nothing to put back).
+- [ ] **A recording of a still screen fails** (found 2026-12-22 in a dry run with a made-up iPhone, through the app's real
+  receiving and recording code). A still iPhone screen sends no pictures, and `capture.Recorder` only takes new ones: a
+  recording that ends before anything moves says "Recording failed" and leaves no file; one where something moves later
+  starts only there, the sound too. Likely fix: hand it the newest picture (`LeanMirror.last_av_frame`) as it starts. A
+  known issue is drafted in the version-bump PR.
 
 ## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
@@ -2011,6 +2018,10 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   smallest phone, upright, has no room for them. One Rotate row, and only while Rotate isn't on the bar; no "Gestures
   and keys" (it's in Settings › Help). Two columns when one doesn't fit (10i's fix does that for today's menu), with
   10i's rule for the margin: the labels on the right end as far from the edge as the icons on the left start.
+  - **Remember the menu's layout** (owner 2026-12-22: with this menu, not in #328). `chrome.menu_plan` measures the words
+    anew twice per picture while the menu is open: ~0.55 ms each time on the iPhone check, no frames lost; 0.2-0.4 ms a
+    picture more than the menu before it. Kept until something it depends on changes: the picture's size, Windows'
+    scaling, a turn, a recording, the key setting, the font. A stale one could bring #318 back, so a test per input.
 - [x] **The Rotate icon** (owner 2026-12-22): today's looks like "refresh". Of three of our own (a plain rounded
   rectangle with one arrow: quarter turn, tilted, upright and lying) **the tilted one**: beside App Switcher the other
   two look too much like its two upright rectangles. In the build: sharpen it at 17 px if it can be done without
@@ -2312,6 +2323,8 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
+- 2026-12-22: 0.8.3 = 10i as merged (#326, #327, #328; owner). Left open there: Pillow, #306, the watch items and a new
+  one, recording a still screen. The menu's remembered layout goes with 10g's menu.
 - 2026-12-22: 10i's home session: no more than 60 fps and no other picture size can be asked for (closed), the earbuds not
   reproduced (watch item), a watch item for iPhone clipboards that can't be read. 0.8.3 is built in this order: the call
   buttons (#322), "Sound on this PC" (#315), the sideways "⋯" menu (#318) (owner).
