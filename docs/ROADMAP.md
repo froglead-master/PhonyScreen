@@ -23,7 +23,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (version bump 2026-12-21; tagged after the hand pass) |
-| 0.8.3 | 10i: ask the iPhone for more than 60 fps (investigation), the earbuds that stay with the iPhone, the Wi-Fi reconnect after the tray, the watch items |
+| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the watch items |
 | 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
@@ -1565,9 +1565,21 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     it takes that value from the request can't be read from its strings (the program is stored compressed). Its
     service offers two request types pymobiledevice3 doesn't use: `startvideooutput` and `startaudiooutput`, beside
     `startmediastream`, `stopmediastream`, `getmediasupportinfo` and `getmediastreamserverstatus`.
+  - **All of this rests on undocumented Apple settings** (owner 2026-12-22): Apple can change or drop them in any iOS
+    update, so whatever comes of it must fall back to today's stream by itself. Nothing unpacked from Apple's disk
+    image goes into the repo.
+  - **Picture size, as much as frame rate** (owner 2026-12-22; from the code): the offer's video settings have fields
+    for a custom width and height, which pymobiledevice3 leaves out; none for a frame rate. Its bitrate tiers already
+    go up to 100 Mbit/s, and the iPhone still answers 6. PhonyScreen would need a change to use another size:
+    `content_size` takes a frame's width for the display's, so the visible part (and with it the touches) would be
+    worked out wrong for a stream padded to multiples of 16.
+  - **Sizes to try once (owner's OK, after 1 and 2 below, in the same session):** 402 x 874 (a third), 604 x 1312,
+    804 x 1748 (two thirds): even numbers in the iPhone's shape. Stop at "Invalid Parameter". To report: the size that
+    really arrives, text sharpness against our scaled picture, decode time, bitrate, and touches landing right.
   - **Next, on the iPhone, read-only first:** (1) `getmediasupportinfo`: supported features, maybe frame rates or a
     maximum; (2) `startvideooutput` with an empty request: Apple's services usually name the first missing field,
-    which shows its parameters one at a time (at worst it starts a stream, which is stopped); (3) only if 1 or 2 shows
+    which shows its parameters one at a time (at worst it starts a stream, which is stopped; only fields its errors
+    name, 20 requests at most; if a stream stays on, stop and tell the owner); (3) only if 1 or 2 shows
     a field for it: ask for 120 and count what arrives (the iPhone 17's screen runs at 120 Hz).
 - [ ] **Update Pillow** (owner 2026-12-22): pip-audit reports GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) in Pillow 13.0.0,
   ImageMath's integer divide and modulo crashing on a crafted TIFF. PhonyScreen never uses ImageMath, and no fixed
@@ -1581,8 +1593,10 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
   the laptop's microphone is the input (no headset mode); the iPhone's audio route is the same earbuds while
   mirroring. Likely: the mirroring keeps an audio stream running on the iPhone, so the earbuds stay with it.
-  - Known (2026-12-18, from the code): Settings › Sound › "Sound on this PC" only silences PhonyScreen's player; the
-    iPhone's audio stream runs the whole session either way. Both streams already stop and start mid-session (the
+  - Known (from the code; corrected 2026-12-22): Settings › Sound › "Sound on this PC" never starts or stops the
+    iPhone's sound stream by itself; the switch is only read when the streams start. On at that moment: the stream
+    runs, and switching off only silences PhonyScreen's player. Off at that moment: no sound stream at all, so
+    nothing of it can hold the earbuds (and see the item below). Both streams already stop and start mid-session (the
     camera pause; the tray's pause), so stopping only the audio stream looks possible.
   - To find out, with these earbuds shared between the iPhone and the PC (the owner listening; their installed
     PhonyScreen closed): does the video run on with the audio stream stopped, and does it start again cleanly? Where
@@ -1614,8 +1628,31 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - **Retest on the home Wi-Fi (owner's plan):** a song from the iPhone playing in the earbuds before PhonyScreen
     starts, then paused, then YouTube on the PC. If it's silent for 15 s, stop only the sound stream. "Mute iPhone
     speaker" off (the test window's `mute_phone_wanted`). Log the network and the picture loss. If it reproduces:
-    no new switch; the existing "Sound on this PC" stops the iPhone's sound stream when off (findings and its effect
-    on recording and muting first). If it doesn't: the earbuds move to the watch items.
+    no new switch; the existing "Sound on this PC" stops the iPhone's sound stream when off (the item below). If it
+    doesn't: the earbuds move to the watch items. Added 2026-12-22 (owner): if YouTube is silent, after stopping the
+    sound stream also a fresh start with "Sound on this PC" off, so the stream never starts.
+- [ ] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
+  earbuds do; nothing is built before the earbuds retest). Start PhonyScreen with the switch off, turn it on: the PC
+  stays silent until the streams next start (a new connection, or after the camera's, the tray's or the idle pause).
+  `LeanMirror.set_sound` notes the wish and tells the player, and there is no player: only `_first_streams` and
+  `_start_streams` start the sound. Turned off, the stream runs on for nothing. What else listens to that stream
+  (findings, from the code; the recording also tried without an iPhone):
+  - **Recording:** it takes the sound from the stream, not from the player, so today a recording made with the switch
+    off still has the iPhone's sound. With the stream stopped it has none (the file then holds only the picture and
+    plays fine); if the sound starts in the middle, it comes in at its place. To decide: silent recordings, or the
+    stream running while one records.
+  - **Muting the iPhone's speaker:** nothing changes for the user. Off already unmutes the iPhone, as muting needs the
+    switch, a player and sound in the stream. The stop has to unmute at once (`phone_mute_sync` after the player is
+    gone), and F11 / F12 are the iPhone's volume again, as they are today with the switch off.
+  - **Pause when not used:** the iPhone's sound holds the pause off (`audible_t`, heard in the last second). With no
+    stream, music or a video's sound no longer does: with nobody touching the window, it pauses after the set time
+    (15 minutes by default), also in the middle of a video. That's so today for a start with the switch off. To
+    decide: accept it, or something else that holds it off.
+  - **The protected-video note:** it shows for a black picture while sound is heard, so without the stream it never
+    does: a black picture with no word why. Also so today for a start with the switch off.
+  - **The iPhone's side:** its sound session ends ~20 s after ours (measured in listening test 1), so the earbuds may
+    need that long; turning it on again starts a new one. The switch has to go through the pauses' lock
+    (`_pause_lock`), or it could start the sound in the middle of a camera pause.
 - [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
   PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
   - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
@@ -2016,3 +2053,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   optimization pass later (a friend's stutter report).
 - 2026-12-21: 0.8.2 = 10f as merged (owner); a new 10i (0.8.3): more than 60 fps (investigation), the earbuds, the
   Wi-Fi reconnect after the tray, the watch items; big files' option 2 to 10h (0.9.0).
+- 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
+  the earbuds retest); picture sizes to try beside the frame rate (owner).
