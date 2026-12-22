@@ -24,11 +24,24 @@ dates, on 2026-12-22 (owner).
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
-| 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (version bump 2026-12-22; tagged after the hand pass) |
+| 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
 | 0.9.0 (10 January 2027) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect" and the QR card; from 10h the Wi-Fi mirroring switch (#282). Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.9.1 (24 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice, the other cards (passcode, tips, toasts, setup's buttons). The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways |
 | 0.10.0 (14 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
+
+**0.9.0 starts here** (written 2026-12-22, at the end of 0.8.3; nothing of 0.9.0 is started):
+
+- **First, the small setup PR** (10h's first item: quiet tries after "Try again" too, and CI's update test from 0.8.2). It's a
+  behaviour PR: the owner looks at it before it merges.
+- **Then** 10g, the bar, before 10e, its volume button. Where 10c's three cards, the Wi-Fi mirroring switch (#282,
+  findings first) and the still-screen measurement (10i's last item) go in between isn't decided: ask the owner.
+- **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
+  then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
+  their order alone (a test before `test_no_sound_device.py` that leaves pygame's sound on).
+- **Phone checks:** the scripts are outside the repo, in the folder `phonyscreen-tests` beside it (its README says how; most
+  have `--dry`, a made-up iPhone). A made-up iPhone isn't the real one: it "found" a failing recording that the owner's
+  iPhone didn't show.
 
 ---
 
@@ -1683,8 +1696,7 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
     itself has to refuse the sound too. Without sound the file holds only the picture and plays fine; sound that starts
     in the middle comes in at its place (both tried). `tests/test_recording_sound_off.py` checks a recording made with
     the switch off for sound: an expected failure (strict) until this item is built, which then has to take the mark off.
-    **Known issue #315** (posted 2026-12-22) tells users, with a workaround: once 0.8.3 is out, comment on it that the
-    fix is in 0.8.3 and close it.
+    **Known issue #315** (posted 2026-12-22), closed with 0.8.3 the same day.
   - **Muting the iPhone's speaker:** nothing changes for the user. Off already unmutes the iPhone, as muting needs the
     switch, a player and sound in the stream. The stop has to unmute at once (`phone_mute_sync` after the player is
     gone), and F11 / F12 are the iPhone's volume again, as they are today with the switch off.
@@ -1726,6 +1738,10 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
     doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
     iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
   - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
+  - **Maybe related (2026-12-22, about 16:40, home Wi-Fi at 5 GHz):** for about a minute the owner's iPhone didn't answer on
+    its lockdown port at all (five scans of the network), though they reported it unlocked with a page open; an hour
+    before it had answered every time. Over the cable it worked at once, and over Wi-Fi again by 18:34. Why isn't known:
+    it may only have been asleep or off the Wi-Fi.
 - [x] **The "⋯" menu is cut off on a sideways phone, and a turn can't be undone from it** (found 2026-12-22 with 10g's
   mockups; from the layout code, not tried on the iPhone). `chrome.menu_rects` never checks the menu's height (354 px
   at 100 %) against the picture's, so the last rows lie below the window's edge.
@@ -1762,8 +1778,7 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
     with slightly lower rows, and only a label that doesn't fit leaves out its key. Tests: `tests/test_sideways_menu.py`
     (every size at 100-200 % and some scalings of one's own, both ways up, each turn, both label settings, recording;
     turned and turned back through the menu in the real window).
-  - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
-    the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
+  - **Known issue #318** (posted 2026-12-22), closed with 0.8.3 the same day. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
 - [x] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups, in the
   code). **Known issue #322.** Since 0.4.0. A small fix on today's cards, on its own, without 10c's look.
   - **Tried by the owner (2026-12-22, the installed 0.8.2, Test call, a real mouse):** press Decline, slide to Answer,
@@ -1789,9 +1804,12 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
     a call's clock) starts no new wait. While a button is held, no other one lights up. Tests:
     `tests/test_card_clicks.py` (every 20 ms of the move at 100-200 %, both corners, with and without animation, also
     on the real card window). They fail with either old rule put back, or with the wait counted from the move's end.
-  - Once 0.8.3 is out: comment on #322 that the fix is in it, and close it.
+  - Known issue #322, closed with 0.8.3 the same day.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
+  - Settings › Sound › Mute iPhone speaker still goes through `post_input` (`LeanMirror.set_mute_phone`), as "Sound on
+    this PC" did until 0.8.3: it counts as input to the iPhone, so on a still screen the watchdog could restart the
+    picture for it. From the code (2026-12-22), not seen.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
     2026-12-20). The owner's long scrolls didn't stall: fix it only if it shows up.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
@@ -1975,10 +1993,10 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   - **Link to 10f's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
     it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
 
-## 10g. 0.9.0: the bar redesigned 💤
+## 10g. 0.9.0: the bar redesigned ⏳
 
 Added 2026-12-20 (owner). The design was settled on 2026-12-22 (the HIG check, three bars, then two more rounds on the
-picked one; the mockups and the owner's screenshot stay out of the repo). **The build waits until 0.8.3 is out**, then
+picked one; the mockups and the owner's screenshot stay out of the repo). **0.8.3 is out (2026-12-22), so the build can start**:
 it's one PR, before 10e's volume button.
 
 The model: the toolbar of Apple's Xcode Simulator on macOS 26. One floating capsule above the phone: the window
@@ -2343,6 +2361,8 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
+- 2026-12-22: 0.8.3 released (tag on ac3139c; the owner's hand pass and their update from 0.8.2 passed), #315, #318 and
+  #322 closed. The setup PR is next, then 10g.
 - 2026-12-22: 0.9.0 split in two (owner). 0.9.0, 10 January: the bar with its volume button, the new cards, "Couldn't
   reconnect", the QR card, the Wi-Fi mirroring switch. 0.9.1, 24 January: copying from a card, Windows' notifications,
   the other cards, sizes, the frame, big files, files both ways. 0.10.0 moves to 14 February. New in 10h: the setup's
