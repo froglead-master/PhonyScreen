@@ -1719,9 +1719,11 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     after picture for the owner.
   - **Known issue #318** (posted 2026-12-22) tells users, with the workaround: once 0.8.3 is out, comment on it that
     the fix is in 0.8.3 and close it. Since 0.7.4, which brought Rotate left / right and mini mode's rotate button.
-- [ ] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups; from the
-  code, not tried in Windows yet: the owner tries the slide with About › Developer › Test call first). Since 0.4.0. A
-  small fix on today's cards, on its own, without 10c's look:
+- [ ] **A click on the cards can answer or decline a call by accident** (found 2026-12-22 with 10c's mockups, in the
+  code). **Known issue #322.** Since 0.4.0. A small fix on today's cards, on its own, without 10c's look.
+  - **Tried by the owner (2026-12-22, the installed 0.8.2, Test call, a real mouse):** press Decline, slide to Answer,
+    let go: it answers. Confirmed. Test notification, then Test call: the call goes on top and Decline covers the bottom
+    of where the message was. Seen; no click was landed there.
   - **A press can end on another button.** `cardwin.py` looks only at where the button is let go (`WM_LBUTTONUP` ->
     `target(lparam)`): press Decline, slide to Answer, let go, and it answers. **Fix:** a click counts only if the press
     and the release are on the same button of the same card (or both on the card's free part); else nothing happens.
@@ -1729,10 +1731,15 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     at once, before the cards do: on a 44 px strip where the first card ended and the second began, a click meant for a
     message presses Decline or Answer. **Fix:** Answer, Decline and Hang Up ignore clicks for 0.5 s after their card
     appears or moves (`_Card.in_t0` / `y_t0`, and the switch from ringing to in a call).
+    - **During the move** (`cardwin.Stack` stepped every 20 ms, both scales): over Decline the message is still seen for
+      the first 100 ms, and a click on it is already Decline's; then ~20 ms with nothing there (a click goes to the
+      window behind), then the call. Over Answer: the message for 60 ms, then the call. So the half second counts from
+      the moment the hit areas change, not from the end of the move.
   - **Tests:** press and release on the same button, on two buttons, on two cards, on the free part, off the card; a
-    swipe still closes a note; the three buttons 0.4 s and 0.6 s after the card appears and after it moves; a call
-    arriving between press and release; the same with Animation effects off, and in the bottom-right corner.
-  - A known issue is drafted (the owner posts it or says so, after the try). Once 0.8.3 is out: comment on it and close it.
+    swipe still closes a note; the three buttons 0.4 s and 0.6 s after the card appears and after it moves; a click
+    at every 20 ms of the move, at the places where the message was: never Answer or Decline; a call arriving between
+    press and release; the same with Animation effects off, and in the bottom-right corner.
+  - Once 0.8.3 is out: comment on #322 that the fix is in it, and close it.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
