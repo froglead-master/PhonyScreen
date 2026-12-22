@@ -2051,6 +2051,10 @@ switch in 0.9.0, the rest in 0.9.1.
     passed minutes before, and in the rerun.
   - **The PR:** the same quiet tries after "Try again", and `tools/ci_setup_smoke.ps1`'s in-use-retry answers a second
     question. If the step fails again before that, find out first what holds the file.
+  - **Also in it (owner 2026-12-22): CI tests the update from the newest published release** (0.8.2 now), beside the one
+    from 0.8.1, which stays. Its published setup, checked by its hash, then the new setup over it with its window open,
+    run with the arguments that version's own updater passes: `updater.SETUP_ARGS` is `/SILENT /NORESTART /LAUNCH=1` since 0.8.2,
+    without 0.8.1's `/SUPPRESSMSGBOXES`. RELEASING.md gets a step to move it to the new release each time.
 - [ ] **Sizes "Auto" and "Actual" (0.9.1)** (replaces the "resizing set aside" note in "Ideas, not planned"):
   - **Auto**: dragging the window's edges snaps to the nearest size that keeps the picture sharp, picked again when
     the window moves to another monitor. (Edge resizing was removed on 2026-12-01; this brings it back, snapping.)
