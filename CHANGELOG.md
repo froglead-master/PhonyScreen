@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-## 0.8.2 (2026-12-21)
+## 0.8.2 (2026-12-22)
 
 - **Sending a big file no longer stalls the picture as long**: after a file dropped on the window reached the iPhone, PhonyScreen downloaded it straight back from the iPhone's clipboard, and again at every connection's start and each time its window lost focus, over the same Wi-Fi link as the picture. A 44 MB file froze the picture for seconds, and the next connection started at a few frames a second. PhonyScreen now looks only at what kind of copy is on the iPhone's clipboard, and fetches it only when it's text or a picture, the only things it brings to Windows
 - **Clicks on PhonyScreen's own cards never reach the iPhone**: a tap with a finger on a card (the tips, the support card, the older-copy card, the QR code's chip) or on the app search box, a right-click on any card or the number pad, or a second quick click after the first had closed a card went through to the iPhone underneath, as a tap or a touch and hold. Now what you press decides: anything PhonyScreen drew over the iPhone keeps the click or the tap, even when the window was busy for a moment. The "⋯" menu now also works with a finger, and a click made just as the window changes size (mini mode, Rotate) no longer lands on the iPhone
