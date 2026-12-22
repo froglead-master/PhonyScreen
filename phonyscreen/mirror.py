@@ -479,6 +479,7 @@ class LeanMirror(vs.VncStreamServer):
     idle_paused = False  # nothing used PhonyScreen for a while (v0.7 R14): streams stopped until a click
     lock_on_stop = False  # press Lock as the session ends (the window sets it on a quit: "Lock the iPhone when PhonyScreen quits")
     _streams_stopped = False  # what _apply_pause last did (the two flags above say what is wanted)
+    _streams_begun = False  # _first_streams is done: from then on set_sound starts and stops the sound stream
     picture_buffer = True  # even out the pictures (pacing.py): setting "smooth_picture", Settings > About > Developer
     frame_ts: Optional[int] = None  # the iPhone's timestamp on the newest video packet (RTP)
     phone_rtcp_t = 0.0  # when the phone last sent an RTCP report on the video stream (about once a second)
@@ -846,6 +847,7 @@ class LeanMirror(vs.VncStreamServer):
         self._audio_remote_ssrc = int(cfg.get("LocalSSRC", 0))
         self._audio_rtcp_dest = (self._sender_ip, source_port) if source_port else None
         self._audio_transport, self._audio_svc, self.player = transport, svc, player
+        self._audio_rtp_highest_seq = 0  # a new stream numbers its packets from anywhere
         decoder = AacEldDecoder()
         self._audio_tasks.append(asyncio.create_task(self._lean_audio_recv(transport, decoder, player)))
         if self._audio_rtcp_dest and self._audio_local_ssrc and self._audio_remote_ssrc:
@@ -861,6 +863,8 @@ class LeanMirror(vs.VncStreamServer):
             except (OSError, asyncio.CancelledError):
                 return
             if len(data) < 12 or 64 <= (data[1] & 0x7F) <= 95:  # too short / RTCP
+                continue
+            if not self.sound_wanted:  # switched off: from this moment nothing plays or is recorded (#315)
                 continue
             seq = int.from_bytes(data[2:4], "big")
             cur = self._audio_rtp_highest_seq
@@ -898,18 +902,49 @@ class LeanMirror(vs.VncStreamServer):
             with contextlib.suppress(Exception):
                 if closer:
                     closer()
-        if self._audio_svc is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(self._audio_svc.close(), timeout=2.0)
-        if self.player is not None:
-            self.player.close()
+        svc, player = self._audio_svc, self.player
         self._audio_transport = self._audio_svc = self.player = None
+        if svc is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(svc.close(), timeout=2.0)
+        if player is not None:
+            await asyncio.to_thread(player.close)  # ~30 ms: the picture runs on meanwhile (set_sound)
 
     def set_sound(self, on: bool) -> None:
+        """"Sound on this PC" (the window's thread): starts and stops the phone's sound stream at once (#315, owner
+        2026-12-22). Off counts from this moment, also for a recording: ``_lean_audio_recv`` drops what still
+        arrives while the stream stops. Before the first streams, and while a pause holds, it's only noted:
+        their start reads it."""
         self.sound_wanted = on
-        if self.player is not None:
-            self.player.set_enabled(on)
-        self.post_input("phone_mute_sync")
+        player = self.player
+        if player is not None:
+            player.set_enabled(on)
+        loop = self._loop
+        if loop is not None:
+            with contextlib.suppress(RuntimeError):  # the backend's loop is already closed
+                loop.call_soon_threadsafe(lambda: self._spawn(self._sync_sound()))
+
+    async def _sync_sound(self) -> None:
+        """Start or stop the sound stream to match the switch, under the pauses' lock; the video runs on. Not
+        ``post_input`` for the mute: it counts as input, and on a still screen that no picture answers, the
+        watchdog would restart the video for it."""
+        self._push_input(("phone_mute_sync",))  # off: the phone gets its speaker back now, not after the stop
+        async with self._pause_lock():
+            ending = self.lost is not None or (self.stop_event is not None and self.stop_event.is_set())
+            if not self._streams_begun or self._streams_stopped or self.streams_paused or ending:
+                return
+            if self.sound_wanted == (self.player is not None):
+                return
+            if not self.sound_wanted:
+                await settle(self._stop_lean_audio(), 3.0)
+                logger.info("phone audio off: Sound on this PC is off")
+                return
+            try:
+                await self._start_lean_audio()
+            except Exception as e:
+                logger.warning("phone audio unavailable: %s", describe(e))
+            if self.stop_event is not None and self.stop_event.is_set():  # the teardown's stop came before it was up
+                await settle(self._stop_lean_audio(), 3.0)
 
     def set_pc_level(self, level: float) -> None:
         """PhonyScreen's own volume (any thread: the player reads it per 10 ms frame)."""
@@ -1478,6 +1513,7 @@ class LeanMirror(vs.VncStreamServer):
         ran hidden for good (the PC played the phone's sound), and the camera's pause, finding them "stopped",
         stopped nothing: the Camera app stayed black. Now they wait for the resume, which starts them."""
         async with self._pause_lock():
+            self._streams_begun = True
             if self.streams_paused:
                 self._streams_stopped = True
                 logger.info("streams not started: %s", "the phone's camera is on" if self.camera_paused
