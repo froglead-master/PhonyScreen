@@ -1665,7 +1665,7 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     iPhone speaker" off), the song paused, YouTube on the PC: heard in the earbuds, so stopping the sound stream and
     the start with the switch off weren't needed. The picture over ~40 s: 1 of 20 stretches under 30 a second, no
     lost data, no restart (the hotspot that morning: 17 of 53 and 5 of 24, 80 lines, 16 restarts).
-- [ ] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
+- [x] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
   earbuds do; the earbuds retest is done, so it can be built). Start PhonyScreen with the switch off, turn it on: the PC
   stays silent until the streams next start (a new connection, or after the camera's, the tray's or the idle pause).
   `LeanMirror.set_sound` notes the wish and tells the player, and there is no player: only `_first_streams` and
@@ -1693,6 +1693,12 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   - **The iPhone's side:** its sound session ends ~20 s after ours (measured in listening test 1), so the earbuds may
     need that long; turning it on again starts a new one. The switch has to go through the pauses' lock
     (`_pause_lock`), or it could start the sound in the middle of a camera pause.
+  - **Built for 0.8.3** (`LeanMirror.set_sound` -> `_sync_sound`): the switch is noted at once (`_lean_audio_recv` drops what
+    still arrives, so nothing more plays or is recorded), the Mute key gives the iPhone its speaker back, then the
+    stream stops or starts under the pauses' lock, the picture running on (the sound output closes on a thread: ~30 ms).
+    Not through `post_input`: it counts as input, and on a still screen the watchdog would restart the picture for it.
+    While a pause holds, or before the first streams, it's only noted. Tests: `tests/test_sound_switch.py`,
+    `tests/test_recording_sound_off.py` (the expected-failure mark is off).
 - [ ] **Wi-Fi reconnect after a pause in the tray** (owner 2026-12-21: in 0.8.2, findings first; many leave
   PhonyScreen in the tray). The owner's installed copy (2026-12-21), the log and the Tunnel service's own log:
   - After #292's setup reinstalled the service (09:21), its Wi-Fi tunnels worked (09:21-09:34, 09:36-09:40): the setup
