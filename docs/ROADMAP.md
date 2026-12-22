@@ -1758,7 +1758,7 @@ Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs lik
 screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR.
 
 Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
-2026-12-22); then, in round 2, the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
+2026-12-22); then, in round 2 (settled the same day), the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
 reconnect" screen, and the setup window's buttons.
 
 - [x] **The HIG check for the cards** (2026-12-22: notifications, managing notifications, alerts, buttons, motion, color,
@@ -1833,11 +1833,50 @@ reconnect" screen, and the setup window's buttons.
     buttons of its own, but no ready-made copy one: PhonyScreen does the copying, so it's private and works in Turkish.
   - **To try in Windows first:** one or two copy buttons on an English code; several at once; being told apart, closed by
     hand or timed out ("Dismissing here clears it on the iPhone").
-- [ ] **Round 2: the HIG check and mockups for the rest of the scope above**, the same way (a table with what we do, what
-  the HIG says and Claude's picks), then one item per row the owner picks.
-- [ ] **"Report an issue" falls off "Couldn't reconnect" in the smallest mini mode** (2026-12-19, seen in 10d's
-  screenshots): at 450 px high (150 %) the three stacked buttons don't fit under the text, and the last one is
-  drawn below the window's edge.
+- [x] **Round 2: the mockups for the rest of the scope above** (2026-12-22, against the same HIG pages; today's pieces
+  drawn off screen by the app's own code, nothing tried by hand).
+- **Decided for all of round 2 (owner 2026-12-22):** the cards' look (dark, title 14, text 13, small lines 12; setup
+  follows the theme). Buttons get a pressed look and act on release over the same button (today they act on the press,
+  unlike Settings and the bar), 44 px to hit on a touchscreen. **A deeper blue (10, 99, 201) under white words
+  everywhere, Settings too:** today's `ACCENT` gives 3.6 to 1, the new one 5.8 (Apple asks for 4.5); marks and icons
+  keep `ACCENT`. In and out: a short fade with an 8 px slide, at once with Animation effects off.
+- [ ] **4. "Couldn't reconnect": first of round 2, its own PR** ("Couldn't connect" uses the same `_failure` block).
+  - **Buttons are cut off** (found 2026-12-19 for the smallest mini mode; measured 2026-12-22, it's much more): at 1080p
+    and 100 % the last button is below the picture for all 11 problem texts in mini mode's default size, in the smallest
+    mini mode and on the smallest phone; at 150 % for all 11 in the smallest mini mode, for 9 on the smallest phone, for
+    the three that offer Open setup in the default mini mode. In the smallest mini mode Try again is partly cut too.
+  - **The text ignores Windows' scaling** (`overlays.text_size`: 14 px at Medium at 150 %, as small as 9 at 100 %). **The
+    locked, paused and connecting screens use it too: they follow the scaling as well, in this PR** (owner).
+  - **The new one:** a card in the middle: the mark, the title, why, "Trying again in 5 s", the blue button as wide as the
+    card, then Get help and Report an issue in one row, each as wide as its words need (at Small and below Help / Report,
+    and Download for Open download page). On the smallest phone and in small mini mode a shorter sentence per problem.
+  - **Test:** every problem text at every size preset, the smallest phone and mini mode's range, at 100-200 %: every
+    button inside the picture, and at least 10 px between its words and its edge.
+- [ ] **5. The QR card: second, its own PR.** Today the site a link opens is left out when there's no room, which on the
+  owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
+  and in mini mode the bar runs past the screen (`draw_qr_chip`).
+  - **The new one:** the site on its own line, always; a long one wraps (two lines, up to four on a narrow phone), and
+    only then its beginning is cut, never its end. Open link and Copy under it; "Copied" on the button for 2 s. A card too
+    tall for the room under the code moves up over it.
+  - **Foreign letters (owner):** a name that isn't plain ASCII also shows its xn-- form (the `idna` package, already in
+    the lock). Letters that aren't Latin: the xn-- form is the title, and under it "Foreign letters, looks like
+    apple.com" (owner's wording: "Looks like apple.com" alone can be read as "this is apple.com"), as a small line under a
+    perfect "apple.com" is easy to miss. Latin ones, Turkish too: the name is the title, the xn-- form under it.
+  - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title, with the whole line under it, also in the
+    smallest mini mode; "çiçek.example" stays, with xn--iek-1lab.example under it; a code that already holds an xn-- name
+    shows it as it is; plain names show one line.
+- [ ] **6. The rest, after those two:**
+  - **Passcode card:** the words wrap (in mini mode they ran out of the card), Number pad as wide as the card, bigger dots
+    for the digits typed. **The card keeps its height** however many digits are typed (the words keep their place under
+    the dots; the mockup was measured with 0-14 digits at every size).
+  - **Tips:** all three at once (owner; not one at a time), each as a title with its line under it, so nothing is cut;
+    All gestures is a real button.
+  - **Toasts:** one bubble with a tick, an "i" or an exclamation mark, instead of one capsule per line; 3 s, plus 1 s for
+    every 20 letters, up to 8, problems at least 6; at the bottom while a card is at the top (today it hides behind the
+    tips card). **The recording sign gets a Stop button** (owner); in mini mode only the time.
+  - **Setup's buttons:** the step's own button is blue and last (today "Check again" is, although setup checks by itself
+    every 3 s); Check again and Skip grey; the waiting line across the whole width; Tab and Enter work. "Open the guide"
+    without "Stuck?", so it stays clear of Skip on the notifications step.
 
 ## 10e. 0.9.0: a volume button on the bar 💤
 
@@ -2219,4 +2258,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10c's cards settled (owner): they look like 10g's bar, a ringing call folds instead of being closed; two new
   items, copying from a card (login codes, private) and Windows' own notifications as a choice for messages. Found on the
   way and added to 10i (0.8.3): two ways a click on the cards can answer or decline a call by accident. Approved the same
-  day with Win + Shift + K for the keyboard and an improved rule for finding codes.
+  day with Win + Shift + K for the keyboard and an improved rule for finding codes. Round 2 (toasts, QR card, passcode
+  card, tips, "Couldn't reconnect", setup's buttons) settled the same day too; "Couldn't reconnect" and the QR card
+  come first.
