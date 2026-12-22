@@ -32,10 +32,20 @@ dates, on 2026-12-22 (owner).
 
 **0.9.0 starts here** (written 2026-12-22, at the end of 0.8.3; nothing of 0.9.0 is started):
 
-- **First, the small setup PR** (10h's first item: quiet tries after "Try again" too, and CI's update test from 0.8.2). It's a
-  behaviour PR: the owner looks at it before it merges.
-- **Then** 10g, the bar, before 10e, its volume button. Where 10c's three cards, the Wi-Fi mirroring switch (#282,
-  findings first) and the still-screen measurement (10i's last item) go in between isn't decided: ask the owner.
+- **The order (owner 2026-12-22), one behaviour PR at a time;** each waits until the owner has tried it:
+
+  1. The small setup PR (10h's first item): quiet tries after "Try again" too, and CI's update test from the newest
+     published release (0.8.3) beside the one from 0.8.1.
+  2. The bar (10g). Volume's place is kept in the layout, the button comes with step 3. Its phone check also measures a
+     recording of a still screen, from Ctrl + 9 and from the menu (10i's last item): findings only.
+  3. The Volume button (10e), on the full-size bar and in mini mode, mockups of its slider first. In the same PR: "Mute
+     iPhone speaker" no longer counts as input to the iPhone (10i's watch list), with a test.
+  4. The notification and call cards (10c, item 1).
+  5. "Couldn't reconnect" (10c, item 4).
+  6. The QR card (10c, item 5).
+  7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
+     the owner then.
+
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
   their order alone (a test before `test_no_sound_device.py` that leaves pygame's sound on).
