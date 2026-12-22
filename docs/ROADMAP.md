@@ -1547,7 +1547,9 @@ and the watch items moved to 10i (0.8.3), option 2 of the big files to 10h (0.9.
 
 Planned 2026-12-21 (owner), from 10f. Findings before any fix.
 
-- [ ] **Ask the iPhone for more than 60 fps** (owner 2026-12-21; investigation only): check whether the DisplayService
+- [x] **Ask the iPhone for more than 60 fps, or another picture size** (owner 2026-12-21; investigation only).
+  **Closed 2026-12-22: not possible with what we know.** Look again only when a new iOS changes the service (its
+  supported features, 972 today, or its list of requests). The results are at the end of this item. The question was: check whether the DisplayService
   stream request takes a frame-rate (or maximum frame rate) option, and if it does, ask for more than 60 and measure
   what arrives. Today the iPhone sends at most about 58-60 a second.
   - Depends on Apple, which may ignore it.
@@ -1584,6 +1586,28 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     which shows its parameters one at a time (at worst it starts a stream, which is stopped; only fields its errors
     name, 20 requests at most; if a stream stays on, stop and tell the owner); (3) only if 1 or 2 shows
     a field for it: ask for 120 and count what arrives (the iPhone 17's screen runs at 120 Hz).
+  - **Results (2026-12-22, the owner's iPhone 17, home Wi-Fi at 5 GHz, a window from source):**
+    - `getmediasupportinfo`: features 972 = the main display mirrored, system audio, a virtual external display, video by
+      display ID, display information, screenshots; `avcFrameworkVersion` 2265.5.2. No frame rate.
+    - `startvideooutput`, empty (1 of the 20 requests): "Action 'com.apple.coredevice.feature.startvideooutput' is not
+      implemented" (CoreDevice.ActionError 2). It names no field; going on would mean guessing an action name, against
+      the owner's rule. Nothing stayed on, and a normal window connected cleanly afterwards.
+    - 120 over USB: not run, as no frame rate can be asked for.
+    - **Sizes: ignored.** 804 x 1748, 604 x 1312 and 402 x 874 were each accepted without an error, and the iPhone sent
+      what it always sends (1206 x 2622, padded to 1216 x 2656 in the stream), its answer unchanged: `CustomWidth` 1216,
+      `CustomHeight` 2624, `Framerate` 60, `TXMaxBitrate` 6,000,000. So text is no sharper, and touches land as before.
+    - **Paced scroll, the motion tracker off** (it ran inside the size test: six runs of 5 s of the same stream, Legal
+      Notices, x64 Python emulated, the PC on its charger, screen at 60 Hz):
+
+      | | Median | 95 % under |
+      | --- | --- | --- |
+      | Decode | 3.9-5.0 ms | 6.2-13.8 ms |
+      | Convert | 2.5-3.0 ms | 4.0-7.2 ms |
+      | Window turn | 1.9-3.1 ms | 5.5-8.1 ms |
+
+      58.2-59.4 pictures a second received, 56.4-59.4 shown; none skipped in five runs, 6 in one; 4.7-5.2 Mbit/s;
+      no lost packets, no restarts. The flick glide, and any run on the installed native Arm64 build, didn't run: left for
+      the final optimization pass (16), no session of their own (owner).
 - [ ] **Update Pillow** (owner 2026-12-22): pip-audit reports GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) in Pillow 13.0.0,
   ImageMath's integer divide and modulo crashing on a crafted TIFF. PhonyScreen never uses ImageMath, and no fixed
   Pillow was out on 2026-12-22, so `.github/workflows/security.yml` ignores that one advisory. Once a fixed Pillow is
@@ -1591,7 +1615,7 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
   other packages, though PhonyScreen imports it directly: worth listing it there with the fixed version as the
   minimum), check what uses it (pictures on the clipboard, Photos' thumbnails, the app and tray icons, HEIC to JPEG,
   screenshots), and drop the `--ignore-vuln`.
-- [ ] **Bluetooth earbuds stay with the iPhone** (owner 2026-12-18; from 10f, owner 2026-12-21; investigate first, tell the owner before fixing):
+- [x] **Bluetooth earbuds stay with the iPhone: not reproduced on the home Wi-Fi, now a watch item** (owner 2026-12-18; from 10f, owner 2026-12-21; investigate first, tell the owner before fixing):
   with PhonyScreen running, Chrome / YouTube's sound doesn't play on the owner's Sony WF-1000XM5 (multipoint,
   connected to the PC and the iPhone). Windows' output is the earbuds, Chrome and PhonyScreen at 100 in the mixer,
   the laptop's microphone is the input (no headset mode); the iPhone's audio route is the same earbuds while
@@ -1636,8 +1660,13 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     sound stream also a fresh start with "Sound on this PC" off, so the stream never starts. Before it, first at home, a
     one-minute check of the test scripts' real tunnels and of the iPhone's clipboard saved and put back; then the cable
     is unplugged, so the earbuds test runs over Wi-Fi (each round logs the connection it really used).
+  - **Retest done (2026-12-22, home Wi-Fi at 5 GHz, really over Wi-Fi):** not reproduced. Without PhonyScreen: the song,
+    then YouTube, in the earbuds. Then the song playing in the earbuds, a window started with picture and sound ("Mute
+    iPhone speaker" off), the song paused, YouTube on the PC: heard in the earbuds, so stopping the sound stream and
+    the start with the switch off weren't needed. The picture over ~40 s: 1 of 20 stretches under 30 a second, no
+    lost data, no restart (the hotspot that morning: 17 of 53 and 5 of 24, 80 lines, 16 restarts).
 - [ ] **"Sound on this PC" starts and stops the iPhone's sound stream at once** (owner 2026-12-22; a bug whatever the
-  earbuds do; nothing is built before the earbuds retest). Start PhonyScreen with the switch off, turn it on: the PC
+  earbuds do; the earbuds retest is done, so it can be built). Start PhonyScreen with the switch off, turn it on: the PC
   stays silent until the streams next start (a new connection, or after the camera's, the tray's or the idle pause).
   `LeanMirror.set_sound` notes the wish and tells the player, and there is no player: only `_first_streams` and
   `_start_streams` start the sound. Turned off, the stream runs on for nothing. What else listens to that stream
@@ -1751,6 +1780,20 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     keypad. Then decide with the owner whether the card stays.
   - One dev start took 20 s to show the iPhone's picture over Wi-Fi (5-10 s usual; the log's "time to picture"
     line: window 3.7 s, found 3.4 s, connected 3.4 s, picture 20.3 s, so the wait was after the connection).
+  - Bluetooth earbuds that stay with the iPhone (the item above; owner's WF-1000XM5, seen before 2026-12-18, not
+    reproduced in two listening tests on 2026-12-22). If it comes back: turn "Sound on this PC" off, which from 0.8.3 on
+    stops the iPhone's sound stream, and see whether the earbuds follow the PC after ~40 s.
+  - **The iPhone lists text on its clipboard but gives no data for it** (found 2026-12-22 in the test scripts, twice in a
+    row until something new was copied; the text still pasted on the iPhone the time it was tried). Cause not known. In
+    the test log since 2026-12-15 it's the line "phone clipboard changed (no text; types: public.utf8-plain-text, ...)",
+    7 times: 6 with exactly the three types PhonyScreen gives text it puts there, so text that came from the PC; once
+    with other types, maybe a copy made on the iPhone. What a user sees (from the code, not tried):
+    - Text that came from Windows: nothing. Windows has it already, and it pastes on the iPhone.
+    - Text copied on the iPhone: it doesn't reach Windows, with no message; Ctrl + V on the PC pastes what was there
+      before. Copying it again gives PhonyScreen a new read.
+    - Such text on the iPhone as PhonyScreen connects: after typing a letter the virtual keyboard can't (ç, ş, an emoji),
+      that letter stays on the iPhone's clipboard instead of the text that was there (`_clip_known` is empty, so
+      `_restore_phone_clipboard` has nothing to put back).
 
 ## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
@@ -2252,6 +2295,9 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
+- 2026-12-22: 10i's home session: no more than 60 fps and no other picture size can be asked for (closed), the earbuds not
+  reproduced (watch item), a watch item for iPhone clipboards that can't be read. 0.8.3 is built in this order: the call
+  buttons (#322), "Sound on this PC" (#315), the sideways "⋯" menu (#318) (owner).
 - 2026-12-22: 10g's design settled (owner): "A", one capsule no wider than the phone, the model as its title, a dot when
   faded, mini mode only in "⋯" and on F10; the tilted Rotate icon, the build after 0.8.3. Found on the way and
   added to 10i (0.8.3): the "⋯" menu is cut off on a sideways phone.
