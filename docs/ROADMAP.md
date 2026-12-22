@@ -2080,7 +2080,7 @@ Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.
 then mockups where it shows, then one PR. **Split (owner 2026-12-22):** the setup's quiet tries and the Wi-Fi mirroring
 switch in 0.9.0, the rest in 0.9.1.
 
-- [ ] **The setup tries quietly after "Try again" too (0.9.0, the first PR after 0.8.3;** owner 2026-12-22, who looks at
+- [x] **The setup tries quietly after "Try again" too (0.9.0, the first PR after 0.8.3;** owner 2026-12-22, who looks at
   it before it merges**).** Before its "file in use" question the setup tries five times, a second apart; after "Try
   again" it asks again at once (`PrepareToInstall` in `installer/PhonyScreen.iss` sets `I := 4`), so a lock of a moment
   shows the question a second time. Nothing breaks: another "Try again" installs.
@@ -2089,10 +2089,15 @@ switch in 0.9.0, the rest in 0.9.1.
     passed minutes before, and in the rerun.
   - **The PR:** the same quiet tries after "Try again", and `tools/ci_setup_smoke.ps1`'s in-use-retry answers a second
     question. If the step fails again before that, find out first what holds the file.
-  - **Also in it (owner 2026-12-22): CI tests the update from the newest published release** (0.8.2 now), beside the one
+  - **Built (2026-12-22):** each "Try again" starts the five quiet tries over, and the log names the file each try finds.
+    CI keeps a file open for ~3 s after "Try again" and wants one question about it; a second one, about a file something
+    else holds, it answers, a third fails the step with the file's name. The step didn't fail again before this.
+  - **Also in it (owner 2026-12-22): CI tests the update from the newest published release** (0.8.3 now), beside the one
     from 0.8.1, which stays. Its published setup, checked by its hash, then the new setup over it with its window open,
     run with the arguments that version's own updater passes: `updater.SETUP_ARGS` is `/SILENT /NORESTART /LAUNCH=1` since 0.8.2,
-    without 0.8.1's `/SUPPRESSMSGBOXES`. RELEASING.md gets a step to move it to the new release each time.
+    without 0.8.1's `/SUPPRESSMSGBOXES`. RELEASING.md has a step to move it to the new release each time, and
+    `tests/test_install.py` fails once it's a release behind. Right after a release `main` has the same version, so the
+    installed PhonyScreen.exe is compared with the build's too.
 - [ ] **Sizes "Auto" and "Actual" (0.9.1)** (replaces the "resizing set aside" note in "Ideas, not planned"):
   - **Auto**: dragging the window's edges snaps to the nearest size that keeps the picture sharp, picked again when
     the window moves to another monitor. (Edge resizing was removed on 2026-12-01; this brings it back, snapping.)

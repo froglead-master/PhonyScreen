@@ -256,7 +256,8 @@ begin
   end;
   { Every file of the install folder must be free before anything is deleted: [InstallDelete] removes _internal
     first, and nothing puts back what was deleted (2026-12-20, docs/ROADMAP.md 10f: a file in use left 6 of 2,341
-    files and a copy that couldn't start). A scanner lets go within moments: a few quiet tries, then the question. }
+    files and a copy that couldn't start). A scanner lets go within moments: a few quiet tries, then the question;
+    the same after each Try again (2026-12-22, CI: PhonyScreen.exe locked 0.13 s after it, asked at once again). }
   I := 0;
   repeat
     InUse := FirstInUse(ExpandConstant('{app}'));
@@ -264,8 +265,10 @@ begin
       Break;
     I := I + 1;
     if I < 5 then
-      Sleep(1000)
-    else begin
+    begin
+      Log('In use, a quiet try in a second: ' + InUse);
+      Sleep(1000);
+    end else begin
       Log('In use by another program: ' + InUse);
       { (shown even with /SUPPRESSMSGBOXES, which 0.8.1's updater passes: unanswered, nothing is changed) }
       if TaskDialogMsgBox('A PhonyScreen file is in use by another program',
@@ -283,7 +286,7 @@ begin
         Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
         Exit;
       end;
-      I := 4;  { (asked again at once while it's still in use) }
+      I := 0;  { (the quiet tries again before the next question) }
     end;
   until False;
 end;

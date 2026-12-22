@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# The newest published release, whose update to this build is tested. Moved after each release, with the arguments its
+# updater passes (docs/RELEASING.md, "After publishing"; tests/test_install.py fails once it's a release behind).
+env:
+  NEWEST_RELEASE: "0.8.3"
+  NEWEST_SETUP_SHA256: b2535689d176f69b2c4847cf7940c6becba2b23c4c18a8f007662ab3e41321d2
+  NEWEST_SETUP_ARM64_SHA256: 6ca550ca382f11293ec5e289f32455593810bcdd68ba40c9aa27c9faec257a7d
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -158,6 +165,15 @@ jobs:
           curl.exe -sSfL -o old-081.exe https://github.com/froglead-master/PhonyScreen/releases/download/v0.8.1/PhonyScreen-Setup.exe
           if ((Get-FileHash old-081.exe -Algorithm SHA256).Hash -ne "0874ec4e1aebecc7756e0559bdd4c5db86737cf92659b89ad296ca1cc7544918") { throw "not 0.8.1's published setup" }
           ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part from-081 -Old .\old-081.exe
+
+      # and from the newest published release (docs/RELEASING.md, "After publishing": NEWEST_* move with each release)
+      - name: "Setup smoke: an update from the newest release"
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          curl.exe -sSfL -o old-newest.exe https://github.com/froglead-master/PhonyScreen/releases/download/v$env:NEWEST_RELEASE/PhonyScreen-Setup.exe
+          if ((Get-FileHash old-newest.exe -Algorithm SHA256).Hash -ne $env:NEWEST_SETUP_SHA256) { throw "not $env:NEWEST_RELEASE's published setup" }
+          ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part from-newest -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
 
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs
@@ -324,6 +340,15 @@ jobs:
           curl.exe -sSfL -o old-081.exe https://github.com/froglead-master/PhonyScreen/releases/download/v0.8.1/PhonyScreen-Setup-arm64.exe
           if ((Get-FileHash old-081.exe -Algorithm SHA256).Hash -ne "12cacdc620597ae8b13d667ea1c9ad5df373af66e032d492c66a624266f7991b") { throw "not 0.8.1's published setup" }
           ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part from-081 -Old .\old-081.exe
+
+      # and from the newest published release (docs/RELEASING.md, "After publishing": NEWEST_* move with each release)
+      - name: "Setup smoke: an update from the newest release"
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          curl.exe -sSfL -o old-newest.exe https://github.com/froglead-master/PhonyScreen/releases/download/v$env:NEWEST_RELEASE/PhonyScreen-Setup-arm64.exe
+          if ((Get-FileHash old-newest.exe -Algorithm SHA256).Hash -ne $env:NEWEST_SETUP_ARM64_SHA256) { throw "not $env:NEWEST_RELEASE's published setup" }
+          ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part from-newest -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
 
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs

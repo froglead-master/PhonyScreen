@@ -5,8 +5,9 @@
 # (2026-12-19, docs/ROADMAP.md 10d).
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall", "from-081")][string]$Part,
-    [string]$Old  # from-081: 0.8.1's published setup
+    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall", "from-081", "from-newest")][string]$Part,
+    [string]$Old,  # from-081, from-newest: that version's published setup
+    [string]$OldVersion  # from-newest: which version it is
 )
 $ErrorActionPreference = "Stop"
 $app = Join-Path $env:ProgramFiles "PhonyScreen"
@@ -118,6 +119,7 @@ $ae = [System.Windows.Automation.AutomationElement]
 Add-Type -Namespace W -Name B -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr w);'
 $old081 = @("/SILENT", "/SUPPRESSMSGBOXES", "/LAUNCH=1")  # what 0.8.1's updater passes (and /NORESTART)
 $now = @("/SILENT", "/LAUNCH=1")  # what the updater passes since 0.8.2 (updater.SETUP_ARGS)
+$newest = @("/SILENT", "/LAUNCH=1")  # what the newest release's updater passes (docs/RELEASING.md: moved with it)
 function Setup-Windows($p) {  # the setup's windows: (window handle, everything it says, its UI element)
     $out = @()
     foreach ($s in Get-Process | Where-Object { $_.Name -like "PhonyScreen-Setup*" -or $_.Name -like "is-*" }) {
@@ -227,15 +229,27 @@ if ($Part -eq "in-use") {
     # changes anything (2026-12-20: Inno's own question came after _internal was deleted; docs/ROADMAP.md 10f).
     # 1. Cancel, PhonyScreen open, run as the updater runs it (0.8.1's way, its messages suppressed, is in from-081)
     Test-CancelInUse "in-use-cancel" $now
-    # 2. the program lets go, Try again: installed; and no Cancel button while the files are being replaced
+    # 2. Try again, the program letting go ~3 s later: the setup's quiet tries (~4 s) wait for it without asking again,
+    # then it installs; and no Cancel button while the files are being replaced
     $held = [IO.File]::Open((Join-Path $app "LICENSE"), "Open", "Read", "None")
     try {
         $p = Start-Setup "in-use-retry" $now
         $dialog = Wait-InUse $p
+        $first = $dialog.Current.NativeWindowHandle
+        Press $dialog 4 "Try again"  # (0.7 s of the 3)
+        Start-Sleep -Milliseconds 2300
     } finally { $held.Dispose() }
-    Press $dialog 4 "Try again"
-    $seen = @{ installing = 0; cancel = 0 }
+    # a second question, for a file something else on the machine holds (2026-12-22: PhonyScreen.exe, 0.13 s after Try
+    # again), is answered too; a third one isn't a lock of a moment
+    $seen = @{ installing = 0; cancel = 0; asked = @($first) }
     $code = Wait-Setup $p "in-use-retry" { param($wins)
+        $d = Find-Dialog $wins "in use by another program"
+        if ($d -and $seen.asked -notcontains $d[0].Current.NativeWindowHandle) {
+            Write-Host "the setup asks again: $($d[1])"
+            if ($seen.asked.Count -ge 2) { $p.Kill(); throw "the setup asked a third time: $($d[1])" }
+            $seen.asked += $d[0].Current.NativeWindowHandle
+            Press $d[0] 4 "Try again"
+        }
         foreach ($w in $wins) {
             if ($w[1] -notmatch "Installing|Extracting") { continue }
             $seen.installing++
@@ -244,6 +258,11 @@ if ($Part -eq "in-use") {
         }
     }
     if ($code -ne 0) { throw "the setup failed after Try again: $code" }
+    $log = @(Get-Content (Join-Path $logs "in-use-retry.log"))
+    $asked = @($log | Select-String "In use by another program: .*\\LICENSE$").Count
+    if ($asked -ne 1) { throw "asked $asked times about the file that was let go 3 s after Try again (once expected)" }
+    $quiet = @($log | Select-String "In use, a quiet try").Count
+    Write-Host "asked once about LICENSE; $quiet quiet tries in all (4 before the question, the rest after Try again)"
     Write-Host "while installing: seen $($seen.installing) times, a Cancel button to press $($seen.cancel) times"
     if (-not $seen.installing) { throw "never saw the setup installing" }
     if ($seen.cancel) { throw "a Cancel button while the files were being replaced" }
@@ -252,27 +271,35 @@ if ($Part -eq "in-use") {
     Write-Host "a file in use: asked before anything changed; Cancel kept the copy, Try again installed"
 }
 
-if ($Part -eq "from-081") {
-    # an update from 0.8.1 (the published setup, checked by its hash in the workflow), run the way 0.8.1's updater runs
-    # this setup (its messages suppressed, /LAUNCH=1) with its window open: a file in use + Cancel keeps 0.8.1 whole,
-    # then nothing in use installs this version
-    if (-not $Old) { throw "-Old: 0.8.1's setup" }
-    $p = Start-Process $Old -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\from-081-install.log`"" -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "0.8.1 didn't install: $($p.ExitCode)" }
-    if ((Installed-Version) -ne "0.8.1") { throw "not 0.8.1: '$(Installed-Version)'" }
-    Assert-Whole "0.8.1's setup"
-    Test-CancelInUse "from-081-cancel" $old081
+# an update from a published release (its setup, checked by its hash in the workflow), run the way that version's updater
+# runs this setup, with its window open: this build installed, whole and started again
+function Test-UpdateFrom([string]$version, [string]$log, [string[]]$switches, [switch]$cancelFirst) {
+    if (-not $Old) { throw "-Old: $version's setup" }
+    $p = Start-Process $Old -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\$log-install.log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "$version didn't install: $($p.ExitCode)" }
+    if ((Installed-Version) -ne $version) { throw "not ${version}: '$(Installed-Version)'" }
+    Assert-Whole "$version's setup"
+    if ($cancelFirst) { Test-CancelInUse "$log-cancel" $switches }
     Open-Window
-    $p = Start-Setup "from-081-update" $old081
-    $code = Wait-Setup $p "from-081-update"
-    if ($code -ne 0) { Get-Content "$logs\from-081-update.log" -Tail 40; throw "the update from 0.8.1 failed: $code" }
-    $want = (Get-Content (Join-Path $PWD "dist\PhonyScreen\_internal\phonyscreen-version.txt")) -join ""
+    $p = Start-Setup "$log-update" $switches
+    $code = Wait-Setup $p "$log-update"
+    if ($code -ne 0) { Get-Content "$logs\$log-update.log" -Tail 40; throw "the update from $version failed: $code" }
+    $build = Join-Path $PWD "dist\PhonyScreen"
+    $want = (Get-Content (Join-Path $build "_internal\phonyscreen-version.txt")) -join ""
     if ((Installed-Version) -ne $want) { throw "after the update: '$(Installed-Version)', not $want" }
-    Assert-Whole "the update from 0.8.1"
-    Assert-StartedAgain "the update from 0.8.1"
-    Write-Host "the update from 0.8.1 ok (now $want)"
-    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\from-081-uninstall.log`"" -Wait
+    # (right after a release both have the same version: the exe says whether this build is really the one installed)
+    if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $build "PhonyScreen.exe")).Hash) { throw "after the update from $version PhonyScreen.exe isn't this build's" }
+    Assert-Whole "the update from $version"
+    Assert-StartedAgain "the update from $version"
+    Write-Host "the update from $version ok (now $want)"
+    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\$log-uninstall.log`"" -Wait
     for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
+}
+# 0.8.1 passes other arguments (its messages suppressed): a file in use + Cancel keeps it whole, too
+if ($Part -eq "from-081") { Test-UpdateFrom "0.8.1" "from-081" $old081 -cancelFirst }
+if ($Part -eq "from-newest") {
+    if (-not $OldVersion) { throw "-OldVersion: the newest release's version" }
+    Test-UpdateFrom $OldVersion "from-newest" $newest
 }
 
 if ($Part -eq "damaged") {
