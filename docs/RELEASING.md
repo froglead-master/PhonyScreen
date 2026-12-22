@@ -86,13 +86,17 @@ this PC", the sideways "⋯" menu; "Every release" below as usual):
 - [ ] **The call buttons** (#326): Settings › About › Developer › Test call. Press Decline, slide to Answer, let go:
   nothing happens; the same the other way round. Answer, then Hang Up: both work. Test notification, then Test call, and
   a click at once where the message was: the call stays.
-- [ ] **A recording with the sound turned off halfway** (#327): with a song playing on the iPhone, record (Ctrl+9), turn
-  Settings › Sound › Sound on this PC off after a few seconds, record a few more, stop. The video has the song up to that
+- [ ] **A recording with the sound turned off halfway** (#327): with a song playing on the iPhone, record (Ctrl+9)
+  and scroll a little on the iPhone right away (a still screen fails for another reason: the last step here). After a
+  few seconds turn Settings › Sound › Sound on this PC off, record a few more, stop. The video has the song up to that
   moment and is silent after it. As you turn it off, the PC goes silent and the iPhone plays the song itself.
 - [ ] **On after a start with it off** (#327): leave the switch off, quit from the tray menu, start PhonyScreen again,
   turn it on: the song plays on the PC within a second, without reconnecting.
 - [ ] **The sideways menu at Small** (#328): Phone size Small, "⋯" › Rotate right, then "⋯" again: two columns, every
   row whole, Rotate left among them; it turns the picture back. The same while recording.
+- [ ] **A recording of a still screen** (a check, not a pass condition; the fix is planned for 0.9.0): open a page that
+  doesn't move (Legal Notices), hands off, Ctrl+9, wait 3 s, Ctrl+9. "Recording failed" confirms the known issue drafted
+  in the version-bump PR; a video means the draft has to be corrected or dropped. Write down which.
 
 ### Every release
 

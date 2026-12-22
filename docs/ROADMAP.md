@@ -1546,8 +1546,8 @@ and the watch items moved to 10i (0.8.3), option 2 of the big files to 10h (0.9.
 ## 10i. 0.8.3: what 0.8.2 left ✅
 
 Planned 2026-12-21 (owner), from 10f. Findings before any fix. Closed with 0.8.3 (owner 2026-12-22: "that's everything
-for 0.8.3"). **Still open, with no version yet:** Pillow (no fixed version out), the Wi-Fi reconnect after the tray (known
-issue #306, waits for a hang caught in the log), the watch items, and recording a still screen (the last item).
+for 0.8.3"). **Still open:** recording a still screen (the last item; 0.9.0), and with no version yet Pillow (no fixed version
+out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang caught in the log) and the watch items.
 
 - [x] **Ask the iPhone for more than 60 fps, or another picture size** (owner 2026-12-21; investigation only).
   **Closed 2026-12-22: not possible with what we know.** Look again only when a new iOS changes the service (its
@@ -1813,11 +1813,11 @@ issue #306, waits for a hang caught in the log), the watch items, and recording 
     - Such text on the iPhone as PhonyScreen connects: after typing a letter the virtual keyboard can't (ç, ş, an emoji),
       that letter stays on the iPhone's clipboard instead of the text that was there (`_clip_known` is empty, so
       `_restore_phone_clipboard` has nothing to put back).
-- [ ] **A recording of a still screen fails** (found 2026-12-22 in a dry run with a made-up iPhone, through the app's real
+- [ ] **0.9.0: a recording of a still screen fails** (owner 2026-12-22: its version; found 2026-12-22 in a dry run with a made-up iPhone, through the app's real
   receiving and recording code). A still iPhone screen sends no pictures, and `capture.Recorder` only takes new ones: a
   recording that ends before anything moves says "Recording failed" and leaves no file; one where something moves later
   starts only there, the sound too. Likely fix: hand it the newest picture (`LeanMirror.last_av_frame`) as it starts. A
-  known issue is drafted in the version-bump PR.
+  known issue is drafted in the version-bump PR; the owner tries it in 0.8.3's hand pass before it's posted.
 
 ## 10c. 0.9.0: notifications and cards, Apple HIG check and polish 💤
 
