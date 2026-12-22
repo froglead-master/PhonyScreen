@@ -32,10 +32,20 @@ dates, on 2026-12-22 (owner).
 
 **0.9.0 starts here** (written 2026-12-22, at the end of 0.8.3; nothing of 0.9.0 is started):
 
-- **First, the small setup PR** (10h's first item: quiet tries after "Try again" too, and CI's update test from 0.8.2). It's a
-  behaviour PR: the owner looks at it before it merges.
-- **Then** 10g, the bar, before 10e, its volume button. Where 10c's three cards, the Wi-Fi mirroring switch (#282,
-  findings first) and the still-screen measurement (10i's last item) go in between isn't decided: ask the owner.
+- **The order (owner 2026-12-22), one behaviour PR at a time;** each waits until the owner has tried it:
+
+  1. The small setup PR (10h's first item): quiet tries after "Try again" too, and CI's update test from the newest
+     published release (0.8.3) beside the one from 0.8.1.
+  2. The bar (10g). Volume's place is kept in the layout, the button comes with step 3. Its phone check also measures a
+     recording of a still screen, from Ctrl + 9 and from the menu (10i's last item): findings only.
+  3. The Volume button (10e), on the full-size bar and in mini mode, mockups of its slider first. In the same PR: "Mute
+     iPhone speaker" no longer counts as input to the iPhone (10i's watch list), with a test.
+  4. The notification and call cards (10c, item 1).
+  5. "Couldn't reconnect" (10c, item 4).
+  6. The QR card (10c, item 5).
+  7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
+     the owner then.
+
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
   their order alone (a test before `test_no_sound_device.py` that leaves pygame's sound on).
@@ -2052,6 +2062,16 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   making it upright. On the 24-unit grid of `style.py`: a 9.6 x 14 rectangle, corners 2.3, turned 32 degrees to the
   left around (9.4, 13.9), line 1.8; the arrow an arc around (10.4, 13.2), radius 10.4, from 76 to 38 degrees, with a
   solid head, its tip at (20.8, 11.4).
+- **Decided with the build plan (owner 2026-12-22):**
+  - **The dot** is a small window of its own (44 px wide to hit). A click on it only brings the bar back; once the bar
+    is what shows, a click presses the button under it, as today.
+  - **Dragging:** a button pressed and moved more than a few px moves the window, at full size and in mini mode, and the
+    button doesn't act; let go without moving, it's pressed. A larger distance for touch. Volume is left out if it
+    clashes with its slider. Tests: a slightly shaky click is still a click; Close and Minimize never act after a drag.
+  - Update and recording both on "⋯": red there, blue on its Settings row. Volume's place stays empty until 10e.
+  - **No screen may lose a sharp size to the taller bar.** With today's `sizing.py` some would (24 of 336 combinations of
+    common screens, scaling and taskbar): the size no longer fits (2304x1536 and 1440p at 200 %), or the smaller room
+    moves the presets' shares (Medium at 1920 px high, 200 %). The fix is shown to the owner before the build.
 - [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤
