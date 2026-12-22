@@ -23,7 +23,7 @@ Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries i
 | 0.8.0 | 10b, controls polish and the Apple HIG check (released 2026-12-19) |
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (version bump 2026-12-21; tagged after the hand pass) |
-| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the watch items |
+| 0.8.3 | 10i: ask the iPhone for more than 60 fps or another picture size (investigation), the earbuds that stay with the iPhone, "Sound on this PC" starting and stopping the sound at once, the Wi-Fi reconnect after the tray, the "⋯" menu cut off on a sideways phone, the watch items |
 | 0.9.0 | 10c, notifications and cards; 10g, the bar redesigned (Rotate and volume on it); 10e, a volume button on it; 10h, sizes, a sharp frame, files both ways and big files sent in pieces. Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
 | 0.10.0 | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
@@ -1687,6 +1687,34 @@ Planned 2026-12-21 (owner), from 10f. Findings before any fix.
     doesn't answer it, which with the other steps fits the 45-47 s. The step logging, run from this PC on the real
     iPhone: connection 0.04-0.12 s, lockdown session 0.4-0.6 s, CoreDeviceProxy 0.5 s, handshake 0.03 s.
   - Next: the step logging ships in 0.8.2, so the next hang (here or on a user's PC) names its step; the fix then.
+- [ ] **The "⋯" menu is cut off on a sideways phone, and a turn can't be undone from it** (found 2026-12-22 with 10g's
+  mockups; from the layout code, not tried on the iPhone). `chrome.menu_rects` never checks the menu's height (354 px
+  at 100 %) against the picture's, so the last rows lie below the window's edge.
+  - **The row that turns the phone back** ("Rotate left" after a right turn, "Rotate right" after a left one):
+
+    | Phone size | 150 % laptop (2304 x 1536) | 1080p at 100 % |
+    | --- | --- | --- |
+    | smallest | gone | gone |
+    | Small | a 12 px strip without its words | three quarters of it |
+    | Medium, Large | there | there |
+
+  - **Also cut off:** Mini mode and Gestures and keys at Small (after a turn, or with an app that turned the iPhone
+    itself sideways); at Medium, Gestures and keys on the laptop after a turn (partly on the 1080p screen), and Mini
+    mode too when the iPhone itself is sideways.
+  - **Until then:** Ctrl + 0 (or F10), then mini mode's rotate button until the phone is upright (two clicks after a
+    right turn, one after a left one), then back to full size. A turn also ends by itself when the iPhone turns, locks,
+    or reconnects.
+  - **The fix, on its own, without 10g's bar:** every row reachable at every size. When one column doesn't fit the
+    window, two: places on the iPhone and Gestures and keys on the left, PhonyScreen's tools on the right. At the
+    smallest size also lower rows (36 -> 28 px) and 12 px text: by the font's widths about 355 of the 360 px there,
+    labels included. It should only touch `menu_rects` and `draw_menu`.
+  - Upright, every row is in reach at every size, but the longest labels run past the menu's right edge on the smallest
+    phone and a little at Small on the laptop ("Notification Center · Ctrl+5" needs 208 px of a 154 or 189 px menu):
+    fix it along with it if it stays small.
+  - **Test:** every row inside the window, and hit by `menu_hit`, for the smallest phone and every preset, upright and
+    turned both ways, at 100-200 %, with both label settings and while recording. Then a before / after picture for
+    the owner.
+  - A known issue is drafted (the owner posts it or says so). Once 0.8.3 is out: comment on it and close it.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
@@ -1747,32 +1775,55 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
 
 ## 10g. 0.9.0: the bar redesigned 💤
 
-Added 2026-12-20 (owner). Nothing is built before 0.8.1 ships; then it runs like 10b: a short HIG check, 2-3 mockups
-for the owner to pick from, then one PR.
+Added 2026-12-20 (owner). The design was settled on 2026-12-22 (the HIG check, three bars, then two more rounds on the
+picked one; the mockups and the owner's screenshot stay out of the repo). **The build waits until 0.8.3 is out**, then
+it's one PR, before 10e's volume button.
 
 The model: the toolbar of Apple's Xcode Simulator on macOS 26. One floating capsule above the phone: the window
-buttons, the iPhone's name with its iOS version below, then Home, Screenshot and Rotate as plain icons. Ours gets a
-PhonyScreen twist, chosen from the mockups. (The owner's reference screenshot goes into `docs/img`: still to come.)
+buttons, the iPhone's name with its iOS version below, then Home, Screenshot and Rotate as plain icons.
 
-- [ ] **First: a short HIG check**: Apple's HIG pages on toolbars, windows, buttons, icons and accessibility, as a table
-  (what we'd do, what the HIG says, the pick).
-- [ ] **Rotate and volume on the bar, maybe mini mode too** (owner 2026-12-21, from a friend's feedback): today Rotate
-  is in "⋯" (and mini mode's own bar), volume is F11 / F12 and Settings › Sound (10e adds its button), mini mode is
-  "⋯" or F7. Which of them sit on the bar is decided with the mockups.
-- [ ] **2-3 mockups**, side by side in both themes, at 150 % and in mini mode. Ideas to draw (owner):
-  - Windows-style window buttons on the right.
-  - The connection (Wi-Fi / USB) in place of the iOS version.
-  - In mini mode, the capsule shrinks to a dot when it fades.
-- [ ] **One PR** for the pick: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
-- To settle with the mockups (Claude's notes):
-  - Where the bar's other buttons go: App Switcher, the keypad while locked, Photos, Settings with its update dot,
-    "⋯". Home, Screenshot and Rotate alone would move them all into "⋯".
-  - The iPhone's own name often holds its owner's name, and the bar shows in screen shares; the model ("iPhone 17") is
-    the alternative.
-  - The bar stays dark in both themes (owner 2026-12-10) unless the mockups change that.
-  - The dot: today a faded bar is gone and clicks there reach the window behind (`pillfade.py`, `pillcatch.py`); a dot
-    stays visible, and has to say what a click on it does, also on a touchscreen.
-  - 10e's volume button sits on the same bar: draw it into these mockups, and build the bar first.
+- [x] **The HIG check** (2026-12-22: toolbars, windows, buttons, icons, accessibility, sliders, popovers). What it adds
+  to the pick: at most three groups; a set order in which buttons move into "⋯"; a title under 15 characters; a
+  hidden bar needs a sure way back; the bar goes quieter while another window is in front (today's doesn't); buttons
+  at least 28 px at full size (Apple's 44 for fingers doesn't fit a phone this narrow).
+- [x] **The mockups.** Turned down: three islands (the name as the menu: Photos and Settings always two clicks) and a
+  bar that opens when needed (covers the top of the phone). Also a bar ~13 px wider than the phone on each side: the
+  phone would no longer start at the window's left edge, which about a dozen places assume, the one that turns clicks
+  into taps among them; the gap to Settings would grow from 8 to 21 px, and 10h's resizing by the edges gets harder.
+- **Decided (owner 2026-12-22): "A", one capsule, never wider than the phone.** px at 100 %:
+  - Left to right: the title, the phone's buttons and "⋯", a divider, minimize and close (Windows' order, on the
+    right). It stays dark in both themes.
+  - **Title:** the model ("iPhone 17", never the iPhone's own name: that often holds a person's name, and the bar
+    shows in screen shares), with Wi-Fi or USB under it. A long model loses the first word ("17 Pro Max").
+  - **Faded:** a dot, at full size and in mini mode. A click or tap on it only brings the bar back.
+  - **Mini mode** stays in "⋯" and on F10 (Ctrl + 0): no button on the bar.
+  - **Sizes:** 40 high, 6 above the phone, title 13, second line 11, icons 17 in buttons 28 wide (18 in 32 at Large).
+    The Simulator's, estimated from the owner's screenshot in points: 52 high, 12 above the phone, 13 and 11, icons 19
+    at a 39 pitch. The text already matches; ours stays smaller because it has more buttons.
+- **What fits, by the phone's width with its frame** (px at 100 %; the first that fits):
+
+  | From | Before minimize and close |
+  | --- | --- |
+  | 409 (Large) | title, Home, App Switcher, Rotate, Volume, Photos, Settings, "⋯" |
+  | 341 | the same, with 28 px buttons |
+  | 313 (Medium, 1080p at 100 %) | without Photos |
+  | 285 (Medium, the owner's laptop at 150 %) | without Photos and Settings |
+  | 241 (Small, 1080p at 100 %) | the connection's sign instead of the title |
+  | 213 (Small, the owner's laptop) | also without Volume |
+  | less (the smallest phone) | the connection's sign, Home, App Switcher, "⋯" |
+
+  What isn't on the bar is in "⋯", Photos and Settings at its top. With Settings in there, the update dot is on "⋯" and
+  on its row.
+- **As drawn:** while the iPhone is locked the keypad takes App Switcher's place (Rotate's in mini mode), so nothing
+  moves. Mini mode's bar: the connection's sign, Home, Rotate, Volume, back to full size, close. Rotate goes upright,
+  right, left and back, like mini mode's button today. A tap on Volume opens its slider on a touchscreen (10e). The
+  slider lies over the top of the phone, inside the window, which 10e wondered about.
+- **The "⋯" menu:** the shortcut labels stay as today, by the setting `shortcut_keys` ("Ctrl+8" or "F8"); only the
+  smallest phone, upright, has no room for them. One Rotate row, and only while Rotate isn't on the bar; no "Gestures
+  and keys" (it's in Settings › Help). Two columns when one doesn't fit (10i's fix does that for today's menu).
+- [ ] **The Rotate icon** (owner, before the build): today's looks like "refresh". Three of our own are drawn, a plain
+  rounded rectangle with one arrow: quarter turn (Claude's pick), tilted, upright and lying.
+- [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0: sizes, a sharp frame, files both ways, a Wi-Fi mirroring switch 💤
 
@@ -2067,3 +2118,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-22: 10i: what "Sound on this PC" really does corrected, and an item of its own for the switch (0.8.3, after
   the earbuds retest); picture sizes to try beside the frame rate (owner). Decided for the switch: off means a silent
   recording (today's is a privacy bug), Pause when not used and the protected-video note accepted as they are.
+- 2026-12-22: 10g's design settled (owner): "A", one capsule no wider than the phone, the model as its title, a dot when
+  faded, mini mode only in "⋯" and on F10; the Rotate icon still to pick, the build after 0.8.3. Found on the way and
+  added to 10i (0.8.3): the "⋯" menu is cut off on a sideways phone.
