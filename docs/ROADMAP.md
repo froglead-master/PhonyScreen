@@ -72,6 +72,26 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        offered again, but never over something copied on the iPhone meanwhile. Unchanged: nothing from the iPhone goes back
        to it, the Snipping Tool's double update is sent once, private copies never go there.
   5. "Couldn't reconnect" (10c, item 4).
+     With it, as its own commit (owner 2026-12-23, #350): **a reconnect during a pause leaves "Starting video…" up.** The
+     new connection starts no stream while paused (`_first_streams`), so it has no picture, and "Paused" is only drawn
+     over one (`resting` in the viewer): the connecting screen stays until a click. In 0.7.3 to 0.8.3. In the same commit:
+     - Not used for a while: "Paused. Not used for a while. Click to resume." with no picture under it.
+     - The iPhone's camera on: its own text too, not "Starting video…".
+     - Windows Hello: when the iPhone should be covered, its screen wins over the connecting screen, also after a
+       reconnect and before the first picture.
+     - Tests that fail first: each of these after the connection drops and comes back, the pause in the tray as well, and
+       with Windows Hello on no picture or text from the iPhone before a yes.
+     And as another commit (owner 2026-12-23): **the log says why notifications didn't connect.** `ancs.find_phone` drops
+     the answer's status, so "didn't answer" and "answered without offering notifications" give one line. Only the text of
+     its last `NotReady` changes, for each paired device by kind ("iPhone" / "other device", never a name or address):
+     "no paired device offers ANCS (iPhone: didn't answer)" / "(iPhone: answered without it)" / "answered with an error" /
+     "Windows refused access" / "couldn't be opened". The status, the texts in Settings and how it connects stay as they are.
+     - **To watch** (owner 2026-12-23; how it connects stays as it is for now): notifications failed on every try for 38
+       minutes (13:46 to 14:24), while the iPhone was reachable over Wi-Fi and Windows showed its Bluetooth as connected. One
+       turn of the iPhone's Bluetooth off and on in its Settings brought them back on the next try, PhonyScreen still
+       running. The PC had woken from sleep 27 s before that start; another start 40 s after waking connected in a second, so
+       sleep alone doesn't explain it. The only start of its kind in the log since 20 December: the new line will say which
+       of the two it is next time. In USING.md: what to do when Settings › Notifications doesn't say "Connected".
   6. The QR card (10c, item 5).
   7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
      toasts and the recording sign's Stop button; (b) the passcode card and the tips; (c) setup's buttons.
