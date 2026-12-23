@@ -171,53 +171,6 @@ CAMERA_TITLE = "iPhone camera is on"
 CAMERA_TEXT = "The mirror comes back when the camera closes."
 
 
-# The first session's tips (v0.6 R22): what a new user can't guess, each with the Shortcuts page's picture
-TIPS = ((("g_phone", "c_home"), "Home: drag up from below the screen"),
-        (("g_mouse", "m_rbutton"), "Touch and hold: right-click"),
-        (("dev_keyboard", ""), "Open an app: Ctrl + Space"))
-
-
-def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
-    """The tips card (dark, over the phone's picture) and its buttons in the card's own pixels."""
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, gs, row = p(14), p(30), p(38)
-    head = style.text("Quick tips", fs + 1, style.ON_DARK, "semibold")
-    more = style.text("More: Settings › Input", small, style.ON_DARK_MUTED)
-    bh = p(30)
-    h = pad + head.get_height() + p(8) + row * len(TIPS) + p(6) + bh + pad
-    s = pygame.Surface((width, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
-    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
-    hits: dict[str, pygame.Rect] = {}
-    s.blit(head, (pad, pad))
-    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
-    if hover == "close":
-        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
-    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
-    hits["close"] = close
-    y = pad + head.get_height() + p(8)
-    for (frame, motion), words in TIPS:
-        s.blit(style.icon(frame, gs, style.ON_DARK_MUTED), (pad, y + (row - gs) // 2))
-        if motion:
-            s.blit(style.icon(motion, gs, style.ACCENT), (pad, y + (row - gs) // 2))
-        text = style.text(style.ellipsize(words, fs, width - 3 * pad - gs), fs, style.ON_DARK_SOFT)
-        s.blit(text, (pad + gs + p(12), y + (row - text.get_height()) // 2))
-        y += row
-    y += p(6)
-    label = style.text("Got it", small, style.ON_ACCENT, "semibold")
-    ok = pygame.Rect(0, y, label.get_width() + p(28), bh)
-    ok.right = width - pad
-    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.BLUE_HOVER if hover == "ok" else style.BLUE), ok.topleft)
-    style.blit_center(s, label, ok.center)
-    hits["ok"] = ok
-    if more.get_width() <= ok.left - pad - p(8):
-        s.blit(more, (pad, ok.centery - more.get_height() // 2))
-    return s, hits
-
-
 # The one-time support card (support.py; owner's pick 2026-12-14: like the tips card)
 SUPPORT_HEAD = "Enjoying PhonyScreen?"
 SUPPORT_TEXT = "It's free and open source. If it saves you time, a tip helps keep it going."
@@ -300,47 +253,6 @@ def draw_drag_hint(screen: pygame.Surface, y0: int, w: int, h: int, title: str, 
 
 DROP_CARD_TITLE = "On the iPhone's clipboard"
 
-
-
-PASSCODE_CARD_TITLE = "Enter your passcode"
-PASSCODE_CARD_LINE = "Type it on your keyboard."
-
-
-def passcode_card(width: int, ui: float, typed: int = 0,
-                  hover: Optional[str] = None) -> tuple[pygame.Surface, dict[str, pygame.Rect]]:
-    """After a click woke the phone (owner 2026-12-14: the number pad only on request): type the passcode on the
-    keyboard, or open the number pad. ``typed``: digits typed so far (dots, never the digits)."""
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, bh = p(14), p(30)
-    head = style.text(PASSCODE_CARD_TITLE, fs + 1, style.ON_DARK, "semibold")
-    words = style.text(PASSCODE_CARD_LINE, small, style.ON_DARK_SOFT)
-    dots = style.text(" ".join("\u2022" * max(1, typed)), fs + 6, style.ON_DARK)  # as on the iPhone
-    line = dots if typed else words
-    line_h = max(words.get_height(), dots.get_height())  # the same height either way: the card doesn't jump
-    h = pad + head.get_height() + p(6) + line_h + p(12) + bh + pad
-    s = pygame.Surface((width, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(width, h, p(16), (28, 28, 31, 245)), (0, 0))
-    s.blit(style.round_rect(width, h, p(16), (70, 70, 76), 1), (0, 0))
-    hits: dict[str, pygame.Rect] = {}
-    s.blit(head, (pad, pad))
-    close = pygame.Rect(width - pad - p(22), pad - p(3), p(22), p(22))
-    if hover == "close":
-        s.blit(style.circle(close.w, (255, 255, 255, 40)), close.topleft)
-    style.blit_center(s, style.icon("close", p(13), style.ON_DARK_SOFT), close.center)
-    hits["close"] = close
-    y = pad + head.get_height() + p(6)
-    s.blit(line, (pad, y + (line_h - line.get_height()) // 2))
-    y += line_h + p(12)
-    img = style.text("Number pad", small, style.ON_DARK, "semibold")
-    r = pygame.Rect(0, y, img.get_width() + p(28), bh)
-    r.right = width - pad
-    s.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 60 if hover == "pad" else 36)), r.topleft)
-    style.blit_center(s, img, r.center)
-    hits["pad"] = r
-    return s, hits
 
 
 def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,

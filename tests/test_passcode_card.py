@@ -8,16 +8,16 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from phonyscreen import chrome, inputs, overlays, viewer  # noqa: E402
+from phonyscreen import chrome, inputs, introcards, viewer  # noqa: E402
 from tests.test_lab_smoke import H, W  # noqa: E402
 from tests.test_overlays import run_window  # noqa: E402
 
 
 def test_card_drawing():
     pygame.init()
-    surf, hits = overlays.passcode_card(360, 1.5)
+    surf, hits = introcards.passcode_card(360, 1.5)
     assert set(hits) == {"pad", "close"} and surf.get_rect().contains(hits["pad"])
-    surf3, _ = overlays.passcode_card(360, 1.5, typed=3)  # dots, never the digits
+    surf3, _ = introcards.passcode_card(360, 1.5, typed=3)  # dots, never the digits
     assert surf3.get_size() == surf.get_size()
 
 
@@ -25,8 +25,8 @@ def locked_window(monkeypatch, tmp_path, script, has_passcode=None):
     seen = {"card": [], "keypad": 0}
     real_card = viewer.passcode_card
 
-    def card(width, ui, typed=0, hover=None):
-        surf, hits = real_card(width, ui, typed, hover)
+    def card(width, ui, typed=0, *a):
+        surf, hits = real_card(width, ui, typed, *a)
         seen["card"].append((surf.get_size(), dict(hits), typed))
         return surf, hits
 
@@ -66,8 +66,8 @@ def card_pos(seen, key):
     bz = viewer.bezel_width(W, H)
     lay = chrome.compute((W, H), bz, 1.0)
     (w, h), hits, _ = seen["card"][-1]
-    x = lay.screen.x + 12
-    y = lay.screen.bottom - h - max(40, int(lay.screen.h * 0.06))
+    x = lay.screen.centerx - w // 2
+    y = lay.screen.bottom - h - max(32, int(lay.screen.h * 0.045))
     return hits[key].move(x, y).center
 
 
