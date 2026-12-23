@@ -959,7 +959,7 @@ class SettingsPanel:
             r = pygame.Rect(x, y + p(4), w, p(34))
             hov = self.hover == "button:" + row.key
             primary = row.key == "install_update"
-            bg = (style.ACCENT_HOVER if hov else style.ACCENT) if primary else (style.PILL_HOVER if hov else style.BUTTON)
+            bg = (style.BLUE_HOVER if hov else style.BLUE) if primary else (style.PILL_HOVER if hov else style.BUTTON)
             s.blit(style.round_rect(r.w, r.h, p(9), bg), r.topleft)
             glyph = BUTTON_ICONS.get(row.key)
             if glyph:

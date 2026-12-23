@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, instances, pillcatch, steam, uianim
+from phonyscreen import damaged, failcard, instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
 from phonyscreen import shadow as shadowmod
@@ -80,8 +80,11 @@ DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): 
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
 RETRY_FEEDBACK = 2.0  # s: "Couldn't reconnect"'s Try again reads "Searching…" this long after a click (#240)
-REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on the smallest phone at 150 % it
-# was taller than the room above the "Couldn't connect" screen's buttons
+
+
+def report_card_width(w: int, ui: float) -> int:
+    """The report card's width on a phone picture ``w`` px wide."""
+    return w - 2 * max(1, round((6 if w < failcard.NARROW * ui else 12) * ui))
 
 
 def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float,
@@ -93,8 +96,9 @@ def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: An
     def px(v: float) -> int:
         return max(1, round(v * ui))
 
-    x = screen_rect.x + px(12)
+    x = screen_rect.centerx - size[0] // 2
     y = screen_rect.bottom - size[1] - max(px(40), int(screen_rect.h * 0.06))  # above the home bar
+    y = max(y, screen_rect.y + (screen_rect.h - size[1]) // 2)  # (no room for that on the smallest phone: the middle)
     blocked = list(avoid) + list(keep)
     if any(pygame.Rect(x, y, *size).colliderect(r) for r in blocked):
         y = screen_rect.y + max(px(52), int(screen_rect.h * 0.07))
@@ -443,13 +447,17 @@ def main(
         hwnd = pygame.display.get_wm_info()["window"]
     ui = winwindow.ui_scale(hwnd)
 
+    # the iPhone's picture as the last connection had it: the window's shape while there is none (disconnected,
+    # connecting, connected again but paused; owner 2026-12-23)
+    last_shape: dict[str, Any] = {"geometry": None, "rot": 0}
+
     def room() -> tuple[int, int, Optional[int]]:
         """(phone heights that fit, the phone's full height in px, Actual size) on the window's monitor."""
         wa = winwindow.work_area(hwnd, screen_wh)
         work_h = wa[3] - wa[1]
         bz_guess = bezel_width(int(work_h * 0.33), work_h)
         avail = sizing.available(work_h, chrome.sizing_room(ui), bz_guess)  # (the window fits it: ``layout_of``)
-        g = box.get("mirror").frame_geometry if box.get("mirror") is not None else None
+        g = box.get("mirror").frame_geometry if box.get("mirror") is not None else last_shape["geometry"]
         content_h = int(g[3]) if g else models.display()[1]
         return avail, content_h, sizing.actual_height(winwindow.raw_dpi(hwnd), models.display())
 
@@ -625,6 +633,9 @@ def main(
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
     fail_keep: list[pygame.Rect] = []  # and the part of it the report card keeps clear of
     fail_over_picture = {"on": False}  # they're "Couldn't reconnect" over the blurred picture (#240)
+    # its button held down (by which finger, where that is now): it acts when let go on it
+    fail_press: dict[str, Any] = {"key": None, "finger": None, "at": (-1, -1)}
+    fail_fade = uianim.Fade(enabled=minimize.animations_enabled)  # the card coming in and going
     retry_clicked = {"t": -1e9}  # when Try again was last clicked (its "Searching…")
     mouse_home = tc.HomeSwipe()
     keypad_on = False
@@ -1302,12 +1313,21 @@ def main(
             winwindow.move_window(hwnd, wr[0] + panel_shift, wr[1])
             panel_shift = 0
 
-    def predicted_disp(m: Any, rot: int) -> Optional[tuple[int, int]]:
-        """The picture size the decoder makes for the current target height (rotated as shown)."""
-        g = getattr(m, "frame_geometry", None)
-        if not g:
-            return None
-        _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(m.target_height))
+    def note_shape(m: Any) -> None:
+        if m is not None and getattr(m, "frame_geometry", None):
+            last_shape["geometry"] = m.frame_geometry
+        if m is not None and getattr(m, "_display_size", None):  # (a new connection says 0 until it has asked the iPhone)
+            last_shape["rot"] = getattr(m, "_rotation", 0)
+
+    def predicted_disp(m: Any, rot: int) -> tuple[int, int]:
+        """The picture size the decoder makes for the current target height (rotated as shown); without a picture, the one
+        the last connection's shape gives (the window's own if there was none yet: the placeholder's)."""
+        g = getattr(m, "frame_geometry", None) or last_shape["geometry"]
+        if g:
+            _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(target_h))
+        else:
+            w, h = disp[::-1] if rot_shown in (90, 270) else disp
+            vw, vh = (w, h) if h == target_h else (round(target_h * w / h), target_h)
         return (vh, vw) if rot in (90, 270) else (vw, vh)
 
     def set_target(h: int) -> None:
@@ -1367,9 +1387,10 @@ def main(
         """The window takes a new picture size / orientation (touch mapping, frame, layout)."""
         nonlocal disp, rot_shown, remap, bz
         m = box.get("mirror")
-        disp, rot_shown, remap = new_disp, rot, False
+        picture_there = getattr(m, "slot", None) is not None or getattr(m, "frame_geometry", None) is not None
+        disp, rot_shown, remap = new_disp, rot, m is not None and not picture_there  # (mapped with its first picture)
         signed = -90 if rot == 270 else rot
-        if m is not None:
+        if m is not None and picture_there:
             m.display_map = (disp[0], disp[1], signed)
             m._fb_width, m._fb_height, m._fb_rotation = disp[0], disp[1], signed
         bz = bezel_width(*disp)
@@ -1389,14 +1410,15 @@ def main(
                 win_shadow.hide(fade=SHADOW_FADE_OUT)  # (back with the new shape once the morph is over)
 
     def end_resize() -> None:
-        """The window takes the size it is going to have now (not when the decoder's next frame comes)."""
+        """The window takes the size it is going to have now: not when the decoder's next frame comes, and also without a
+        connection or a picture (owner 2026-12-23: it changed only once the picture was back, in one jump)."""
         m = box.get("mirror")
-        if m is None:
-            return
-        rot = shown_rotation(getattr(m, "_rotation", 0), rot_turn)
+        note_shape(m)
+        rot = shown_rotation(last_shape["rot"], rot_turn)
         new = predicted_disp(m, rot)
-        if new is not None and (new != disp or rot != rot_shown):
+        if new != disp or rot != rot_shown:
             adopt_disp(new, rot)
+            box["idle_redraw"] = True  # (paused: no frame comes that would draw it)
 
     def fits_screen() -> bool:
         """The window's surface holds its layout and the phone's picture (it didn't when pygame's set_mode ran while
@@ -1468,6 +1490,7 @@ def main(
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or fail_fade.moving(time.perf_counter())
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -1725,6 +1748,13 @@ def main(
                 report_state["card"] = None
             return True  # (its buttons stay where they were drawn until the next drawing: a quick next click counts)
 
+        def report_room() -> int:
+            """The height the report card takes at the bottom of the phone (0: it doesn't show)."""
+            if report_state["card"] is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
+                return 0
+            size = report_card(report_card_width(lay.screen.w, ui), ui, None)[0].get_size()
+            return size[1] + max(px_ui(40), int(lay.screen.h * 0.06)) + px_ui(10)
+
         def draw_report_card() -> None:
             """Near the bottom of the phone (the drop card's place: one of the two at a time), until × or
             REPORT_CARD_SECONDS."""
@@ -1736,9 +1766,8 @@ def main(
                 report_state["card"] = card = None
             if card is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
                 return  # (mini mode: too small for it; it's back when the window is full size again)
-            k = min(ui, lay.screen.w / REPORT_CARD_PX)
-            surf, hits = report_card(lay.screen.w - max(1, round(24 * k)), k, hover)
-            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k, fail_keep)
+            surf, hits = report_card(report_card_width(lay.screen.w, ui), ui, hover)
+            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), ui, fail_keep)
             if fail_keep and y < fail_keep[0].top and not fail_over_picture["on"]:
                 # at the top of "Couldn't connect": the app's icon and name would peek out under it (UX review of
                 # #228); the card stands in for them
@@ -1959,7 +1988,7 @@ def main(
                 r = pygame.Rect(bx, chip.y + px_ui(4), wpart if key != "close" else h - px_ui(8), h - px_ui(8))
                 hover = r.collidepoint(mouse)
                 if key == "open":
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.BLUE_HOVER if hover else style.BLUE), r.topleft)
                 elif hover:
                     screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 40)), r.topleft)
                 style.blit_center(screen, img, r.center)
@@ -2402,7 +2431,7 @@ def main(
                 r.right = bx
                 hover = r.collidepoint(mouse)
                 if filled:
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.BLUE_HOVER if hover else style.BLUE), r.topleft)
                 else:
                     screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
                 style.blit_center(screen, img, r.center)
@@ -2546,13 +2575,13 @@ def main(
 
         def paint_hello_cover() -> None:
             """The cover over the phone's screen now, in the window's picture (drawn and shown)."""
-            if mirror is None and not got_picture:
-                return  # nothing shown yet: the connecting screen stays
+            if "error" in box and not got_picture:
+                return  # "Couldn't connect" stays, with its buttons
             if layout_waits or not fits_screen():
                 return  # (minimized: nothing to cover on screen)
             view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
             view_.fill((0, 0, 0), pygame.Rect(0, y0, disp[0], disp[1]))
-            draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+            draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note, ui)
             draw_bezel(screen, y0, disp[0], disp[1], bz)
             pygame.display.flip()
 
@@ -2876,6 +2905,29 @@ def main(
                 for e in SHORTCUT_EVENTS[act]:
                     mirror.post_input(*e)
 
+        def fail_under(pos: tuple[int, int]) -> Optional[str]:
+            """The card's button there: a finger needs more room (44 px) than the mouse."""
+            return failcard.hit(fail_hits, pos, round(failcard.TOUCH * ui) if fail_press["finger"] is not None else 0)
+
+        def fail_shown() -> Optional[str]:
+            """The button to draw as held down: not once the pointer or the finger has left it."""
+            key = fail_press["key"]
+            at = fail_press["at"] if fail_press["finger"] is not None else pygame.mouse.get_pos()
+            return key if key is not None and fail_under(at) == key else None
+
+        def fail_release(pos: tuple[int, int]) -> None:
+            """Let go: on the same button it acts, elsewhere nothing."""
+            fail, same = fail_press["key"], fail_under(pos) == fail_press["key"]
+            fail_press.update(key=None, finger=None)
+            if same:
+                connect_failure_action(fail)
+
+        def fail_level(on: bool) -> float:
+            """How far the card has come in (0..1)."""
+            if on:
+                fail_fade.to(1.0, now, failcard.FADE)
+            return fail_fade.value(now) if on else 1.0
+
         def connect_failure_action(what: str) -> None:
             """The "Couldn't connect" screen's buttons (R4), and "Couldn't reconnect"'s (#240)."""
             nonlocal quit_for
@@ -3065,6 +3117,10 @@ def main(
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
                 continue
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and fail_press["key"] is not None:
+                fail_release(ev.pos)  # "Couldn't reconnect"
+                redraw = True
+                continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 if release_buttons(ev.pos):  # a held button acts now (if let go over it); its dim fades out
                     redraw = True
@@ -3220,8 +3276,8 @@ def main(
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not menu_on and (
-                    fail := next((k for k, r in fail_hits.items() if r.collidepoint(ev.pos)), None)):
-                connect_failure_action(fail)
+                    fail := failcard.hit(fail_hits, ev.pos)):
+                fail_press.update(key=fail, finger=None)
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
                 if menu_on:
@@ -3459,6 +3515,18 @@ def main(
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
+                if fail_press["finger"] is not None and ev.finger_id == fail_press["finger"]:
+                    if ev.type == pygame.FINGERUP:
+                        fail_release((wx, wy))
+                    else:
+                        fail_press["at"] = (wx, wy)
+                    redraw = True
+                    continue
+                if (ev.type == pygame.FINGERDOWN and not menu_on and ui_under((wx, wy)) is None and (
+                        fail := failcard.hit(fail_hits, (wx, wy), round(failcard.TOUCH * ui)))):
+                    fail_press.update(key=fail, finger=ev.finger_id, at=(wx, wy))  # (a tap there did nothing until 0.9.0)
+                    redraw = True
+                    continue
                 if ev.type == pygame.FINGERDOWN and in_phone((wx, wy)):
                     # as a left click: the app search, the "⋯" menu's rows, the cards; anything else PhonyScreen drew
                     # there is used up (owner 2026-12-21: a tap on the tips card or the search box reached the iPhone)
@@ -3595,12 +3663,12 @@ def main(
                         relayout()
                     else:
                         keypad_on, redraw = False, True
+                elif ((act := shortcuts.action_for(ev.key, getattr(ev, "scancode", 0), ev.mod, settings["shortcut_keys"],
+                                                   altgr)) is not None and (mirror is not None or act == "mini")):
+                    run_shortcut(act)  # (without a connection only mini mode: the window's own)
+                    redraw = True
                 elif mirror is None:
                     continue
-                elif (act := shortcuts.action_for(ev.key, getattr(ev, "scancode", 0), ev.mod,
-                                                  settings["shortcut_keys"], altgr)) is not None:
-                    run_shortcut(act)
-                    redraw = True
                 elif (ev.key in (pygame.K_F11, pygame.K_F12) and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
                       and (getattr(mirror, "sound_here", False) or (vol.open and vol.until is None))):
                     # the sound plays here, the iPhone's speaker is muted: its own volume key would unmute it
@@ -3828,7 +3896,8 @@ def main(
                 logger.info("rotate: upright again (%s)", why)
         turn_seen["mirror"] = mirror
         turn_seen["phone_rot"] = getattr(mirror, "_rotation", 0) if mirror is not None else None
-        rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_turn)
+        note_shape(mirror)
+        rot = shown_rotation(last_shape["rot"], rot_turn)
         if rot != rot_shown:
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
@@ -3927,7 +3996,7 @@ def main(
             moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
-        if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or fail_fade.moving(now) or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
@@ -3968,11 +4037,14 @@ def main(
             picture = pygame.image.frombuffer(data, (w, h), "RGB").subsurface(pygame.Rect(0, 0, vw, vh))
             if rot:
                 picture = pygame.transform.rotate(picture, -rot)  # clockwise
-            new_disp = (predicted_disp(mirror, rot) if mirror is not None else None) or picture.get_size()
+            new_disp = (predicted_disp(mirror, rot) if last_shape["geometry"] else
+                        picture.get_size() if mirror is not None else disp)
             if picture.get_size() != new_disp:  # a frame from before a resize: scaled until new ones come
                 picture = pygame.transform.smoothscale(picture, new_disp)
-            if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
+            if new_disp != disp or rot != rot_shown or (remap and mirror is not None):
                 adopt_disp(new_disp, rot)
+        elif rot != rot_shown:  # no picture yet, but the iPhone was turned meanwhile
+            adopt_disp(predicted_disp(mirror, rot), rot)
         if layout_waits or not fits_screen():  # minimized while the size changed: drawn once it's back
             if not layout_waits:  # (not expected any more; one bad frame must not end the window)
                 logger.warning("window %dx%d smaller than its layout %dx%d: laid out again", *screen.get_size(),
@@ -3982,11 +4054,16 @@ def main(
             continue
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
+        fail_pressed = fail_shown()  # (before its places are forgotten)
         fail_hits.clear()
         fail_keep.clear()
         fail_over_picture["on"] = False
-        hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
-        resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
+        # over the connecting screen too, at the start and after a reconnect (#350); "Couldn't connect" shows, with
+        # its buttons: nothing on it comes from the iPhone
+        hello_cover = hello_gate.covered and (picture is not None or "error" not in box)
+        # Pause when idle (v0.7 R14), also with no picture under it: connected again while paused, none comes (#350)
+        resting = idle_timer.paused and not reconnecting and (picture is not None or (mirror is not None
+                                                                                      and "error" not in box))
         if tray_stale["seq"] is not None and show is not None:
             if window_hidden or getattr(mirror, "tray_paused", False):
                 tray_stale["seq"] = show[6]  # the last frames arrive as the streams stop: old too by the time it's back
@@ -4002,7 +4079,7 @@ def main(
                  and getattr(mirror, "last_frame_t", now) > on_screen["old_t"])
         on_screen["mirror"] = mirror if clear else None
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
-            draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+            draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note, ui)
         elif picture is not None and (idle or reconnecting or camera_on or resting or stale):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
@@ -4010,14 +4087,17 @@ def main(
             view.blit(blur_cache["surf"], (0, y0))
         elif picture is not None:
             view.blit(picture, (0, y0))
-        else:  # no video yet: app name and progress, or why it couldn't connect
+        else:  # no video yet: app name and progress, or why it couldn't connect (paused: only the background)
             ox, oy = view.get_abs_offset()
             mx, my = pygame.mouse.get_pos()
             retry_at = box.get("retry_at")
-            hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
+            hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now,
+                                   body=not (idle or resting or camera_on),
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
-                                   step=start_line.see(status, time.time()), keep=(kept := []))
+                                   step=start_line.see(status, time.time()), keep=(kept := []), pressed=fail_pressed,
+                                   searching=now - retry_clicked["t"] < RETRY_FEEDBACK, level=fail_level(bool("error" in box)),
+                                   below=report_room())
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
             fail_keep.extend(r.move(ox, oy) for r in kept)
         if picture is not None and not got_picture:  # time to picture (v0.7 R6): one log line per start
@@ -4046,21 +4126,25 @@ def main(
             hits = draw_reconnect_failed(view, y0, disp[0], disp[1], status, stuck_problem(box),
                                          retry_in=retry_at - now if retry_at else None, ui=ui,
                                          mouse=(mx - ox, my - oy), keep=(kept := []),
-                                         searching=now - retry_clicked["t"] < RETRY_FEEDBACK)
+                                         searching=now - retry_clicked["t"] < RETRY_FEEDBACK, pressed=fail_pressed,
+                                         level=fail_level(True), below=report_room())
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
             fail_keep.extend(r.move(ox, oy) for r in kept)
             fail_over_picture["on"] = True
         elif reconnecting and picture is not None:
-            draw_reconnecting(view, y0, disp[0], disp[1], status, now)
+            draw_reconnecting(view, y0, disp[0], disp[1], status, now, ui)
         elif resting:
-            draw_paused(view, y0, disp[0], disp[1])
+            draw_paused(view, y0, disp[0], disp[1], ui)
         elif camera_on:
-            draw_camera_on(view, y0, disp[0], disp[1])
+            draw_camera_on(view, y0, disp[0], disp[1], ui)
         elif idle and not keypad_on:
             title = "Waiting for your iPhone" if stream_stopped and not screen_off else "iPhone is locked"
-            draw_locked(view, y0, disp[0], disp[1], title)
+            draw_locked(view, y0, disp[0], disp[1], title, ui)
         elif protected and picture is not None and not keypad_on:
             draw_protected(view, y0, disp[0], disp[1], ui)
+        if not fail_hits and not hello_cover:  # the card goes, over what has come in its place
+            fail_fade.to(0.0, now, failcard.FADE)
+            failcard.draw_leaving(view, fail_fade.value(now), ui)
         if keypad_on and picture is not None and not hello_cover:
             draw_keypad(view, y0, disp[0], disp[1])
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
@@ -4238,6 +4322,8 @@ def main(
         with contextlib.suppress(Exception):
             update_config(settings=settings)
     box["quit"] = True  # the backend stops reconnecting
+    if hasattr(prepare, "stop"):
+        prepare.stop()  # and looking for the iPhone: a search under way ends with the window
     wp = window_position()
     if mini:  # the mini window's place; the full-size window keeps where it was
         mini_pos, wp = wp or mini_pos, normal_pos

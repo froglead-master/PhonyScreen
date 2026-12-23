@@ -46,14 +46,14 @@ def test_the_screen_and_its_buttons():
     assert list(hits) == ["retry", "help", "report"]  # a try is under way: Try again all the same (the next scan)
     assert all(s.get_rect().contains(r) for r in hits.values())
     clicked = viewer.draw_reconnect_failed(s, 40, 420, 912, "", cp.NO_WIFI, searching=True)
-    assert list(clicked) == ["retry", "help", "report"] and clicked["retry"].w != hits["retry"].w  # "Searching…"
+    assert list(clicked) == ["retry", "help", "report"] and clicked == hits  # "Searching…", in the same place
     small = viewer.draw_reconnect_failed(s, 40, 260, 560, "", cp.NO_WIFI, retry_in=5.0)
     assert all(r.right <= 260 and r.bottom <= 600 for r in small.values())
-    # the first start's screen keeps its buttons, and no Try again while a try is under way
+    # the first start's screen has buttons of its own, the same ones while a try is under way (0.9.0)
     hits = viewer.draw_connecting(s, 40, 420, 912, "", True, 0.0, problem=cp.NO_WIFI, retry_in=12.0)
     assert list(hits) == ["retry", "setup", "help"]
     hits = viewer.draw_connecting(s, 40, 420, 912, "Looking for your iPhone again...", True, 0.0, problem=cp.NO_WIFI)
-    assert list(hits) == ["setup", "help"]
+    assert list(hits) == ["retry", "setup", "help"]
 
 
 # -- the backend ----------------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ def test_launcher_wifi_search_scans_again_when_woken(monkeypatch):
 
     scans: list[float] = []
 
-    def find_phone(udid, ip, knocked=False):
+    def find_phone(udid, ip, knocked=False, stopped=None):
         scans.append(time.perf_counter())
         if len(scans) == 2:
             raise LookupError("stop here")

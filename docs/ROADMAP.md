@@ -77,12 +77,36 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        Tried again by the owner: works. **Not covered, and fine so (owner):** with a dropped file or the iPhone's own picture
        on its clipboard before the ç, Ctrl+V still pastes the ç.
   5. "Couldn't reconnect" (10c, item 4).
-  6. The QR card (10c, item 5).
-  7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
-     toasts and the recording sign's Stop button; (b) the passcode card and the tips; (c) setup's buttons.
-  8. The Wi-Fi mirroring switch (10h, #282), findings first.
-     **If 29 December gets tight** (owner 2026-12-23): this moves to 0.9.1 first, then setup's buttons. No test and no part of
-     the hand pass is ever skipped for the date; the owner hears early if it's coming.
+     With it, as its own commit (owner 2026-12-23, #350): **a reconnect during a pause leaves "Starting video…" up.** The
+     new connection starts no stream while paused (`_first_streams`), so it has no picture, and "Paused" is only drawn
+     over one (`resting` in the viewer): the connecting screen stays until a click. In 0.7.3 to 0.8.3. In the same commit:
+     - Not used for a while: "Paused. Not used for a while. Click to resume." with no picture under it.
+     - The iPhone's camera on: its own text too, not "Starting video…".
+     - Windows Hello: when the iPhone should be covered, its screen wins over the connecting screen, also after a
+       reconnect and before the first picture.
+     - Tests that fail first: each of these after the connection drops and comes back, the pause in the tray as well, and
+       with Windows Hello on no picture or text from the iPhone before a yes.
+     - **Built 2026-12-23** (branch `couldnt-reconnect`): seven of its ten tests failed before. The tray's pause never got
+       stuck. "Couldn't connect" still shows under Windows Hello, for its buttons: nothing on it is the iPhone's. The tray
+       icon said "Connecting…" during such a pause too; now it says paused.
+     And as another commit (owner 2026-12-23): **the log says why notifications didn't connect.** `ancs.find_phone` drops
+     the answer's status, so "didn't answer" and "answered without offering notifications" give one line. Only the text of
+     its last `NotReady` changes, for each paired device by kind ("iPhone" / "other device", never a name or address):
+     "no paired device offers ANCS (iPhone: didn't answer)" / "(iPhone: answered without it)" / "answered with an error" /
+     "Windows refused access" / "couldn't be opened". The status, the texts in Settings and how it connects stay as they are.
+     - **To watch** (owner 2026-12-23; how it connects stays as it is for now): notifications failed on every try for 38
+       minutes (13:46 to 14:24), while the iPhone was reachable over Wi-Fi and Windows showed its Bluetooth as connected. One
+       turn of the iPhone's Bluetooth off and on in its Settings brought them back on the next try, PhonyScreen still
+       running. The PC had woken from sleep 27 s before that start; another start 40 s after waking connected in a second, so
+       sleep alone doesn't explain it. The only start of its kind in the log since 20 December: the new line will say which
+       of the two it is next time. In USING.md: what to do when Settings › Notifications doesn't say "Connected".
+  6. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in three PRs: (a) the toasts and the recording sign's Stop
+     button; (b) the passcode card and the tips; (c) setup's buttons.
+  7. The Wi-Fi mirroring switch (10h, #282): PhonyScreen's own switch.
+     **If it gets tight** (owner 2026-12-23): it moves to 0.9.1 if "Couldn't reconnect" and the other cards (a) and (b) aren't
+     merged by the evening of 26 December; then setup's buttons. No test and no part of the hand pass is ever skipped for
+     the date; the owner hears early if it's coming.
+  8. The QR card (10c, item 5).
   9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
      and call cards change them too.
@@ -2067,6 +2091,25 @@ reconnect" screen, and the setup window's buttons.
     and Download for Open download page). On the smallest phone and in small mini mode a shorter sentence per problem.
   - **Test:** every problem text at every size preset, the smallest phone and mini mode's range, at 100-200 %: every
     button inside the picture, and at least 10 px between its words and its edge.
+  - **Built 2026-12-23** (`failcard.py`, branch `couldnt-reconnect`): the approved design, for "Couldn't connect" too. Not
+    discussed before: a phone on its side gets the words on the left and the buttons on the right where the tall card doesn't
+    fit; Try again stays during a try on "Couldn't connect" as well, and the line under the text only says "Trying again…"
+    then, so nothing moves under the pointer; the report card gets the bottom, this one moves up, and where both don't fit
+    (Small) it gives way until the report card is put away. Taps on these buttons never worked on a touchscreen: now they do.
+    The deeper blue is on every blue button with white words. After the pictures (owner 2026-12-23): the short sentences name
+    the iPhone ("Unlock the iPhone and check its Wi-Fi, or plug it in."), and the report card's text follows Windows' scaling
+    too (at Small and 150 % it was drawn at 100 %).
+    **The owner's first try (2026-12-23, 16:26-16:41):** the buttons, taps and the pause good. Fixed after it, tests first:
+    - **Size without a picture:** disconnected, connecting or paused, a size or mini mode was only saved (`end_resize` needed a
+      mirror), and the window jumped as the picture came back. Now it follows at once in the last picture's shape
+      (`last_shape`, the placeholder's before there was one), on its side too, and mini mode's key works without a connection.
+    - **"Open setup" left the old PhonyScreen running:** its window closed, but a Wi-Fi search under way went on for 52 s, wrote
+      its "Waiting" lines, and opened a connection to the iPhone 42 s after the setup was closed. Any quit during a search did
+      this, in 0.8.3 too. Now the search ends with the window (`Tunnels.stop`), and the process at the latest 10 s after it
+      (`launcher.leave`).
+    - **Windows Hello:** seven requests in three starts, four of them failed by Windows (`0x80098044`). PhonyScreen itself asked
+      once per start and at most once more. The log doesn't say what a request was for; nothing changed yet.
+    **To do:** the owner's second try.
 - [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).
@@ -2288,6 +2331,28 @@ switch in 0.9.0, the rest in 0.9.1.
     on: `launcher.py`, `pmd3 lockdown wifi-connections on`) can be switched off and on again cleanly with it, so the
     cable is the only way in while it's off. Findings before building.
   - Replaces the `--usb` launch option (the shortcut it was until now).
+  - **Decided (owner 2026-12-23):** two PRs. Only the first, PhonyScreen's own switch, in 0.9.0, after the other cards.
+    Settings and the guide say only that PhonyScreen uses the cable, nothing about the iPhone's own Wi-Fi access. The second
+    waits for the owner's decision in 0.9.1. #282 is answered by the owner alone.
+  - **Findings (2026-12-23, from the code and what others published; nothing tried on the iPhone yet):**
+    - The iPhone's own Wi-Fi access is one value (`EnableWifiConnections`), read and written over the cable. Setup only
+      ever writes "on" (`remember_usb_phone`); "off" is the same request. Whether iOS takes it, closes the way in at once
+      and takes "on" again is what the iPhone check has to show.
+    - **It needs the cable, both ways.** Turned off over Wi-Fi it would cut the line it came on, unconfirmed; once off, only
+      the cable can turn it on again.
+    - **It looks like one value for the whole iPhone, not one per PC** (the request names no PC): off would also end Wi-Fi
+      syncing with iTunes, Apple Devices or a Mac.
+    - **It may not close every way in:** newer iOS versions have a second one over Wi-Fi (remote pairing), which PhonyScreen
+      doesn't use. So Settings must not promise "only the cable", just that PhonyScreen uses only the cable.
+    - **Trap in today's code:** config `wifi_enabled_for` makes setup's "on" happen once per iPhone. Unless it's forgotten when
+      the switch goes off, turning it on again would never reach the iPhone.
+    - **Half-way failures:** PhonyScreen's own switch is saved first and holds by itself, whatever the iPhone does. The
+      iPhone's part is only done once read back; until then it's kept as "still to do" and tried at the next cable
+      connection (cable pulled, locked, refused, PhonyScreen closed). Switched on while the iPhone's is still off, the
+      window has to say "plug it in once", not "didn't answer on Wi-Fi".
+    - **Size:** two PRs. (1) PhonyScreen's switch: medium (launcher, window, Settings, setup, the waiting screen, words), all
+      testable without the iPhone; it does everything #282 asks for except closing the access of an iPhone already set up.
+      (2) The iPhone's own access: small, but only after a 10-15 minute check with the cable.
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 

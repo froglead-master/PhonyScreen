@@ -96,12 +96,12 @@ def test_disk_image_asked_first(monkeypatch):
 def test_known_wifi_address_goes_straight_to_the_tunnel(monkeypatch):
     t, calls = fake_tunnels(monkeypatch, [[]])
     t.cfg.update(udid="u1", wifi_ip="10.0.0.7")
-    monkeypatch.setattr(discovery, "answers", lambda host, timeout=1.5: host == "10.0.0.7")
+    monkeypatch.setattr(discovery, "answers", lambda host, timeout=1.5, stopped=None: host == "10.0.0.7")
     looked = []
     monkeypatch.setattr(discovery, "find_phone", lambda udid, ip, knocked=False: looked.append(ip))
     opened = []
 
-    def wifi_tunnel(ip, job=None, on_line=None):
+    def wifi_tunnel(ip, job=None, on_line=None, **_k):
         opened.append(ip)
 
         class P:
@@ -139,7 +139,7 @@ def test_firewall_rule_runs_beside_the_connecting(monkeypatch):
         def poll(self):
             return None
 
-    def usb_tunnel(udid, job=None, on_line=None):
+    def usb_tunnel(udid, job=None, on_line=None, **_k):
         gate.set()  # the tunnel is up; the rule finishes now
         return P(), "fd00::1", "5000"
 

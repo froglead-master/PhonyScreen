@@ -94,7 +94,7 @@ def test_buttons_follow_the_problem():
     assert list(hits) == ["setup", "retry", "help"]  # setup is
     hits = viewer.draw_connecting(s, 40, 420, 912, "Looking for your iPhone again...", True, 0.0,
                                   problem=cp.NO_WIFI, retry_in=None)
-    assert list(hits) == ["setup", "help"]  # a try is under way: no Try again
+    assert list(hits) == ["retry", "setup", "help"]  # a try is under way: the same buttons, so none moves (0.9.0)
     assert all(s.get_rect().contains(r) for r in hits.values())
     small = viewer.draw_connecting(s, 40, 260, 560, "", True, 0.0, problem=cp.NO_WIFI, retry_in=5.0)
     assert len({r.y for r in small.values()}) >= 2 and all(r.right <= 260 for r in small.values())

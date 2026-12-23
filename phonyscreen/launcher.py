@@ -499,8 +499,13 @@ QUIET_SECONDS = 10.0  # a tunnel helper that has said nothing for this long: are
 DAMAGE_GRACE = 2.0  # a helper that printed a missing-module error ends by itself; one that doesn't is ended
 
 
+class SearchStopped(RuntimeError):
+    """The window closed while the iPhone was being looked for."""
+
+
 def _start_tunnel(args: list[str], name: str, job: Optional[object], on_line: Optional[Callable[[str], None]],
-                  timeout: float, failed: str) -> tuple[subprocess.Popen, str, str]:
+                  timeout: float, failed: str, stopped: Callable[[], bool] = lambda: False
+                  ) -> tuple[subprocess.Popen, str, str]:
     """Start a ``start-tunnel --script-mode`` helper and wait for its "HOST PORT" line (stdout; the
     helper's log is on stderr). ``FilesDamagedError`` when the helper can't run because PhonyScreen's own files
     are missing (v0.8.1): the build's file list says so, asked when the helper prints an import error, says nothing
@@ -531,6 +536,9 @@ def _start_tunnel(args: list[str], name: str, job: Optional[object], on_line: Op
     deadline = time.time() + timeout
     asked = bad = False  # the file list, while the helper still runs (once)
     while time.time() < deadline:
+        if stopped():
+            proc.terminate()
+            raise SearchStopped("the window closed")
         try:
             line = lines.get(timeout=0.5)
         except queue.Empty:
@@ -559,19 +567,19 @@ def _start_tunnel(args: list[str], name: str, job: Optional[object], on_line: Op
     raise RuntimeError(f"no tunnel after {timeout:.0f} s")
 
 
-def start_usb_tunnel(udid: Optional[str], job: Optional[object] = None,
-                     on_line: Optional[Callable[[str], None]] = None) -> tuple[subprocess.Popen, str, str]:
+def start_usb_tunnel(udid: Optional[str], job: Optional[object] = None, on_line: Optional[Callable[[str], None]] = None,
+                     stopped: Callable[[], bool] = lambda: False) -> tuple[subprocess.Popen, str, str]:
     say("Starting the USB tunnel...")
     return _start_tunnel(usb_tunnel_args(udid), "usb-tunnel", job, on_line, 60,
-                         "the USB tunnel failed ({error}); is the phone unlocked and trusted?")
+                         "the USB tunnel failed ({error}); is the phone unlocked and trusted?", stopped)
 
 
-def start_wifi_tunnel(ip: str, job: Optional[object] = None,
-                      on_line: Optional[Callable[[str], None]] = None) -> tuple[subprocess.Popen, str, str]:
+def start_wifi_tunnel(ip: str, job: Optional[object] = None, on_line: Optional[Callable[[str], None]] = None,
+                      stopped: Callable[[], bool] = lambda: False) -> tuple[subprocess.Popen, str, str]:
     say(f"Opening a Wi-Fi tunnel to {ip}...")
     return _start_tunnel(["lockdown", "start-tunnel", "--mobdev2-host", ip, "--script-mode"], "wifi-tunnel", job,
                          on_line, 45, "Wi-Fi tunnel failed: {error}. "
-                         "Is the phone unlocked, on the same network, and was `phonyscreen setup` run?")
+                         "Is the phone unlocked, on the same network, and was `phonyscreen setup` run?", stopped)
 
 
 class Tunnels:
@@ -595,6 +603,18 @@ class Tunnels:
         self.mount_ok = False  # the last connection had video: the disk image is mounted (until a reboot)
         self._skip_mount = False
         self._wake = threading.Event()  # Try again on "Couldn't reconnect" while the Wi-Fi search runs (#240)
+        self._stop = threading.Event()  # the window has closed (``stop``)
+
+    def stop(self) -> None:
+        """The window has closed: a search under way ends now, and opens nothing any more. Until 0.9.0 it went on for up to
+        a minute with no window, and could still take the iPhone's one connection from the setup or the next start
+        (owner's log 2026-12-23)."""
+        self._stop.set()
+        self._wake.set()
+
+    def _still_wanted(self) -> None:
+        if self._stop.is_set():
+            raise SearchStopped("the window closed")
 
     def wake(self) -> None:
         """Try again while a search for the iPhone on Wi-Fi runs (#240, from the backend): the next scan starts at
@@ -680,7 +700,8 @@ class Tunnels:
             self._early_sink = set_status
             if self._early_msgs:
                 set_status(self._early_msgs[-1])
-            self._early_done.wait()
+            while not self._early_done.wait(0.1):
+                self._still_wanted()
             global _status_cb
             _status_cb = set_status
             kind, value = self._early_result or ("error", RuntimeError("the early connect didn't finish"))
@@ -700,6 +721,7 @@ class Tunnels:
         if os.environ.get("PHONYSCREEN_TEST_NO_PHONE") == "1":  # tests (update end-to-end run): leave phones alone
             self._before_tunnel()
             raise RuntimeError("test run: not looking for an iPhone (PHONYSCREEN_TEST_NO_PHONE)")
+        self._still_wanted()
         self.opens += 1
         self._dead = None
         self._wake.clear()  # (a click from before this try)
@@ -762,7 +784,8 @@ class Tunnels:
             say("Waiting for your iPhone to come back on USB...")
             deadline = time.time() + USB_RETURN_SECONDS
             while time.time() < deadline:
-                time.sleep(1)
+                self._stop.wait(1)
+                self._still_wanted()
                 devs = usb_phones()
                 if devs:
                     return self._open_usb(devs[0])
@@ -776,6 +799,7 @@ class Tunnels:
         attempt = 0
         last_error = ""
         while True:
+            self._still_wanted()
             attempt += 1
             say("Finding your iPhone on Wi-Fi..." if attempt == 1 else
                 "Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...")
@@ -785,21 +809,23 @@ class Tunnels:
                     return self._open_usb(devs[0])
             last_ip = self.wifi_ip or cfg.get("wifi_ip")
             knocked = attempt == 1 and bool(last_ip and cfg.get("udid"))
-            if knocked and answers(str(last_ip)):
+            if knocked and answers(str(last_ip), stopped=self._stop.is_set):
                 # the saved address answers: straight to the tunnel, which only works with our pairing (v0.7 R6:
                 # a separate lockdown session to check the UDID first took ~0.5 s); if it fails, the next try scans
                 found: Optional[tuple[str, str]] = (str(last_ip), cfg["udid"])
             else:  # (no second knock at an address that just didn't answer: it's scanned with the rest)
-                found = find_phone(cfg.get("udid"), last_ip, knocked=knocked)
+                found = find_phone(cfg.get("udid"), last_ip, knocked=knocked, stopped=self._stop.is_set)
+            self._still_wanted()
             if found is not None:
                 ip, udid = found
                 if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
                     cfg.update(wifi_ip=ip, udid=udid)
                     save_config(cfg)
                 self._before_tunnel()
+                self._still_wanted()
                 try:
-                    p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line)
-                except damaged.FilesDamagedError:  # trying again can't help
+                    p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line, stopped=self._stop.is_set)
+                except (damaged.FilesDamagedError, SearchStopped):  # trying again can't help, or isn't wanted
                     raise
                 except RuntimeError as e:
                     last_error = str(e)
@@ -822,7 +848,8 @@ class Tunnels:
         remember_usb_phone(self.cfg, device)
         udid = device.get("UniqueDeviceID") or device.get("Identifier")
         self._before_tunnel()
-        p, host, port = start_usb_tunnel(udid, self.job, on_line=self._on_usb_line)
+        self._still_wanted()
+        p, host, port = start_usb_tunnel(udid, self.job, on_line=self._on_usb_line, stopped=self._stop.is_set)
         self.procs.append(p)
         self.mode = self.last_mode = "usb"
         return host, int(port)
@@ -1013,6 +1040,21 @@ def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str])
     finally:
         _status_cb = None
         tunnels.close()
+
+
+LEAVE_SECONDS = 10.0
+
+
+def leave(code: int, after: float = LEAVE_SECONDS) -> None:
+    """The window has closed and everything is put away: the process ends within ``after``, whatever a worker thread still
+    waits for (Python waits for those). Owner's log 2026-12-23: one stayed 53 s with no window."""
+    def end() -> None:
+        time.sleep(after)
+        logger.warning("still running %.0f s after the window closed: ending now", after)
+        logging.shutdown()
+        os._exit(code)
+
+    threading.Thread(target=end, daemon=True, name="leave").start()
 
 
 def main(argv: Optional[list[str]] = None) -> int:

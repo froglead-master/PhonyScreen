@@ -173,7 +173,7 @@ def test_an_earlier_phonyscreen_closes_while_the_iphone_is_found(monkeypatch):
     monkeypatch.setattr(launcher, "usb_phones", usb)
     real_tunnel = launcher.start_usb_tunnel
 
-    def tunnel(udid, job=None, on_line=None):
+    def tunnel(udid, job=None, on_line=None, **_k):
         order.append("tunnel")
         return real_tunnel(udid, job, on_line)
 

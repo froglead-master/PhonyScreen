@@ -540,7 +540,7 @@ def test_window_waits_to_hide_while_windows_hello_asks(monkeypatch, tmp_path, ca
     notes = []
     real_draw = viewer.draw_hello
 
-    def draw_hello(screen, y0, w, h, asking, note=""):
+    def draw_hello(screen, y0, w, h, asking, note="", ui=1.0):
         notes.append(note)
         real_draw(screen, y0, w, h, asking, note)
 

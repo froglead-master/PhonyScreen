@@ -242,7 +242,7 @@ class PhotoPanel:
                 b = style.text("Try again", small, style.ON_ACCENT, "semibold")
                 r = pygame.Rect(0, 0, b.get_width() + p(24), p(30))
                 r.center = (grid.centerx, cy + p(22))
-                surf.blit(style.round_rect(r.w, r.h, p(8), style.ACCENT_HOVER if self.hover == "retry" else style.ACCENT), r.topleft)
+                surf.blit(style.round_rect(r.w, r.h, p(8), style.BLUE_HOVER if self.hover == "retry" else style.BLUE), r.topleft)
                 style.blit_center(surf, b, r.center)
                 self._dim(surf, r, p(8), "retry")
                 self._hits["retry"] = r
@@ -328,7 +328,7 @@ class PhotoPanel:
             b = style.text("Save to Pictures", small, style.ON_ACCENT, "semibold")
             r = pygame.Rect(0, 0, b.get_width() + p(26), p(32))
             r.midright = (rect.right - pad, fy + footer_h // 2)
-            surf.blit(style.round_rect(r.w, r.h, p(8), style.ACCENT_HOVER if self.hover == "save" else style.ACCENT), r.topleft)
+            surf.blit(style.round_rect(r.w, r.h, p(8), style.BLUE_HOVER if self.hover == "save" else style.BLUE), r.topleft)
             style.blit_center(surf, b, r.center)
             self._dim(surf, r, p(8), "save")
             self._hits["save"] = r

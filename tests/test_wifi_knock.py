@@ -65,10 +65,10 @@ def test_knock_on_real_sockets():
 def test_an_address_that_did_not_answer_is_scanned_not_knocked_again(monkeypatch):
     t, _calls = fake_tunnels(monkeypatch, [[]])
     t.cfg.update(udid="u1", wifi_ip="10.0.0.7")
-    monkeypatch.setattr(discovery, "answers", lambda host, timeout=2.0: False)
+    monkeypatch.setattr(discovery, "answers", lambda host, timeout=2.0, stopped=None: False)
     asked = []
 
-    def find_phone(udid, ip, knocked=False):
+    def find_phone(udid, ip, knocked=False, stopped=None):
         asked.append((ip, knocked))
         return ip, udid
 
@@ -80,7 +80,7 @@ def test_an_address_that_did_not_answer_is_scanned_not_knocked_again(monkeypatch
         def poll(self):
             return None
 
-    monkeypatch.setattr(launcher, "start_wifi_tunnel", lambda ip, job=None, on_line=None: (P(), "fd00::1", "5000"))
+    monkeypatch.setattr(launcher, "start_wifi_tunnel", lambda ip, job=None, on_line=None, stopped=None: (P(), "fd00::1", "5000"))
     assert t.open(lambda s: None) == ("fd00::1", 5000)
     assert asked == [("10.0.0.7", True)]
 

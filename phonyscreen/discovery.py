@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import ipaddress
 import logging
-from typing import Iterable, Optional
+from typing import Any, Awaitable, Callable, Iterable, Optional
 
 logger = logging.getLogger("phonyscreen.discovery")
 
@@ -130,10 +130,24 @@ async def knock(host: str, port: int = LOCKDOWN_PORT, timeout: float = KNOCK_SEC
             t.cancel()
 
 
-def answers(host: str, timeout: float = KNOCK_SECONDS) -> bool:
+async def _unless(stopped: Optional[Callable[[], bool]], work: Awaitable[Any]) -> Any:
+    """``work``, given up (None) within a moment of ``stopped()``: the window has closed."""
+    task = asyncio.ensure_future(work)
+    while not task.done():
+        await asyncio.wait({task}, timeout=0.1)
+        if stopped is not None and stopped() and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+            return None
+    return task.result()
+
+
+def answers(host: str, timeout: float = KNOCK_SECONDS, stopped: Optional[Callable[[], bool]] = None) -> bool:
     """Whether ``host`` answers on the lockdown port (no session: v0.7 R6), knocking until it does (``knock``)."""
-    return asyncio.run(knock(host, timeout=timeout))
+    return bool(asyncio.run(_unless(stopped, knock(host, timeout=timeout))))
 
 
-def find_phone(udid: Optional[str], last_ip: Optional[str], knocked: bool = False) -> Optional[tuple[str, str]]:
-    return asyncio.run(find_phone_async(udid, last_ip, knocked))
+def find_phone(udid: Optional[str], last_ip: Optional[str], knocked: bool = False,
+               stopped: Optional[Callable[[], bool]] = None) -> Optional[tuple[str, str]]:
+    return asyncio.run(_unless(stopped, find_phone_async(udid, last_ip, knocked)))

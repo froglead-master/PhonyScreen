@@ -3,13 +3,12 @@ reconnecting, "Couldn't connect", the passcode keypad, the camera pause, the pro
 session's tips and the volume pill. Overlays are built once per state (`cached_overlay`)."""
 from __future__ import annotations
 
-import math
 from functools import lru_cache
 from typing import Callable, Optional
 
 import pygame
 
-from phonyscreen import appicon, connectproblem, starttime, style
+from phonyscreen import appicon, connectproblem, failcard, starttime, style
 
 
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
@@ -52,8 +51,14 @@ def cached_overlay(key: tuple, w: int, h: int, build: Callable[[pygame.Surface],
 
 
 def text_size(h: int) -> int:
-    """Body text size for a phone picture h px tall."""
+    """Body text size for a phone picture h px tall (the keypad, the drag hint)."""
     return max(14, h // 62)
+
+
+def body_size(w: int, h: int, ui: float) -> int:
+    """Body text on the locked, paused and connecting screens: 13 px at 100 % (12 on a narrow phone), with Windows'
+    scaling (owner 2026-12-22; it was 14 px at any scaling, as small as 9 would be at 100 %), bigger on a big phone."""
+    return max(round((12 if w < failcard.NARROW * ui else 13) * ui), h // 62)
 
 
 KEYPAD_LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"}
@@ -100,8 +105,8 @@ def privacy_blur(picture: pygame.Surface) -> pygame.Surface:
     return out
 
 
-def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str) -> None:
-    screen.blit(cached_overlay(("locked", w, h, title), w, h, lambda s: _build_locked(s, w, h, title)), (0, y0))
+def draw_locked(screen: pygame.Surface, y0: int, w: int, h: int, title: str, ui: float = 1.0) -> None:
+    screen.blit(cached_overlay(("locked", w, h, title, ui), w, h, lambda s: _build_locked(s, w, h, title, ui=ui)), (0, y0))
 
 
 # Protected video (DRM): the phone blanks it in the stream, the sound still comes (Netflix, 2026-12-12)
@@ -205,7 +210,7 @@ def tips_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pygam
     label = style.text("Got it", small, style.ON_ACCENT, "semibold")
     ok = pygame.Rect(0, y, label.get_width() + p(28), bh)
     ok.right = width - pad
-    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "ok" else style.ACCENT), ok.topleft)
+    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.BLUE_HOVER if hover == "ok" else style.BLUE), ok.topleft)
     style.blit_center(s, label, ok.center)
     hits["ok"] = ok
     if more.get_width() <= ok.left - pad - p(8):
@@ -250,7 +255,7 @@ def support_card(width: int, ui: float, hover: Optional[str] = None,
     label = style.text("Support", small, style.ON_ACCENT, "semibold")
     ok = pygame.Rect(0, y, label.get_width() + glyph + p(34), bh)
     ok.right = width - pad
-    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.ACCENT_HOVER if hover == "support" else style.ACCENT), ok.topleft)
+    s.blit(style.round_rect(ok.w, ok.h, ok.h / 2, style.BLUE_HOVER if hover == "support" else style.BLUE), ok.topleft)
     style.blit_center(s, style.icon("coffee", glyph, style.ON_ACCENT), (ok.x + p(14) + glyph // 2, ok.centery))
     if icon is not None:
         icon.update(centre=(ok.x + p(14) + glyph // 2, ok.centery), size=glyph, color=style.ON_ACCENT)
@@ -374,7 +379,7 @@ def drop_card(width: int, ui: float, kind: str, lines: list[str], opened: bool,
         r = pygame.Rect(0, y, img.get_width() + p(28), bh)
         r.right = right
         if primary:
-            color = style.ACCENT_HOVER if hover == key else style.ACCENT
+            color = style.BLUE_HOVER if hover == key else style.BLUE
         else:
             color = (255, 255, 255, 60 if hover == key else 36)
         s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
@@ -394,19 +399,22 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
     """After Settings › Help › Report an issue saved its zip (UX review 2026-12-15: two windows at once, the browser
     and Explorer, with no word on how they relate, confused): what it is, that GitHub is public, what the log leaves
     out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account. On a narrow
-    phone (the smallest size at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top."""
+    phone (Small at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top; on the
+    smallest one everything is a little closer together. Its text follows Windows' scaling at every size (0.9.0)."""
+    tight = width < failcard.NARROW * ui
+
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
     fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, bh, gap = p(14), p(30), p(8)
+    pad, bh, gap = p(11 if tight else 14), p(30), p(6 if tight else 8)
     inner = width - 2 * pad
     close_w = p(22)
     heads = [style.text(t, fs + 1, style.ON_DARK, "semibold")
              for t in style.wrap(REPORT_CARD_TITLE, fs + 1, inner - close_w - p(6))]
     head_h = sum(im.get_height() for im in heads)
     wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, inner)]
-    line_h = small + p(5)
+    line_h = small + p(4 if tight else 5)
     labels = (("form", "Open the form", True), ("file", "Show the file", False))
     imgs = {k: style.text(t, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold") for k, t, primary in labels}
     side_by_side = sum(im.get_width() + p(28) for im in imgs.values()) + gap <= inner
@@ -443,7 +451,7 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
             r = pygame.Rect(pad, y, inner, bh)
             y += bh + gap
         if primary:
-            color = style.ACCENT_HOVER if hover == key else style.ACCENT
+            color = style.BLUE_HOVER if hover == key else style.BLUE
         else:
             color = (255, 255, 255, 60 if hover == key else 36)
         s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
@@ -464,10 +472,10 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
     return s, hits
 
 
-def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
+def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int, ui: float = 1.0) -> None:
     """Over the blurred last picture while the phone's camera is on (streams paused: docs/FINDINGS.md #22)."""
-    screen.blit(cached_overlay(("camera", w, h), w, h,
-                               lambda s: _build_locked(s, w, h, CAMERA_TITLE, CAMERA_TEXT, icon="camera")), (0, y0))
+    screen.blit(cached_overlay(("camera", w, h, ui), w, h,
+                               lambda s: _build_locked(s, w, h, CAMERA_TITLE, CAMERA_TEXT, icon="camera", ui=ui)), (0, y0))
 
 
 HELLO_TITLE = "iPhone hidden"
@@ -475,53 +483,58 @@ HELLO_CLICK = "Click to show it with Windows Hello"
 HELLO_ASKING = "Confirm it's you in Windows Hello"
 
 
-def draw_hello(screen: pygame.Surface, y0: int, w: int, h: int, asking: bool, note: str = "") -> None:
+def draw_hello(screen: pygame.Surface, y0: int, w: int, h: int, asking: bool, note: str = "", ui: float = 1.0) -> None:
     """Instead of the picture until Windows Hello says it's the user (v0.7 R13; hello.py): no picture,
     not even blurred."""
     sub = note or (HELLO_ASKING if asking else HELLO_CLICK)  # (asking: "Answer Windows Hello first")
-    screen.blit(cached_overlay(("hello", w, h, sub), w, h,
-                               lambda s: _build_locked(s, w, h, HELLO_TITLE, sub, icon="lock")), (0, y0))
+    screen.blit(cached_overlay(("hello", w, h, sub, ui), w, h,
+                               lambda s: _build_locked(s, w, h, HELLO_TITLE, sub, icon="lock", ui=ui)), (0, y0))
 
 
 PAUSED_TITLE = "Paused"
 PAUSED_TEXT = "Not used for a while. Click to resume."
 
 
-def draw_paused(screen: pygame.Surface, y0: int, w: int, h: int) -> None:
+def draw_paused(screen: pygame.Surface, y0: int, w: int, h: int, ui: float = 1.0) -> None:
     """Over the blurred last picture after a while with no input (Pause when idle, v0.7 R14)."""
-    screen.blit(cached_overlay(("paused", w, h), w, h,
-                               lambda s: _build_locked(s, w, h, PAUSED_TITLE, PAUSED_TEXT, icon="pause")), (0, y0))
+    screen.blit(cached_overlay(("paused", w, h, ui), w, h,
+                               lambda s: _build_locked(s, w, h, PAUSED_TITLE, PAUSED_TEXT, icon="pause", ui=ui)), (0, y0))
 
 
-def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float) -> None:
+def draw_reconnecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str, t: float, ui: float = 1.0) -> None:
     """Over the blurred last picture while a lost connection is rebuilt: what is happening right now."""
     title = "Reconnecting to your iPhone"
     sub = status if status and status != "Reconnecting..." else "The connection was lost"
-    screen.blit(cached_overlay(("reconnecting", w, h, sub), w, h,
-                               lambda s: _build_locked(s, w, h, title, sub, icon=None)), (0, y0))
-    d = max(76, min(w, h) // 4)
-    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.ON_DARK), (w // 2, y0 + int(h * 0.44)))
+    screen.blit(cached_overlay(("reconnecting", w, h, sub, ui), w, h,
+                               lambda s: _build_locked(s, w, h, title, sub, icon=None, ui=ui)), (0, y0))
+    d, cy = _disc(w, h)
+    style.blit_center(screen, style.spinner(int(d * 0.42), int(t * 12) % 12, style.ON_DARK), (w // 2, y0 + cy))
+
+
+def _disc(w: int, h: int) -> tuple[int, int]:
+    """The frosted disc: its size, and how far down its middle is (higher up on a phone on its side)."""
+    return (max(76, min(w, h) // 4), int(h * 0.44)) if h >= 2.2 * 76 else (max(24, round(h * 0.36)), round(h * 0.26))
 
 
 def _build_locked(s: pygame.Surface, w: int, h: int, title: str, sub: str = "Click to wake",
-                  icon: Optional[str] = "") -> None:
-    cx, cy = w // 2, int(h * 0.44)
-    d = max(76, min(w, h) // 4)
+                  icon: Optional[str] = "", ui: float = 1.0) -> None:
+    cx = w // 2
+    d, cy = _disc(w, h)
     style.blit_center(s, style.circle(d, (255, 255, 255, 38)), (cx, cy))  # frosted disc
     style.blit_center(s, style.round_rect(d, d, d / 2, (255, 255, 255, 90), 1.5), (cx, cy))
     if icon == "":
         icon = "phone" if title.startswith("Waiting") else "lock"
     if icon:
         style.blit_center(s, style.icon(icon, int(d * 0.46), style.ON_DARK), (cx, cy))
-    head = style.text(title, max(20, h // 36), style.ON_DARK, "semibold")
-    y = cy + d // 2 + 22
-    style.blit_center(s, head, (cx, y + head.get_height() // 2))
-    y += head.get_height() + 6
-    ts = text_size(h) + 1
-    for line in style.wrap(sub, ts, w - 56):
-        img = style.text(line, ts, (222, 222, 230))
-        style.blit_center(s, img, (cx, y + img.get_height() // 2))
-        y += img.get_height() + 2
+    ts, side = body_size(w, h, ui), round(10 * ui)
+    hs = max(round((14 if w < failcard.NARROW * ui else 16) * ui), h // 36)
+    y = cy + d // 2 + min(round(16 * ui), h // 20)
+    for words, size, color, weight in ((title, hs, style.ON_DARK, "semibold"), (sub, ts, (222, 222, 230), "regular")):
+        for line in failcard.even(words, size, w - 2 * side, weight):
+            img = style.text(line, size, color, weight)
+            style.blit_center(s, img, (cx, y + img.get_height() // 2))
+            y += img.get_height()
+        y += min(round(4 * ui), h // 60)
 
 
 def draw_start_steps(screen: pygame.Surface, cx: int, y: int, w: int, step: int, detail: str, t: float,
@@ -562,130 +575,87 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
                     body: bool = True, problem: Optional[connectproblem.Problem] = None,
                     retry_in: Optional[float] = None, ui: float = 1.0,
                     mouse: tuple[int, int] = (-1, -1), step: Optional[int] = None,
-                    keep: Optional[list] = None) -> dict[str, pygame.Rect]:
+                    keep: Optional[list] = None, pressed: Optional[str] = None, searching: bool = False,
+                    level: float = 1.0, below: int = 0) -> dict[str, pygame.Rect]:
     """Shown until the first video frame: app icon and name, then progress (spinner) or why it couldn't
-    connect, with Try again / Open setup / Get help (R4; ``_failure``). Returns the buttons' rects (in
-    ``screen``); ``keep`` (a list) gets the rect that must stay readable: the warning mark down to the buttons
-    (the report card keeps clear of it)."""
+    connect, on a card with Try again / Open setup / Get help (R4; failcard.py). Returns the buttons' rects (in
+    ``screen``); ``keep`` (a list) gets the rect that must stay readable: the card down to its buttons (the report
+    card keeps clear of it). ``level``: how far the card has come in (0..1)."""
     hits: dict[str, pygame.Rect] = {}
     screen.blit(connecting_background(w, h), (0, y0))
     if not body:
         return hits
-    cx, cy = w // 2, y0 + int(h * (0.28 if failed else 0.36))
-    size = max(64, w // 6) if not failed else max(48, w // 8)
+    cx, ts = w // 2, body_size(w, h, ui)
+    name = style.text("PhonyScreen", max(round(17 * ui), h // 32), style.ON_DARK, "semibold")
+    if failed:
+        problem = problem or connectproblem.UNKNOWN
+        keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry", "setup"]
+        hits, top = _failure_card(screen, y0, w, h, ui, CONNECT_FAILED_TITLE, problem, retry_in, keys + ["help"], mouse,
+                                  pressed, keep, searching, level, below)
+        size, gap = round(44 * ui), round(10 * ui)
+        head = size + gap + name.get_height()
+        if top - y0 >= head + 2 * round(14 * ui):  # the app's icon and name above it, where there's room
+            y = y0 + (top - y0 - head) // 2
+            style.blit_center(screen, app_icon(size), (cx, y + size // 2))
+            screen.blit(name, (cx - name.get_width() // 2, y + size + gap))
+        return hits
+    size = max(round(44 * ui), w // 6)
+    cy = y0 + int(h * 0.36)
     style.blit_center(screen, app_icon(size), (cx, cy))
-    name = style.text("PhonyScreen", max(22, h // 32), style.ON_DARK, "semibold")
     y = cy + size // 2 + 16
     screen.blit(name, (cx - name.get_width() // 2, y))
-    y += name.get_height() + (22 if failed else 30)
-    ts = text_size(h)
-    if not failed and step is not None:  # three named steps (v0.7 R6, starttime.py)
+    y += name.get_height() + 30
+    if step is not None:  # three named steps (v0.7 R6, starttime.py)
         draw_start_steps(screen, cx, y, w, step, starttime.detail(status), t, ts)
         return hits
-    if not failed:
-        style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
-        y += 40
-        for line in style.wrap(status, ts, w - 72):
-            img = style.text(line, ts, style.ON_DARK_MUTED)
-            screen.blit(img, (cx - img.get_width() // 2, y))
-            y += img.get_height() + 2
-        return hits
-    problem = problem or connectproblem.UNKNOWN
-    keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry", "setup"]
-    return _failure(screen, cx, y, w, h, "Couldn't connect", status, problem, retry_in, ui, mouse, keep,
-                    keys + ["help"])
+    style.blit_center(screen, style.spinner(24, int(t * 12) % 12, style.ON_DARK_MUTED), (cx, y + 12))
+    y += 40
+    for line in style.wrap(status, ts, w - 72):
+        img = style.text(line, ts, style.ON_DARK_MUTED)
+        screen.blit(img, (cx - img.get_width() // 2, y))
+        y += img.get_height() + 2
+    return hits
 
 
+CONNECT_FAILED_TITLE = "Couldn't connect"
 RECONNECT_FAILED_TITLE = "Couldn't reconnect"
 
 
 def draw_reconnect_failed(screen: pygame.Surface, y0: int, w: int, h: int, status: str,
                           problem: Optional[connectproblem.Problem], retry_in: Optional[float] = None,
                           ui: float = 1.0, mouse: tuple[int, int] = (-1, -1),
-                          keep: Optional[list] = None, searching: bool = False) -> dict[str, pygame.Rect]:
+                          keep: Optional[list] = None, searching: bool = False, pressed: Optional[str] = None,
+                          level: float = 1.0, below: int = 0) -> dict[str, pygame.Rect]:
     """Over the blurred last picture once reconnecting has taken a while (#240, ``mirror.reconnect_stuck``): why
     (``mirror.stuck_problem``), with Try again / Get help / Report an issue (Open setup first when it's the way
-    out), drawn like "Couldn't connect". The tries go on behind it, so Try again is always there (during a try it
-    starts the Wi-Fi search's next scan); ``searching`` = just clicked: it reads "Searching…". Returns the buttons'
-    rects (in ``screen``)."""
+    out), the same card as "Couldn't connect". The tries go on behind it, so Try again is always there (during a try
+    it starts the Wi-Fi search's next scan); ``searching`` = just clicked: it reads "Searching…". Returns the
+    buttons' rects (in ``screen``)."""
     screen.blit(cached_overlay(("reconnect-shade", w, h), w, h, lambda s: s.fill((0, 0, 0, 70))), (0, y0))
     problem = problem or connectproblem.UNKNOWN
     keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry"]
-    keys += ["help", "report"]
-    return _failure(screen, w // 2, y0 + int(h * 0.3), w, h, RECONNECT_FAILED_TITLE, status, problem, retry_in,
-                    ui, mouse, keep, keys, always_retry=True, searching=searching)
+    return _failure_card(screen, y0, w, h, ui, RECONNECT_FAILED_TITLE, problem, retry_in, keys + ["help", "report"], mouse,
+                         pressed, keep, searching, level, below)[0]
 
 
-FAILURE_BUTTONS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue",
-                   "download": "Open download page"}
-SEARCHING = "Searching…"  # Try again just clicked (#240)
-
-
-def _failure(screen: pygame.Surface, cx: int, y: int, w: int, h: int, title: str, status: str,
-             problem: Optional[connectproblem.Problem], retry_in: Optional[float], ui: float,
-             mouse: tuple[int, int], keep: Optional[list], keys: list[str], always_retry: bool = False,
-             searching: bool = False) -> dict[str, pygame.Rect]:
-    """The warning mark, ``title``, why, when the next try comes, and the buttons ``keys`` (the first filled; Try
-    again left out while a try is under way unless ``always_retry``; "Searching…" while ``searching``), from ``y``
-    down. Returns the buttons' rects."""
-    hits: dict[str, pygame.Rect] = {}
-    ts = text_size(h)
-    problem = problem or connectproblem.UNKNOWN
-    explained_top = y
-    style.blit_center(screen, style.icon("warning", 30, style.ON_DARK_WARN), (cx, y + 15))
-    y += 42
-    head = style.text(title, ts + 2, style.ON_DARK, "semibold")
-    screen.blit(head, (cx - head.get_width() // 2, y))
-    y += head.get_height() + 6
-    for line in style.wrap(problem.text, ts, w - 64):
-        img = style.text(line, ts, style.ON_DARK_SOFT)
-        screen.blit(img, (cx - img.get_width() // 2, y))
-        y += img.get_height() + 2
-    y += 8
-    if problem.download:  # no try follows (v0.8.1)
-        note = ""
-    elif retry_in is not None:
-        note = f"Trying again in {max(1, math.ceil(retry_in))} s"
-    else:  # a try is under way: its progress
-        note = status if status and not status.startswith("Couldn't connect") else "Trying again…"
-    for line in style.wrap(note, ts - 1, w - 64):
-        img = style.text(line, ts - 1, style.ON_DARK_MUTED)
-        screen.blit(img, (cx - img.get_width() // 2, y))
-        y += img.get_height() + 2
+def _failure_card(screen: pygame.Surface, y0: int, w: int, h: int, ui: float, title: str,
+                  problem: connectproblem.Problem, retry_in: Optional[float], keys: list[str], mouse: tuple[int, int],
+                  pressed: Optional[str], keep: Optional[list], searching: bool, level: float,
+                  below: int = 0) -> tuple[dict[str, pygame.Rect], int]:
+    """failcard.py's card in the middle of the picture: (the buttons' rects in ``screen``, its top). ``below``: what the
+    report card takes at the bottom: this one moves up, or gives way to it where both don't fit."""
+    surf, places, words = failcard.card(w, h, ui, title, problem, retry_in, keys, None, pressed, searching)
+    if below and surf.get_height() + below + round(12 * ui) > h:
+        return {}, y0
+    x, y = (w - surf.get_width()) // 2, y0 + (h - below - surf.get_height()) // 2
+    hover = failcard.hit(places, (mouse[0] - x, mouse[1] - y))
+    if hover is not None:
+        surf = failcard.card(w, h, ui, title, problem, retry_in, keys, hover, pressed, searching)[0]
+    failcard.draw_at(screen, surf, (x, y), level, ui)
+    failcard.shown(surf, (x, y))
     if keep is not None:
-        keep.append(pygame.Rect(32, explained_top, max(1, w - 64), y - explained_top))
-    # the buttons: the way out first (filled), the others beside / under it
-    fs = max(12, round(text_size(h) * 0.95))
-    bh = max(30, round(34 * ui))
-    gap = max(8, round(10 * ui))
-    if retry_in is None and not always_retry:
-        keys = [k for k in keys if k != "retry"]  # trying right now
-    labels = dict(FAILURE_BUTTONS, retry=SEARCHING) if searching else FAILURE_BUTTONS
-    imgs = {k: style.text(labels[k], fs, style.ON_ACCENT if i == 0 else style.ON_DARK, "semibold")
-            for i, k in enumerate(keys)}
-    rects = {k: pygame.Rect(0, 0, img.get_width() + round(32 * ui), bh) for k, img in imgs.items()}
-    y += 3 * gap
-    first, rest = keys[0], keys[1:]
-    rects[first].midtop = (cx, y)
-    row = sum(rects[k].w for k in rest) + gap * (len(rest) - 1)
-    if row <= w - 48:  # the others side by side under the first
-        x = cx - row // 2
-        for k in rest:
-            rects[k].topleft = (x, y + bh + gap)
-            x += rects[k].w + gap
-    else:
-        for i, k in enumerate(rest):
-            rects[k].midtop = (cx, y + (i + 1) * (bh + gap))
-    for i, k in enumerate(keys):
-        r = rects[k]
-        hover = r.collidepoint(mouse)
-        if i == 0:
-            screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
-        else:
-            screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
-        style.blit_center(screen, imgs[k], r.center)
-        hits[k] = r
-    return hits
+        keep.append(words.move(x, y))
+    return {k: r.move(x, y) for k, r in places.items()}, y
 
 
 @lru_cache(maxsize=8)

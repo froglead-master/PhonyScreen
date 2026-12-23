@@ -52,6 +52,9 @@ globals().update(THEMES["dark"])
 # the same in both themes
 ACCENT = (10, 132, 255)
 ACCENT_HOVER = (40, 150, 255)
+# A blue button under white words (owner 2026-12-22): 5.8 to 1, where ACCENT gives 3.6 (Apple asks for 4.5). Marks and icons
+# keep ACCENT
+BLUE, BLUE_HOVER, BLUE_PRESSED = (10, 99, 201), (27, 117, 220), (8, 72, 147)
 ON_ACCENT = (255, 255, 255)  # text and icons on ACCENT / PILL_ACTIVE (light) / a switch's knob
 CLOSE_HOVER = (232, 17, 35)
 ON_DARK = (245, 245, 247)  # text and icons over the phone's picture, on notes and tooltips
