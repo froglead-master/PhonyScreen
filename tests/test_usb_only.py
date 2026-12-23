@@ -561,3 +561,20 @@ def test_the_setup_says_that_the_switch_is_on(monkeypatch, network):
         assert checks[key]()[0], key
     assert checks["wifi"]()[1] == "PhonyScreen uses only the cable"
     assert network.tried == [] and not any("--mobdev2-host" in a for a in ran)
+
+
+def test_use_wifi_too_searches_at_once_also_after_the_cable_was_pulled(monkeypatch, network):
+    """The owner's try, 2026-12-23: it first waited 12 s for the cable to come back, as after a dropped cable connection."""
+    monkeypatch.setattr(launcher, "USB_RETURN_SECONDS", 30.0)
+    c, t = Cable(monkeypatch, plugged=True), tunnels()
+    assert t.open(lambda s: None) and t.mode == "usb"
+    c.pull()
+    t.close()
+    th, _got = opening(t)
+    wait_until(lambda: t.waiting_cable, 5, "the card")
+    t0 = time.time()
+    t.set_cable_only(False)
+    wait_until(lambda: network.tried, 5, "the Wi-Fi search")
+    assert time.time() - t0 < 1.0
+    t.stop()
+    th.join(5)

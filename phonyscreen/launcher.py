@@ -819,6 +819,7 @@ class Tunnels:
                 addr = self._wait_for_cable()
                 if addr is not None:
                     return addr
+                self.last_mode = None  # Wi-Fi is wanted now: no waiting for a cable that was pulled out (USB_RETURN_SECONDS)
             try:
                 return self._open_any()
             except CableOnly:
