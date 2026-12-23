@@ -257,7 +257,10 @@ def test_window_loop_hides_it_and_brings_it_back(monkeypatch, tmp_path):
         for t in (pygame.FINGERDOWN, pygame.FINGERUP):
             pygame.event.post(pygame.event.Event(t, touch_id=1, finger_id=7, x=x, y=y, dx=0, dy=0, pressure=1.0))
             time.sleep(0.05)
-        time.sleep(0.1)  # (it goes again HIDE_AFTER later: the pointer isn't near)
+        for _ in range(40):  # (on a busy PC a fixed 0.1 s was too short once; it goes again HIDE_AFTER later)
+            if shapes[-1] is True:
+                break
+            time.sleep(0.05)
         got["tap"] = list(shapes)
 
         pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 30, True)  # the bottom of the phone

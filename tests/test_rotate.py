@@ -30,21 +30,15 @@ def test_the_mini_button_cycles_upright_right_left():
     assert inputs.next_turn(180) == 0
 
 
-def test_menu_turns_left_and_right_never_upside_down():
-    assert inputs.turned(0, "right") == 90 and inputs.turned(0, "left") == 270
-    assert inputs.turned(90, "left") == 0 and inputs.turned(270, "right") == 0
-    assert inputs.turned(90, "right") == 90 and inputs.turned(270, "left") == 270  # (not offered, see below)
-
-
-def test_menu_offers_only_the_ways_that_stay_upright():
-    def keys(turn):
-        return [k for k, _l, _i in chrome.menu_items(chrome.BarState(turn=turn))]
-
-    assert {"rotate_left", "rotate_right"} <= set(keys(0))
-    assert "rotate_right" not in keys(90) and "rotate_left" in keys(90)
-    assert "rotate_left" not in keys(270) and "rotate_right" in keys(270)
-    labels = {k: (label, icon) for k, label, icon in chrome.menu_items(chrome.BarState())}
-    assert labels["rotate_left"] == ("Rotate left", "rotate_left") and labels["rotate_right"] == ("Rotate right", "rotate")
+def test_rotate_is_on_the_bar_or_in_the_menu_never_both():
+    for w in range(166, 460, 3):  # (10g: one Rotate row, only while the bar has no room for the button)
+        lay = chrome.compute((w, round(w * 2.174)), 12, 1.0)
+        on_bar = "rotate" in chrome.bar_rects(lay, chrome.BarState())
+        for turn in (0, 90, 270):
+            rows = {k: (label, icon) for k, label, icon in chrome.menu_items(chrome.BarState(turn=turn), chrome.missing(lay))}
+            assert ("rotate" in rows) is not on_bar, w
+            if rows.get("rotate"):
+                assert rows["rotate"] == ("Rotate", "rotate")
 
 
 def test_mini_bar_has_the_button_lit_while_turned():
@@ -71,14 +65,25 @@ def test_mini_bar_has_the_button_lit_while_turned():
 
 
 def test_full_size_more_button_shows_the_turn():
-    """UX review of #231: back at full size a turned picture had no visible cause; the "⋯" (where Rotate left /
-    right are) shows in the accent colour while a turn is on, unless a recording's red dot is there."""
+    """UX review of #231: back at full size a turned picture had no visible cause: Rotate, or the "⋯" while it's in
+    there, shows in the accent colour while a turn is on, unless a recording's red dot is there."""
     from phonyscreen import style
 
     pygame.init()
     style.reset()
-    lay = chrome.compute((420, 912), 15, 1.0)
+    lay = chrome.compute((166, 360), 12, 1.0)
     r = chrome.bar_rects(lay, chrome.BarState())["more"]
+    wide = chrome.compute((420, 912), 15, 1.0)  # Rotate is on this bar: it's the one in blue
+    wr = chrome.bar_rects(wide, chrome.BarState())
+
+    def blue_on(name, st):
+        s = pygame.Surface(wide.size, pygame.SRCALPHA)
+        chrome.draw_bar(s, wide, st)
+        return sum(1 for x in range(wr[name].left, wr[name].right) for y in range(wr[name].top, wr[name].bottom)
+                   if (c := s.get_at((x, y)))[2] > 200 and c[0] < 80)
+
+    assert blue_on("rotate", chrome.BarState(turn=90)) > 10 and blue_on("more", chrome.BarState(turn=90)) == 0
+    assert blue_on("rotate", chrome.BarState()) == 0
 
     def blue(st):
         s = pygame.Surface(lay.size, pygame.SRCALPHA)
@@ -99,7 +104,11 @@ def test_the_more_tooltip_says_the_picture_is_turned():
     assert plain == chrome.TIPS["more"]
     assert chrome.tip_text(chrome.BarState(hover="more", turn=270)) == plain + "  ·  Picture turned"
     assert chrome.tip_text(chrome.BarState(hover="more", turn=90, menu_on=True)) is None  # no tip over the menu
-    assert chrome.tip_text(chrome.BarState(hover="settings", update=True)) == "Settings  ·  Update available"
+    wide, narrow = chrome.compute((420, 912), 15, 1.0), chrome.compute((280, 608), 12, 1.0)
+    assert chrome.tip_text(chrome.BarState(hover="settings", update=True), wide) == "Settings  ·  Update available"
+    assert chrome.tip_text(chrome.BarState(hover="more", update=True), wide) == plain  # (the dot is on Settings)
+    assert chrome.tip_text(chrome.BarState(hover="more", update=True), narrow) == plain + "  ·  Update available"
+    assert chrome.tip_text(chrome.BarState(hover="more", turn=90), wide) == plain  # (Rotate itself is blue)
     assert chrome.tip_text(chrome.BarState(hover="home")).startswith("Home")
 
 
@@ -116,11 +125,11 @@ def test_tooltips_stay_on_the_phone(disp, ui, mini):
     states = ([chrome.BarState(mini=True, hover=h) for h in ("home", "rotate", "expand", "close")]
               + [chrome.BarState(mini=True, hover="keypad", locked=True)] if mini else
               [chrome.BarState(hover="more"), chrome.BarState(hover="more", turn=90),
-               chrome.BarState(hover="settings", update=True), chrome.BarState(hover="home")])
+               chrome.BarState(hover="more", update=True), chrome.BarState(hover="home")])
     size = max(12, round(12.5 * ui))
     for st in states:
         rect = chrome.bar_rects(lay, st)[st.hover]
-        img = chrome.tip_image(chrome.tip_text(st), size, lay.screen.w - 2 * chrome.px(8, ui))
+        img = chrome.tip_image(chrome.tip_text(st, lay), size, lay.screen.w - 2 * chrome.px(8, ui))
         x, y = chrome.tip_pos(lay, rect, img)
         assert lay.screen.contains(pygame.Rect(x, y, *img.get_size())), (disp, ui, st.hover, st.turn)
     if not mini:  # "Control Center" and "mini mode" stay whole on a line (the lines as the tooltip draws them)

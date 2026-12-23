@@ -1850,6 +1850,15 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
   within 0.2 s. So the known issue drafted for it was dropped, not posted.
   - **To measure on the iPhone:** when a still page sends nothing, and a recording of it started with Ctrl+9 and from
     the "⋯" menu. Ctrl+9 also sends the Ctrl key to the iPhone, which may make it redraw; the menu sends nothing.
+  - **Measured (2026-12-23, iPhone 17, iOS 27.3, Wi-Fi, Legal Notices, with the bar's build):** five recordings, five
+    videos, but none started while the iPhone sent nothing. With nothing moving it goes on sending ~60 small pictures a
+    second, with short pauses.
+    - After a scroll, 5 s hands off: Ctrl+9 73 new pictures in 3.2 s; the menu 12 in 3.4 s, all in the first half
+      second or so, then nothing for about 3 s.
+    - Nothing scrolled, each recording to start after 2 s without a picture: that never came in 45 s, three times, so
+      they started anyway: the menu 87 in 3.4 s, Ctrl+9 74 in 3.1 s, the menu again 71 in 3.5 s.
+    - So a recording fails only if it starts and ends inside one silent spell. Those exist (the ~3 s one), but no
+      recording has met one yet. Ctrl+9 and the menu behave the same.
   - **Only if it happens:** hand the recording the newest picture (`LeanMirror.last_av_frame`) as it starts.
 
 ## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish 💤
@@ -2003,7 +2012,7 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   - **Link to 10f's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
     it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
 
-## 10g. 0.9.0: the bar redesigned ⏳
+## 10g. 0.9.0: the bar redesigned ✅
 
 Added 2026-12-20 (owner). The design was settled on 2026-12-22 (the HIG check, three bars, then two more rounds on the
 picked one; the mockups and the owner's screenshot stay out of the repo). **0.8.3 is out (2026-12-22), so the build can start**:
@@ -2025,7 +2034,7 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
     right). It stays dark in both themes.
   - **Title:** the model ("iPhone 17", never the iPhone's own name: that often holds a person's name, and the bar
     shows in screen shares), with Wi-Fi or USB under it. A long model loses the first word ("17 Pro Max").
-  - **Faded:** a dot, at full size and in mini mode. A click or tap on it only brings the bar back.
+  - **Faded:** nothing stays (changed 2026-12-23: the owner tried a dot in its place and turned it down, below).
   - **Mini mode** stays in "⋯" and on F10 (Ctrl + 0): no button on the bar.
   - **Sizes:** 40 high, 6 above the phone, title 13, second line 11, icons 17 in buttons 28 wide (18 in 32 at Large).
     The Simulator's, estimated from the owner's screenshot in points: 52 high, 12 above the phone, 13 and 11, icons 19
@@ -2063,8 +2072,6 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   left around (9.4, 13.9), line 1.8; the arrow an arc around (10.4, 13.2), radius 10.4, from 76 to 38 degrees, with a
   solid head, its tip at (20.8, 11.4).
 - **Decided with the build plan (owner 2026-12-22):**
-  - **The dot** is a small window of its own (44 px wide to hit). A click on it only brings the bar back; once the bar
-    is what shows, a click presses the button under it, as today.
   - **Dragging:** a button pressed and moved more than a few px moves the window, at full size and in mini mode, and the
     button doesn't act; let go without moving, it's pressed. A larger distance for touch. Volume is left out if it
     clashes with its slider. Tests: a slightly shaky click is still a click; Close and Minimize never act after a drag.
@@ -2072,7 +2079,26 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
   - **No screen may lose a sharp size to the taller bar.** With today's `sizing.py` some would (24 of 336 combinations of
     common screens, scaling and taskbar): the size no longer fits (2304x1536 and 1440p at 200 %), or the smaller room
     moves the presets' shares (Medium at 1920 px high, 200 %). The fix is shown to the owner before the build.
-- [ ] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
+- **Built (2026-12-22), phone check and the owner's try done (2026-12-23):**
+  - **Sizes:** they are still worked out from the room 0.8.3's bar left (`chrome.sizing_room`), so none changed;
+    `chrome.squeeze` lets the gap (6 -> 4) and then the bar (40 -> 35) give the few px a window misses.
+    `tests/test_bar.py` compares every iPhone model at every work area from 700 to 2880 px, 100-250 %, with 0.8.3's rule
+    written out there.
+  - From 175 % the smallest phone and the smallest mini mode are a few px narrower than the bar needs (their frame isn't
+    scaled): their buttons are 1-3 px narrower there.
+  - **No dot (owner 2026-12-23, after trying it: everything else is good).** As designed and built, the faded bar left a
+    dot, a small window of its own that brought it back. It's out: the bar fades away completely with 0.8.3's fade and
+    comes back at the top of the phone, or on a tap on the frame above the screen. Clicks where it was go to what's
+    behind; one while it fades either way still acts.
+  - **Dragging:** 6 px with the mouse, 14 px with a finger (at 100 %; kept after the owner's try). A finger moves the window
+    by itself (`finger_drag`), not through Windows' move loop, which follows the mouse.
+  - A press counts for the button that was drawn: the iPhone locking meanwhile doesn't make App Switcher the keypad.
+  - **Phone check** (2026-12-23, Wi-Fi, from source, Legal Notices scrolled 10 s each; pictures a second received / shown,
+    then the window's turn, median / longest): the bar still 57.1 / 57.0, 2.3 / 18 ms; the pointer over its buttons
+    56.4 / 56.2, 2.6 / 18 ms; fading to the dot (since taken out) and back, 14 fades, 56.2 / 55.1,
+    2.9 / 63 ms; still again 55.8 / 55.7, 2.6 / 10 ms. No packets lost, no restarts. So a fade costs a little under one picture. Building the first fade took
+    44 ms (18 of them its picture), the later ones 4-19 ms. Not compared with 0.8.3's bar in the same session.
+- [x] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
 ## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤
 
@@ -2406,3 +2432,7 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   day with Win + Shift + K for the keyboard and an improved rule for finding codes. Round 2 (toasts, QR card, passcode
   card, tips, "Couldn't reconnect", setup's buttons) settled the same day too; "Couldn't reconnect" and the QR card
   come first.
+- 2026-12-23: the bar's phone check (10g) and the recordings of a still screen (10i): no packets lost, no restarts; five
+  recordings, five videos, none of them started in a silent spell.
+- 2026-12-23: the owner tried the bar: good, but not the dot the faded bar left, turned down and taken out. The recording
+  still starts with the picture on screen (its own small PR, next), so a silent spell can't cost a recording.

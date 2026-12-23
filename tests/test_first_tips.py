@@ -6,7 +6,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import chrome, overlays, style, viewer
+from phonyscreen import chrome, overlays, panel, style, viewer
 from tests.test_lab_smoke import H, W
 from tests.test_overlays import run_window
 
@@ -26,9 +26,9 @@ def test_the_card_has_three_tips_and_two_ways_out():
         assert frame in style._ICONS and (not motion or motion in style._ICONS)
 
 
-def test_gestures_and_keys_in_the_menu():
-    items = {k: icon for k, _l, icon in chrome.menu_items(chrome.BarState())}
-    assert "gestures" in items and items["gestures"] in style._ICONS
+def test_gestures_and_keys_are_in_help_not_in_the_menu():
+    assert "gestures" not in {k for k, _l, _i in chrome.menu_items(chrome.BarState(), chrome.ALL)}  # (10g)
+    assert any(r.key == "gestures" for r in panel.page_rows("Help", {}))
 
 
 def _card_rects(monkeypatch):

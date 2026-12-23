@@ -14,18 +14,19 @@ from tests.test_overlays import run_window  # noqa: E402
 
 
 def test_slim_pill_and_no_panel():
-    assert chrome.bar_items(chrome.BarState(mini=True)) == ["home", "~", "rotate", "expand", "close"]  # (#224: rotate)
-    assert chrome.bar_items(chrome.BarState(mini=True, locked=True)) == ["home", "keypad", "~", "rotate", "expand",
-                                                                         "close"]
-    lay = chrome.compute((230, 500), 12, 1.5, panel_open=True, mini=True)
+    lay = chrome.compute((270, 588), 12, 1.5, panel_open=True, mini=True)
     assert lay.panel is None and lay.mini
+    # the connection's sign, then the buttons; "~": Volume's place (10e). Locked: the keypad in Rotate's place
+    assert chrome.bar_items(lay, chrome.BarState(mini=True)) == ["title", "home", "rotate", "~", "expand", "close"]
+    assert chrome.bar_items(lay, chrome.BarState(mini=True, locked=True)) == ["title", "home", "keypad", "~", "expand",
+                                                                              "close"]
     rects = chrome.bar_rects(lay, chrome.BarState(mini=True))
-    assert all(r.w >= 16 for k, r in rects.items() if k != "~")  # the buttons fit the small pill
+    assert {r.w for k, r in rects.items() if k != "title"} == {42}  # 28 px buttons, at the smallest size 26
+    small = chrome.compute((207, 450), 12, 1.5, mini=True)
+    assert {r.w for k, r in chrome.bar_rects(small, chrome.BarState(mini=True)).items() if k != "title"} == {39}
     # slim (owner, 2026-12-09: the full-width bar looked too big on the small phone)
-    assert lay.bar.h == round(chrome.MINI_BAR_H * 1.5) and lay.bar.w < lay.frame.w
+    assert lay.bar.h == 45 and small.bar.h == 42 and lay.bar.w < lay.frame.w and small.bar.w < small.frame.w
     assert lay.bar.centerx == lay.frame.centerx and lay.y0 == chrome.origin_y(1.5, mini=True)
-    locked = chrome.bar_rects(lay, chrome.BarState(mini=True, locked=True))
-    assert locked["~"].w >= round(chrome.MINI_DRAG * 1.5) - 2  # still room to drag it by with the keypad button
     assert ("mini", "Mini mode  ·  Ctrl+0", "mini") in chrome.menu_items(chrome.BarState())
     assert ("mini", "Mini mode  ·  F10", "mini") in chrome.menu_items(chrome.BarState(keys="fkeys"))
 

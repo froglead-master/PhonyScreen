@@ -28,6 +28,35 @@ def test_wanted_only_while_it_fades_out_of_the_shape():
     assert not pillcatch.wanted("shown", True)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_a_catcher_gets_its_own_clicks_after_an_earlier_one_is_gone():
+    """One window class, one procedure (Windows keeps the first): with one per catcher, a later one's messages went to
+    the first, and crashed the process once that was gone (2026-12-22)."""
+    u = pillcatch._user32()
+    owner = u.CreateWindowExW(0x80 | 0x08000000, "STATIC", None, 0x80000000, 200, 200, 300, 500, None, None,
+                              u._k32.GetModuleHandleW(None), None)
+    try:
+        for _ in range(3):
+            got = []
+            first = pillcatch.Catcher(owner, lambda kind, x, y: got.append(("first", kind)))
+            second = pillcatch.Catcher(owner, lambda kind, x, y: got.append(("second", kind)))
+            first.place((210, 210, 100, 30))
+            second.place((210, 250, 100, 30))
+            for c in (first, second):
+                u.SendMessageW(c.hwnd, pillcatch.WM_LBUTTONDOWN, 1, 0)
+                assert (first.captured, second.captured) == (c is first, c is second)
+                u.SendMessageW(c.hwnd, pillcatch.WM_LBUTTONUP, 0, 0)
+            assert got == [("first", "down"), ("first", "up"), ("second", "down"), ("second", "up")]
+            first.close()
+            del first, c
+            gc.collect()
+            u.SendMessageW(second.hwnd, pillcatch.WM_MOUSEMOVE, 0, 0)  # (still there, the first one gone)
+            second.close()
+            assert not pillcatch._CATCHERS
+    finally:
+        u.DestroyWindow(owner)
+
+
 # -- the catcher window itself (real Win32) ---------------------------------------------------------------------
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_the_catcher_takes_clicks_only_while_placed_and_hands_them_on():
@@ -121,7 +150,8 @@ class FakeCatcher:
         pass
 
 
-def _run(monkeypatch, tmp_path, mini, delay):
+def _run(monkeypatch, tmp_path, mini, delay, going=False):
+    """A click ``delay`` seconds after the pointer came to the hidden bar, or (``going``) as the bar fades away."""
     monkeypatch.setattr(pillfade, "HIDE_AFTER", 0.2)
     monkeypatch.setattr(minimize, "animations_enabled", lambda: True)
     monkeypatch.setattr(minimize, "use_gpu", lambda: True)  # (the fade plays in an overlay, faked)
@@ -150,7 +180,10 @@ def _run(monkeypatch, tmp_path, mini, delay):
         name = "expand" if mini else "settings"
         target = chrome.bar_rects(lay, bs)[name].center
         pointer["at"] = (lay.screen.centerx, lay.screen.bottom - 20, True)  # away: it fades
-        wait_until(lambda: fader.state == "hidden", what="the pill hidden")
+        if going:
+            wait_until(lambda: fader.state == "hiding" and FakeCatcher.last.rect is not None, what="the pill fading away")
+        else:
+            wait_until(lambda: fader.state == "hidden", what="the pill hidden")
         catcher = FakeCatcher.last
         got["hidden_rect"] = catcher.rect  # fully hidden: nothing over its place
         pointer["at"] = (target[0], target[1], True)  # the pointer arrives on the button
@@ -184,6 +217,15 @@ def _run(monkeypatch, tmp_path, mini, delay):
 def test_a_click_while_it_comes_back_reaches_phonyscreen(monkeypatch, tmp_path, mini, delay):
     got = _run(monkeypatch, tmp_path, mini, delay)
     assert got["hidden_rect"] is None  # fully hidden: clicks there pass through, as before
+    _acted(got, mini)
+
+
+@pytest.mark.parametrize("mini", [False, True], ids=["always", "mini"])
+def test_a_click_while_it_fades_away_reaches_phonyscreen(monkeypatch, tmp_path, mini):
+    _acted(_run(monkeypatch, tmp_path, mini, 0.0, going=True), mini)
+
+
+def _acted(got, mini):
     assert got["rect"] is not None or got["in_shape"], got  # the pill's place is ours: the catcher, or the shape
     if mini:
         assert not got["mini_after"]  # "expand": out of mini mode

@@ -105,25 +105,25 @@ def test_pill_above_the_phone_in_both_orientations():
 def test_pill_items_and_keypad_only_while_locked(fonts):
     lay = chrome.compute((420, 912), 15, 1.0)
     st = chrome.BarState()
-    items = chrome.bar_items(st)
+    items = chrome.bar_items(lay, st)
     for name in ("home", "switcher", "settings", "more", "minimize", "close"):
         assert name in items
-    for name in ("keypad", "battery", "screenshot", "record", "rotate", "grip"):
-        assert name not in items  # keypad only while locked; no battery, no grip; the rest in the "⋯" menu
-    # in groups (v0.7.3, review 2 N6): places on the iPhone, tools, help; a divider before each group but the first
+    for name in ("keypad", "battery", "screenshot", "record", "volume", "grip"):
+        assert name not in items  # keypad only while locked; Volume comes with 10e; the rest in the "⋯" menu
+    # in groups (v0.7.3, review 2 N6): places on the iPhone, tools; a divider before each group but the first
     assert [k for k, _l, _i in chrome.menu_items(st)] == ["apps", "control_center", "notification_center", "screenshot",
-                                                         "record", "rotate_left", "rotate_right", "mini", "gestures"]
-    assert chrome.menu_dividers(st) == ["screenshot", "gestures"]
+                                                         "record", "mini"]
+    assert chrome.menu_dividers(st) == ["screenshot"]
     box, rows = chrome.menu_rects(lay, st)
     gaps = [rows[b].top - rows[a].bottom for a, b in zip(list(rows), list(rows)[1:])]
-    assert gaps == [0, 0, chrome.MENU_DIVIDER, 0, 0, 0, 0, chrome.MENU_DIVIDER]  # (ui 1)
-    assert box.contains(rows["gestures"])
+    assert gaps == [0, 0, chrome.MENU_DIVIDER, 0, 0]  # (ui 1)
+    assert box.contains(rows["mini"])
     st.locked = True
-    assert "keypad" in chrome.bar_items(st)
+    assert "keypad" in chrome.bar_items(lay, st) and "switcher" not in chrome.bar_items(lay, st)  # in its place
     rects = chrome.bar_rects(lay, st)
     for name, r in rects.items():
         assert lay.bar.contains(r), name
-        assert chrome.bar_hit(lay, st, r.center) == ("drag" if name == "~" else name)
+        assert chrome.bar_hit(lay, st, r.center) == ("drag" if name == "title" else name)
 
 
 @pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 2.0])
@@ -133,7 +133,7 @@ def test_pill_buttons_fit_the_smallest_phone(ui):
     lay = chrome.compute((vw, vh), viewer.bezel_width(vw, vh), ui)
     rects = chrome.bar_rects(lay, chrome.BarState(locked=True))
     assert "keypad" in rects  # everything fits at the smallest size
-    assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
+    assert min(r.w for k, r in rects.items() if k != "title") >= round(28 * ui) - 2
 
 
 @pytest.mark.parametrize("disp,ui", [((166, 360), 1.0), ((276, 600), 1.5), ((420, 912), 2.0), ((912, 420), 1.0)])
@@ -144,15 +144,15 @@ def test_pill_buttons_fit_a_small_window(disp, ui):
     ordered = sorted(rects.values(), key=lambda r: r.left)
     assert all(lay.bar.contains(r) for r in ordered)
     assert all(a.right <= b.left for a, b in zip(ordered, ordered[1:]))
-    assert min(r.w for k, r in rects.items() if k != "~") >= round(18 * ui)
+    assert min(r.w for k, r in rects.items() if k != "title") >= round(28 * ui)
 
 
 def test_menu_has_screenshot_record_rotate(fonts):
-    lay = chrome.compute((420, 912), 15, 1.0)
+    lay = chrome.compute((180, 392), 12, 1.0)  # (too narrow for Rotate, Photos and Settings on the bar)
     st = chrome.BarState(menu_on=True)
     box, rows = chrome.menu_rects(lay, st)
     assert lay.screen.contains(box)  # inside the window shape
-    for key in ("screenshot", "record", "rotate_left", "rotate_right"):
+    for key in ("screenshot", "record", "rotate", "photos", "settings"):
         assert chrome.menu_hit(lay, st, rows[key].center) == key
     st.recording = True
     assert "Stop recording" in dict((k, label) for k, label, _i in chrome.menu_items(st))["record"]

@@ -72,6 +72,18 @@ def _user32() -> ctypes.WinDLL:
     return _U32
 
 
+_CATCHERS: dict[int, "Catcher"] = {}  # window -> its catcher
+_CLASS: Any = None  # the window class as registered; it and its procedure stay for as long as the process
+
+
+@WNDPROC
+def _dispatch(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+    """The class's one window procedure, for every catcher: Windows keeps the one the class was registered with, so a
+    catcher's own would get a later catcher's messages too, and crash once it was gone (2026-12-22, in a test run)."""
+    c = _CATCHERS.get(hwnd)
+    return c._wndproc(hwnd, msg, wparam, lparam) if c is not None else _user32().DefWindowProcW(hwnd, msg, wparam, lparam)
+
+
 class Catcher:
     """The catcher over the pill's place (screen px) while ``place(rect)``; ``place(None)`` takes it away.
     ``on_mouse(kind, x, y)``: "down" / "move" / "up" at a screen point (a press holds the mouse until it's let go,
@@ -82,21 +94,22 @@ class Catcher:
         self.hwnd: Optional[int] = None
         self.rect: Optional[tuple[int, int, int, int]] = None
         self.captured = False
-        self._proc = WNDPROC(self._wndproc)  # (kept: the window calls it)
 
     def _create(self) -> bool:
         if sys.platform != "win32" or not self.owner:
             return False
         u = _user32()
         inst = u._k32.GetModuleHandleW(None)
-        wc = WNDCLASSW(lpfnWndProc=self._proc, hInstance=inst, lpszClassName=CLASS_NAME,
-                       hCursor=u.LoadCursorW(None, ctypes.c_void_p(32512)))  # (IDC_ARROW)
-        u.RegisterClassW(ctypes.byref(wc))  # (a second register fails harmlessly: the class is there)
-        self._class = wc
+        global _CLASS
+        if _CLASS is None:
+            _CLASS = WNDCLASSW(lpfnWndProc=_dispatch, hInstance=inst, lpszClassName=CLASS_NAME,
+                               hCursor=u.LoadCursorW(None, ctypes.c_void_p(32512)))  # (IDC_ARROW)
+            u.RegisterClassW(ctypes.byref(_CLASS))
         self.hwnd = u.CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, "", WS_POPUP,
                                       0, 0, 1, 1, self.owner, None, inst, None)
         if not self.hwnd:
             return False
+        _CATCHERS[self.hwnd] = self
         u.SetLayeredWindowAttributes(self.hwnd, 0, 1, LWA_ALPHA)  # (invisible, still hit by the mouse)
         return True
 
@@ -124,6 +137,7 @@ class Catcher:
     def close(self) -> None:
         if self.hwnd:
             _user32().DestroyWindow(self.hwnd)
+            _CATCHERS.pop(self.hwnd, None)
         self.hwnd, self.rect, self.captured = None, None, False
 
     def _screen(self, hwnd: int, lparam: int) -> tuple[int, int]:

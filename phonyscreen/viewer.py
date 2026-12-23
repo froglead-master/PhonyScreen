@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import logging
 import os
@@ -49,7 +50,7 @@ from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
     TypedText, bezel_width, in_pad_home_zone, in_pad_top_zone, on_bezel, on_bottom_frame, phone_pt_per_px, scroll_factor,
-    scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, next_turn, turned, text_input_events, touchpad_up_sign,
+    scroll_gain, set_phone_origin_y, shown_rotation, snap_to_edges, next_turn, text_input_events, touchpad_up_sign,
     window_to_picture)
 from phonyscreen.mirror import (  # moved out of this file; still importable from here
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, reconnect_stuck, run_backend, stuck_problem)
@@ -448,7 +449,7 @@ def main(
         wa = winwindow.work_area(hwnd, screen_wh)
         work_h = wa[3] - wa[1]
         bz_guess = bezel_width(int(work_h * 0.33), work_h)
-        avail = sizing.available(work_h, chrome.origin_y(ui), bz_guess)
+        avail = sizing.available(work_h, chrome.sizing_room(ui), bz_guess)  # (the window fits it: ``layout_of``)
         g = box.get("mirror").frame_geometry if box.get("mirror") is not None else None
         content_h = int(g[3]) if g else models.display()[1]
         return avail, content_h, sizing.actual_height(winwindow.raw_dpi(hwnd), models.display())
@@ -465,6 +466,13 @@ def main(
         """The phone height for the current mode: mini mode's, or the size setting's."""
         return mini_size() if mini else size_from_settings()
 
+    def layout_of(picture: tuple[int, int], frame: int, panel_open: bool = False) -> chrome.Layout:
+        """The window's layout; where the bar is a few px too tall for this monitor, the gap above the phone and then
+        the bar give them (owner 2026-12-22: no screen loses a sharp size to the taller bar)."""
+        wa = winwindow.work_area(hwnd, screen_wh)
+        return chrome.compute(picture, frame, ui, panel_open, mini=mini,
+                              squeezed=0 if mini else chrome.squeeze(picture, frame, ui, wa[3] - wa[1]))
+
     def on_top_now() -> bool:
         return mini or bool(settings["on_top"])
 
@@ -472,7 +480,7 @@ def main(
     target_h = args.height or (mini_size() if mini else max(sizing.min_height(ui), size_from_settings()))
     placeholder = (int(target_h * 0.46), target_h)
     bz = bezel_width(*placeholder)  # the frame around the screen; the picture sits at (bz, y0 + bz)
-    lay = chrome.compute(placeholder, bz, ui, mini=mini)
+    lay = layout_of(placeholder, bz)
     set_phone_origin_y(lay.y0)
     y0 = lay.y0
     win_size = lay.size
@@ -627,6 +635,8 @@ def main(
     pass_hits: dict[str, pygame.Rect] = {}  # the card's buttons and its rect ("card"), as last drawn
     last_pass_hits: dict[str, pygame.Rect] = {}  # (for the hover: pass_hits is cleared before each draw)
     bar = chrome.BarState()
+    bar_hold: dict[str, Any] = {"rect": pygame.Rect(0, 0, 0, 0), "at": (0, 0), "gen": 0, "locked": None}  # the pressed button
+    finger_drag: dict[str, Any] = {"id": None, "grab": (0, 0), "base": None}  # a finger moving the window by the bar
     spanel = setpanel.SettingsPanel(anim_enabled=minimize.animations_enabled)
     panel_finger: Optional[int] = None  # a touchscreen finger holding a switch down (it changes on the lift)
     size_pending: Optional[tuple[str, float]] = None  # Phone size picked: applied once its thumb has glided there
@@ -1234,7 +1244,7 @@ def main(
             # out again once it's back, and draws nothing until then. But Windows is told the size and shape it
             # comes back with now, so it opens to them (UX review: it came back at the old size, then jumped).
             layout_waits = True
-            ahead = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
+            ahead = layout_of(disp, bz, settings_on or photos_on)
             back = winwindow.restored_rect(hwnd)
             if back is not None and (back[2] - back[0], back[3] - back[1]) != ahead.size:
                 x, y = back[0], back[1]
@@ -1244,7 +1254,7 @@ def main(
                     apply_window_shape(ahead, bar=pill_fader.in_shape)
                     logger.info("window: back from the taskbar at %d x %d", *ahead.size)
             return
-        new = chrome.compute(disp, bz, ui, settings_on or photos_on, mini=mini)
+        new = layout_of(disp, bz, settings_on or photos_on)
         opening, closing = new.panel is not None and lay.panel is None, new.panel is None and lay.panel is not None
         if not force and new.size == win_size and new.y0 == lay.y0 and new.disp == lay.disp and not (opening or closing):
             lay = new
@@ -1323,6 +1333,7 @@ def main(
             begin_resize_morph()
             set_target(want)
             end_resize()
+        relayout()  # (the same phone, but the bar may need to give a few px here, or not any more)
         fit_on_monitor()
 
     def shaped_snapshot() -> pygame.Surface:
@@ -1502,6 +1513,20 @@ def main(
                 model=models.model_name(getattr(getattr(m, "_rsd", None), "product_type", None)) if m is not None else "",
                 mode={"usb": "USB", "wifi": "Wi-Fi"}.get(str(mode), "") if mode else "",
                 battery=getattr(m, "battery", None) if m is not None else None)
+
+        def link_state() -> None:
+            """The bar's title: the model (never the iPhone's own name: it shows in screen shares) and the connection."""
+            nonlocal redraw
+            m = mirror
+            kind = getattr(getattr(m, "_rsd", None), "product_type", None)
+            mode = getattr(prepare, "mode", None) or ("wifi" if args.userspace_wifi else "usb" if args.userspace else None)
+            was = (bar.model, bar.link, bar.lost, bar.inactive)
+            if kind and kind != bar_hold.get("kind"):  # (looked up once per iPhone: this runs on every turn)
+                bar_hold["kind"], bar.model = kind, models.model_name(kind)
+            bar.link = (str(mode) if mode in ("wifi", "usb") else "on") if m is not None and not m.status and "error" not in box else ""
+            bar.lost = "error" in box or "reconnecting" in box
+            bar.inactive = not focus["on"]
+            redraw = redraw or was != (bar.model, bar.link, bar.lost, bar.inactive)
 
         if now - dpi_checked >= 0.5:  # moved to a monitor with other scaling, or the setting changed
             dpi_checked = now
@@ -2642,8 +2667,8 @@ def main(
                 snap_after_drag()
             elif hit == "expand":
                 set_mini(False)
-            elif hit == "rotate":  # mini mode: upright -> right -> left -> upright
-                set_turn(next_turn(rot_turn), "mini bar")
+            elif hit == "rotate":  # upright -> right -> left -> upright
+                set_turn(next_turn(rot_turn), "bar")
 
         def set_turn(turn: int, why: str) -> None:
             """The picture turned by the user (or put back upright): the window changes shape like Rotate always
@@ -2657,18 +2682,15 @@ def main(
             logger.info("rotate: %s by the %s", {0: "upright", 90: "turned right", 270: "turned left"}[turn], why)
 
         def menu_action(hit: Optional[str]) -> None:
-            nonlocal menu_on, settings_on, photos_on
+            nonlocal menu_on
             menu_on = False
             if hello_gate.covered and hit in HELLO_PHONE_HITS:
                 hello_ask()
                 return
-            if hit == "gestures":  # Settings > Input (v0.6 R22; Shortcuts until v0.7)
-                settings_on, photos_on = True, False
-                spanel.page, spanel.scroll = "Input", 0.0
-                relayout()
-                return
-            if hit in ("rotate_left", "rotate_right"):
-                set_turn(turned(rot_turn, hit[len("rotate_"):]), "menu")
+            if hit in ("photos", "settings"):  # (no room for them on the bar)
+                bar_action(hit)
+            elif hit == "rotate":
+                set_turn(next_turn(rot_turn), "menu")
             elif hit == "mini":
                 set_mini(True)
             elif hit == "screenshot":
@@ -2728,8 +2750,33 @@ def main(
         def restart_args() -> list[str]:
             return [a for a in sys.argv[1:] if a != "setup"]
 
-        def press_chrome(pos: tuple[int, int]) -> bool:
-            """A press on the pill, the "⋯" menu or the panel; True if it was theirs."""
+        def bar_shown() -> chrome.BarState:
+            """The bar as last drawn: the keypad may have taken App Switcher's place since (a press counts for the
+            button that was in sight)."""
+            return dataclasses.replace(bar, locked=bar.locked if bar_hold["locked"] is None else bar_hold["locked"])
+
+        def begin_bar_drag(finger: Optional[tuple[int, tuple[int, int]]] = None) -> None:
+            """The window follows the pointer (Windows' own move loop: it returns when the button is let go) or a
+            finger (``finger``: its id and where it holds the window; ``finger_drag_to``)."""
+            bar.pressed, bar.hover = None, None
+            if finger is None:
+                bar_action("drag")
+            else:
+                finger_drag.update(id=finger[0], grab=finger[1], base=None)
+
+        def finger_drag_to(pos: tuple[int, int]) -> None:
+            """A finger's place is measured from the window, which moves with it: from where the window was when this
+            turn's events were read."""
+            if finger_drag["base"] is None:
+                wr = winwindow.window_rect(hwnd)
+                if wr is None:
+                    return
+                finger_drag["base"] = (wr[0], wr[1])
+            (bx, by), (gx, gy) = finger_drag["base"], finger_drag["grab"]
+            winwindow.move_window(hwnd, bx + pos[0] - gx, by + pos[1] - gy)
+
+        def press_chrome(pos: tuple[int, int], finger: Optional[int] = None) -> bool:
+            """A press on the bar, the "⋯" menu or the panel; True if it was theirs. ``finger``: a touch's id."""
             if menu_on:
                 h = chrome.menu_hit(lay, bar, pos)
                 if h != "box":
@@ -2738,12 +2785,14 @@ def main(
                     return True  # the "⋯" again: closed (until 2026-12-15 the same click went on and opened it again)
                 if h is not None or not lay.bar.collidepoint(pos):
                     return True
-            h = chrome.bar_hit(lay, bar, pos)
-            if h in ("drag", "~"):
-                bar_action(h)  # (moving the window starts at once)
+            h = chrome.bar_hit(lay, bar_shown(), pos)
+            if h == "drag":  # the title or an empty part: moving the window starts at once
+                begin_bar_drag(None if finger is None else (finger, pos))
                 return True
-            if h:  # a button: dimmed while held, it acts on release over it (owner 2026-12-18: like macOS and iOS)
+            if h:  # a button: dimmed while held, it acts on release over it (owner 2026-12-18: like macOS and iOS);
+                # moved more than a few px, it moves the window instead and doesn't act (owner 2026-12-22)
                 bar.pressed, bar.press_off = h, False
+                bar_hold.update(rect=chrome.bar_rects(lay, bar_shown())[h], at=pos, gen=shown["gen"])
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
                 if photos_on:
@@ -2768,7 +2817,7 @@ def main(
                 held = True
             if bar.pressed is not None:
                 name, bar.pressed = bar.pressed, None
-                if chrome.bar_hit(lay, bar, pos) == name:
+                if bar_hold["rect"].collidepoint(pos) and bar_hold["gen"] == shown["gen"]:
                     bar_action(name)
                 held = True
             return held
@@ -2777,6 +2826,8 @@ def main(
             """While Windows Hello covers the phone (v0.7 R13) nothing reaches it: keys, the wheel over it, a
             press or a touch on it, a dropped file. A click or a tap on it asks. True = the event is used up."""
             t = ev.type
+            if t in (pygame.FINGERMOTION, pygame.FINGERUP) and ev.finger_id in (panel_finger, finger_drag["id"]):
+                return False  # a finger that went down on the bar or a panel (a tap there never acted while covered)
             if t in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, getattr(pygame, "TEXTEDITING", -1),
                      pygame.DROPBEGIN, pygame.DROPFILE, pygame.FINGERMOTION, pygame.FINGERUP):
                 return True  # (covering starts with no key or finger down: at start and back from the tray)
@@ -2831,12 +2882,19 @@ def main(
 
         if lab.REC is not None:
             lab.REC.paused = keypad_on or pass_card["on"]  # never record passcode taps (or typed digits)
+        finger_drag["base"] = None  # (these events' places are from where the window is now)
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 if release_buttons(ev.pos):  # a held button acts now (if let go over it); its dim fades out
                     redraw = True
+            if (ev.type == pygame.MOUSEMOTION and bar.pressed is not None and ev.buttons[0] and panel_finger is None
+                    and not getattr(ev, "touch", False) and chrome.dragged(bar_hold["at"], ev.pos, ui)):
+                logger.debug("bar: %s pressed and moved: the window moves", bar.pressed)
+                begin_bar_drag()
+                redraw = True
+                continue
             if hello_gate.covered and hello_blocks(ev):
                 redraw = True
                 continue
@@ -2937,12 +2995,13 @@ def main(
                 win_shadow.restored(SHADOW_FADE_IN)  # back from the taskbar: the shadow fades in, no pop
             elif ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
                 focus.update(on=False, lost_t=time.perf_counter())
+                redraw = True  # (the bar goes quieter)
                 if mirror is not None:
                     mirror.post_input("focus_lost")  # the user may type on the phone itself now
                 if mirror is not None and settings["clipboard"]:
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):
-                focus["on"] = True
+                focus["on"] = redraw = True
                 push_windows_clipboard()
             elif ev.type == pygame.DROPBEGIN:
                 drop_paths = []
@@ -3120,7 +3179,7 @@ def main(
                 if new_hover != bar.hover:
                     bar.hover, redraw = new_hover, True
                 if bar.pressed is not None:
-                    bar.press_off = new_hover != bar.pressed
+                    bar.press_off = not bar_hold["rect"].collidepoint(ev.pos)
                 if menu_on:
                     mh = chrome.menu_hit(lay, bar, ev.pos)
                     if mh != menu_hover:
@@ -3162,6 +3221,15 @@ def main(
                         mirror.post_input(*e)
             elif ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
                 wx, wy = int(ev.x * win_size[0]), int(ev.y * win_size[1])
+                if ev.type == pygame.FINGERDOWN and ev.finger_id == finger_drag["id"]:
+                    finger_drag["id"] = None  # (its lift never came: Windows gives the number to a new touch)
+                if ev.finger_id == finger_drag["id"]:  # it moves the window
+                    if ev.type == pygame.FINGERMOTION:
+                        finger_drag_to((wx, wy))
+                    else:
+                        finger_drag["id"] = None
+                        snap_after_drag()
+                    continue
                 if (ev.type == pygame.FINGERDOWN and settings_on and not photos_on and lay.panel is not None
                         and lay.panel.collidepoint((wx, wy))):
                     # no hover on a touchscreen: a tap on a gesture tile picks it (it plays and says its words
@@ -3182,7 +3250,10 @@ def main(
                         if ppanel.pressed_key is not None:
                             ppanel.pressed_off = ppanel.hit((wx, wy)) != ppanel.pressed_key
                         if bar.pressed is not None:
-                            bar.press_off = chrome.bar_hit(lay, bar, (wx, wy)) != bar.pressed
+                            bar.press_off = not bar_hold["rect"].collidepoint((wx, wy))
+                            if chrome.dragged(bar_hold["at"], (wx, wy), ui, touch=True):
+                                panel_finger = None
+                                begin_bar_drag((ev.finger_id, (wx, wy)))
                         redraw = True
                     else:
                         panel_finger = None
@@ -3193,7 +3264,8 @@ def main(
                         release_buttons((wx, wy))
                         redraw = True
                     continue
-                if ev.type == pygame.FINGERDOWN and not in_phone((wx, wy)) and press_chrome((wx, wy)):
+                if (ev.type == pygame.FINGERDOWN and not in_phone((wx, wy))
+                        and press_chrome((wx, wy), ev.finger_id)):
                     held = (spanel.pressing is not None or (photos_on and ppanel.tab_pressing is not None)
                             or spanel.pressed_key is not None or ppanel.pressed_key is not None or bar.pressed is not None)
                     if held and panel_finger is None:
@@ -3554,6 +3626,7 @@ def main(
         bar.keys = settings["shortcut_keys"]
         bar.update = upd.notice is not None  # a dot on the settings button; the update itself is in Settings › About
         bar.landscape = rot_shown in (90, 270)
+        link_state()
         bar.turn = rot_turn
         if keypad_on and keypad_digits >= 4 and now - keypad_last > 2.0:
             keypad_on, redraw = False, True  # passcode entered; get out of the way
@@ -3928,6 +4001,7 @@ def main(
         if menu_on:
             drawn["menu"] = chrome.menu_rects(lay, bar)[0]
         shown.update(ui=drawn, drawn_gen=shown["gen"])
+        bar_hold["locked"] = bar.locked  # (as it was drawn)
         if now < flash_until:  # screenshot taken
             a = int(200 * (flash_until - now) / 0.25)
             fl = pygame.Surface(disp, pygame.SRCALPHA)
