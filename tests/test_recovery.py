@@ -555,7 +555,7 @@ def test_take_over_gives_up_if_the_earlier_one_stays(monkeypatch):
 
 def test_wifi_heartbeat_loss_is_noticed_at_once():
     t = launcher.Tunnels.__new__(launcher.Tunnels)
-    t.procs, t.mode, t._dead = [], "wifi", None
+    t.procs, t.mode, t._dead, t._cable = [], "wifi", None, threading.Event()
     assert t.check() is None
     t._on_wifi_line("2026-12-01 14:25:20 Black pymobiledevice3.lockdown[36204] WARNING lost the heartbeat with "
                     "192.168.50.115, the device will drop the services started so far: ConnectionTerminatedError()")
