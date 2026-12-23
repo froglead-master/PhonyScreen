@@ -53,8 +53,9 @@ def test_never_over_the_phone_or_the_pill_and_mostly_below():
 def test_a_hairline_over_the_jagged_edge():
     lay, pic, m = picture()
     f = lay.frame
-    edge = pic.get_at((f.x + m, f.centery + m))  # right on the window's left edge
-    assert edge[3] > 0 and edge[0] > 0  # light (premultiplied: colour > 0), over the dark frame
+    edge = pic.get_at((f.x + m - 1, f.centery + m))  # right outside the window's left edge (tests/test_phone_shape.py)
+    assert edge[3] > 0 and edge[0] > 0  # light (premultiplied: colour > 0), around the dark frame
+    assert alpha(pic, f.x + m, f.centery + m) == 0  # nothing over the frame itself: its band stays one colour
 
 
 def test_the_panel_gets_one_too_in_the_theme_colour():
@@ -63,7 +64,7 @@ def test_the_panel_gets_one_too_in_the_theme_colour():
     p = lay.panel
     assert alpha(dark, p.centerx + m, p.centery + m) == 0  # never over the panel
     assert alpha(dark, p.centerx + m, p.bottom + m + round(4 * UI)) > 0  # a shadow under it
-    d, li = dark.get_at((p.x + m, p.centery + m)), light.get_at((p.x + m, p.centery + m))
+    d, li = dark.get_at((p.right + m, p.centery + m)), light.get_at((p.right + m, p.centery + m))
     assert d[0] > 0 and li[0] == 0 and li[3] > 0  # light hairline on the dark panel, dark one on the light panel
 
 
@@ -147,8 +148,9 @@ def test_the_tray_animation_gets_the_window_with_its_shadow():
     assert (c[0], c[3]) == (200, 255)  # the phone's picture, untouched (the shadow is cut out there)
     below = framed.get_at((lay.frame.centerx + m, lay.frame.bottom + m + round(4 * UI)))
     assert 0 < below[3] < 255 and below[0] < 60  # the soft shadow under it
-    on_edge = framed.get_at((lay.frame.centerx + m, lay.frame.top + m))
-    assert on_edge[:3] != (200, 10, 10)  # the hairline over the edge
+    on_edge = framed.get_at((lay.frame.centerx + m, lay.frame.top + m - 1))
+    assert on_edge[3] > 0 and on_edge[:3] != (200, 10, 10)  # the hairline around it
+    assert framed.get_at((lay.frame.centerx + m, lay.frame.top + m))[:3] == (200, 10, 10)  # the window's own pixels as they are
     assert s.win.pic.get_size() == framed.get_size()  # the same picture the shadow window shows
     assert s.framed(pygame.Surface((10, 10), pygame.SRCALPHA)) is None  # not for another size
 

@@ -21,14 +21,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import math
 import threading
 import time
 from typing import Any, Callable, Optional
 
+import numpy as np
 import pygame
 
-from phonyscreen import style
+from phonyscreen import phoneshape, style
 
 logger = logging.getLogger(__name__)
 
@@ -38,46 +38,33 @@ STRENGTH = 0.34  # its darkest, next to the phone's lower edge
 SMALL = 4  # drawn and blurred at 1/SMALL of the size, then scaled up (soft anyway)
 EDGE_PHONE = (255, 255, 255, 46)  # the hairline around the phone (always dark, in both themes)
 EDGE_PANEL = {"dark": (255, 255, 255, 30), "light": (0, 0, 0, 34)}  # around the settings / photos panel
-EDGE_W = 1.0  # px at 100 %
+BAND = (64, 64, 70)  # the phone's metal band (viewer.BEZEL_BAND): the pixels its outer curve cuts through are drawn here
 
 
-def parts(lay: Any, screen_radius: float) -> list[tuple[str, tuple[int, int, int, int], float]]:
+def line(ui: float) -> int:
+    """The hairline's width: whole pixels at every Windows scale (100-175 %: 1, 200 %: 2). 1.25 or 1.5 px were blurred, and
+    sat half a pixel off, differently on each side."""
+    return max(1, round(0.75 * ui))
+
+
+def band(ui: float) -> int:
+    """The metal band's width, whole pixels too (100 %: 1, from 125 %: 2)."""
+    return max(1, round(1.25 * ui))
+
+
+def parts(lay: Any, screen_radius: float, nav: bool = True) -> list[tuple[str, tuple[int, int, int, int], Any]]:
     """What casts a shadow and gets a hairline: the phone (frame) and the open panel, as (kind, (x, y, w, h),
-    corner radius) in window pixels; and the pill's place ("pill"), which casts none and is kept clear of the
+    the screen's corner radius and the frame's width; the panel: its corner's radius, and whether its left side is
+    Settings' list of pages (``nav``: another colour)) in window pixels; and the pill's place ("pill"), which casts none and is kept clear of the
     phone's shadow, whether it shows or has faded away (pillfade.py): the shadow never changes with it."""
     from phonyscreen import chrome
 
     f, b = lay.frame, lay.bar
-    out = [("phone", (f.x, f.y, f.w, f.h), max(4.0, screen_radius + lay.bz)),
+    out = [("phone", (f.x, f.y, f.w, f.h), (screen_radius, lay.bz)),
            ("pill", (b.x, b.y, b.w, b.h), b.h / 2)]  # no shadow there (a soft hole), shown or faded away
     if lay.panel is not None:
         p = lay.panel
-        out.append(("panel", (p.x, p.y, p.w, p.h), chrome.px(44, lay.ui) / 2))
-    return out
-
-
-def rounded(w: int, h: int, r: float, color: tuple, width: float = 0.0) -> pygame.Surface:
-    """``style.round_rect``'s picture, made from its corners: it draws at 4x and shrinks, which for a window-sized
-    shape is millions of pixels (seconds on CI's runners). Only the corners need that: a small rounded square's
-    corners go to the four corners, its middle row and column are stretched along the straight sides."""
-    r = max(0.0, min(r, w / 2, h / 2))
-    c = int(math.ceil(r + width)) + 1
-    n = 2 * c + 2
-    if w <= n or h <= n:
-        return style.round_rect(w, h, r, color, width)
-    sq = style.round_rect(n, n, r, color, width)
-    out = pygame.Surface((w, h), pygame.SRCALPHA)
-    copy = pygame.BLEND_RGBA_MAX  # (onto nothing: an exact copy, not blended with black)
-    for (dx, dy), (sx, sy) in (((0, 0), (0, 0)), ((w - c, 0), (n - c, 0)), ((0, h - c), (0, n - c)),
-                               ((w - c, h - c), (n - c, n - c))):
-        out.blit(sq, (dx, dy), (sx, sy, c, c), special_flags=copy)
-    top, bottom = sq.subsurface((c, 0, 1, c)), sq.subsurface((c, n - c, 1, c))
-    left, right = sq.subsurface((0, c, c, 1)), sq.subsurface((n - c, c, c, 1))
-    out.blit(pygame.transform.scale(top, (w - 2 * c, c)), (c, 0), special_flags=copy)
-    out.blit(pygame.transform.scale(bottom, (w - 2 * c, c)), (c, h - c), special_flags=copy)
-    out.blit(pygame.transform.scale(left, (c, h - 2 * c)), (0, c), special_flags=copy)
-    out.blit(pygame.transform.scale(right, (c, h - 2 * c)), (w - c, c), special_flags=copy)
-    out.fill(sq.get_at((c, c)), (c, c, w - 2 * c, h - 2 * c))
+        out.append(("panel", (p.x, p.y, p.w, p.h), (chrome.px(44, lay.ui) / 2, nav)))
     return out
 
 
@@ -86,7 +73,61 @@ def margin(ui: float) -> int:
     return round((BLUR + OFFSET_Y) * ui) + 2
 
 
-def render(shapes: list[tuple[str, tuple[int, int, int, int], float]], size: tuple[int, int], ui: float,
+def _covers(kind: str, w: int, h: int, r: Any, wide: int) -> tuple[Any, Any]:
+    """The top left corner of a part and of the same moved outwards by ``wide``: how much of each pixel lies inside, as big as
+    the corner reaches, both with the outer one's corner at (0, 0)."""
+    if kind == "phone":
+        radius, out = round(phoneshape.fits(w - 2 * r[1], h - 2 * r[1], r[0]), 3), r[1]
+        outer, inner = phoneshape.corner_cover(radius, out + wide), phoneshape.corner_cover(radius, out)
+    else:
+        outer, inner = phoneshape.round_cover(r[0] + wide), phoneshape.round_cover(r[0])
+    a, b = np.ones((outer.shape[0],) * 2, np.float32), np.ones((outer.shape[0],) * 2, np.float32)
+    a[...] = outer
+    b[:wide], b[:, :wide] = 0, 0
+    q = min(inner.shape[0], b.shape[0] - wide)
+    b[wide:wide + q, wide:wide + q] = inner[:q, :q]
+    return a, b
+
+
+def _put(alpha: Any, rgb: Any, o: Any, i: Any, line_color: tuple, own: tuple) -> None:
+    """One stretch of an edge, in place: ``o`` / ``i`` = how much of each pixel lies inside the line's outer edge / the part."""
+    a = alpha.astype(np.float32) / 255
+    c = rgb.astype(np.float32) * a[..., None]  # (premultiplied)
+    a, c = a * (1 - i), c * (1 - i)[..., None]  # nothing of the shadow inside the part
+    t = np.clip(o - i, 0, 1) * (line_color[3] / 255)
+    a, c = a * (1 - t) + t, c * (1 - t)[..., None] + t[..., None] * np.array(line_color[:3], np.float32)
+    t = np.where(i < phoneshape.WHOLE, i, 0)  # the pixels the curve cuts through, in the part's own colour
+    a, c = a + t, c + t[..., None] * np.array(own[:3], np.float32)
+    alpha[...] = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
+    rgb[...] = np.clip(c / np.maximum(a, 1e-4)[..., None] + 0.5, 0, 255).astype(np.uint8)
+
+
+def _edge(out: pygame.Surface, box: tuple[int, int, int, int], kind: str, r: Any, wide: int, color: tuple,
+          own: tuple[tuple, tuple]) -> None:
+    """Cuts a part out of the shadow and draws the line around it, exactly: per pixel, how much belongs to the shadow, the
+    line and the part. (Blending smooth pictures onto each other left gaps and beads where two smooth edges met.) The pixels
+    a curve only cuts through are drawn here, in the part's ``own`` colour (left, right); the window has only whole ones."""
+    x, y, w, h = box
+    outer, inner = _covers(kind, w, h, r, wide)
+    n = min(outer.shape[0], (w + 2 * wide) // 2, (h + 2 * wide) // 2)
+    outer, inner = outer[:n, :n], inner[:n, :n]
+    alpha, rgb = pygame.surfarray.pixels_alpha(out), pygame.surfarray.pixels3d(out)
+    left, top, right, bottom = x - wide, y - wide, x + w + wide, y + h + wide
+
+    for flip_x, px, mine in ((1, slice(left, left + n), own[0]), (-1, slice(right - n, right), own[1])):
+        for flip_y, py in ((1, slice(top, top + n)), (-1, slice(bottom - n, bottom))):
+            _put(alpha[px, py], rgb[px, py], outer[::flip_x, ::flip_y], inner[::flip_x, ::flip_y], color, mine)
+    # between the corners: the line along each side, then everything inside
+    for px, py in ((slice(left + n, right - n), slice(top, y)), (slice(left + n, right - n), slice(y + h, bottom)),
+                   (slice(left, x), slice(top + n, bottom - n)), (slice(x + w, right), slice(top + n, bottom - n))):
+        shape = alpha[px, py].shape
+        _put(alpha[px, py], rgb[px, py], np.ones(shape, np.float32), np.zeros(shape, np.float32), color, own[0])
+    del alpha, rgb
+    out.fill((0, 0, 0, 0), (left + n, y, w + 2 * wide - 2 * n, h))
+    out.fill((0, 0, 0, 0), (x, top + n, w, h + 2 * wide - 2 * n))
+
+
+def render(shapes: list[tuple[str, tuple[int, int, int, int], Any]], size: tuple[int, int], ui: float,
            theme: str = "dark", premultiplied: bool = True) -> pygame.Surface:
     """The shadow window's picture for a window of ``size``: ``margin(ui)`` larger on every side, premultiplied
     alpha (else straight). Black shadow, the shapes cut out, hairlines over their edges."""
@@ -98,8 +139,9 @@ def render(shapes: list[tuple[str, tuple[int, int, int, int], float]], size: tup
     small = pygame.Surface((sw, sh), pygame.SRCALPHA)
     dy = OFFSET_Y * ui
     casting = [sh for sh in shapes if sh[0] != "pill"]
-    for _kind, (x, y, pw, ph), r in casting:
+    for kind, (x, y, pw, ph), r in casting:
         sx, sy = (x + m) / k, (y + m + dy) / k
+        r = r[0] + r[1] if kind == "phone" else r[0]  # (blurred: a quarter circle is as good)
         small.blit(style.round_rect(max(1, round(pw / k)), max(1, round(ph / k)), r / k, (0, 0, 0)),
                    (round(sx), round(sy)))
     radius = max(1, round(BLUR * ui / k / 2))
@@ -114,16 +156,12 @@ def render(shapes: list[tuple[str, tuple[int, int, int, int], float]], size: tup
         hole = pygame.transform.gaussian_blur(hole, radius)
         small.blit(hole, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
     out = pygame.transform.smoothscale(small, (sw * k, sh * k)).subsurface((0, 0, w, h)).copy()
-    # 3. the shapes cut out: never over the phone's picture or the panel (soft at the curves, like the hairline)
-    for _kind, (x, y, pw, ph), r in casting:
-        out.blit(rounded(pw, ph, r, (0, 0, 0)), (x + m, y + m), special_flags=pygame.BLEND_RGBA_SUB)
-    # 4. the hairlines, centred on the window's (jagged) edge
-    ew = max(1.0, EDGE_W * ui)
+    # 3. the shapes cut out (never over the phone's picture or the panel), and around them the hairline
     for kind, (x, y, pw, ph), r in casting:
-        color = EDGE_PHONE if kind == "phone" else EDGE_PANEL.get(theme, EDGE_PANEL["dark"])
-        half = ew / 2
-        ring = rounded(round(pw + ew), round(ph + ew), r + half, color, ew)
-        out.blit(ring, (round(x + m - half), round(y + m - half)))
+        line_color = EDGE_PHONE if kind == "phone" else EDGE_PANEL.get(theme, EDGE_PANEL["dark"])
+        t = style.THEMES[theme if theme in style.THEMES else "dark"]
+        own = (BAND, BAND) if kind == "phone" else (t["NAV_BG"] if r[1] else t["PANEL"], t["PANEL"])
+        _edge(out, (x + m, y + m, pw, ph), kind, r, line(ui), line_color, own)
     return out.premul_alpha() if premultiplied else out
 
 
@@ -364,10 +402,10 @@ class Shadow:
             except Exception as e:
                 logger.info("no window shadow: %s", e)
 
-    def update(self, lay: Any, screen_radius: float, theme: str, force: bool = False) -> None:
+    def update(self, lay: Any, screen_radius: float, theme: str, force: bool = False, nav: bool = True) -> None:
         if self.win is None:
             return
-        shapes = parts(lay, screen_radius)
+        shapes = parts(lay, screen_radius, nav)
         key = (tuple(shapes), lay.size, round(lay.ui, 3), theme)
         if key == self._key and not force:
             return

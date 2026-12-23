@@ -8,7 +8,7 @@ import contextlib
 import os
 import sys
 import threading
-from typing import Optional
+from typing import Any, Optional, Sequence
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
 
@@ -490,12 +490,27 @@ def start_drag(hwnd: Optional[int]) -> None:
         _user32.SendMessageW(hwnd, 0xA1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION
 
 
-def set_shape(hwnd: Optional[int], rects: list[tuple[int, int, int, int, int]]) -> None:
-    """Window shape = the union of rounded rectangles (x, y, w, h, corner diameter)."""
-    if _user32 is None or _gdi32 is None or not hwnd or not rects:
+def _region_of(rects: Sequence[tuple[int, int, int, int]]) -> Any:
+    """A region out of plain rectangles (x, y, w, h), one call (``ExtCreateRegion``)."""
+    n = len(rects)
+    data = (wintypes.LONG * (8 + 4 * n))()  # RGNDATAHEADER: its size, RDH_RECTANGLES, how many, their size, the bounds
+    data[0], data[1], data[2], data[3] = 32, 1, n, 16 * n
+    data[4:8] = [min(r[0] for r in rects), min(r[1] for r in rects), max(r[0] + r[2] for r in rects),
+                 max(r[1] + r[3] for r in rects)]
+    data[8:] = [v for x, y, w, h in rects for v in (x, y, x + w, y + h)]
+    _gdi32.ExtCreateRegion.restype = wintypes.HRGN
+    _gdi32.ExtCreateRegion.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+    return _gdi32.ExtCreateRegion(None, ctypes.sizeof(data), data)
+
+
+def set_shape(hwnd: Optional[int], rects: list[tuple[int, int, int, int, int]],
+              pixels: Sequence[tuple[int, int, int, int]] = ()) -> None:
+    """Window shape = the union of rounded rectangles (x, y, w, h, corner diameter) and of ``pixels``, plain rectangles
+    (x, y, w, h): the phone, whose corners aren't quarter circles (phoneshape.spans)."""
+    if _user32 is None or _gdi32 is None or not hwnd or not (rects or pixels):
         return
     with contextlib.suppress(Exception):
-        region = None
+        region = _region_of(pixels) if pixels else None
         for x, y, w, h, d in rects:
             r = _gdi32.CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, d, d)
             if region is None:
