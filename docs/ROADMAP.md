@@ -64,6 +64,10 @@ dates, on 2026-12-22 (owner).
   9. **0.9.0's hand pass gets a real second call** (owner 2026-12-23, #338: so far only simulated): a second call during the
      first, each with its own card, and ending one leaves the other. Without a third phone, a WhatsApp or FaceTime call
      from another device during a normal call may do.
+  10. **And Do Not Disturb on the installed build** (owner 2026-12-23, #344): turned on in Windows, one message shows no card
+      (only Windows' list) and one call shows its card. Until then only the build from source has asked Windows the new
+      question. An installed app that couldn't ask it would only say so in the log ("Windows doesn't say whether Do Not
+      Disturb is on"), and the cards would show again.
 
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
