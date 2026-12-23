@@ -40,7 +40,20 @@ dates, on 2026-12-22 (owner).
      recording of a still screen, from Ctrl + 9 and from the menu (10i's last item): findings only.
   3. The Volume button (10e), on the full-size bar and in mini mode, mockups of its slider first. In the same PR: "Mute
      iPhone speaker" no longer counts as input to the iPhone (10i's watch list), with a test.
-  4. The notification and call cards (10c, item 1).
+  4. The notification and call cards (10c, item 1): two PRs, the look with the calls, then the keyboard. **Two small PRs come
+     between them** (owner 2026-12-23), each on its own, auto-merge off:
+     - **Switching windows isn't input to the iPhone.** Losing the focus goes through `LeanMirror.post_input` ("focus_lost"), so
+       `still_screen` takes it for input the iPhone never answered, and the watchdog restarts the picture ~6 s later, with
+       iOS's banner. The same goes for sending Windows' clipboard to the iPhone ("clip_to_phone", "clip_image_to_phone"),
+       which happens as the window gets the focus back. Fix them as "Mute iPhone speaker" was (10e), with a test that fails
+       before. Seen in the owner's log on 2026-12-23: Windows Hello's prompt took the focus, and 7 s after the last picture
+       it restarted. Since 20 December 15 series of "no video" restarts: 1 surely after only a loss of focus, at most 5
+       (the log doesn't note a loss of focus by itself, nor touches).
+     - **Windows Hello asks again by itself after `0x80098044`:** once, with the prompt that has no window; if that fails too, the
+       iPhone stays covered with "Click to try again." Never more than one retry, none after a No or a cancel, none while
+       the window is hidden, no second dialog over one that may still be on screen; nothing shows the iPhone without a yes.
+       Measured from the owner's log (20-23 December): 2 of 41 prompts of the installed app failed, 10 of 15 started from
+       source with administrator rights (why isn't known: they differ in both); the prompt without a window failed 1 of 4.
   5. "Couldn't reconnect" (10c, item 4).
   6. The QR card (10c, item 5).
   7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
@@ -1821,6 +1834,11 @@ into 0.9.0.
   - Known issue #322, closed with 0.8.3 the same day.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
+  - **After Windows Hello's yes a sleeping iPhone isn't woken** (found in the code 2026-12-23; nobody has seen it needed, so no
+    fix: owner). A yes only uncovers the picture; waking it with the passcode card takes a click (`wake`). In the owner's
+    log the iPhone was asleep around 10 of 47 yeses, and its screen came on by itself within about two seconds of
+    connecting each time. If it's ever needed: only while the iPhone reports its screen off (it doesn't say whether it's
+    locked), once, and never after a No or an error.
   - Settings › Sound › Mute iPhone speaker went through `post_input` (`LeanMirror.set_mute_phone`), as "Sound on
     this PC" did until 0.8.3: it counts as input to the iPhone, so on a still screen the watchdog could restart the
     picture for it. From the code (2026-12-22), not seen. **Changed with 10e (0.9.0).**
@@ -2475,3 +2493,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   changes. New pictures for the guide and the README come once, right before 0.9.0's version bump (owner).
 - 2026-12-23: 10e, the Volume button, merged (#336, tried by the owner). Next: the notification and call cards (10c, item 1),
   as two PRs, the look with the calls first.
+- 2026-12-23: the owner found Windows Hello's yes sometimes not counting while trying the cards (known issue posted). Two
+  small PRs go between the cards' look and their keyboard: switching windows, and Windows Hello asking again by itself.
