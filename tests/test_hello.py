@@ -436,9 +436,10 @@ def test_window_covers_the_phone_until_windows_hello_says_yes(monkeypatch, tmp_p
     assert asked == [hello.MESSAGE] * 3
 
 
-def test_window_asks_without_its_window_after_two_interrupted_answers(monkeypatch, tmp_path):
+def test_window_asks_without_its_window_after_two_interrupted_answers(monkeypatch, tmp_path, caplog):
     """The real window loop: two 0x80098044 answers from the window's prompt, the 3rd request (a click) has no
     owner window and its yes shows the phone; covered again later, the window's prompt is back."""
+    caplog.set_level("INFO", logger="phonyscreen")
     monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
     monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
     answers = [hello.INTERRUPTED, hello.INTERRUPTED, "verified", "canceled"]
@@ -456,9 +457,9 @@ def test_window_asks_without_its_window_after_two_interrupted_answers(monkeypatc
     kinds = []  # the viewer's choice per request (the dummy driver's window has no handle to tell them apart)
 
     class Asker(hello.Asker):
-        def ask(self, hwnd, windowless=False):
+        def ask(self, hwnd, windowless=False, about=""):
             kinds.append("windowless" if windowless else "window")
-            super().ask(hwnd, windowless)
+            super().ask(hwnd, windowless, about)
 
     monkeypatch.setattr(hello, "Asker", Asker)
     got = {}
@@ -493,6 +494,13 @@ def test_window_asks_without_its_window_after_two_interrupted_answers(monkeypatc
     assert kinds == ["window", "window", "windowless", "window"]  # the 3rd windowless; after its yes, the window's
     assert hwnds[2] is None  # (windowless: no window reaches verify)
     assert got["shown_pixel"][0] > 150  # its yes showed the picture
+    # the log says why each was asked, and what came back (owner 2026-12-23), never a name or a title
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Windows Hello: ")]
+    asked = [m.split("asking (")[1].split(", ") for m in lines if "asking (" in m]
+    assert [a[0] for a in asked] == ["start", "click on the iPhone", "click on the iPhone", "back from the tray"]
+    assert all(a[1] in ("in front", "not in front", "in front unknown") and "administrator" in a[2] for a in asked)
+    answers = [m for m in lines if "prompt, " in m and "asking" not in m]
+    assert [m.split(": ")[1].split(" (")[0] for m in answers] == [hello.INTERRUPTED] * 2 + ["verified", "canceled"]
 
 
 def _red_frame(mirror):
@@ -599,3 +607,9 @@ def test_window_shows_without_hello_only_when_availability_agrees(monkeypatch, t
     run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
     assert asked == [1] and checked == [1]  # (no second prompt by itself: a click asks again)
     assert (got["pixel"][0] > 150) == shown, got["pixel"]
+
+
+def test_the_logs_reason_line(monkeypatch):
+    for front, said in ((True, "in front"), (False, "not in front"), (None, "in front unknown")):
+        monkeypatch.setattr(winwindow, "is_foreground", lambda hwnd, f=front: f)
+        assert hello.about_request("start", 1).startswith(f"start, {said}, ")

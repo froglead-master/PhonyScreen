@@ -26,7 +26,7 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
 | 0.9.0 (29 December 2026) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card and the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons); from 10h the Wi-Fi mirroring switch (#282). Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
-| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice. The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways |
+| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice. The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways. The theme change's fade |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -117,6 +117,14 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
       (only Windows' list) and one call shows its card. Until then only the build from source has asked Windows the new
       question. An installed app that couldn't ask it would only say so in the log ("Windows doesn't say whether Do Not
       Disturb is on"), and the cards would show again.
+  12. **And three more on the installed build** (owner 2026-12-23; so far only simulated, or from source):
+      - The iPhone's Wi-Fi switched off for real in its Settings, then "Open setup", then Wi-Fi back on: the old PhonyScreen
+        ends and the picture returns.
+      - A real folder dropped from Explorer: the message says to drop files.
+      - **10 Windows Hello requests, the failures counted.** From source Windows failed 4 of 7 on 23 December, in the
+        installed app 2 of 41 before. **2 or more of 10: the owner sees it before the tag.** The log now has one line per
+        answer with why it was asked (start, back from the tray, click, automatic retry), whether PhonyScreen was in front
+        and whether it ran as administrator.
 
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
@@ -2315,6 +2323,11 @@ switch in 0.9.0, the rest in 0.9.1.
   - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual.
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.1)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
+- [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
+  redraws all of Settings in the new theme (80-160 ms), and the fade's 0.22 s (`uianim.THEME_FADE`) count from before that
+  drawing, so mostly its end shows. Count from the first frame shown (`panel_fade.start` in the viewer gets the loop
+  turn's time). It also makes `test_theme_choice_cross_fades_the_whole_panel` fail now and then (3 of 12 runs on main):
+  that test shows whether it worked.
 - [ ] **Big files over Wi-Fi, option 2 (0.9.1)** (known issue #305; from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
   file in small pieces between video packets, its upload rate capped so the picture keeps its share (44 MB at ~3 MB/s
   = 15 s); a deeper patch into pymobiledevice3's connection writer. After option 1 (0.8.2) a 44 MB send still left

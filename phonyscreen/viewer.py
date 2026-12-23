@@ -1051,7 +1051,8 @@ def main(
     idle_timer = idlepause.IdleTimer(time.perf_counter())  # Pause when idle (v0.7 R14)
     start_line = starttime.Timeline(starttime.process_start())  # time to picture (v0.7 R6)
     idle_swallow = {"until": 0.0}  # the text of the key that resumed it isn't typed on the phone
-    hello_state = {"availability": ""}  # Windows' answer, looked up once (Settings › Privacy says so)
+    hello_state = {"availability": "", "auto": "start"}  # Windows' answer, looked up once (Settings › Privacy says so);
+    # "auto": why it asks by itself, for the log
 
     def hello_post(kind: str, result: str) -> None:
         with contextlib.suppress(Exception):
@@ -2127,7 +2128,7 @@ def main(
                     if not settings["hello"]:
                         hello_availability("enable")  # on once Windows says it can ask (HELLO_EVENT)
                     elif hello_gate.covered:
-                        hello_ask()  # never off from behind the cover: show the phone first
+                        hello_ask("click on the switch")  # never off from behind the cover: show the phone first
                     else:
                         settings["hello"] = False
                         hello_gate.set_enabled(False, time.monotonic())
@@ -2585,12 +2586,14 @@ def main(
             draw_bezel(screen, y0, disp[0], disp[1], bz)
             pygame.display.flip()
 
-        def hello_ask(retry: bool = False) -> None:
+        def hello_ask(why: str, retry: bool = False) -> None:
             """Windows' Hello dialog for our window, or with no owner window after interrupted answers in a row
-            (``Gate.windowless``; the answer comes as HELLO_EVENT) and for the one ``retry`` we make by ourselves."""
+            (``Gate.windowless``; the answer comes as HELLO_EVENT) and for the one ``retry`` we make by ourselves.
+            ``why`` is only for the log."""
             if hello_gate.can_ask() and not hello_asker.busy():  # (busy: a cancelled request still ending)
                 hello_gate.begin(retry)
-                hello_asker.ask(hwnd, windowless=retry or hello_gate.windowless())
+                hello_asker.ask(hwnd, windowless=retry or hello_gate.windowless(),
+                                about=hellomod.about_request(why, hwnd))
 
         def show_from_tray() -> None:
             nonlocal window_hidden, photos_on, keypad_on
@@ -2599,6 +2602,7 @@ def main(
                 return  # tray click while the window was on screen)
             idle_resume("shown again")
             hello_gate.returning(time.monotonic())
+            hello_state["auto"] = "back from the tray"
             if hello_gate.covered:  # covered before the tray animation takes the window's picture
                 keypad_on = False
                 if apps_on:
@@ -2811,7 +2815,7 @@ def main(
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, photos_on
             if hello_gate.covered and hit in HELLO_PHONE_HITS:  # the phone is hidden: Windows Hello first
-                hello_ask()
+                hello_ask("click on the bar")
                 return
             if hit == "close":
                 if settings["close_to_tray"] and tray is not None and tray.ok:
@@ -2872,7 +2876,7 @@ def main(
             nonlocal menu_on
             menu_on = False
             if hello_gate.covered and hit in HELLO_PHONE_HITS:
-                hello_ask()
+                hello_ask("click in the menu")
                 return
             if hit in ("photos", "settings"):  # (no room for them on the bar)
                 bar_action(hit)
@@ -2892,7 +2896,7 @@ def main(
         def run_shortcut(act: str) -> None:
             """Ctrl + 1 .. 0 / F1 .. F10 (shortcuts.py), and the "⋯" menu's Control Center / Notification Center."""
             if hello_gate.covered and act != "mini":
-                hello_ask()
+                hello_ask("shortcut")
                 return
             if act == "screenshot":
                 take_screenshot()
@@ -3069,7 +3073,7 @@ def main(
                 if not in_phone(pos) or menu_on or any(r.collidepoint(pos) for r in fail_hits.values()):
                     return False  # the pill, the panel, the "⋯" menu, the "Couldn't connect" screen's buttons
                 if t == pygame.FINGERDOWN or ev.button == 1:
-                    hello_ask()
+                    hello_ask("tap on the iPhone" if t == pygame.FINGERDOWN else "click on the iPhone")
                 return True
             return False
 
@@ -3169,7 +3173,7 @@ def main(
                         toast = (said, now + 5.0)
                     if hello_gate.take_retry(not window_hidden and winwindow.is_on_screen(hwnd)):
                         logger.info("Windows Hello: its answer failed, asking once more")
-                        hello_ask(retry=True)
+                        hello_ask("automatic retry", retry=True)
                     if hello_gate.confirming:  # "can't ask here": shown only if Windows' availability agrees
                         hello_availability("confirm")
                 elif kind == "confirm":
@@ -3731,7 +3735,7 @@ def main(
 
         if (hello_gate.should_auto() and focus["on"] and not window_hidden and not minimizer.morphing
                 and winwindow.is_on_screen(hwnd)):
-            hello_ask()  # covered and in front: Windows asks by itself (once; after a No, a click asks again)
+            hello_ask(hello_state["auto"])  # covered and in front: Windows asks by itself (once; after a No, a click asks)
             redraw = True
         # Pause when idle (v0.7 R14): not while the phone's sound plays, a recording runs or another pause holds
         idle_after = idlepause.seconds(settings["idle_pause"])
