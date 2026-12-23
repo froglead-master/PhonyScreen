@@ -60,6 +60,33 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
     - **The installed copy, 0.7.5's hand pass** (owner, 2026-12-16, not admin, started from the Start menu): five Shift presses during the window's prompt changed nothing (each prompt ended in Cancel or a yes as the owner chose), so the "every run" above held only for the runs from source. The first prompt of one start, asked 0.3 s after the process began, came back `0x80098044` after a face approval; a click's second prompt verified. Clicks on PhonyScreen's window while its prompt was up never reached it (the window prompt keeps its owner from taking input: no "Answer Windows Hello first" from the ×), and that prompt ended `0x80098044` after 68 s. Since #250, two such answers in a row make the next request windowless; the pass couldn't bring that about by hand.
     - **In PhonyScreen** (`hello.py`): `0x80098044` is its own result, "interrupted": the dialog showed, so Hello works on this PC. It keeps the cover with "Click to try again." and never counts toward the three errors in a row that show the iPhone without Hello (otherwise a few Shift presses would show it). Hiding to the tray waits while the dialog is up ("Answer Windows Hello first"), so it can't leave one behind; a hide that gets through anyway still cancels the request.
     - **2026-12-23 (#341):** in the owner's log since 20 December the installed app's prompt failed this way 2 of 41 times, one started from source as administrator 10 of 15, the prompt without a window 1 of 4 (why they differ isn't known). PhonyScreen now asks once more by itself, without a window, if it saw Windows' dialog close (its window class is "Credential Dialog Xaml Host", of `CredentialUIBroker.exe`; seen on the owner's PC, open for 3 s and gone as the yes arrived).
+    - **2026-12-23, likely cause: the dialog wasn't the window in front.** `0x80098044` is `WINBIO_E_INVALID_TICKET`. The
+      owner's log since 20 December: 22 of 41 requests failed as administrator, 2 of 41 without; with or without a window
+      made little difference (17 of 27 and 5 of 14); a typed PIN worked when a face had just failed. Others report the same with a face only:
+      KeePassWinHello (issue 120; pull request 159, unreviewed) and Bitwarden (pull request 14953) say Windows refuses a face's
+      answer when "Credential Dialog Xaml Host" isn't in front while the camera looks. It fits: another process opens it,
+      and Windows limits who may take the front from an administrator's window; Shift and the tray icon move the input
+      elsewhere. Not proven here before the owner's tries: the log didn't say which window was in front.
+    - Measured with two real windows of our own (not as administrator): another program's window did open behind ours,
+      `SetForegroundWindow` from PhonyScreen brought it forward, and nothing our window does took the front back (pygame's
+      `set_mode` as the first picture comes, on top on and off, a move, a show from the tray).
+    - **The owner's tries with the dialog brought forward (2026-12-23, as administrator, a face only):** the log has 9
+      requests, the start and 8 returns from the tray: 9 verified, none failed (before: 22 of 41 failed). In all 9 the dialog
+      opened behind our window, was in front after 0.1 s, and was in front as the answer came. Likely the cause, not proven:
+      the older log lines don't say what was in front when an answer failed.
+    - **But our window then went behind another one.** Windows' dialog switches its owner (our window) off. Rebuilt with real
+      windows of three programs: when the dialog goes while the owner is still off, Windows puts the next window in front;
+      with the owner on again, the owner. Switched on as the answer comes was too late: in the owner's 4 tries Windows had
+      closed the dialog by then, another window came up and PhonyScreen followed ~0.1 s later (at the start not at all: a
+      Command Prompt's front can't be taken back). So our window goes on again while the dialog is still in front, and
+      reacts to nothing until it's gone (`winwindow.HELD`: a click or touch isn't an activation, the viewer drops input).
+      Measured with real windows, the order every ~2 ms and Windows' own reports of the window in front: before, another
+      window above ours for 130-165 ms; now never, the front goes from the dialog straight to ours, in 14 cases (both kinds
+      of prompt, on top on and off, closing before and after the answer, Cancel, a lost answer, the dialog's program killed,
+      a real click on our window meanwhile). Not as administrator. If Windows still picks another window, `take_front` gets it back
+      (a plain `SetForegroundWindow` is refused then; the input queues joined for that moment work). Neither if the user
+      went to another window: it keeps the front. As administrator the dialog used to stay behind ours, so ours never lost
+      the front; that's why it showed only now.
 
 ## v0.4 research (2026-12-10)
 

@@ -403,6 +403,8 @@ class SetupWindow:
     def _event(self, ev: "pygame.event.Event") -> Optional[str]:
         """The button this event presses, if any: with the mouse when it's let go over the button it was pressed on, with
         Enter or Space the one Tab is on, with Enter alone the blue one."""
+        if winwindow.HELD.is_set():  # Windows Hello's dialog is in front of this window
+            return None
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             self.held, self.focus = self._hit(ev.pos), None
             if self.held is None and ev.pos[1] < self.p(60):
@@ -450,6 +452,7 @@ class SetupWindow:
         if self._hello_busy:
             return
         self._hello_busy = True
+        winwindow.hold_ready(self.hwnd)
         self.flow.set_status("Confirm it's you in Windows Hello…")
 
         def save() -> None:
