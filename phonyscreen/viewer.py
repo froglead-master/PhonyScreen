@@ -447,13 +447,17 @@ def main(
         hwnd = pygame.display.get_wm_info()["window"]
     ui = winwindow.ui_scale(hwnd)
 
+    # the iPhone's picture as the last connection had it: the window's shape while there is none (disconnected,
+    # connecting, connected again but paused; owner 2026-12-23)
+    last_shape: dict[str, Any] = {"geometry": None, "rot": 0}
+
     def room() -> tuple[int, int, Optional[int]]:
         """(phone heights that fit, the phone's full height in px, Actual size) on the window's monitor."""
         wa = winwindow.work_area(hwnd, screen_wh)
         work_h = wa[3] - wa[1]
         bz_guess = bezel_width(int(work_h * 0.33), work_h)
         avail = sizing.available(work_h, chrome.sizing_room(ui), bz_guess)  # (the window fits it: ``layout_of``)
-        g = box.get("mirror").frame_geometry if box.get("mirror") is not None else None
+        g = box.get("mirror").frame_geometry if box.get("mirror") is not None else last_shape["geometry"]
         content_h = int(g[3]) if g else models.display()[1]
         return avail, content_h, sizing.actual_height(winwindow.raw_dpi(hwnd), models.display())
 
@@ -1309,12 +1313,21 @@ def main(
             winwindow.move_window(hwnd, wr[0] + panel_shift, wr[1])
             panel_shift = 0
 
-    def predicted_disp(m: Any, rot: int) -> Optional[tuple[int, int]]:
-        """The picture size the decoder makes for the current target height (rotated as shown)."""
-        g = getattr(m, "frame_geometry", None)
-        if not g:
-            return None
-        _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(m.target_height))
+    def note_shape(m: Any) -> None:
+        if m is not None and getattr(m, "frame_geometry", None):
+            last_shape["geometry"] = m.frame_geometry
+        if m is not None and getattr(m, "_display_size", None):  # (a new connection says 0 until it has asked the iPhone)
+            last_shape["rot"] = getattr(m, "_rotation", 0)
+
+    def predicted_disp(m: Any, rot: int) -> tuple[int, int]:
+        """The picture size the decoder makes for the current target height (rotated as shown); without a picture, the one
+        the last connection's shape gives (the window's own if there was none yet: the placeholder's)."""
+        g = getattr(m, "frame_geometry", None) or last_shape["geometry"]
+        if g:
+            _ow, _oh, vw, vh, _sharp = sizing.plan(*g, int(target_h))
+        else:
+            w, h = disp[::-1] if rot_shown in (90, 270) else disp
+            vw, vh = (w, h) if h == target_h else (round(target_h * w / h), target_h)
         return (vh, vw) if rot in (90, 270) else (vw, vh)
 
     def set_target(h: int) -> None:
@@ -1374,9 +1387,10 @@ def main(
         """The window takes a new picture size / orientation (touch mapping, frame, layout)."""
         nonlocal disp, rot_shown, remap, bz
         m = box.get("mirror")
-        disp, rot_shown, remap = new_disp, rot, False
+        picture_there = getattr(m, "slot", None) is not None or getattr(m, "frame_geometry", None) is not None
+        disp, rot_shown, remap = new_disp, rot, m is not None and not picture_there  # (mapped with its first picture)
         signed = -90 if rot == 270 else rot
-        if m is not None:
+        if m is not None and picture_there:
             m.display_map = (disp[0], disp[1], signed)
             m._fb_width, m._fb_height, m._fb_rotation = disp[0], disp[1], signed
         bz = bezel_width(*disp)
@@ -1396,14 +1410,15 @@ def main(
                 win_shadow.hide(fade=SHADOW_FADE_OUT)  # (back with the new shape once the morph is over)
 
     def end_resize() -> None:
-        """The window takes the size it is going to have now (not when the decoder's next frame comes)."""
+        """The window takes the size it is going to have now: not when the decoder's next frame comes, and also without a
+        connection or a picture (owner 2026-12-23: it changed only once the picture was back, in one jump)."""
         m = box.get("mirror")
-        if m is None:
-            return
-        rot = shown_rotation(getattr(m, "_rotation", 0), rot_turn)
+        note_shape(m)
+        rot = shown_rotation(last_shape["rot"], rot_turn)
         new = predicted_disp(m, rot)
-        if new is not None and (new != disp or rot != rot_shown):
+        if new != disp or rot != rot_shown:
             adopt_disp(new, rot)
+            box["idle_redraw"] = True  # (paused: no frame comes that would draw it)
 
     def fits_screen() -> bool:
         """The window's surface holds its layout and the phone's picture (it didn't when pygame's set_mode ran while
@@ -3648,12 +3663,12 @@ def main(
                         relayout()
                     else:
                         keypad_on, redraw = False, True
+                elif ((act := shortcuts.action_for(ev.key, getattr(ev, "scancode", 0), ev.mod, settings["shortcut_keys"],
+                                                   altgr)) is not None and (mirror is not None or act == "mini")):
+                    run_shortcut(act)  # (without a connection only mini mode: the window's own)
+                    redraw = True
                 elif mirror is None:
                     continue
-                elif (act := shortcuts.action_for(ev.key, getattr(ev, "scancode", 0), ev.mod,
-                                                  settings["shortcut_keys"], altgr)) is not None:
-                    run_shortcut(act)
-                    redraw = True
                 elif (ev.key in (pygame.K_F11, pygame.K_F12) and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
                       and (getattr(mirror, "sound_here", False) or (vol.open and vol.until is None))):
                     # the sound plays here, the iPhone's speaker is muted: its own volume key would unmute it
@@ -3881,7 +3896,8 @@ def main(
                 logger.info("rotate: upright again (%s)", why)
         turn_seen["mirror"] = mirror
         turn_seen["phone_rot"] = getattr(mirror, "_rotation", 0) if mirror is not None else None
-        rot = shown_rotation(getattr(mirror, "_rotation", 0) if mirror is not None else 0, rot_turn)
+        note_shape(mirror)
+        rot = shown_rotation(last_shape["rot"], rot_turn)
         if rot != rot_shown:
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
@@ -4021,11 +4037,14 @@ def main(
             picture = pygame.image.frombuffer(data, (w, h), "RGB").subsurface(pygame.Rect(0, 0, vw, vh))
             if rot:
                 picture = pygame.transform.rotate(picture, -rot)  # clockwise
-            new_disp = (predicted_disp(mirror, rot) if mirror is not None else None) or picture.get_size()
+            new_disp = (predicted_disp(mirror, rot) if last_shape["geometry"] else
+                        picture.get_size() if mirror is not None else disp)
             if picture.get_size() != new_disp:  # a frame from before a resize: scaled until new ones come
                 picture = pygame.transform.smoothscale(picture, new_disp)
-            if (new_disp != disp or rot != rot_shown or remap) and mirror is not None:
+            if new_disp != disp or rot != rot_shown or (remap and mirror is not None):
                 adopt_disp(new_disp, rot)
+        elif rot != rot_shown:  # no picture yet, but the iPhone was turned meanwhile
+            adopt_disp(predicted_disp(mirror, rot), rot)
         if layout_waits or not fits_screen():  # minimized while the size changed: drawn once it's back
             if not layout_waits:  # (not expected any more; one bad frame must not end the window)
                 logger.warning("window %dx%d smaller than its layout %dx%d: laid out again", *screen.get_size(),
@@ -4303,6 +4322,8 @@ def main(
         with contextlib.suppress(Exception):
             update_config(settings=settings)
     box["quit"] = True  # the backend stops reconnecting
+    if hasattr(prepare, "stop"):
+        prepare.stop()  # and looking for the iPhone: a search under way ends with the window
     wp = window_position()
     if mini:  # the mini window's place; the full-size window keeps where it was
         mini_pos, wp = wp or mini_pos, normal_pos
