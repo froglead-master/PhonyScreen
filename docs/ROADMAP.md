@@ -2121,6 +2121,9 @@ reconnect" screen, and the setup window's buttons.
   - **Toasts:** one bubble with a tick, an "i" or an exclamation mark, instead of one capsule per line; 3 s, plus 1 s for
     every 20 letters, up to 8, problems at least 6; at the bottom while a card is at the top (today it hides behind the
     tips card). **The recording sign gets a Stop button** (owner); in mini mode only the time.
+    **Built 2026-12-23** (`shortmsg.py`, branch `short-messages`), as designed. Not discussed before: a phone under 190 px at
+    100 % shows only the time too, with 12 px text; the sign and the message go to the bottom together; what lasts until
+    something follows ("Sending…", "Saving…") stays until then. **To do:** the owner's look at the pictures and their try.
   - **Setup's buttons:** the step's own button is blue and last (today "Check again" is, although setup checks by itself
     every 3 s); Check again and Skip grey; the waiting line across the whole width; Tab and Enter work. "Open the guide"
     without "Stuck?", so it stays clear of Skip on the notifications step.
