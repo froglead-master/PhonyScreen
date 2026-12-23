@@ -205,6 +205,37 @@ def test_call_decline_and_calls_off():
     assert notify.CALL_KEY not in c.items
 
 
+def test_a_second_call_leaves_the_first_ones_card():
+    """In 0.8.3 the second call took the first one's card: when it ended, the first call couldn't be hung up here."""
+    c, _t, performed, *_ = make()
+    call = lambda uid, cat, who: note(uid, cat=cat, app="com.apple.mobilephone", title=who, message="")  # noqa: E731
+    c.on_link("note", call(10, ancs.INCOMING_CALL, "Mira Oslen"))
+    c.on_link("note", call(11, ancs.ACTIVE_CALL, "Mira Oslen"))
+    c.on_link("removed", 10)
+    c.on_link("note", call(12, ancs.INCOMING_CALL, "Tobin Marsh"))
+    assert {(i.title, i.kind) for i in c.cards()} == {("Mira Oslen", "call"), ("Tobin Marsh", "ringing")}
+    first, second = (next(i.key for i in c.cards() if i.title == who) for who in ("Mira Oslen", "Tobin Marsh"))
+    assert first != second
+    c.on_link("removed", 12)  # it rang out, or was declined on the iPhone
+    assert [i.title for i in c.cards()] == ["Mira Oslen"]
+    c.press(first, "hangup")
+    assert performed == [(11, False)] and c.cards() == []
+
+
+def test_each_of_two_calls_has_its_own_buttons():
+    c, _t, performed, *_ = make()
+    call = lambda uid, cat, who: note(uid, cat=cat, app="com.apple.mobilephone", title=who, message="")  # noqa: E731
+    c.on_link("note", call(11, ancs.ACTIVE_CALL, "Mira Oslen"))
+    c.on_link("note", call(12, ancs.INCOMING_CALL, "Tobin Marsh"))
+    ringing = next(i.key for i in c.cards() if i.kind == "ringing")
+    c.press(ringing, "answer")
+    assert performed == [(12, True)]
+    c.on_link("note", call(13, ancs.ACTIVE_CALL, "Tobin Marsh"))  # answered: its own card changes, not the first one
+    assert {(i.title, i.kind, i.uid) for i in c.cards()} == {("Mira Oslen", "call", 11), ("Tobin Marsh", "call", 13)}
+    c.press(ringing, "hangup")
+    assert performed[-1] == (13, False) and [i.title for i in c.cards()] == ["Mira Oslen"]
+
+
 def test_close_clears_on_the_phone_only_when_asked():
     c, _t, performed, opened, *_ = make()
     c.on_link("note", note(1))

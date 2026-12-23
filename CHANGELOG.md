@@ -8,6 +8,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Move the window by any button on the bar**: press a button and drag, and the window moves; the button then doesn't act. In mini mode there was hardly any other place to drag it by
 - **A Volume button on the bar**, at full size and in mini mode: click it to mute, hold it, scroll over it or tap it for a slider. It's PhonyScreen's own volume, never the iPhone's, and its icon shows the level. On a small phone it's a row with a slider in "⋯". F11 and F12 now show the same slider
 - **One Rotate in place of two**: it turns the picture right, then left, then back upright. "Gestures and keys" is no longer in "⋯": it's in Settings › Help
+- **A second call no longer takes away the first one's card**: when it ended, the first call couldn't be hung up from the PC any more. Each call has its own card now
 - **Recordings start with the picture on screen**: when nothing moves, the iPhone now and then sends no new picture for a few seconds. A short recording made just then could end as "Recording failed". It now starts with the picture you see, the moment you press Record
 - **The setup asks less often about a file in use**: after "Try again", a file that another program held for just a moment more brought the same question straight back. The setup now waits a few seconds for it first, as it already did before asking the first time
 

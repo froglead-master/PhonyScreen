@@ -195,7 +195,7 @@ class NotificationCenter:
                 if entry.get("name") != name:
                     entry["name"] = name
                     self.save_apps(self.apps)
-        elif kind == "removed":  # cleared on the phone: the card and the copy in Windows' list go
+        elif kind == "removed":  # cleared on the phone (or a call's end): the card and the copy in Windows' list go
             for key, it in list(self.items.items()):
                 if it.uid == value:
                     self._drop(key)
@@ -265,15 +265,38 @@ class NotificationCenter:
             return
         if front and self.settings.get("notify_front", "show") == "hide":
             return
+        old = self._call_item(n)
+        key = old.key if old is not None else self._call_key()
         if n.category == ancs.INCOMING_CALL:
-            it = Item(key=CALL_KEY, kind="ringing", title=n.title or "Unknown caller", uid=n.uid,
-                      category=n.category, started=time.time())
-        else:  # an ongoing call: keep the start time if it was answered here
-            old = self.items.get(CALL_KEY)
-            it = Item(key=CALL_KEY, kind="call", title=n.title or (old.title if old else "Call"), uid=n.uid,
+            it = Item(key=key, kind="ringing", title=n.title or "Unknown caller", uid=n.uid,
+                      category=n.category, started=old.started if old is not None else time.time())
+        else:  # an ongoing call: the time counts from when it was answered
+            it = Item(key=key, kind="call", title=n.title or (old.title if old else "Call"), uid=n.uid,
                       category=n.category,
                       started=old.started if old is not None and old.kind == "call" else time.time())
         self._show(it)
+
+    def calls(self) -> list[Item]:
+        return [it for it in self.items.values() if it.kind in ("ringing", "call")]
+
+    def _call_item(self, n: ancs.Note) -> Optional[Item]:
+        """The card this call has already: the same notification, or, once it's answered (iOS sends a new one, with a
+        uid of its own), the ringing card it came from. Another call gets a card of its own: until 0.9.0 the second one
+        took the first one's card, and with its end nothing was left to hang up the first with."""
+        calls = [it for it in self.calls() if not it.test]
+        same = next((it for it in calls if it.uid == n.uid), None)
+        if same is not None or n.category == ancs.INCOMING_CALL:
+            return same
+        ringing = [it for it in calls if it.kind == "ringing"]
+        return next((it for it in ringing if it.title == n.title), None) or (
+            ringing[0] if len(ringing) == 1 and not n.title else None)
+
+    def _call_key(self) -> str:
+        """A free key for a call's card: "call", then "call2", ..."""
+        k = 1
+        while (CALL_KEY if k == 1 else f"{CALL_KEY}{k}") in self.items:
+            k += 1
+        return CALL_KEY if k == 1 else f"{CALL_KEY}{k}"
 
     # -- showing --------------------------------------------------------------------------------
     def _show(self, it: Item) -> None:
