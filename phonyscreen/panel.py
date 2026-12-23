@@ -393,6 +393,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             Row("seg", "hide_bar", "Hide the bar above the phone", options=HIDE_BAR),  # (v0.7.3: was a switch)
             Row("note", hint="It comes back near the top."),
             Row("toggle", "autostart", "Start when you log in", info.get("autostart_hint", "")),
+            Row("toggle", "usb_only", "Use only the USB cable", "PhonyScreen doesn't connect over Wi-Fi."),  # (#282)
             Row("header", label="Screenshots and photos"),
             Row("button", "open_captures", "Open screenshots folder", info.get("captures", "")),
             Row("seg", "photos_format", "Copy photos as",

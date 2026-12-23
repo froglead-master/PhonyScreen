@@ -25,8 +25,8 @@ TOUCH = 44  # what a finger needs to hit
 SLIDE = 8  # px it comes in and goes over, fading
 FADE = 0.16  # s
 LABELS = {"retry": "Try again", "setup": "Open setup", "help": "Get help", "report": "Report an issue",
-          "download": "Open download page"}
-SHORT = {"setup": "Setup", "help": "Help", "report": "Report", "download": "Download"}
+          "download": "Open download page", "wifi": "Use Wi-Fi too"}
+SHORT = {"setup": "Setup", "help": "Help", "report": "Report", "download": "Download", "wifi": "Use Wi-Fi"}
 SEARCHING = "Searching…"  # Try again just clicked (#240)
 _DRAWN: dict[tuple, tuple] = {}
 MUTED, WORDS = (168, 168, 176), (245, 245, 247)
@@ -55,6 +55,8 @@ def rows(keys: list[str]) -> list[list[str]]:
 
 def note(problem: connectproblem.Problem, retry_in: Optional[float]) -> str:
     """One line whose height never changes: when the next try comes, or that it's under way."""
+    if problem.calm:  # it waits for the cable, however long
+        return "It connects by itself."
     if problem.download:  # no try follows (v0.8.1)
         return ""
     return f"Trying again in {max(1, math.ceil(retry_in))} s" if retry_in is not None else "Trying again…"
@@ -168,7 +170,7 @@ def _draw(w: int, h: int, ui: float, title: str, problem: connectproblem.Problem
     cx = d.pad[0] + d.words_w // 2
     y = top = (d.h - d.words_h) // 2 if d.look.wide else d.pad[1]
     if d.mark:
-        style.blit_center(s, style.icon("warning", d.mark, style.ON_DARK_WARN), (cx, y + d.mark / 2))
+        style.blit_center(s, style.icon("usb", d.mark, WORDS) if problem.calm else style.icon("warning", d.mark, style.ON_DARK_WARN), (cx, y + d.mark / 2))
         y += d.mark + d.gap
 
     def lines(words: list[str], size: int, lh: int, color: tuple, weight: str = "regular") -> None:
@@ -186,9 +188,10 @@ def _draw(w: int, h: int, ui: float, title: str, problem: connectproblem.Problem
     places = d.places()
     for i, (k, r) in enumerate(places.items()):
         lit = 2 if pressed == k else 1 if hover == k and pressed is None else 0
-        color = (style.BLUE, style.BLUE_HOVER, style.BLUE_PRESSED)[lit] if i == 0 else (255, 255, 255, (38, 58, 23)[lit])
+        blue = i == 0 and not problem.calm  # (plugging it in is what helps, and no button does that)
+        color = (style.BLUE, style.BLUE_HOVER, style.BLUE_PRESSED)[lit] if blue else (255, 255, 255, (38, 58, 23)[lit])
         s.blit(style.round_rect(r.w, r.h, r.h / 2, color), r.topleft)
-        style.blit_center(s, style.text(d.labels[k], d.bfs, style.ON_ACCENT if i == 0 else WORDS, "semibold"), r.center)
+        style.blit_center(s, style.text(d.labels[k], d.bfs, style.ON_ACCENT if blue else WORDS, "semibold"), r.center)
     return s, places, pygame.Rect(0, 0, d.w, places[keys[0]].top) if not d.look.wide else pygame.Rect(
         0, top, d.pad[0] + d.words_w, d.words_h)
 

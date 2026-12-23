@@ -2351,6 +2351,11 @@ switch in 0.9.0, the rest in 0.9.1.
     on: `launcher.py`, `pmd3 lockdown wifi-connections on`) can be switched off and on again cleanly with it, so the
     cable is the only way in while it's off. Findings before building.
   - Replaces the `--usb` launch option (the shortcut it was until now).
+  - **Part 1 built 2026-12-23** (branch `usb-only`), with the owner's place and words: "Use only the USB cable" in Settings ›
+    General, the calm card "Plug in your iPhone" with "Use Wi-Fi too". Found on the way: a "cable" tunnel could go over
+    Wi-Fi when Apple's driver lists the iPhone there too, and the launcher could put old settings back. The setup never
+    searches over Wi-Fi and now says that the switch is on. PhonyScreen still turns on the iPhone's Wi-Fi access at its
+    first cable connection, also with the switch on: that belongs to part 2.
   - **Decided (owner 2026-12-23):** two PRs. Only the first, PhonyScreen's own switch, in 0.9.0, after the other cards.
     Settings and the guide say only that PhonyScreen uses the cable, nothing about the iPhone's own Wi-Fi access. The second
     waits for the owner's decision in 0.9.1. #282 is answered by the owner alone.
