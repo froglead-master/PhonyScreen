@@ -1279,8 +1279,8 @@ class LeanMirror(vs.VncStreamServer):
                 await self._uhs.send_keyboard(self._kb_service_id, keys)
                 await asyncio.sleep(0.03)
             await self._uhs.send_keyboard(self._kb_service_id, held)
-            logger.info("typed %d character(s) through the phone clipboard%s", len(text),
-                        f" (the word again, over the last {erase} character(s))" if erase else "")
+            # (never how many: a passcode's length is nobody's business either; owner 2026-12-23)
+            logger.info("typed text through the phone clipboard%s", " (the word again)" if erase else "")
         finally:
             self._clip_restore_task = self._spawn(self._restore_phone_clipboard())
 
@@ -1294,7 +1294,7 @@ class LeanMirror(vs.VncStreamServer):
             await asyncio.sleep(PRIVATE_KEY_GAP)
             await self._handle_key(self.client, False, keysym)
             await asyncio.sleep(PRIVATE_KEY_GAP)
-        logger.info("typed a private Windows copy as keys (%d characters)", len(text))
+        logger.info("typed a private Windows copy as keys")
 
     async def _set_phone_clipboard(self, text: str) -> None:
         """Put text on the phone's clipboard and wait until it's there (the monitor doesn't report

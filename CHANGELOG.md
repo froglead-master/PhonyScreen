@@ -21,6 +21,9 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **A deeper blue for blue buttons**, so their white words are easier to read
 - **A Stop button on the recording sign**, also in mini mode and for a finger: a recording could only be stopped from "⋯" or with a key
 - **Short messages are easier to read**: one bubble instead of one for every line, with a mark that says whether it worked, up longer the longer they are, and never behind a card
+- **The passcode card fits in mini mode too**: its words ran out of the card there. A wider **Number pad** button, bigger dots for what you typed, and the same height all along
+- **The log no longer says how long a typed text was**: a passcode pasted from a password manager left its length there. Digits themselves were never logged
+- **The first tips are no longer cut**: every tip is readable on every phone size, and **All gestures** opens the full list in Settings
 - **"Starting video…" no longer stays while PhonyScreen is only paused**: when the connection dropped and came back during a pause, the window looked as if it couldn't connect. It now says that it's paused, or that the iPhone's camera is on. With Windows Hello on, its screen comes first, also before the first picture
 - **The window's size changes at once without a connection too**: a click on Small, Medium or Large, or mini mode, did nothing until the picture was back, and then the window jumped
 - **PhonyScreen really ends when you close it while it looks for the iPhone**: it went on searching for up to a minute with no window, also after "Open setup", and could still open a connection

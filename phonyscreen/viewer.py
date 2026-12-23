@@ -43,7 +43,8 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, failcard, instances, pillcatch, shortmsg, steam, uianim, windowcard
+from phonyscreen import damaged, failcard, instances, introcards, pillcatch, shortmsg, steam, uianim, windowcard
+from phonyscreen.introcards import passcode_card, tips_card
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
 from phonyscreen import shadow as shadowmod
@@ -56,9 +57,9 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, reconnect_stuck, run_backend, stuck_problem)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnect_failed,
+    connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, draw_locked, draw_protected, draw_reconnect_failed,
     draw_reconnecting, keypad_layout, privacy_blur,
-    support_card, tips_card)
+    support_card)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
     saved_position, screen_radius, set_always_on_top, start_window_drag, window_position)
@@ -643,7 +644,8 @@ def main(
     keypad_digits = 0
     pass_card = {"on": False, "t": 0.0}  # after a click woke the phone: type the passcode, or open the number pad
     pass_hits: dict[str, pygame.Rect] = {}  # the card's buttons and its rect ("card"), as last drawn
-    last_pass_hits: dict[str, pygame.Rect] = {}  # (for the hover: pass_hits is cleared before each draw)
+    pass_held, pass_motion = windowcard.Held(), windowcard.Motion(enabled=minimize.animations_enabled)
+    tips_held, tips_motion = windowcard.Held(), windowcard.Motion(enabled=minimize.animations_enabled)
     bar = chrome.BarState()
     bar_hold: dict[str, Any] = {"rect": pygame.Rect(0, 0, 0, 0), "at": (0, 0), "gen": 0, "locked": None}  # the pressed button
     finger_drag: dict[str, Any] = {"id": None, "grab": (0, 0), "base": None}  # a finger moving the window by the bar
@@ -1494,7 +1496,7 @@ def main(
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
-        busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion))
+        busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion))
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -2200,34 +2202,52 @@ def main(
 
         def card_press(pos: tuple[int, int], finger: Any = None) -> bool:
             """A left click or a finger on one of the cards over the phone (the order the window checks them in)."""
-            return (recording_press(pos, finger) or tips_press(pos) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
+            return (recording_press(pos, finger) or tips_press(pos, finger) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
                     or old_copy_press(pos) or qr_press(pos))
 
-        def tips_press(pos: tuple[int, int]) -> bool:
-            """The tips card: Got it / × put it away for good."""
-            nonlocal tips_on
-            if not tips_on or not any(r.collidepoint(pos) for r in tips_hits.values()):
-                return False
+        def tips_press(pos: tuple[int, int], finger: Any = None) -> bool:
+            """The tips card: a button is held until it's let go (``tips_release``)."""
+            key = windowcard.hit(tips_hits, pos, round(windowcard.TOUCH * ui) if finger is not None else 0) if tips_on else None
+            if key is not None:
+                tips_held.press(key, pos, finger)
+            return key is not None
+
+        def tips_release(pos: tuple[int, int]) -> None:
+            """Got it / × put it away for good; All gestures too, and opens them (Settings › Input)."""
+            nonlocal tips_on, photos_on
+            key = tips_held.release(tips_hits, pos, ui)
+            if key is None:
+                return
             tips_on = False
             with contextlib.suppress(Exception):
                 update_config(tips_shown=True)
             logger.info("tips: put away")
-            return True
+            if key == "all":
+                photos_on = False
+                if not settings_on:
+                    bar_action("settings")
+                spanel.page, spanel.scroll = "Input", 0.0
 
         def draw_tips() -> None:
-            """Near the top of the phone, after the first picture; not over the keypad, mini mode or another card."""
-            mouse = pygame.mouse.get_pos()
-            hover = next((k for k, r in tips_hits.items() if r.collidepoint(mouse)), None)  # as last drawn
+            """Near the top of the phone, after the first picture; not over the keypad, mini mode or another card, nor
+            where it doesn't fit (a small phone on its side: it waits)."""
+            before, mouse = dict(tips_hits), pygame.mouse.get_pos()  # as last drawn
             tips_hits.clear()
             if (not tips_on or not got_picture or mini or keypad_on or idle or apps_on or menu_on
                     or hello_gate.covered or box.get("old_copy") is not None or box.get("offer_install")):
+                tips_motion.leave(screen, now, ui)
                 return
-            w = lay.screen.w - px_ui(24)
-            card, hits = tips_card(w, ui, hover)
-            x, y = lay.screen.x + px_ui(12), lay.screen.y + max(px_ui(52), int(lay.screen.h * 0.07))
-            screen.blit(card, (x, y))
-            card_at["tips"] = card.get_rect(topleft=(x, y))
-            tips_hits.update({k: r.move(x, y) for k, r in hits.items()})
+            pressed = tips_held.shown(before, mouse, ui)
+            card, hits = tips_card(introcards.width_of(lay.screen.w, ui), ui,
+                                   windowcard.hit(before, mouse) if tips_held.key is None else None, pressed)
+            top = max(px_ui(44), int(lay.screen.h * 0.065))
+            if card.get_height() > lay.screen.h - px_ui(12):
+                tips_motion.leave(screen, now, ui)
+                return
+            at = (lay.screen.centerx - card.get_width() // 2, lay.screen.y + min(top, (lay.screen.h - card.get_height()) // 2))
+            tips_motion.draw(screen, card, at, now, ui)
+            card_at["tips"] = card.get_rect(topleft=at)
+            tips_hits.update({k: r.move(at) for k, r in hits.items()})
 
         def support_press(pos: tuple[int, int]) -> bool:
             """The support card: Support opens the page; Support, Not now and × all put it away."""
@@ -2300,34 +2320,40 @@ def main(
                 drop_state["card"] = None
             return True
 
-        def pass_card_press(pos: tuple[int, int]) -> bool:
-            """The passcode card: Number pad, ×; anywhere else on it does nothing."""
-            nonlocal keypad_on, keypad_last
+        def pass_card_press(pos: tuple[int, int], finger: Any = None) -> bool:
+            """The passcode card: Number pad and × are held until they're let go; anywhere else on it does nothing."""
             if not pass_card["on"] or "card" not in pass_hits or not pass_hits["card"].collidepoint(pos):
                 return False
-            hit = next((k for k, r in pass_hits.items() if k != "card" and r.collidepoint(pos)), None)
-            if hit == "pad":
-                keypad_on, keypad_last = True, now
-                pass_card["on"] = False
-            elif hit == "close":
-                pass_card["on"] = False
+            buttons = {k: r for k, r in pass_hits.items() if k != "card"}
+            key = windowcard.hit(buttons, pos, round(windowcard.TOUCH * ui) if finger is not None else 0)
+            if key is not None:
+                pass_held.press(key, pos, finger)
             return True
 
+        def pass_card_release(pos: tuple[int, int]) -> None:
+            nonlocal keypad_on, keypad_last
+            key = pass_held.release({k: r for k, r in pass_hits.items() if k != "card"}, pos, ui)
+            if key is not None:
+                pass_card["on"] = False
+            if key == "pad":
+                keypad_on, keypad_last = True, now
+
         def draw_pass_card() -> None:
-            """Near the bottom of the phone (above the home bar), after a click woke it."""
+            """Near the bottom of the phone, after a click woke it."""
+            before, mouse = {k: r for k, r in pass_hits.items() if k != "card"}, pygame.mouse.get_pos()
             pass_hits.clear()
             if not pass_card["on"] or keypad_on or hello_gate.covered or apps_on or menu_on:
+                pass_motion.leave(screen, now, ui)
                 return
-            mouse = pygame.mouse.get_pos()
-            surf, hits = passcode_card(lay.screen.w - px_ui(24), ui, keypad_digits,
-                                       next((k for k, r in last_pass_hits.items() if r.collidepoint(mouse)), None))
-            x = lay.screen.x + px_ui(12)
-            y = lay.screen.bottom - surf.get_height() - max(px_ui(40), int(lay.screen.h * 0.06))
-            screen.blit(surf, (x, y))
-            pass_hits.update({k: r.move(x, y) for k, r in hits.items()})
-            pass_hits["card"] = pygame.Rect(x, y, surf.get_width(), surf.get_height())
-            last_pass_hits.clear()
-            last_pass_hits.update(pass_hits)
+            pressed = pass_held.shown(before, mouse, ui)
+            surf, hits = passcode_card(introcards.width_of(lay.screen.w, ui), ui, keypad_digits,
+                                       windowcard.hit(before, mouse) if pass_held.key is None else None, pressed)
+            narrow = lay.screen.w < introcards.NARROW * ui
+            y = lay.screen.bottom - surf.get_height() - max(px_ui(22 if narrow else 32), int(lay.screen.h * 0.045))
+            at = (lay.screen.centerx - surf.get_width() // 2, max(lay.screen.y + px_ui(6), y))
+            pass_motion.draw(screen, surf, at, now, ui)
+            pass_hits.update({k: r.move(at) for k, r in hits.items()})
+            pass_hits["card"] = surf.get_rect(topleft=at)
 
         def draw_drop_card() -> None:
             """After a drop, near the bottom of the phone, until used, closed or DROP_CARD_SECONDS."""
@@ -3172,6 +3198,12 @@ def main(
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
                 continue
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (held_card := next(
+                    (let_go for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release))
+                     if h.key is not None and h.finger is None), None)) is not None:
+                held_card(ev.pos)
+                redraw = True
+                continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and rec_held.key is not None and rec_held.finger is None:
                 recording_release(ev.pos)
                 redraw = True
@@ -3576,6 +3608,15 @@ def main(
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
+                held_card = next(((h, let_go) for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release))
+                                  if h.finger is not None and h.finger == ev.finger_id), None)
+                if held_card is not None:
+                    if ev.type == pygame.FINGERUP:
+                        held_card[1]((wx, wy))
+                    else:
+                        held_card[0].at = (wx, wy)
+                    redraw = True
+                    continue
                 if rec_held.finger is not None and ev.finger_id == rec_held.finger:
                     if ev.type == pygame.FINGERUP:
                         recording_release((wx, wy))
@@ -3612,7 +3653,7 @@ def main(
                     if menu_on:
                         menu_on, redraw = False, True
                         continue
-                    if pass_card_press((wx, wy)):
+                    if pass_card_press((wx, wy), ev.finger_id):
                         redraw = True
                         continue
                     k = keypad_hit((wx, wy))
@@ -4064,7 +4105,7 @@ def main(
             moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
-        if not (redraw or status or reconnecting or any(f.moving(now) for f in (fail_fade, rec_motion, msg_motion)) or (idle, camera_on, protected) != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or any(f.moving(now) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion)) or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
