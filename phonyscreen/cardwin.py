@@ -32,6 +32,12 @@ Clicks (v0.8.3, #322): the press and the release must be on the same button (or 
 else nothing happens. Answer, Decline and Hang Up take no clicks for ``CALL_GUARD`` after their place changed
 (``Stack.set``: the hit areas move at once, the cards' picture follows): a click meant for a message that a
 call has just pushed away would land on them.
+
+Keyboard (0.9.0, roadmap 10c): Win + Shift + K (``tray.py``) calls ``focus``. Only then does this window take the
+focus, never by itself: the arrows go from card to card, Tab to a card's buttons, Enter does what a click there does,
+Delete what the × does, Esc gives the focus back to the window that had it. ``Stack`` holds which card and button
+have it, by their names, so a new picture of the cards doesn't lose it; ``on_event("focus", NAME)`` says where to draw
+the ring. While the cards have the focus they hold still, as under the pointer.
 """
 
 from __future__ import annotations
@@ -55,9 +61,13 @@ LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 WM_CLOSE, WM_MOUSEMOVE, WM_LBUTTONUP, WM_MOUSELEAVE, WM_MOUSEACTIVATE, WM_SETCURSOR = 0x10, 0x200, 0x202, 0x2A3, 0x21, 0x20
 WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_TIMER = 0x201, 0x215, 0x113
+WM_KILLFOCUS, WM_KEYDOWN = 0x8, 0x100
+VK_TAB, VK_RETURN, VK_SHIFT, VK_ESCAPE, VK_UP, VK_DOWN, VK_DELETE = 0x9, 0xD, 0x10, 0x1B, 0x26, 0x28, 0x2E
+KEY_REPEAT = 1 << 30  # WM_KEYDOWN: the key was down already
+OPENING_SECONDS = 2.0  # Enter on a message brings PhonyScreen's window forward within this
 TOUCH_MASK, TOUCH_SIGN = 0xFFFFFF00, 0xFF515700  # GetMessageExtraInfo: a mouse message made from a finger or a pen
 WM_QUIT = 0x12
-WM_APP_SHOW, WM_APP_HIDE = 0x8000 + 21, 0x8000 + 22
+WM_APP_SHOW, WM_APP_HIDE, WM_APP_FOCUS = 0x8000 + 21, 0x8000 + 22, 0x8000 + 23
 PM_REMOVE = 1
 MA_NOACTIVATE = 3
 WS_POPUP = 0x80000000
@@ -124,6 +134,10 @@ def _dlls() -> tuple[Any, Any, Any]:
     u.SetCapture.argtypes, u.SetCapture.restype = [wt.HWND], wt.HWND
     u.ReleaseCapture.restype = wt.BOOL
     u.GetMessageExtraInfo.restype = ctypes.c_ssize_t
+    u.GetForegroundWindow.restype = u.GetShellWindow.restype = wt.HWND
+    u.SetForegroundWindow.argtypes = u.IsWindow.argtypes = u.IsWindowVisible.argtypes = [wt.HWND]
+    u.SetFocus.argtypes, u.SetFocus.restype = [wt.HWND], wt.HWND
+    u.GetKeyState.argtypes, u.GetKeyState.restype = [ctypes.c_int], ctypes.c_short
     u.SetTimer.argtypes, u.SetTimer.restype = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p], ctypes.c_size_t
     u.KillTimer.argtypes = [wt.HWND, ctypes.c_size_t]
     g.CreateCompatibleDC.argtypes, g.CreateCompatibleDC.restype = [wt.HDC], wt.HDC
@@ -270,6 +284,8 @@ class Stack:
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
     placed: dict = field(default_factory=dict)  # a call button's hit name -> (its hit area, there since)
     vacated: dict = field(default_factory=dict)  # a swiped card's key -> (its place, its height): its capsule's, if a call
+    focus: Optional[str] = None  # the card the keyboard is on (its key)
+    focus_on: Optional[str] = None  # ... and the button on it (its hit's name; None: the card itself)
 
     def _held_places(self, cards: list[tuple], gap: int, area_h: Optional[int], room: Optional[int]) -> Optional[list]:
         """(card, y) while the pointer or a finger is on the cards: those there keep their places (pushed on only by one
@@ -310,7 +326,7 @@ class Stack:
         glide up as one arrives, down as one goes. ``held``: nothing under the pointer moves (``_held_places``);
         ``room``: the height there is."""
         old = {c.key: c for c in self.cards}
-        before = dict(old)
+        before, order = dict(old), self.cards
         self.swiped &= {card[0] for card in cards}
         cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
         new: list[_Card] = []
@@ -364,6 +380,7 @@ class Stack:
                 c.out_t0, c.slide, c.drag = now, slide, None
                 self.leaving.append(c)
         self.cards = new
+        self._refocus(order)
         self.vacated = {k: at for k, at in self.vacated.items() if k in self.swiped}
         self.leaving = [c for c in self.leaving if c.busy(now)]
         was = self.placed
@@ -417,7 +434,9 @@ class Stack:
             return False
         x, c.drag = c.drag, None
         if x >= SWIPE_FRACTION * c.surf.get_width() or (speed >= SWIPE_SPEED and x >= SWIPE_MIN_PX):
+            order = list(self.cards)
             self.cards.remove(c)
+            self._refocus(order)
             self.vacated[key] = (c.y_to, c.h)
             c.out_x0, c.out_t0, c.y_to, c.y_dur = x, now, c.y(now), 0.0
             self.leaving.append(c)
@@ -438,6 +457,66 @@ class Stack:
         name = finger_hit(self.hits(), x, y, touch) if touch else hit_at(self.hits(), x, y)
         since = self.placed.get(name)
         return None if since is not None and now - since[1] < CALL_GUARD else name
+
+    # -- the keyboard's focus ------------------------------------------------------------------------------------------
+    def buttons(self, key: str) -> list[str]:
+        """What Tab goes through on a card, in reading order, its × last (Decline before Fold)."""
+        c = self.card(key)
+        found = [(rect[1], rect[0], name) for rect, name in c.hits
+                 if not name.startswith(("open:", "unfold:"))] if c is not None else []
+        return [name for _y, _x, name in sorted(found, key=lambda f: (f[2].startswith(("close:", "fold:")), f[0], f[1]))]
+
+    def focus_first(self) -> None:
+        """The keyboard comes to the cards: to a ringing call, else the top card. Never to a button by itself."""
+        ringing = [c for c in self.cards if any(n.startswith("answer:") for _r, n in c.hits)]
+        first = (ringing or self.cards or [None])[0]
+        self.focus, self.focus_on = first.key if first is not None else None, None
+
+    def focus_move(self, step: int) -> None:
+        """Up or down a card; past the last one it stays."""
+        keys = [c.key for c in self.cards]
+        if self.focus in keys:
+            to = keys[max(0, min(len(keys) - 1, keys.index(self.focus) + step))]
+            if to != self.focus:
+                self.focus, self.focus_on = to, None
+
+    def focus_tab(self, step: int) -> None:
+        """The card's next button, after the last one the card itself again."""
+        if self.focus is not None:
+            stops = [None, *self.buttons(self.focus)]
+            self.focus_on = stops[(stops.index(self.focus_on) + step) % len(stops)]
+
+    def focus_ring(self) -> Optional[str]:
+        """What the ring goes around: a button's name, "card:KEY" for a whole card."""
+        return self.focus_on or (f"card:{self.focus}" if self.focus is not None else None)
+
+    def focus_enter(self, now: float) -> Optional[str]:
+        """What Enter does: the button's action, else what a click on the card does (its capsule opens, a heading folds
+        its stack). A call's buttons wait as they do for a click (``CALL_GUARD``)."""
+        c = self.card(self.focus) if self.focus is not None else None
+        if c is None:
+            return None
+        name = self.focus_on or next((n for start in ("open:", "unfold:", "collapse:") for _r, n in c.hits
+                                      if n.startswith(start)), None)
+        since = self.placed.get(name)
+        return None if since is not None and now - since[1] < CALL_GUARD else name
+
+    def _refocus(self, before: list) -> None:
+        """The cards changed: the focus stays on its card, also when that folds or opens; when it's gone, the card it
+        folded into has it, else the one that took its place in the row. A button that's gone gives it to its card."""
+        if self.focus is None:
+            return
+        keys = [c.key for c in self.cards]
+        if self.focus not in keys:
+            was = next((n for n, c in enumerate(before) if c.key == self.focus), 0)
+            origin = before[was].origin if before else ""
+            whole = origin in keys and not any(c.origin == origin for c in self.cards)  # (not just this one note of it)
+            other = self.focus[5:] if self.focus.startswith("fold:") else f"fold:{self.focus}"
+            near = keys[min(was, len(keys) - 1)] if keys else None
+            self.focus = other if other in keys else origin if whole else near
+            self.focus_on = None
+        if self.focus_on is not None and self.focus_on not in self.buttons(self.focus or ""):
+            self.focus_on = None
 
     def hits(self) -> Hits:
         """Hit rectangles of the cards as they rest (a card that's leaving takes no clicks)."""
@@ -499,6 +578,9 @@ class CardWindow:
         self._hover: Optional[str] = None
         self._tracking = False
         self._press: Optional[dict] = None  # a press: where, when, on what, whether it became a swipe
+        self._keys = False  # the keyboard is on the cards (this window has the focus)
+        self._back: Optional[int] = None  # the window that had it before: Esc gives it back
+        self._opening = -1e9  # when Enter last opened something: PhonyScreen's window comes forward then, not that one
         self._thread = threading.Thread(target=self._run, daemon=True, name="cards")
 
     def start(self, timeout: float = 3.0) -> bool:
@@ -538,10 +620,14 @@ class CardWindow:
             self._last = pending
         self._arrange(now)
 
+    def focus(self) -> None:
+        """Win + Shift + K: the keyboard goes to the cards, if any are up (any thread)."""
+        self._post(WM_APP_FOCUS)
+
     @property
     def _held(self) -> bool:
-        """The pointer or a finger is on the cards (or has only just left them)."""
-        return self._tracking or self._press is not None or self._letting_go
+        """The pointer, a finger or the keyboard is on the cards (or has only just left them)."""
+        return self._tracking or self._press is not None or self._letting_go or self._keys
 
     def _arrange(self, now: float) -> None:
         if self._last is None:
@@ -550,7 +636,8 @@ class CardWindow:
         self._touch = round(cardlook.TOUCH * ui)
         if cards:
             if self._stack.cards and ((x, y, width) != self._place or area_h != self._area_h):
-                self._stack = Stack()  # another monitor, scaling or corner: the cards just show there
+                # another monitor, scaling or corner: the cards just show there (the keyboard stays on its card)
+                self._stack = Stack(focus=self._stack.focus, focus_on=self._stack.focus_on)
             self._place, self._area_h = (x, y, width), area_h
         self._stack.set(cards, gap, TRAVEL * ui, now, animate, area_h=self._area_h, held=self._held, room=room)
         with self._lock:
@@ -640,11 +727,76 @@ class CardWindow:
             return u.GetMessageExtraInfo() & TOUCH_MASK == TOUCH_SIGN
 
         def left(hwnd: int) -> None:
-            """The pointer or finger is off the cards: they go to their places in a moment."""
+            """The pointer, finger or keyboard is off the cards: they go to their places in a moment."""
+            if self._keys:  # (the keyboard is still on them)
+                self.on_event("hover", None)
+                return
             self._letting_go = True
             u.SetTimer(hwnd, 1, round(RELEASE_SECONDS * 1000), None)
             self._told["on"] = False
             self.on_event("leave", None)
+
+        def ring() -> None:
+            """Where the keyboard is, if that changed: the viewer draws the ring there."""
+            at = self._stack.focus_ring() if self._keys else None
+            if at != self._told.get("focus"):
+                self._told["focus"] = at
+                self.on_event("focus", at)
+
+        def take_keys(hwnd: int) -> None:
+            """The keyboard comes here (allowed: our hotkey was the last key pressed)."""
+            if self._keys or not self._stack.cards:
+                return
+            back = u.GetForegroundWindow()
+            u.SetForegroundWindow(hwnd)
+            if u.GetForegroundWindow() != hwnd:
+                logger.info("cards: Windows didn't give them the keyboard")
+                return
+            u.SetFocus(hwnd)
+            self._back, self._keys, self._opening = back, True, -1e9
+            self._stack.focus_first()
+            if not self._told["on"]:
+                self._told["on"] = True
+                self.on_event("over", None)
+            ring()
+
+        def keys_gone(hwnd: int) -> None:
+            self._keys, self._back = False, None
+            self._stack.focus = self._stack.focus_on = None
+            ring()
+            if not self._tracking and self._press is None:  # (else the pointer still holds them)
+                left(hwnd)
+
+        def give_back(hwnd: int) -> None:
+            """The keyboard goes back to the window it came from (WM_KILLFOCUS does the rest)."""
+            back = self._back
+            if back and u.IsWindow(back) and u.IsWindowVisible(back):
+                u.SetForegroundWindow(back)
+            if self._keys and u.GetForegroundWindow() == hwnd:  # (it's gone, or refused)
+                u.SetForegroundWindow(u.GetShellWindow())
+            if self._keys:
+                keys_gone(hwnd)
+
+        def key(hwnd: int, vk: int, repeat: bool) -> bool:
+            """A key pressed while the cards have the focus. True: used."""
+            st = self._stack
+            if vk == VK_ESCAPE:
+                give_back(hwnd)
+            elif vk in (VK_UP, VK_DOWN):
+                st.focus_move(1 if vk == VK_DOWN else -1)
+            elif vk == VK_TAB:
+                st.focus_tab(-1 if u.GetKeyState(VK_SHIFT) < 0 else 1)
+            elif vk in (VK_RETURN, VK_DELETE):
+                if repeat:  # (held down: one card, not all of them)
+                    return True
+                t = st.close_target(st.focus or "") if vk == VK_DELETE else st.focus_enter(time.perf_counter())
+                if t is not None:
+                    self._opening = time.perf_counter() if t.startswith("open:") else -1e9
+                    self.on_event("click", t)
+            else:
+                return False
+            ring()
+            return True
 
         def hover(t: Optional[str]) -> None:
             if t != self._hover:
@@ -701,6 +853,14 @@ class CardWindow:
                         self.on_event("over", None)
                     hover(t)
                     return 0
+                if msg == WM_APP_FOCUS:
+                    take_keys(hwnd)
+                    return 0
+                if msg == WM_KEYDOWN and self._keys and key(hwnd, wparam, bool(lparam & KEY_REPEAT)):
+                    return 0
+                if msg == WM_KILLFOCUS and self._keys:  # another window was chosen, or came forward
+                    keys_gone(hwnd)
+                    return 0
                 if msg == WM_MOUSELEAVE:
                     self._tracking = False
                     self._hover = None
@@ -752,10 +912,21 @@ class CardWindow:
                 if msg == WM_APP_SHOW:
                     now = time.perf_counter()
                     self._take_cards(now)
+                    if self._keys:
+                        if not self._stack.cards:  # the last one went: back to where the keyboard was
+                            if now - self._opening < OPENING_SECONDS:
+                                keys_gone(hwnd)  # (PhonyScreen's window is on its way to the front)
+                            else:
+                                give_back(hwnd)
+                        elif self._stack.focus is None:
+                            self._stack.focus_first()
+                        ring()
                     self._render(now)
                     paint(hwnd)
                     return 0
                 if msg == WM_APP_HIDE:
+                    if self._keys:
+                        give_back(hwnd)
                     paint(hwnd)
                     return 0
                 if msg == WM_CLOSE:

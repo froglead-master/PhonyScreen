@@ -1978,6 +1978,14 @@ reconnect" screen, and the setup window's buttons.
     Windows' list; about 1 ms). Calls always show. No answer (older Windows): as before, said once in the log. Checked on
     the owner's PC by turning it on and off (off, on, off, all seen); "alarms only" isn't offered there, so only with made-up
     answers. Tried by the owner on the build from source: works.
+  - **PR 2, the keyboard: built 2026-12-23** (branch `cards-keyboard`, after the clipboard's PR). `tray.py` registers the key,
+    `cardwin.Stack` keeps which card and button have the focus, by name; the ring is part of the card's picture.
+    - It starts on a ringing call, else the top card, never on a button: Enter on a call's card opens PhonyScreen, only on
+      Answer it answers. Tab goes left to right, the × last. Held down, Enter and Delete count once, and a call's buttons
+      wait their half second for Enter too.
+    - A card that folds, opens or is answered keeps the focus; when it goes, the next one has it; after the last one, or
+      Esc, the window that had it before. After Enter on a message PhonyScreen's window comes forward instead.
+    - **Still to do:** the owner's look at the ring, and their try (the key itself, typing on after Esc, a real call).
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
