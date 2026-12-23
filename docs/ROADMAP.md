@@ -74,6 +74,8 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        The owner's try (2026-12-23): all good but one, a picture copied once, ç typed, Ctrl+V: the ç again, as a picture can't
        be put back. The first test had copied the picture a second time. Now Ctrl+V sends the PC's copy again if a typed
        letter replaced it (also a text, within the 1.5 s before it's put back), never over something from the iPhone.
+       Tried again by the owner: works. **Not covered, and fine so (owner):** with a dropped file or the iPhone's own picture
+       on its clipboard before the ç, Ctrl+V still pastes the ç.
   5. "Couldn't reconnect" (10c, item 4).
   6. The QR card (10c, item 5).
   7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
@@ -1993,6 +1995,20 @@ reconnect" screen, and the setup window's buttons.
     Windows' list; about 1 ms). Calls always show. No answer (older Windows): as before, said once in the log. Checked on
     the owner's PC by turning it on and off (off, on, off, all seen); "alarms only" isn't offered there, so only with made-up
     answers. Tried by the owner on the build from source: works.
+  - **PR 2, the keyboard: built 2026-12-23** (branch `cards-keyboard`, after the clipboard's PR). `tray.py` registers the key,
+    `cardwin.Stack` keeps which card and button have the focus, by name; the ring is part of the card's picture.
+    - It starts on a ringing call, else the top card, never on a button: Enter on a call's card opens PhonyScreen, only on
+      Answer it answers. Tab goes left to right, the × last. Held down, Enter and Delete count once, and a call's buttons
+      wait their half second for Enter too.
+    - A card that folds, opens or is answered keeps the focus; when it goes, the next one has it; after the last one, or
+      Esc, the window that had it before. After Enter on a message PhonyScreen's window comes forward instead.
+    - **The owner's try (2026-12-23):** all good but one: a card put away by hand (Delete, × or a swipe) left its gap under the
+      pointer. **Now the others move up at once**, and the ring goes to the card that takes the place (the one above after
+      the last). What goes or comes by itself still holds still, and a call's buttons that move this way wait half a second.
+      A call folded by hand counts too: the others move up to its capsule. (`Stack.put_away`, `_closing`.) Tried again by the
+      owner with ×, a swipe and Delete: good.
+    - Found on the way, in 0.8.3 too: swiping away the newest message of an open stack hid the next one, which takes over the
+      stack's card. And that card slid out in its place; now the next one's own card moves up.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its

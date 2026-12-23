@@ -92,6 +92,7 @@ class _Pen:
         self.ui, self.hover, self.pressed = ui, hover, pressed
         self.hits: list = []
         self.s: pygame.Surface = None  # type: ignore[assignment]
+        self.body: tuple[pygame.Rect, float] = (pygame.Rect(0, 0, 0, 0), 0)  # the card without its shelves, its corners
 
     def p(self, v: float) -> int:
         return max(1, round(v * self.ui))
@@ -104,6 +105,7 @@ class _Pen:
             r = pygame.Rect(inset, h + round(i * SHELF * self.ui) - sh, w - 2 * inset, sh)
             self.s.blit(style.round_rect(r.w, r.h, p(16), _lighter(bg, 0.86 if i == 2 else 0.93)), r.topleft)
             self.s.blit(style.round_rect(r.w, r.h, p(16), edge, 1), r.topleft)
+        self.body = pygame.Rect(0, 0, w, h), p(radius)
         self.s.blit(style.round_rect(w, h, p(radius), bg), (0, 0))
         self.s.blit(style.round_rect(w, h, p(radius), edge, 1), (0, 0))
 
@@ -175,6 +177,18 @@ class _Pen:
             style.blit_center(self.s, img, (r.centerx - 1.5 * self.ui, r.centery - 3 * self.ui) if badge else r.center)
         else:
             style.blit_center(self.s, style.icon("person", round(r.w * 0.62), style.ON_DARK), r.center)
+
+    def ring(self, name: str) -> None:
+        """The keyboard is here: a white ring around the button, or inside the card's edge ("card:KEY")."""
+        r, radius = self.body
+        if not name.startswith("card:"):
+            at = next((pygame.Rect(hit) for hit, n in self.hits if n == name), None)
+            if at is None:
+                return
+            words = name.startswith("all:")  # (Show all: clear of the text above it)
+            r = at.inflate(0, -2 * self.p(1)) if words else at.inflate(2 * self.p(3), 2 * self.p(3)).clip(self.s.get_rect())
+            radius = self.p(7) if words else r.h / 2
+        self.s.blit(style.round_rect(r.w, r.h, radius, style.ON_DARK, max(2, self.p(2))), r.topleft)
 
     def dim(self) -> None:
         """The card itself held down."""
@@ -317,13 +331,14 @@ def _folded(pen: _Pen, it: Any, now_wall: float, named: bool) -> None:
     at = (r.x + p(12) + mark / 2, r.centery)
     style.blit_center(pen.s, style.icon("handset", mark, LIVE) if ringing else style.circle(mark, LIVE), at)
     pen.line(words, small, style.ON_DARK, r.x + p(12) + mark + p(7), 0, h, "semibold")
+    pen.body = r, r.h / 2
     pen.hit(r, name)
 
 
 def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] = None, now_wall: Optional[float] = None,
                      icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None, unfolded: Any = (),
                      pressed: Optional[str] = None, expanded: Any = (), icon_version: int = 0,
-                     cut: Optional[set] = None, now: Optional[float] = None) -> list[Card]:
+                     cut: Optional[set] = None, now: Optional[float] = None, focus: Optional[str] = None) -> list[Card]:
     """Each card on its own, top down for the top-right corner (calls first, then the newest stack): (key, picture, hit
     rectangles ((x, y, w, h), "action:key") in the card's pixels, what's on top: a new note on a stack changes it, the card
     it unfolds from / folds into or ""). ``groups`` = ``notify.stacks(items)``. A stack in ``unfolded``: its header, then
@@ -346,8 +361,9 @@ def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] 
     for card_key, key, it, count, origin, what in entries:
         mine = lambda t: t if t is not None and t.partition(":")[2] == key else None  # noqa: E731, B023
         hov, prs = mine(hover), mine(pressed)
+        foc = focus if focus == f"card:{card_key}" else None if (focus or "").startswith("card:") else mine(focus)
         timed = duration(now_wall - it.started) if it.kind == "call" else ago(now - it.at) if what == "note" else ""
-        sig = (what, it.key, it.title, it.text, it.app, it.app_id, it.category, it.hidden, it.ended is None, count, ui, hov, prs,
+        sig = (what, it.key, it.title, it.text, it.app, it.app_id, it.category, it.hidden, it.ended is None, count, ui, hov, prs, foc,
                timed, it.key in expanded, icon_version, it.kind, several and what == "folded", id(style.font(max(1, round(14 * ui)))))
         old = _CACHE.get(card_key)
         if old is None or old[0] != sig:
@@ -364,6 +380,8 @@ def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] 
                 _in_call(pen, it, now_wall)
             if prs is not None and prs.startswith("open:"):
                 pen.dim()
+            if foc is not None:
+                pen.ring(foc)
             old = _CACHE[card_key] = (sig, pen.s, pen.hits, was_cut)
         if old[3] and cut is not None:
             cut.add(it.key)

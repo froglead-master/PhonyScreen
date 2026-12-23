@@ -33,6 +33,7 @@ NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                 "no notifications shared": "On the iPhone: Bluetooth on, and Settings › Bluetooth › (i) › "
                                            "Share System Notifications on.",
                 "no bluetooth": "Turn Bluetooth on in Windows."}
+CARDS_KEY_HINTS = {"ok": "Win + Shift + K goes to the cards.", "taken": "Another program uses Win + Shift + K."}
 SIZE_OPTIONS = (("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("actual", "Actual"))
 # Privacy › When hidden in the tray (setting "when_hidden"; v0.7.3): "Lock" pauses too
 # General › Hide the bar above the phone (setting "hide_bar"; v0.7.3)
@@ -487,6 +488,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                  Row("seg", "notify_front", "While PhonyScreen is in front",
                      options=(("show", "Show", True), ("hide", "Hide", True))),
                  Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
+                 *([Row("note", hint=CARDS_KEY_HINTS[info["cards_key"]])] if info.get("cards_key") else []),
                  Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
         # (Show message text: on Privacy since v0.7)
         apps = info.get("notify_apps") or ()

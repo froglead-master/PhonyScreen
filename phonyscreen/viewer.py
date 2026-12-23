@@ -73,7 +73,7 @@ HOME_SWIPE_EDGE = tc.HOME_SWIPE_EDGE
 HOME_SWIPE_DISTANCE = tc.HOME_SWIPE_DISTANCE
 HOME_SWIPE_PAUSE = tc.HOME_SWIPE_PAUSE
 OPEN_WAIT = 120.0  # a clicked notification waits this long for the iPhone to be unlocked, then its app opens
-TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit
+TRAY_EVENT = pygame.USEREVENT + 2  # the tray icon or the hotkey: event.action = click / toggle / show / hide / mini / quit / cards
 SESSION_EVENT = pygame.USEREVENT + 3  # Windows locked / unlocked (session.py): event.change = "lock" / "unlock"
 HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.kind = "verify" / "available", event.result
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
@@ -1174,7 +1174,7 @@ def main(
         ui_c, cut = winwindow.ui_scale(hwnd) if hwnd else 1.0, set()
         cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface, unfolded=center.unfolded,
                                            pressed=center.pressed, expanded=center.expanded, icon_version=app_icons.version,
-                                           cut=cut)
+                                           cut=cut, focus=center.focus)
         if not cards:
             win.hide()
             return
@@ -1208,6 +1208,8 @@ def main(
                         center.press(key, action)
                     elif ev_kind == "press":
                         center.set_pressed(target)
+                    elif ev_kind == "focus":
+                        center.set_focus(target)
                     elif ev_kind in ("hover", "over", "leave"):
                         center.set_over(ev_kind != "leave")
                         if ev_kind != "over":
@@ -1827,6 +1829,7 @@ def main(
                     "notify_status": notifymod.STATUS_TEXT.get(center.status, center.status),
                     "notify_state": center.status,
                     "notify_phone_link": phone_link_running(),
+                    "cards_key": "" if getattr(tray, "cards_key_ok", None) is None else "ok" if tray.cards_key_ok else "taken",
                     "notify_apps": tuple(sorted(((aid, notifymod.app_label(aid, center.apps), bool(e.get("muted")))
                                                  for aid, e in center.apps.items()), key=lambda a: a[1].casefold())),
                     "can_install_app": upd.can_move,
@@ -3152,6 +3155,9 @@ def main(
                         hide_to_tray()
                     else:
                         show_from_tray()
+                elif action == "cards":  # Win + Shift + K: the keyboard goes to the cards
+                    if box.get("cards_win") is not None:
+                        box["cards_win"].focus()
                 elif action == "hide":
                     if not window_hidden:
                         hide_to_tray()

@@ -195,6 +195,7 @@ class NotificationCenter:
         self.unfolded: set[str] = set()  # stacks the user opened up (each note its own card)
         self.expanded: set[str] = set()  # notes whose whole text shows ("Show all")
         self.pressed: Optional[str] = None  # what's held down on the cards
+        self.focus: Optional[str] = None  # where the keyboard is on them: a button, or "card:KEY" (cardwin.py)
         self.over = False  # the pointer or a finger is on the cards: nothing goes meanwhile
         self._text_on = bool(settings.get("notify_text", True))
         self._ages: tuple = ()  # the "2 min" on the cards, as drawn
@@ -400,6 +401,11 @@ class NotificationCenter:
     def set_pressed(self, target: Optional[str]) -> None:
         if target != self.pressed:
             self.pressed = target
+            self.changed = True
+
+    def set_focus(self, target: Optional[str]) -> None:
+        if target != self.focus:
+            self.focus = target
             self.changed = True
 
     def shown(self, cut: Any = (), waiting: Any = ()) -> None:

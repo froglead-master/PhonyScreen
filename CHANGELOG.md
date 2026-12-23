@@ -10,7 +10,9 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **One Rotate in place of two**: it turns the picture right, then left, then back upright. "Gestures and keys" is no longer in "⋯": it's in Settings › Help
 - **New notification and call cards**, dark like the bar: who wrote (initials, or the app's icon), the app and how long ago, two lines of text with **Show all** for the rest, and the × always in sight. With message text off, the card says what it is: "New message", "New email"
 - **Fold a call away**: the × or a swipe to the right makes a call's card a small capsule while the iPhone rings on, or with the call's time. A click opens it again
-- **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight
+- **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight When you put a card away yourself, the others move up at once
+- **Swiping away the newest message of an open stack no longer hides the next one**
+- **The cards by keyboard**: Win + Shift + K goes to them. The arrows move between cards, Tab goes to the buttons, Enter does what a click does, Delete what the × does, and Esc goes back to where you were typing. Cards never take the keyboard by themselves
 - **Do Not Disturb holds the cards back**: with Windows' Do Not Disturb on, messages showed as cards all the same. Now they only go into Windows' list; calls still show
 - **A second call no longer takes away the first one's card**: when it ended, the first call couldn't be hung up from the PC any more. Each call has its own card now
 - **A call's card goes when Bluetooth drops**: it stayed for good, its time running on, because the iPhone could no longer say that the call had ended. If the call is still on when Bluetooth is back, its card comes back

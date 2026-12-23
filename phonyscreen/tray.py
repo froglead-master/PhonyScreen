@@ -39,6 +39,7 @@ NIIF_USER, NIIF_NOSOUND = 0x4, 0x10
 MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x4, 0x8, 0x4000
 HOTKEY_ID = 1
 HOTKEY_TEXT = "Win + Shift + I"
+CARDS_KEY_ID, CARDS_KEY_TEXT = 2, "Win + Shift + K"  # the keyboard goes to the notification cards (0.9.0)
 MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1000
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 CMD_SHOW, CMD_MINI, CMD_QUIT, CMD_SETTINGS, CMD_UPDATE = 1, 2, 3, 4, 5
@@ -237,6 +238,7 @@ class Tray:
         self.state = state
         self.ok = False  # the icon is there
         self.hotkey_ok = False
+        self.cards_key_ok = False
         self.hwnd: Optional[int] = None
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="tray")
@@ -423,6 +425,9 @@ class Tray:
                 if msg == WM_HOTKEY and wparam == HOTKEY_ID:
                     self.on_event("toggle")
                     return 0
+                if msg == WM_HOTKEY and wparam == CARDS_KEY_ID:
+                    self.on_event("cards")
+                    return 0
                 if msg == taskbar_created and taskbar_created:
                     self._add_icon(user32, shell32)
                     return 0
@@ -431,6 +436,8 @@ class Tray:
                     shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
                     if self.hotkey_ok:
                         user32.UnregisterHotKey(hwnd, HOTKEY_ID)
+                    if self.cards_key_ok:
+                        user32.UnregisterHotKey(hwnd, CARDS_KEY_ID)
                     user32.KillTimer(hwnd, PULSE_TIMER)
                     for h in {self._icon, *self._frames, *self._icons.values()}:
                         if h:
@@ -465,6 +472,10 @@ class Tray:
                 logger.info("show / hide hotkey: %s", HOTKEY_TEXT)
             else:
                 logger.warning("the %s hotkey is taken by another program (%d)", HOTKEY_TEXT, ctypes.get_last_error())
+            self.cards_key_ok = bool(user32.RegisterHotKey(self.hwnd, CARDS_KEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
+                                                           ord("K")))
+            if not self.cards_key_ok:  # (Settings › Notifications says so)
+                logger.warning("the %s hotkey is taken by another program (%d)", CARDS_KEY_TEXT, ctypes.get_last_error())
         except Exception as e:
             logger.info("tray off: %s", e)
             self._ready.set()
