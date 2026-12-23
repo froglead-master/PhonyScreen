@@ -414,13 +414,17 @@ setup_note = {"text": ""}  # what the setup step's last try said (launcher's che
 def setup_turn_on(hwnd: Optional[int], save: Callable[[], None]) -> bool:
     """Setup's optional step (v0.7 R13): Windows Hello once, then ``save`` turns the setting on. True when
     on; otherwise ``setup_note`` says why (not set up on this PC: Windows' sign-in options open)."""
+    about = "not asked"  # (for the log)
     try:
         avail = availability()
+        if avail == "available":
+            about = about_request("click in setup", hwnd)
+            logger.info("setup: Windows Hello: asking (%s)", about)
         res = verify(hwnd) if avail == "available" else avail
     except Exception as e:  # noqa: BLE001 - said on the step
         logger.warning("setup: Windows Hello: %s", e)
         res = "error"
-    logger.info("setup: Windows Hello %s", res)
+    logger.info("setup: Windows Hello %s (%s)", res, about)
     if res == "verified":
         save()
         setup_note["text"] = ""
@@ -489,6 +493,19 @@ class DialogWatch:
         return False
 
 
+def about_request(why: str, hwnd: Optional[int]) -> str:
+    """For the log (owner 2026-12-23: 4 of 7 answers failed, and nothing said why each was asked): what made us ask,
+    whether our window was the one in front, whether we run as administrator. Never another window's title or name."""
+    from phonyscreen import winwindow
+
+    front = winwindow.is_foreground(hwnd)
+    try:
+        admin = "as administrator" if ctypes.windll.shell32.IsUserAnAdmin() else "not as administrator"
+    except (OSError, AttributeError):  # not Windows
+        admin = "rights unknown"
+    return f"{why}, {'in front unknown' if front is None else 'in front' if front else 'not in front'}, {admin}"
+
+
 class Asker:
     """Runs ``verify`` on a thread; ``done(result)`` is called there ("error" if Windows couldn't be asked).
     A cancelled request's answer is dropped: each request has its own cancel event."""
@@ -500,12 +517,14 @@ class Asker:
         self.cancel_t: Optional[float] = None  # when the open request was cancelled
         self.thread: Optional[threading.Thread] = None
 
-    def ask(self, hwnd: Optional[int], windowless: bool = False) -> None:
-        """A request for our window ``hwnd``, or with no owner window (``windowless``: ``Gate.windowless``)."""
+    def ask(self, hwnd: Optional[int], windowless: bool = False, about: str = "") -> None:
+        """A request for our window ``hwnd``, or with no owner window (``windowless``: ``Gate.windowless``). ``about``:
+        only for the log, with the question and its answer (``about_request``)."""
         cancel = self.cancel = threading.Event()
         self.cancel_t = None
         hwnd = None if windowless else hwnd
-        logger.info("Windows Hello: asking (%s prompt)", "window" if hwnd else "windowless")
+        about = "%s%s prompt" % (about + ", " if about else "", "window" if hwnd else "windowless")
+        logger.info("Windows Hello: asking (%s)", about)
 
         def work() -> None:
             t0 = time.perf_counter()
@@ -520,9 +539,9 @@ class Asker:
             finally:
                 watch.over.set()
             if cancel.is_set():
-                logger.info("Windows Hello: cancelled (%s, %.1f s)", res, time.perf_counter() - t0)
+                logger.info("Windows Hello: cancelled (%s, %s, %.1f s)", res, about, time.perf_counter() - t0)
                 return
-            logger.info("Windows Hello: %s (%.1f s)", res, time.perf_counter() - t0)
+            logger.info("Windows Hello: %s (%s, %.1f s)", res, about, time.perf_counter() - t0)
             self.done(res)
 
         self.thread = threading.Thread(target=work, daemon=True, name="hello")
