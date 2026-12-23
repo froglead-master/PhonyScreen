@@ -117,7 +117,7 @@ def test_it_fails_twice_covered_until_a_click(monkeypatch, tmp_path):
         click()
         wait_until(lambda: len(win.asked) == 3, what="a click asks")
 
-    assert play(monkeypatch, tmp_path, win, script) == hello.TRY_AGAIN
+    assert play(monkeypatch, tmp_path, win, script) == hello.LOST_TWICE
     assert win.asked == ["window", "no window", "no window"]  # the click's own failure brings no other one either
 
 
