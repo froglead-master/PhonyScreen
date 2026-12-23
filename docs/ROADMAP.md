@@ -48,12 +48,18 @@ dates, on 2026-12-22 (owner).
        which happens as the window gets the focus back. Fix them as "Mute iPhone speaker" was (10e), with a test that fails
        before. **Built 2026-12-23** (branch `focus-not-input`): `post_input` itself leaves the three out (`NOT_INPUT`), so
        every place that sends them is covered; a test for each failed before, and touches, keys and buttons still count.
+       Merged (#347), tried by the owner: no restarts, in the log neither.
        Seen in the owner's log on 2026-12-23: Windows Hello's prompt took the focus, and 7 s after the last picture
        it restarted. Since 20 December 15 series of "no video" restarts: 1 surely after only a loss of focus, at most 5
        (the log doesn't note a loss of focus by itself, nor touches).
      - **Windows Hello asks again by itself after `0x80098044`:** once, with the prompt that has no window; if that fails too, the
        iPhone stays covered with "Click to try again." Never more than one retry, none after a No or a cancel, none while
        the window is hidden, no second dialog over one that may still be on screen; nothing shows the iPhone without a yes.
+       **Built 2026-12-23** (branch `hello-retry`): PhonyScreen looks for Windows' dialog itself ("Credential Dialog Xaml
+       Host", the name in Windows' own dialog module) and asks again only once it saw it and saw it close, within 2 s.
+       Never seen counts as still open. Of the second prompt's answers only a yes does anything: an error, or "not set up",
+       isn't counted toward the older rules that show the iPhone without Hello (those stay: owner). Checked on the owner's
+       PC: the dialog has that name, was found as it opened and gone as Windows took the yes.
        Measured from the owner's log (20-23 December): 2 of 41 prompts of the installed app failed, 10 of 15 started from
        source with administrator rights (why isn't known: they differ in both); the prompt without a window failed 1 of 4.
   5. "Couldn't reconnect" (10c, item 4).
@@ -2575,3 +2581,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   to start beside a running PhonyScreen, however it was started (owner).
 - 2026-12-23: the Do Not Disturb fix (#345) tried by the owner: works. Switching windows no longer counts as input to the
   iPhone (known issue #343), its own small PR.
+- 2026-12-23: Windows Hello asks once more by itself (known issue #341) written, its PR after #347.
+- 2026-12-23: #347 tried by the owner: no restarts. Found on the way, older than it: the same text copied again after a
+  picture isn't sent, so the picture is pasted. Its fix is one more small PR, after Windows Hello's.
