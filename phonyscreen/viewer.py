@@ -25,7 +25,6 @@ import argparse
 import asyncio
 import contextlib
 import dataclasses
-import hashlib
 import logging
 import os
 import queue
@@ -40,7 +39,7 @@ import pygame
 
 from pymobiledevice3.remote.core_device import vnc_server as vs
 
-from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, sizing, style, winwindow
+from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
@@ -599,11 +598,10 @@ def main(
     show_stats = args.stats or bool(settings["stats"])
     settings_on = False
     photos_on = False  # the Photos panel (v0.3) sits where Settings does; one of the two at a time
-    last_clip_seq = 0
-    last_image_seq = 0
+    last_phone_clip: Any = None  # the copies made on the iPhone we last took (``LeanMirror.phone_clip`` / ``phone_image``
+    last_phone_image: Any = None  # themselves: each connection counts them from 1)
     drop_paths: list[str] = []
-    last_clip_seqno = -1  # Windows' clipboard counter when we last read or wrote it
-    last_synced_clip: Optional[str] = None
+    copies = clipnote.WindowsCopies()  # which of Windows' copies go to the iPhone
     last_seq = -1
     got_picture = False  # until the first frame, the connecting screen shows (with a spinner)
     bright: Optional[tuple] = None  # last frame with the screen on, shown while locked
@@ -1463,8 +1461,8 @@ def main(
     seen_work = winwindow.work_area(hwnd, screen_wh)  # the monitor's area the size was fitted to
     size_fix = False
     while running:
-        busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (box.get("mirror") and box["mirror"].phone_clip
-                                                                and box["mirror"].phone_clip[0] != last_clip_seq)
+        busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (
+            box.get("mirror") and box["mirror"].phone_clip and box["mirror"].phone_clip is not last_phone_clip)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
@@ -1640,16 +1638,16 @@ def main(
             """Windows -> phone, so a paste on the phone gets what was copied on the PC. A picture is
             converted on another thread (big ones take a second); with ``then_paste`` that thread
             presses Cmd+V once the picture is on the phone, and this returns True."""
-            nonlocal last_synced_clip, last_clip_seqno
             if not settings["clipboard"] or mirror is None:
                 return False
             from phonyscreen import winclip
 
             seqno = winclip.sequence_number()
             again = then_paste and box.get("private_seqno") == seqno  # a private copy is typed at each Ctrl+V
-            if seqno == last_clip_seqno and not again:
+            why = copies.look(seqno, mirror, typed=then_paste and getattr(mirror, "clip_typed_since", False))
+            if not why and not again:
                 return False  # unchanged since we last looked, or what we put there from the phone
-            last_clip_seqno = seqno
+            old = (why,) if why in ("again", "typed") else ()  # (not over something newer on the iPhone)
             text, private = winclip.read_text()
             if private or (not text and winclip.is_private()):
                 # a password manager's copy: never on the phone's clipboard (apps read it, Universal
@@ -1666,21 +1664,19 @@ def main(
                     box["toast"] = ("Private copy: only plain letters can be typed in", 3.0)
                 return True
             if text:
-                if text != last_synced_clip:
-                    last_synced_clip = text
-                    mirror.post_input("clip_to_phone", text)
+                mirror.post_input("clip_to_phone", text, *old)  # (it's left out there if the iPhone holds it)
                 return False
             if not winclip.has_image():
+                logger.info("Windows copy not sent: neither text nor a picture")
                 return False
             target = mirror
 
             def send_picture() -> None:
                 png = winclip.get_image_png()
-                digest = hashlib.sha1(png).hexdigest() if png else ""
-                if png and digest != box.get("last_picture_sent"):  # Snipping Tool updates the clipboard twice
-                    box["last_picture_sent"] = digest
-                    logger.info("Windows picture -> phone clipboard (%d KB)", len(png) // 1024)
-                    target.post_input("clip_image_to_phone", png)
+                if png:  # (the Snipping Tool updates the clipboard twice: the second one is left out there)
+                    target.post_input("clip_image_to_phone", png, *old)
+                else:
+                    logger.info("Windows picture not sent: it couldn't be read")
                 if then_paste:
                     for e in (("key", True, CMD_KEYSYM), ("key", True, pygame.K_v), ("key", False, pygame.K_v),
                               ("key", False, CMD_KEYSYM)):
@@ -1755,7 +1751,7 @@ def main(
         def send_dropped(paths: list[str]) -> None:
             """Files dropped on the window: read on another thread (big ones take a moment), then onto
             the phone's clipboard as what they are (dropfile.py)."""
-            nonlocal toast, last_clip_seqno
+            nonlocal toast
             target = mirror
             if target is None:
                 toast = ("Not connected to the iPhone yet", now + 2.5)
@@ -1765,7 +1761,7 @@ def main(
 
                 # what Windows' clipboard holds now counts as seen: the click into the window after the
                 # drop (focus gained) or the Ctrl+V must not send it to the phone over the dropped file
-                last_clip_seqno = winclip.sequence_number()
+                copies.skip(winclip.sequence_number(), target)
             if box.get("dropping") is not None:
                 toast = ("Still sending the last one", now + 2.5)
                 return
@@ -1898,7 +1894,7 @@ def main(
 
         def qr_press(pos: tuple[int, int]) -> bool:
             """A click on the QR chip: open the link, copy the text, or close the chip. True if it was the chip's."""
-            nonlocal qr_dismissed, toast, last_clip_seqno
+            nonlocal qr_dismissed, toast
             found = qr.found
             if found is None or not qr_hits or found.text == qr_dismissed:
                 return False
@@ -1914,7 +1910,7 @@ def main(
                 from phonyscreen import winclip
 
                 if winclip.set_text(found.text, hwnd):
-                    last_clip_seqno = winclip.sequence_number()  # from the phone: don't send it back
+                    copies.came_from_us(winclip.sequence_number())  # from the phone: don't send it back
                     toast = ("Copied", now + 1.5)
             elif hit == "close":
                 qr_dismissed = found.text
@@ -3692,20 +3688,20 @@ def main(
                 mirror.post_input(*e)
             pad.tick(now)
             clip = mirror.phone_clip
-            if clip is not None and clip[0] != last_clip_seq:
-                last_clip_seq = clip[0]
-                if settings["clipboard"] and clip[1] != last_synced_clip:
+            if clip is not None and clip is not last_phone_clip:
+                last_phone_clip = clip
+                if settings["clipboard"]:
                     from phonyscreen import winclip
 
-                    last_synced_clip = clip[1]
                     private = len(clip) > 2 and bool(clip[2])  # marked private on the phone: the same here
                     ok = winclip.set_text(clip[1], pygame.display.get_wm_info().get("window"), private=private)
-                    last_clip_seqno = winclip.sequence_number()  # ours: don't send it back
+                    if ok:
+                        copies.came_from_us(winclip.sequence_number())  # ours: don't send it back
                     logger.info("phone copy -> Windows clipboard (%d chars)%s%s", len(clip[1]),
                                 " marked private" if private else "", "" if ok else " FAILED")
             phone_pic = mirror.phone_image
-            if phone_pic is not None and phone_pic[0] != last_image_seq:
-                last_image_seq = phone_pic[0]
+            if phone_pic is not None and phone_pic is not last_phone_image:
+                last_phone_image = phone_pic
                 if settings["clipboard"]:
                     from phonyscreen import winclip
 
@@ -3722,7 +3718,8 @@ def main(
 
                 formats, size = converted
                 ok = bool(formats) and winclip.set_formats(formats, pygame.display.get_wm_info().get("window"))
-                last_clip_seqno = winclip.sequence_number()
+                if ok:
+                    copies.came_from_us(winclip.sequence_number())
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
         geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down
                                                    or hello_gate.covered  # (the touchpad's own fingers too)
@@ -3760,7 +3757,7 @@ def main(
                 else:
                     toast = (res[1], now + 5.0)
         if "clip_seqno" in box:
-            last_clip_seqno = box.pop("clip_seqno")
+            copies.came_from_us(box.pop("clip_seqno"))
         done_drag = box.pop("drag_done", None)
         if done_drag is not None:
             if done_drag in photo_drags:
