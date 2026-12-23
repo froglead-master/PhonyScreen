@@ -1198,7 +1198,7 @@ def main(
                 if kind == "link":
                     k, v = value
                     center.on_link(k, v, front=window_front(),
-                                   quiet=k == "note" and not notifymod.windows_accepts_notifications())
+                                   quiet=notifymod.windows_busy() if k == "note" else "")
                 elif kind == "toast":  # a click on a copy in Windows' list
                     center.press(*value)
                 elif kind == "icon":  # an app's icon has arrived (appicons.py)

@@ -62,6 +62,7 @@ STATUS_TEXT = {"starting": "Starting…", "connecting": "Looking for it…", "co
 
 # Windows' own "quiet" (Do Not Disturb, full screen, presentation): only calls show as cards then
 QUNS_ACCEPTS_NOTIFICATIONS = 5
+DND_MODES = {1: "only priority notifications", 2: "only alarms"}  # ToastNotificationMode; 0 = unrestricted
 
 
 def quiet_state() -> Optional[int]:
@@ -80,9 +81,44 @@ def quiet_state() -> Optional[int]:
         return None
 
 
-def windows_accepts_notifications() -> bool:
+def _notification_mode() -> int:
+    """Windows' ToastNotificationManagerForUser.NotificationMode (about 1 ms). Raises where Windows doesn't have it (it
+    came with Windows 11 build 23504) or doesn't answer."""
+    from winrt.windows.ui.notifications import ToastNotificationManager
+
+    return int(ToastNotificationManager.get_default().notification_mode)
+
+
+_dnd_told = False  # Windows didn't answer: said in the log once
+
+
+def do_not_disturb() -> Optional[int]:
+    """Windows' Do Not Disturb: 0 off, else one of ``DND_MODES``; None if Windows doesn't say. ``quiet_state`` doesn't know
+    it: with it on it still answers "accepts notifications" (known issue #344: the cards were never held back)."""
+    global _dnd_told
+    if sys.platform != "win32":
+        return None
+    try:
+        return _notification_mode()
+    except Exception as e:  # noqa: BLE001 - as before then: full screen and presentations only
+        if not _dnd_told:
+            _dnd_told = True
+            logger.info("notifications: Windows doesn't say whether Do Not Disturb is on (%s)", type(e).__name__)
+        return None
+
+
+def windows_busy() -> str:
+    """Why Windows wouldn't show a notification now, "" if it would. Asked for each one as it arrives, so turning Do Not
+    Disturb on or off counts at once."""
+    mode = do_not_disturb()
+    if mode in DND_MODES:
+        return f"Do Not Disturb, {DND_MODES[mode]}"
     state = quiet_state()
-    return state is None or state == QUNS_ACCEPTS_NOTIFICATIONS
+    return "" if state is None or state == QUNS_ACCEPTS_NOTIFICATIONS else f"state {state}"
+
+
+def windows_accepts_notifications() -> bool:
+    return not windows_busy()
 
 
 def app_label(app_id: str, apps: dict) -> str:
@@ -192,7 +228,8 @@ class NotificationCenter:
                 self._toaster.remove(key)
 
     # -- from the Bluetooth link -----------------------------------------------------------------
-    def on_link(self, kind: str, value: Any, *, front: bool = False, quiet: bool = False) -> None:
+    def on_link(self, kind: str, value: Any, *, front: bool = False, quiet: "bool | str" = False) -> None:
+        """``quiet``: why Windows wouldn't show a notification now (``windows_busy``)."""
         if kind == "status":
             self.status = str(value)
             if self.status != "connected":  # Bluetooth is gone: a call's end wouldn't be told any more. One still on
@@ -217,7 +254,7 @@ class NotificationCenter:
         elif kind == "note":
             self._note(value, front, quiet)
 
-    def _note(self, n: ancs.Note, front: bool, quiet: bool) -> None:
+    def _note(self, n: ancs.Note, front: bool, quiet: "bool | str") -> None:
         cat = ancs.CATEGORY_NAMES.get(n.category, str(n.category))
         self.counts[cat] = self.counts.get(cat, 0) + 1
         if n.app_id and n.app_id not in self.apps:
@@ -260,7 +297,7 @@ class NotificationCenter:
                   expires=time.monotonic() + NOTE_SECONDS)
         self._list(it)
         if quiet:  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
-            logger.info("notifications: %s held back: Windows is busy (state %s)", cat, quiet_state())
+            logger.info("notifications: %s held back: Windows is busy (%s)", cat, quiet)
             return
         logger.info("notifications: %s card%s", cat, " + list copy" if it.key in self._listed else "")
         self._show(it)
