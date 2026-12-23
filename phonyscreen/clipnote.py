@@ -81,9 +81,11 @@ class WindowsCopies:
         """What Windows holds now stays here on this connection (a file is being dropped)."""
         self.seen, self._conn = seqno, conn
 
-    def look(self, seqno: int, conn: Any) -> str:
+    def look(self, seqno: int, conn: Any, typed: bool = False) -> str:
         """"new": a copy that never reached the iPhone. "again": one that did, but over an earlier connection, or that
-        failed on this one: it goes there only if nothing newer is on the iPhone's clipboard. "": nothing to do."""
+        failed on this one: it goes there only if nothing newer is on the iPhone's clipboard. "typed": at a Ctrl+V, a
+        letter was typed through the iPhone's clipboard since (``typed``), so it may be there instead of this copy.
+        "": nothing to do."""
         if seqno == self.not_ours_to_send:
             if self._told != seqno:
                 self._told = seqno
@@ -95,6 +97,6 @@ class WindowsCopies:
         elif unsent or conn is not self._conn:
             why = "again"
         else:
-            return ""
+            return "typed" if typed else ""
         self.seen, self._conn = seqno, conn
         return why

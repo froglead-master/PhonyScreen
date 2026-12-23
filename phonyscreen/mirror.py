@@ -491,6 +491,7 @@ class LeanMirror(vs.VncStreamServer):
     last_input_t = 0.0  # when the window last sent the phone a touch, key or button
     clipboard: Optional[clipnote.Held] = None  # what's on the iPhone's clipboard now; None = can't know (clipnote.py)
     clip_unsent = False  # the last Windows copy didn't get there: the window offers it again
+    clip_typed_since = False  # something was typed through the clipboard since the last copy went there (the window asks)
     _clip_typed = False  # ç, ş ... typed through the clipboard is on it now, ``clipboard`` is to be put back
 
     def __init__(self, rsd: Any, target_height: int) -> None:
@@ -626,7 +627,11 @@ class LeanMirror(vs.VncStreamServer):
         if event[0] not in NOT_INPUT:
             self.last_input_t = time.perf_counter()  # still_screen: input the phone never answered with a picture
         if event[0] in ("clip_to_phone", "clip_image_to_phone"):
-            self.clip_unsent = True  # until it's there, also if the connection drops before its turn
+            self.clip_typed_since = False
+            if event[-1] != "typed":  # (that one was there already)
+                self.clip_unsent = True  # until it's there, also if the connection drops before its turn
+        elif event[0] == "type_text":
+            self.clip_typed_since = True
         loop = self._loop
         if loop is None or self.input_evt is None:
             return
@@ -657,19 +662,30 @@ class LeanMirror(vs.VncStreamServer):
         return list(getattr(getattr(self, "_clipboard_monitor", None), "_own_changes", None) or [])
 
     def _phone_holds(self) -> Optional[clipnote.Held]:
-        """What's on the iPhone's clipboard now; None = can't know. The monitor doesn't report a copy without text or
-        picture, but its number moved on: then the note is out of date."""
+        """What's on the iPhone's clipboard now; None = can't know."""
         held = self.clipboard
         if held is None or self._clip_typed:
             return None
-        last = self._clip_change_now()
-        if last is None or last in (held.before, held.change) or last in self._own_clip_changes():
-            return held
-        return clipnote.Held("other")
+        return clipnote.Held("other") if self._phone_moved_on(held) else held
 
-    async def _windows_copy(self, copy: clipnote.Held, size: str, again: bool, send: Callable[[Any], Any]) -> None:
-        """A copy made on the PC -> the iPhone's clipboard, unless it's known to hold exactly that. ``again``: an old copy
-        for a connection that never got it; it must not replace something newer on the iPhone."""
+    def _phone_moved_on(self, held: Optional[clipnote.Held]) -> bool:
+        """The iPhone's clipboard was changed there since ``held``. The monitor doesn't report a copy without text or
+        picture, but its number moved on."""
+        last = self._clip_change_now()
+        known = (held.before, held.change) if held is not None else ()
+        return last is not None and last not in known and last not in self._own_clip_changes()
+
+    def _typed_over(self, copy: clipnote.Held) -> bool:
+        """A letter typed through the iPhone's clipboard is on it now instead of ``copy`` (a picture can't be put back),
+        and nothing newer from the iPhone was or is there."""
+        held = self.clipboard
+        return self._clip_typed and (held is None or copy.same(held)) and not self._phone_moved_on(held)
+
+    async def _windows_copy(self, copy: clipnote.Held, size: str, why: str, send: Callable[[Any], Any]) -> None:
+        """A copy made on the PC -> the iPhone's clipboard, unless it's known to hold exactly that. ``why`` "again": an old
+        copy for a connection that never got it; it must not replace something newer on the iPhone. "typed": it was
+        there, and goes back only if a letter typed since replaced it (``_typed_over``)."""
+        again = why == "again"
         monitor = self._clipboard_monitor
         if monitor is None:
             self.clip_unsent = True
@@ -679,8 +695,9 @@ class LeanMirror(vs.VncStreamServer):
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._clip_first.wait(), CLIP_FIRST_WAIT)
         held = self._phone_holds()
-        if copy.same(held) or (again and held is not None):
-            self.clip_unsent = False
+        if copy.same(held) or (again and held is not None) or (why == "typed" and not self._typed_over(copy)):
+            if why != "typed":
+                self.clip_unsent = False
             logger.info("Windows %s not sent: the iPhone's clipboard has %s", copy.kind,
                         "it already" if copy.same(held) else "something newer")
             return
@@ -688,7 +705,8 @@ class LeanMirror(vs.VncStreamServer):
         self.clipboard, self.clip_unsent = None, True  # (should it fail)
         await send(monitor)
         self.clipboard, self.clip_unsent, self._clip_typed = copy, False, False
-        logger.info("Windows %s -> phone clipboard (%s)", copy.kind, size)
+        logger.info("Windows %s -> phone clipboard (%s%s)", copy.kind, size,
+                    ", again: a typed letter had replaced it" if why == "typed" else "")
         await self._clipboard_set_done()  # a Ctrl+V right behind must paste this
         if monitor._set_tasks:  # a big picture: the answer comes later, the queue goes on
             self._spawn(self._confirm_copy(copy, own))
@@ -761,11 +779,11 @@ class LeanMirror(vs.VncStreamServer):
                     self._kb_used_t = time.perf_counter()
                 elif ev[0] == "clip_to_phone":
                     text = ev[1]
-                    await self._windows_copy(clipnote.text(text, from_pc=True), f"{len(text)} chars", len(ev) > 2,
+                    await self._windows_copy(clipnote.text(text, from_pc=True), f"{len(text)} chars", ev[2] if len(ev) > 2 else "",
                                              lambda monitor: monitor.set_text(text))
                 elif ev[0] == "clip_image_to_phone":
                     data = ev[1]
-                    await self._windows_copy(clipnote.picture(data, from_pc=True), f"{len(data) // 1024} KB", len(ev) > 2,
+                    await self._windows_copy(clipnote.picture(data, from_pc=True), f"{len(data) // 1024} KB", ev[2] if len(ev) > 2 else "",
                                              lambda monitor: monitor.set_image(data, "public.png"))
                 elif ev[0] == "button":
                     self._typed_word.forget()

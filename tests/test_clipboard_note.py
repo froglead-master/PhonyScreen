@@ -176,6 +176,7 @@ class Connection(FakeMirror):
     phone_image = property(lambda self: self.real.phone_image if "real" in self.__dict__ else None, lambda self, v: None)
     drop_result = property(lambda self: self.real.drop_result)
     clip_unsent = property(lambda self: getattr(self.real, "clip_unsent", False))
+    clip_typed_since = property(lambda self: getattr(self.real, "clip_typed_since", False))
 
     def post_input(self, *event):
         super().post_input(*event)
@@ -237,6 +238,10 @@ class Desk:
     def copy_on_iphone(self, what):
         self.phone.copy(what)
         self.settle(0.5)
+
+    def type(self, letter="\u00e7"):
+        """A letter the virtual keyboard can't type: it goes through the iPhone's clipboard."""
+        key(ord(letter), unicode=letter)
 
     def paste(self):
         key(pygame.K_v, mod=pygame.KMOD_LCTRL, unicode="\x16")
@@ -350,6 +355,73 @@ def test_the_same_picture_again_after_typing_through_the_clipboard(desk):
         assert d.phone.holds() == "\u00e7"
         d.copy(PICTURE)
         assert d.phone.holds() == PICTURE
+
+    desk.play(script)
+
+
+@pytest.mark.parametrize("wait", [2.2, 0.0], ids=["later", "at once"])
+def test_a_picture_then_a_typed_letter_then_ctrl_v(desk, wait):
+    """The owner's try (2026-12-23): one copy, ç, Ctrl+V, and no second copy on the PC. The ç was pasted again."""
+    def script(d):
+        d.copy(PICTURE)
+        d.type()
+        d.settle(wait)
+        assert d.paste() == PICTURE and d.phone.holds() == PICTURE
+        n = len(d.phone.sets)
+        assert d.paste() == PICTURE and len(d.phone.sets) == n  # once is enough
+        d.type("\u015f")
+        d.settle(wait)
+        assert d.paste() == PICTURE  # and again after the next one
+
+    desk.play(script)
+
+
+def test_a_text_then_a_typed_letter_then_ctrl_v(desk):
+    """Put back 1.5 s after the last letter; a Ctrl+V before that must not paste the letter either."""
+    def script(d):
+        d.copy(TEXT)
+        d.type()
+        assert d.paste() == TEXT
+        d.settle(2.2)
+        d.type()
+        d.settle(2.2)
+        assert d.phone.holds() == TEXT  # put back
+        n = len(d.phone.sets)
+        assert d.paste() == TEXT and len(d.phone.sets) == n  # so it isn't sent again
+
+    desk.play(script)
+
+
+@pytest.mark.parametrize("theirs", [OTHER_TEXT, OTHER_PICTURE, [pb.data_item("com.apple.notes.richtext", b"x")]],
+                         ids=["text", "picture", "something else"])
+@pytest.mark.parametrize("first", ["the letter", "their copy"])
+def test_not_over_something_newer_from_the_iphone(desk, theirs, first):
+    def script(d):
+        d.copy(PICTURE)
+        if first == "the letter":
+            d.type()
+            d.settle(2.2)
+        d.copy_on_iphone(theirs)
+        if first == "their copy":
+            d.type()
+            d.settle(2.2)
+        n = len(d.phone.sets)
+        d.paste()
+        assert PICTURE not in d.phone.sets[n:] and d.phone.holds() != PICTURE
+
+    desk.play(script)
+
+
+def test_a_private_copy_and_a_typed_letter(desk):
+    def script(d):
+        d.copy("hunter2", private=True)
+        d.type()
+        d.settle(2.2)
+        d.paste()
+        d.settle(0.6)
+        assert "hunter2" not in d.phone.sets  # typed key by key, as before
+        typed = "".join(chr(k) for down, k in d.mirror.keys if down and 0x20 <= k < 0x7F)
+        assert "hunter2" in typed
 
     desk.play(script)
 

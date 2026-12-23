@@ -1644,10 +1644,10 @@ def main(
 
             seqno = winclip.sequence_number()
             again = then_paste and box.get("private_seqno") == seqno  # a private copy is typed at each Ctrl+V
-            why = copies.look(seqno, mirror)
+            why = copies.look(seqno, mirror, typed=then_paste and getattr(mirror, "clip_typed_since", False))
             if not why and not again:
                 return False  # unchanged since we last looked, or what we put there from the phone
-            old = ("again",) if why == "again" else ()  # (not over something newer on the iPhone)
+            old = (why,) if why in ("again", "typed") else ()  # (not over something newer on the iPhone)
             text, private = winclip.read_text()
             if private or (not text and winclip.is_private()):
                 # a password manager's copy: never on the phone's clipboard (apps read it, Universal
