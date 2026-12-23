@@ -308,6 +308,35 @@ def is_foreground(hwnd: Optional[int]) -> Optional[bool]:
     return None
 
 
+def enable(hwnd: Optional[int]) -> None:
+    """Our window takes input again. Windows' own dialogs switch their owner off; one that closes while the owner is still
+    off leaves some other window in front (measured 2026-12-23)."""
+    if _user32 is not None and hwnd:
+        with contextlib.suppress(Exception):
+            _user32.EnableWindow(wintypes.HWND(hwnd), True)
+
+
+def take_front(hwnd: Optional[int]) -> bool:
+    """Our window to the front although another program's is there. Windows refuses ``SetForegroundWindow`` then, unless our
+    input is joined with that window's for the moment. Only for a front we just lost to nobody's choice (hello.py)."""
+    if _user32 is None or not hwnd:
+        return False
+    with contextlib.suppress(Exception):
+        front = _user32.GetForegroundWindow()
+        its = _user32.GetWindowThreadProcessId(wintypes.HWND(front), None) if front else 0
+        # our window's thread, and this one (hello.py's own has no window: alone, Windows ignores it)
+        threads = {_user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), None),
+                   ctypes.WinDLL("kernel32").GetCurrentThreadId()} - {0, its}
+        joined = [t for t in threads if its and _user32.AttachThreadInput(t, its, True)]
+        try:
+            _user32.SetForegroundWindow(hwnd)
+        finally:
+            for t in joined:
+                _user32.AttachThreadInput(t, its, False)
+        return bool(_user32.GetForegroundWindow() == hwnd)
+    return False
+
+
 def is_shown(hwnd: Optional[int]) -> bool:
     """Visible, not minimized and in front: what the show / hide hotkey hides (anything else, it shows)."""
     if _user32 is None or not hwnd:

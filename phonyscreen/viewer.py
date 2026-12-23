@@ -1061,7 +1061,7 @@ def main(
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(HELLO_EVENT, kind=kind, result=result))
 
-    hello_asker = hellomod.Asker(lambda res: hello_post("verify", res))
+    hello_asker = hellomod.Asker(lambda res: hello_post("verify", res), back=lambda: hello_post("back", ""))
 
     def hello_availability(kind: str = "available") -> None:
         """Windows' availability on a thread -> HELLO_EVENT ``kind``: "available" (Settings' hint), "enable" (the
@@ -3186,9 +3186,6 @@ def main(
             elif ev.type == HELLO_EVENT:
                 kind, res = getattr(ev, "kind", ""), getattr(ev, "result", "")
                 if kind == "verify":
-                    hello_up["on"] = False
-                    if on_top_now():
-                        set_always_on_top(True)
                     if res == "verified":
                         idle_resume("Windows Hello")  # (the click that asked was the user's)
                     said = hello_gate.result(res, time.monotonic())
@@ -3199,6 +3196,10 @@ def main(
                         hello_state["retry_until"] = time.perf_counter() + hellomod.RETRY_WAIT  # (once we're in front again)
                     if hello_gate.confirming:  # "can't ask here": shown only if Windows' availability agrees
                         hello_availability("confirm")
+                elif kind == "back" and not hello_gate.asking:  # Windows' dialog is gone: "on top" holds again
+                    hello_up["on"] = False
+                    if on_top_now():
+                        set_always_on_top(True)
                 elif kind == "confirm":
                     hello_state["availability"] = res
                     logger.info("Windows Hello availability after a request: %s", res)

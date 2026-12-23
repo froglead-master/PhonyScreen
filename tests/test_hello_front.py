@@ -87,6 +87,7 @@ def test_one_that_never_comes_forward_is_said_so(monkeypatch):
 def test_the_answers_line_says_it(monkeypatch, caplog):
     caplog.set_level("INFO", logger="phonyscreen")
     Desktop(monkeypatch, behind=False)
+    monkeypatch.setattr(hello, "BACK_WAIT", 0.1)
     done = threading.Event()
     hello.Asker(lambda r: done.set(), verify_fn=lambda *a: time.sleep(0.2) or "verified").ask(None, about="start, in front")
     assert done.wait(5)
@@ -149,15 +150,141 @@ def test_the_cover_after_two_failed_answers():
 
 
 def test_every_time_only_ever_asks_more(monkeypatch):
-    """The switch for tries by hand: it asks at each return, and never shows the iPhone."""
-    monkeypatch.setenv("PHONYSCREEN_HELLO_EVERY_TIME", "1")
-    g = hello.Gate(True, 0.0)
-    assert g.covered
-    g.begin()
-    g.result("verified", 1.0)
-    assert not g.covered
-    g.returning(2.0)
-    assert g.covered and g.should_auto()
+    """The switch for tries by hand: whatever happens in whatever order, the iPhone is covered with it whenever it would be
+    without it, and any other value does nothing."""
+    import random
+
+    def play(seed, value):
+        monkeypatch.setenv("PHONYSCREEN_HELLO_EVERY_TIME", value) if value is not None else monkeypatch.delenv(
+            "PHONYSCREEN_HELLO_EVERY_TIME", raising=False)
+        rnd, now, out = random.Random(seed), 0.0, []
+        g = hello.Gate(True, now)
+        for _ in range(60):
+            now += rnd.choice((0.1, 5.0, 120.0, 400.0))
+            what, answer = rnd.choice(("return", "return", "ask", "ask", "away", "hidden")), rnd.choice(
+                ("verified", "verified", "canceled", "busy", hello.INTERRUPTED, "retries_exhausted"))
+            if what == "return":
+                g.returning(now)
+            elif what == "away":
+                g.away()
+            elif what == "hidden":
+                g.hidden()
+            elif g.can_ask():
+                g.begin()
+                g.result(answer, now)
+                g.take_retry(True)
+            out.append((g.covered, what == "ask" and answer == "verified"))
+        return out
+
+    more = 0
+    for seed in range(200):
+        usual, every = play(seed, None), play(seed, "1")
+        for (covered, _y), (covered_every, yes) in zip(usual, every):
+            assert covered_every or not covered, seed  # never shown where it would be covered
+        more += sum(e[0] for e in every) - sum(u[0] for u in usual)
+        assert play(seed, "0") == play(seed, "") == play(seed, "yes") == usual
+        shown = [e for prev, e in zip([(True, False)] + every, every) if prev[0] and not e[0]]
+        assert all(yes for _c, yes in shown)  # and only a yes ever shows it
+    assert more > 0
+
+
+# -- our window comes back ----------------------------------------------------------------------------------------------
+class After:
+    """Windows after an answer, made up: which window is in front once the dialog is gone."""
+
+    def __init__(self, monkeypatch, front, on_screen=True):
+        self.front, self.taken = front, 0
+        monkeypatch.setattr(winwindow, "is_foreground", lambda hwnd: self.front)
+        monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: on_screen)
+        monkeypatch.setattr(winwindow, "take_front", self.take)
+        monkeypatch.setattr(hello, "BACK_WAIT", 0.2)
+        monkeypatch.setattr(hello, "_pressed_elsewhere", lambda pid: False)
+
+    def take(self, hwnd):
+        self.taken += 1
+        self.front = True
+        return True
+
+
+def seen(monkeypatch, up=False, left=False):
+    monkeypatch.setattr(hello, "dialog_open", lambda: up)
+    monkeypatch.setattr(hello, "windows_dialog", lambda: None)
+    w = hello.DialogWatch()
+    w.seen, w.left = True, left
+    w.over.set()
+    return w
+
+
+def test_another_window_in_front_after_the_dialog_we_take_the_front_back(monkeypatch):
+    a = After(monkeypatch, front=False)
+    assert "brought back" in hello.come_back(1, seen(monkeypatch)) and a.taken == 1
+
+
+def test_windows_gave_it_back_by_itself_nothing_is_taken(monkeypatch):
+    a = After(monkeypatch, front=True)
+    assert hello.come_back(1, seen(monkeypatch)) == "PhonyScreen is in front" and a.taken == 0
+
+
+def test_a_window_the_user_chose_keeps_the_front(monkeypatch):
+    a = After(monkeypatch, front=False)
+    assert "stays behind: the user went" in hello.come_back(1, seen(monkeypatch, left=True))
+    monkeypatch.setattr(hello, "_pressed_elsewhere", lambda pid: True)  # right after the answer
+    assert "stays behind: the user went" in hello.come_back(1, seen(monkeypatch))
+    assert a.taken == 0
+
+
+def test_never_over_a_dialog_still_there_nor_out_of_the_tray(monkeypatch):
+    a = After(monkeypatch, front=False)
+    assert "still there" in hello.come_back(1, seen(monkeypatch, up=True)) and a.taken == 0
+    a = After(monkeypatch, front=False, on_screen=False)
+    assert "hidden or minimized" in hello.come_back(1, seen(monkeypatch)) and a.taken == 0
+
+
+def test_the_click_that_asked_isnt_leaving(monkeypatch):
+    """The tray icon's click comes before Windows' dialog is in front; a click elsewhere after that is leaving."""
+    clicks = [True]
+    monkeypatch.setattr(hello, "_pressed_elsewhere", lambda pid: bool(clicks and clicks.pop()))
+    Desktop(monkeypatch, behind=True)
+    w, _said = watched(0.2)
+    assert not w.left and not clicks
+    Desktop(monkeypatch, behind=False)
+    w, _said = watched(0.3, lambda _w: clicks.append(True))
+    assert w.left
+
+
+def test_another_program_in_front_during_the_dialog_is_leaving_but_not_after_the_answer(monkeypatch):
+    monkeypatch.setattr(hello, "FRONT_SECONDS", 0.05)
+    monkeypatch.setattr(hello, "_pressed_elsewhere", lambda pid: False)
+    monkeypatch.setattr(hello, "_front_owner", lambda: 777)
+    for answered in (False, True):
+        d = Desktop(monkeypatch, behind=False)
+
+        def other(w):
+            w.answered = answered  # (the dialog closing hands the front on by itself)
+            d.front, d.tries = False, 10 ** 6
+
+        w, _said = watched(0.4, other)
+        assert w.left is not answered
+
+
+@pytest.mark.parametrize("answer", ["verified", "canceled", FAILS])
+@pytest.mark.parametrize("windowless", [False, True])
+def test_our_window_is_on_again_before_anyone_hears_the_answer(monkeypatch, answer, windowless):
+    """Switched off while Windows' dialog closes, ours loses the front to the next window (measured with real windows)."""
+    order, back = [], threading.Event()
+    monkeypatch.setattr(winwindow, "enable", lambda hwnd: order.append(("on", hwnd)))
+    monkeypatch.setattr(hello, "come_back", lambda hwnd, watch: order.append(("back", hwnd)) or "x")
+
+    def verify(hwnd, message, cancel):
+        order.append(("answered", hwnd))
+        if answer == FAILS:
+            raise hello.HelloError("the async operation failed (0x80098044)", hello.INTERRUPTED_HR)
+        return answer
+
+    hello.Asker(lambda r: order.append(("told", r)), verify_fn=verify, back=back.set).ask(5, windowless=windowless)
+    assert back.wait(5)
+    assert [k for k, _v in order] == ["answered", "on", "told", "back"]
+    assert order[1][1] == order[3][1] == 5  # ours, also for the prompt without a window
 
 
 # -- in the real window loop --------------------------------------------------------------------------------------------

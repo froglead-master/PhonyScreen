@@ -70,6 +70,17 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
     - Measured with two real windows of our own (not as administrator): another program's window did open behind ours,
       `SetForegroundWindow` from PhonyScreen brought it forward, and nothing our window does took the front back (pygame's
       `set_mode` as the first picture comes, on top on and off, a move, a show from the tray).
+    - **The owner's tries with the dialog brought forward (2026-12-23, as administrator, a face only):** the log has 9
+      requests, the start and 8 returns from the tray: 9 verified, none failed (before: 22 of 41 failed). In all 9 the dialog
+      opened behind our window, was in front after 0.1 s, and was in front as the answer came. Likely the cause, not proven:
+      the older log lines don't say what was in front when an answer failed.
+    - **But our window then went behind another one.** Windows' dialog switches its owner (our window) off. Rebuilt with real
+      windows of three programs: when the dialog goes while the owner is still off, Windows puts the next window in front;
+      with the owner on again, the owner. So PhonyScreen switches its window on again as the answer comes, before the
+      dialog goes, and Windows gives it the front with the keyboard. If the dialog was gone first, `take_front` gets it back
+      (a plain `SetForegroundWindow` is refused then; the input queues joined for that moment work). Neither if the user
+      went to another window: it keeps the front. As administrator the dialog used to stay behind ours, so ours never lost
+      the front; that's why it showed only now.
 
 ## v0.4 research (2026-12-10)
 
