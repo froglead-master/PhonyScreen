@@ -1,5 +1,5 @@
 """The setup checklist opens by itself on a truly fresh PC (no PhonyScreen or PhonePane folder),
-and "Stuck? Open the guide" opens a real page at the step you're on."""
+and "Open the guide" opens a real page at the step you're on."""
 
 import json
 import os
