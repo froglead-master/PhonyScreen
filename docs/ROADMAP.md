@@ -1912,7 +1912,7 @@ reconnect" screen, and the setup window's buttons.
     reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
   - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
 - [ ] **1. The new cards (0.9.0):** large. Best as two PRs: the look with the calls, then the keyboard.
-  - **PR 1 built (2026-12-23), waiting for the iPhone check and the owner's try.** `phonyscreen/cardlook.py` has the drawing.
+  - **PR 1 built, iPhone check done (2026-12-23), waiting for the owner's try.** `phonyscreen/cardlook.py` has the drawing.
     Two bugs of 0.8.3 fixed first, each in its own commit: a second call took the first one's card (with its end nothing
     was left to hang up the first), and Bluetooth dropping during a call left its card up for good.
   - **Folded calls:** a call answered on the iPhone stays folded; a new one always gets a whole card. The iPhone may report the
@@ -1928,7 +1928,12 @@ reconnect" screen, and the setup window's buttons.
     too ("Mira Oslen · 02:34").
   - **Left out of the mockup: the soft shadow.** Windows gives a window's faintly drawn pixels the clicks too, so a shadow
     would take those meant for what is behind the cards.
-  - "Gamze Uc" in the test cards and the tests is a made-up "Sam Example" now (owner).
+  - The test cards and the tests use made-up names (owner).
+  - **iPhone check** (2026-12-23, Wi-Fi, from source, Legal Notices scrolled 10 s each, made-up cards on the PC, only the
+    scrolling sent to the iPhone; pictures a second received / shown, then the window's turn, median / longest): no cards
+    55.1 / 54.7, 2.7 / 36 ms; a message and a stack standing still 54.9 / 54.5, 2.9 / 33 ms; with a call's timer running
+    56.9 / 56.8, 2.8 / 26 ms; that call folded 55.5 / 55.2, 2.7 / 35 ms; no cards again 56.2 / 56.2, 2.8 / 23 ms. No packets
+    lost, no restarts: cards cost no frames. The timer draws one card a second, 1.2 ms at most.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
