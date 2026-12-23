@@ -1419,6 +1419,7 @@ def main(
     black_since: Optional[float] = None  # when the stream started sending only black frames
     black_sound = BlackWithSound()  # a protected video: black picture, sound playing
     protected = False  # its note shows
+    on_screen: dict[str, Any] = {"mirror": None, "old_t": -1e9}  # whose picture the window shows, as last drawn
     blur_cache: dict[str, Any] = {}
     stream_stopped = False  # no video for a while (wake() restarts it)
     screen_off = False  # the phone says its screen is off (or only the always-on lock screen shows)
@@ -2436,7 +2437,7 @@ def main(
                 g = m.frame_geometry
                 rec = capture.Recorder(visible=(g[2], g[3]) if g else None)
                 try:
-                    rec.start()
+                    rec.start(getattr(m, "last_av_frame", None) if on_screen["mirror"] is m and not idle else None)
                 except Exception as e:
                     toast = (f"Couldn't record: {describe(e)}", now + 3.0)
                     return
@@ -3810,6 +3811,14 @@ def main(
             elif show[6] != tray_stale["seq"]:
                 tray_stale["seq"] = None  # the phone's first picture since it came back
         stale = tray_stale["seq"] is not None and picture is not None
+        if idle or camera_on or resting or stale:
+            on_screen["old_t"] = now  # (locked, or no stream: what came before this is an old picture afterwards)
+        # the iPhone's picture itself is in the window now, not blurred, covered or an old one: a recording may start
+        # with it (roadmap 10i)
+        clear = (picture is not None and not (hello_cover or idle or reconnecting or camera_on or resting or stale or protected
+                                              or keypad_on or pass_card["on"] or "error" in box)
+                 and getattr(mirror, "last_frame_t", now) > on_screen["old_t"])
+        on_screen["mirror"] = mirror if clear else None
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
             draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
         elif picture is not None and (idle or reconnecting or camera_on or resting or stale):

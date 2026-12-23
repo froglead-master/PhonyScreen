@@ -1571,8 +1571,9 @@ and the watch items moved to 10i (0.8.3), option 2 of the big files to 10h (0.9.
 ## 10i. 0.8.3: what 0.8.2 left ✅
 
 Planned 2026-12-21 (owner), from 10f. Findings before any fix. Closed with 0.8.3 (owner 2026-12-22: "that's everything
-for 0.8.3"). **Still open:** whether recording a still screen fails (the last item; 0.9.0), and with no version yet Pillow (no fixed version
-out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang caught in the log) and the watch items.
+for 0.8.3"). **Still open,** with no version yet: Pillow (no fixed version out), the Wi-Fi reconnect after the tray
+(known issue #306, waits for a hang caught in the log) and the watch items. Recording a still screen (the last item) went
+into 0.9.0.
 
 - [x] **Ask the iPhone for more than 60 fps, or another picture size** (owner 2026-12-21; investigation only).
   **Closed 2026-12-22: not possible with what we know.** Look again only when a new iOS changes the service (its
@@ -1843,7 +1844,7 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
     - Such text on the iPhone as PhonyScreen connects: after typing a letter the virtual keyboard can't (ç, ş, an emoji),
       that letter stays on the iPhone's clipboard instead of the text that was there (`_clip_known` is empty, so
       `_restore_phone_clipboard` has nothing to put back).
-- [ ] **0.9.0: does a recording of a still screen fail? Measure first** (owner 2026-12-22). With a made-up iPhone that
+- [x] **0.9.0: does a recording of a still screen fail? Measure first** (owner 2026-12-22). With a made-up iPhone that
   sends nothing while its page is still, a recording says "Recording failed" and leaves no file: `capture.Recorder` only
   takes new pictures. **Not so on the owner's iPhone** (0.8.3's hand pass, the installed copy, Legal Notices, Ctrl+9):
   three tries, three videos, 101 new pictures in 4.5 s, 78 in 3.4 s and, with the song stopped, 42 in 5.7 s, the first
@@ -1859,7 +1860,11 @@ out), the Wi-Fi reconnect after the tray (known issue #306, waits for a hang cau
       they started anyway: the menu 87 in 3.4 s, Ctrl+9 74 in 3.1 s, the menu again 71 in 3.5 s.
     - So a recording fails only if it starts and ends inside one silent spell. Those exist (the ~3 s one), but no
       recording has met one yet. Ctrl+9 and the menu behave the same.
-  - **Only if it happens:** hand the recording the newest picture (`LeanMirror.last_av_frame`) as it starts.
+  - **Fixed all the same (owner 2026-12-23):** a recording starts with the picture on screen (`LeanMirror.last_av_frame`,
+    `capture.Recorder.start(first)`), at the moment Record is pressed: that picture is at 0 even while the encoder still
+    opens (~0.1 s). Only while the window really shows it (viewer: `on_screen`), so no old picture gets into a video:
+    not while the iPhone is locked or its keypad or passcode card shows, right after either or after a pause until a new
+    one came, or while its camera is on. While reconnecting or covered by Windows Hello no recording starts at all.
 
 ## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish 💤
 
