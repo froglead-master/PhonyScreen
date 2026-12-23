@@ -46,7 +46,9 @@ dates, on 2026-12-22 (owner).
        `still_screen` takes it for input the iPhone never answered, and the watchdog restarts the picture ~6 s later, with
        iOS's banner. The same goes for sending Windows' clipboard to the iPhone ("clip_to_phone", "clip_image_to_phone"),
        which happens as the window gets the focus back. Fix them as "Mute iPhone speaker" was (10e), with a test that fails
-       before. Seen in the owner's log on 2026-12-23: Windows Hello's prompt took the focus, and 7 s after the last picture
+       before. **Built 2026-12-23** (branch `focus-not-input`): `post_input` itself leaves the three out (`NOT_INPUT`), so
+       every place that sends them is covered; a test for each failed before, and touches, keys and buttons still count.
+       Seen in the owner's log on 2026-12-23: Windows Hello's prompt took the focus, and 7 s after the last picture
        it restarted. Since 20 December 15 series of "no video" restarts: 1 surely after only a loss of focus, at most 5
        (the log doesn't note a loss of focus by itself, nor touches).
      - **Windows Hello asks again by itself after `0x80098044`:** once, with the prompt that has no window; if that fails too, the
@@ -1969,7 +1971,7 @@ reconnect" screen, and the setup window's buttons.
     also asks the newer one (`ToastNotificationManager.notification_mode`: priority only or alarms only = no card, only
     Windows' list; about 1 ms). Calls always show. No answer (older Windows): as before, said once in the log. Checked on
     the owner's PC by turning it on and off (off, on, off, all seen); "alarms only" isn't offered there, so only with made-up
-    answers.
+    answers. Tried by the owner on the build from source: works.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
@@ -2557,3 +2559,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-23: first public feedback: a user asked for the iPhone's screen off while mirroring, to save battery. Not planned;
   the idea now has what was measured and the one untried route, and the guide says what saves battery today. Tests refuse
   to start beside a running PhonyScreen, however it was started (owner).
+- 2026-12-23: the Do Not Disturb fix (#345) tried by the owner: works. Switching windows no longer counts as input to the
+  iPhone (known issue #343), its own small PR.

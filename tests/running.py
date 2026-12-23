@@ -2,8 +2,8 @@
 owner's iPhone on it. ``tests/conftest.py`` asks before every run and refuses to start.
 
 However it was started, a PhonyScreen shows itself in at least one of these:
-- **its lock:** every PhonyScreen holds the named mutex ``instances.MARKER_NAME`` while it runs. One started as
-  administrator shows as "access denied", which also means it's there;
+- **its lock:** every PhonyScreen holds the named mutex ``instances.MARKER_NAME`` while it runs ("access denied"
+  means it's there too);
 - **its window** (title "PhonyScreen", class "pygame"), also while hidden in the tray;
 - **its process:** ``PhonyScreen.exe`` (not the Tunnel service, which runs in session 0), or a Python that runs
   ``phonyscreen.py`` or ``-m phonyscreen``. This also finds one that is still starting, and setup.
@@ -159,7 +159,7 @@ def running() -> list[str]:
         add(pid, "has PhonyScreen's window (it may be hidden in the tray)")
     err = lock_error()
     if err != NOT_FOUND:  # (Windows doesn't say who holds it)
-        what = {0: "is held", ACCESS_DENIED: "is held by one started as administrator"}.get(
+        what = {0: "is held", ACCESS_DENIED: "is held (access denied)"}.get(
             err, f"may be held (Windows error {err})")
         found.append(f"the lock of a running PhonyScreen {what}" + ("" if found else "; no program found that holds it"))
     return found

@@ -39,7 +39,7 @@ def test_nothing_running(pc):
     assert running.running() == []
 
 
-@pytest.mark.parametrize("lock, words", [(0, "PhonyScreen is held"), (running.ACCESS_DENIED, "administrator"), (87, "may be held")])
+@pytest.mark.parametrize("lock, words", [(0, "PhonyScreen is held"), (running.ACCESS_DENIED, "access denied"), (87, "may be held")])
 def test_its_lock(pc, lock, words):
     pc.lock = lock
     assert words in running.running()[0]
