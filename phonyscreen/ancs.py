@@ -270,6 +270,10 @@ class NotReady(LookupError):
         self.status = status
 
 
+GATT_ANSWERS = {0: "answered without it", 1: "didn't answer", 2: "answered with an error",
+                3: "Windows refused access"}  # GattCommunicationStatus, when no ANCS came with it
+
+
 async def find_phone(phone_name: str = "", check_adapter: bool = False) -> tuple[Any, Any]:
     """The paired device that offers ANCS, an iPhone first (the one named ``phone_name`` before that):
     (BluetoothLEDevice, GattDeviceService); raises ``NotReady``."""
@@ -284,17 +288,21 @@ async def find_phone(phone_name: str = "", check_adapter: bool = False) -> tuple
         raise NotReady("not paired", "no paired Bluetooth LE device")
     name = (phone_name or "").casefold()
     infos.sort(key=lambda i: (not (name and i.name.casefold() == name), "iphone" not in i.name.casefold()))
+    why = []  # for the log, a device by its kind: never its name or address
     for info in infos:
+        kind = "iPhone" if "iphone" in info.name.casefold() or (name and info.name.casefold() == name) else "other device"
         dev = await BluetoothLEDevice.from_id_async(info.id)
         if dev is None:
+            why.append(f"{kind}: couldn't be opened")
             continue
         res = await dev.get_gatt_services_for_uuid_async(ANCS_SERVICE, BluetoothCacheMode.UNCACHED)
         services = list(res.services) if res is not None and res.services is not None else []
         if services:
             return dev, services[0]
+        why.append(f"{kind}: {GATT_ANSWERS.get(int(res.status), 'no answer known') if res is not None else 'no answer known'}")
         dev.close()
     # paired, but Share System Notifications is off, the phone is away or its Bluetooth is off
-    raise NotReady("no notifications shared", "no paired device offers ANCS")
+    raise NotReady("no notifications shared", f"no paired device offers ANCS ({', '.join(why)})")
 
 
 def probe(phone_name: str = "", timeout: float = 10.0) -> tuple[str, str]:
