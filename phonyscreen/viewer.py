@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, failcard, instances, pillcatch, steam, uianim
+from phonyscreen import damaged, failcard, instances, pillcatch, shortmsg, steam, uianim, windowcard
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
 from phonyscreen import shadow as shadowmod
@@ -840,14 +840,17 @@ def main(
         screen.set_clip(None)
         if update:
             pygame.display.update(tile_player.clip)
-    toast: Optional[tuple[str, float]] = None  # (message, until)
+    toast: Optional[tuple[shortmsg.Message, float]] = None  # the short message now up (shortmsg.py), until when
+    rec_held, rec_motion = windowcard.Held(), windowcard.Motion(enabled=minimize.animations_enabled)  # the recording sign
+    msg_motion = windowcard.Motion(enabled=minimize.animations_enabled)
+    rec_hits: dict[str, pygame.Rect] = {}  # its Stop button, as last drawn
     upd = updater.Updater(on_quit=lambda: pygame.event.post(pygame.event.Event(pygame.QUIT)))
     upd_auto_at = time.perf_counter() + 20.0  # first automatic check: a little after the start
     upd_marked = False
     upd_seen: tuple = ()
     upd_result_at = 0.0  # look again for an update's result once the helper heard from us
 
-    def update_result_toast() -> Optional[tuple[str, float]]:
+    def update_result_toast() -> Optional[tuple[shortmsg.Message, float]]:
         """What the last update did (once): after it, or after a rollback."""
         with contextlib.suppress(Exception):
             res = updater.take_result()
@@ -855,9 +858,9 @@ def main(
                 logger.info("update result: %s", res)
                 ver, prev = res.get("version", ""), res.get("previous", "")
                 if res["phase"] == "done":
-                    return (f"Updated to PhonyScreen {ver}", time.perf_counter() + 6.0)
-                return (f"PhonyScreen {ver} didn't start, so {prev} is back. Details in the log.",
-                        time.perf_counter() + 10.0)
+                    return shortmsg.up(shortmsg.Message(f"Updated to PhonyScreen {ver}", "ok", 6.0))
+                return shortmsg.up(shortmsg.Message(f"PhonyScreen {ver} didn't start, so {prev} is back. Details in the log.",
+                                                    "problem", 10.0))
         return None
 
     toast = update_result_toast() or toast
@@ -969,7 +972,7 @@ def main(
             for _ in range(6):
                 why = oldcopies.remove(folder, here)
                 if why is None:
-                    box["toast"] = "PhonyScreen is installed. The zip copy is removed."
+                    box["toast"] = shortmsg.ok("PhonyScreen is installed. The zip copy is removed.")
                     break
                 time.sleep(5.0)
             if why is not None:
@@ -1116,7 +1119,7 @@ def main(
         would (ANCS can't open the notification itself: the app opens where it was). A sleeping or locked
         phone opens it once unlocked (within ``OPEN_WAIT``)."""
         if photo_provider() is None:
-            box["toast"] = "Not connected to the iPhone"
+            box["toast"] = shortmsg.problem("Not connected to the iPhone")
             return
         if is_idle(box.get("mirror")):
             pending_open.update(app=app_id, until=time.monotonic() + OPEN_WAIT)
@@ -1130,7 +1133,7 @@ def main(
             e = f.exception()
             if e is not None:
                 logger.info("notifications: the app didn't open (%s)", describe(e) or type(e).__name__)
-                box["toast"] = "Couldn't open it on the iPhone"
+                box["toast"] = shortmsg.problem("Couldn't open it on the iPhone")
                 with contextlib.suppress(Exception):
                     pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -1491,7 +1494,7 @@ def main(
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
-        busy = busy or fail_fade.moving(time.perf_counter())
+        busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion))
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -1687,7 +1690,7 @@ def main(
                 if keys:
                     mirror.post_input("type_keys", keys)
                 else:
-                    box["toast"] = ("Private copy: only plain letters can be typed in", 3.0)
+                    box["toast"] = shortmsg.problem("Private copy: only plain letters can be typed in")
                 return True
             if text:
                 mirror.post_input("clip_to_phone", text, *old)  # (it's left out there if the iPhone holds it)
@@ -1715,7 +1718,7 @@ def main(
             """Settings › Help › Report an issue (report.py): the cleaned log zip in Downloads, then the report card
             (Open the form, Show the file, e-mail). On a thread: it reads a few MB of log."""
             rows, snapshot = list(panel_info()["connection"]), dict(settings)
-            box["toast"] = "Saving a report…"
+            box["toast"] = shortmsg.info("Saving a report…", stay=30.0)
 
             def work() -> None:
                 try:
@@ -1723,7 +1726,7 @@ def main(
                     facts = problem_report.system_facts()
                 except Exception:  # noqa: BLE001
                     logger.exception("report: not saved")
-                    box["toast"] = "Couldn't save the report"
+                    box["toast"] = shortmsg.problem("Couldn't save the report")
                     return
                 box["report_saved"] = (path, rows, facts)
                 with contextlib.suppress(Exception):
@@ -1786,7 +1789,7 @@ def main(
             nonlocal toast
             target = mirror
             if target is None:
-                toast = ("Not connected to the iPhone yet", now + 2.5)
+                toast = shortmsg.up(shortmsg.problem("Not connected to the iPhone yet"))
                 return
             with contextlib.suppress(Exception):
                 from phonyscreen import winclip
@@ -1795,7 +1798,7 @@ def main(
                 # drop (focus gained) or the Ctrl+V must not send it to the phone over the dropped file
                 copies.skip(winclip.sequence_number(), target)
             if box.get("dropping") is not None:
-                toast = ("Still sending the last one", now + 2.5)
+                toast = shortmsg.up(shortmsg.info("Still sending the last one"))
                 return
             box["dropping"], box["drop_seq"] = target, (getattr(target, "drop_result", None) or (0,))[0]
 
@@ -1807,13 +1810,14 @@ def main(
                         raise dropfile.DropRefused(f"Too big together ({dropfile.size_text(total)}; up to "
                                                    f"{dropfile.size_text(dropfile.MAX_BYTES)})")
                 except dropfile.DropRefused as e:
-                    box["toast"], box["dropping"] = str(e), None
+                    box["toast"], box["dropping"] = shortmsg.problem(str(e)), None
                     return
                 except Exception:  # noqa: BLE001
                     logger.exception("dropped file not read")
-                    box["toast"], box["dropping"] = "Couldn't read the dropped file", None
+                    box["toast"], box["dropping"] = shortmsg.problem("Couldn't read the dropped file"), None
                     return
-                box["toast"] = (f"Sending {dropfile.what(drops)} ({dropfile.size_text(total)}) to the iPhone…", 600.0)
+                box["toast"] = shortmsg.info(f"Sending {dropfile.what(drops)} ({dropfile.size_text(total)}) to the iPhone…",
+                                              stay=600.0)
                 target.send_drop(drops)
 
             threading.Thread(target=work, daemon=True, name="file-drop").start()
@@ -1898,7 +1902,7 @@ def main(
             if app_list is None:
                 return
             if idle:
-                toast = ("Unlock the iPhone first", now + 2.5)
+                toast = shortmsg.up(shortmsg.info("Unlock the iPhone first"))
                 return
             recent_apps = [app.bundle] + [b for b in recent_apps if b != app.bundle][:appsearch.RECENT - 1]
             with contextlib.suppress(Exception):
@@ -1909,7 +1913,7 @@ def main(
                 e = f.exception()
                 if e is not None:
                     logger.warning("apps: couldn't open %s: %s", app.bundle, describe(e) or type(e).__name__)
-                    box["toast"] = f"Couldn't open {app.name}"
+                    box["toast"] = shortmsg.problem(f"Couldn't open {app.name}")
                     with contextlib.suppress(Exception):
                         pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -1944,7 +1948,7 @@ def main(
 
                 if winclip.set_text(found.text, hwnd):
                     copies.came_from_us(winclip.sequence_number())  # from the phone: don't send it back
-                    toast = ("Copied", now + 1.5)
+                    toast = shortmsg.up(shortmsg.ok("Copied"))
             elif hit == "close":
                 qr_dismissed = found.text
             return True
@@ -2026,7 +2030,7 @@ def main(
                         logger.info("photos: dragging %d item(s) out", len(items))
                 elif act[0] == "save" and photo_lib is not None:
                     if photo_saver is not None and not photo_saver.finished:
-                        toast = ("Still saving the last ones", now + 2.5)
+                        toast = shortmsg.up(shortmsg.info("Still saving the last ones"))
                         continue
                     folder = str(capture.pictures_dir().parent / "iPhone")
                     photo_saver = photos.Saver(photo_lib, act[1], folder, settings["photos_format"] != "original")
@@ -2194,9 +2198,9 @@ def main(
                 return "layout"
             return next((k for k, r in shown["ui"].items() if r.collidepoint(pos)), None)
 
-        def card_press(pos: tuple[int, int]) -> bool:
+        def card_press(pos: tuple[int, int], finger: Any = None) -> bool:
             """A left click or a finger on one of the cards over the phone (the order the window checks them in)."""
-            return (tips_press(pos) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
+            return (recording_press(pos, finger) or tips_press(pos) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
                     or old_copy_press(pos) or qr_press(pos))
 
         def tips_press(pos: tuple[int, int]) -> bool:
@@ -2281,7 +2285,7 @@ def main(
                 def done(f: Any) -> None:
                     if f.exception() is not None:
                         logger.info("file drop: Files didn't open (%s)", describe(f.exception()) or "?")
-                        box["toast"] = "Couldn't open Files on the iPhone"
+                        box["toast"] = shortmsg.problem("Couldn't open Files on the iPhone")
                         with contextlib.suppress(Exception):
                             pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -2368,8 +2372,8 @@ def main(
 
                     size = oldcopies.folder_size(folder)
                     why = oldcopies.remove(folder, oldcopies.current_dir())
-                    box["toast"] = (f"Removed the older copy ({size // (1 << 20)} MB)" if why is None
-                                    else f"Couldn't remove it: {why}")
+                    box["toast"] = (shortmsg.ok(f"Removed the older copy ({size // (1 << 20)} MB)") if why is None
+                                    else shortmsg.problem(f"Couldn't remove it: {why}"))
                     with contextlib.suppress(Exception):
                         pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -2439,13 +2443,59 @@ def main(
                 old_hits[key] = r
                 bx = r.x - px_ui(8)
 
+        def draw_messages() -> int:
+            """The recording sign and the short message, over the cards' free side (shortmsg.places). How far down the
+            picture they reach near its top (in ``view``), for the lines under them."""
+            before = dict(rec_hits)
+            rec_hits.clear()
+            m, mouse = mirror, pygame.mouse.get_pos()
+            recorder = m.recorder if m is not None else None
+            parts: list[tuple[str, pygame.Surface]] = []
+            stop = None
+            if recorder is not None:
+                held = rec_held.shown(before, mouse, ui) is not None
+                surf, stop = shortmsg.sign(recorder.seconds, lay.screen.w, ui, mini,
+                                           rec_held.key is None and windowcard.hit(before, mouse) is not None, held)
+                parts.append(("sign", surf))
+            if toast is not None:
+                parts.append(("message", shortmsg.bubble(toast[0], lay.screen.w, ui)))
+            cards = [*card_at.values(), *fail_hits.values(), *fail_keep]
+            cards += [hits["card"] for hits in (drop_card_hits, report_hits, pass_hits) if "card" in hits]
+            at = shortmsg.places([s.get_size() for _k, s in parts], lay.screen, cards, ui)
+            bottom, up = 0, set()
+            for (kind, surf), pos in zip(parts, at):
+                up.add(kind)
+                (rec_motion if kind == "sign" else msg_motion).draw(screen, surf, pos, now, ui)
+                if pos[1] < lay.screen.centery:
+                    bottom = pos[1] + surf.get_height() + px_ui(6) - view.get_abs_offset()[1]
+                if kind == "sign":
+                    card_at["recording"] = surf.get_rect(topleft=pos)  # (a press on it never reaches the iPhone)
+                    if stop is not None:
+                        rec_hits["stop"] = stop.move(pos)
+            for kind, motion in (("sign", rec_motion), ("message", msg_motion)):
+                if kind not in up:
+                    motion.leave(screen, now, ui)
+            return bottom
+
+        def recording_press(pos: tuple[int, int], finger: Any = None) -> bool:
+            """A press on the recording sign: its Stop button is held until it's let go. True: it was the sign's."""
+            key = windowcard.hit(rec_hits, pos, round(windowcard.TOUCH * ui) if finger is not None else 0)
+            if key is not None:
+                rec_held.press(key, pos, finger)
+            return key is not None or (bool(rec_hits) and card_at.get("recording", pygame.Rect(0, 0, 0, 0)).collidepoint(pos))
+
+        def recording_release(pos: tuple[int, int]) -> None:
+            if rec_held.release(rec_hits, pos, ui) == "stop" and mirror is not None and mirror.recorder is not None:
+                logger.info("recording: stopped with the sign's button")
+                toggle_recording()
+
         def take_screenshot() -> None:
             nonlocal toast, flash_until
             m = mirror
             frame = getattr(m, "last_av_frame", None) if m is not None else None
             g = getattr(m, "frame_geometry", None)
             if frame is None or not g:
-                toast = ("No picture to save yet", now + 2.0)
+                toast = shortmsg.up(shortmsg.info("No picture to save yet"))
                 return
             flash_until = now + 0.25
             hwnd_now, rot_now, share = hwnd, rot_shown, bool(settings["clipboard"]) or True
@@ -2461,10 +2511,10 @@ def main(
             def work() -> None:
                 try:
                     _path, copied = capture.save_screenshot(frame, (g[2], g[3]), rot_now, clip if share else None)
-                    box["toast"] = "Screenshot saved" + (" and copied" if copied else "")
+                    box["toast"] = shortmsg.ok("Screenshot saved" + (" and copied" if copied else ""))
                 except Exception as e:
                     logger.warning("screenshot failed: %s", describe(e))
-                    box["toast"] = "Couldn't save the screenshot"
+                    box["toast"] = shortmsg.problem("Couldn't save the screenshot")
                 with contextlib.suppress(Exception):
                     pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -2481,18 +2531,19 @@ def main(
                 try:
                     rec.start(getattr(m, "last_av_frame", None) if on_screen["mirror"] is m and not idle else None)
                 except Exception as e:
-                    toast = (f"Couldn't record: {describe(e)}", now + 3.0)
+                    toast = shortmsg.up(shortmsg.problem(f"Couldn't record: {describe(e)}"))
                     return
                 m.recorder = rec
                 if not settings["sound"]:
-                    toast = ("Recording without sound: Sound on this PC is off", now + 3.0)
+                    toast = shortmsg.up(shortmsg.info("Recording without sound: Sound on this PC is off"))
             else:
                 rec, m.recorder = m.recorder, None
-                toast = ("Saving the recording…", now + 10.0)
+                toast = shortmsg.up(shortmsg.info("Saving the recording…", stay=60.0))
 
                 def finish() -> None:
                     path = rec.stop()
-                    box["toast"] = "Recording saved in Videos > PhonyScreen" if path else "Recording failed"
+                    box["toast"] = (shortmsg.ok("Recording saved in Videos › PhonyScreen") if path
+                                    else shortmsg.problem("Recording failed"))
                     with contextlib.suppress(Exception):
                         pygame.event.post(pygame.event.Event(NEWFRAME))
 
@@ -2542,7 +2593,7 @@ def main(
             """The close button (setting on) and the hotkey: hidden, still connected; the tray brings it back."""
             nonlocal window_hidden, menu_on, settings_on, photos_on, toast
             if hello_gate.blocks_hide():  # Windows Hello's dialog is up: hidden now, it'd be left on screen and the
-                toast = (hellomod.HIDE_WAIT, time.perf_counter() + 3.0)  # next request fail (#239). (A toast too:
+                toast = shortmsg.up(shortmsg.info(hellomod.HIDE_WAIT))  # next request fail (#239). (A toast too:
                 logger.info("not hidden: Windows Hello is asking")  # the dialog covers the cover's note)
                 return
             if hello_gate.hidden():  # (safety net) a request still open: dropped, asked again on the return
@@ -3063,15 +3114,15 @@ def main(
                      pygame.DROPBEGIN, pygame.DROPFILE, pygame.FINGERMOTION, pygame.FINGERUP):
                 return True  # (covering starts with no key or finger down: at start and back from the tray)
             if t == pygame.DROPCOMPLETE:
-                box["toast"] = "Show the iPhone first"
+                box["toast"] = shortmsg.info("Show the iPhone first")
                 return True
             if t == pygame.MOUSEWHEEL:
                 mpos = pygame.mouse.get_pos()
                 return in_phone(mpos) and not (lay.panel is not None and lay.panel.collidepoint(mpos))
             if t in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN) and not getattr(ev, "touch", False):
                 pos = ev.pos if t == pygame.MOUSEBUTTONDOWN else (int(ev.x * win_size[0]), int(ev.y * win_size[1]))
-                if not in_phone(pos) or menu_on or any(r.collidepoint(pos) for r in fail_hits.values()):
-                    return False  # the pill, the panel, the "⋯" menu, the "Couldn't connect" screen's buttons
+                if not in_phone(pos) or menu_on or any(r.collidepoint(pos) for r in (*fail_hits.values(), *rec_hits.values())):
+                    return False  # the pill, the panel, the "⋯" menu, the "Couldn't connect" screen's buttons, a recording's Stop
                 if t == pygame.FINGERDOWN or ev.button == 1:
                     hello_ask("tap on the iPhone" if t == pygame.FINGERDOWN else "click on the iPhone")
                 return True
@@ -3121,6 +3172,10 @@ def main(
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
                 continue
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and rec_held.key is not None and rec_held.finger is None:
+                recording_release(ev.pos)
+                redraw = True
+                continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and fail_press["key"] is not None:
                 fail_release(ev.pos)  # "Couldn't reconnect"
                 redraw = True
@@ -3158,7 +3213,7 @@ def main(
                 if kind == "drop" and getattr(ev, "value", None):
                     idle_resume("a file dropped")
                     if hello_gate.covered:
-                        toast = ("Show the iPhone first", now + 2.5)
+                        toast = shortmsg.up(shortmsg.info("Show the iPhone first"))
                     else:
                         drop_state["card"] = None
                         send_dropped(list(ev.value))
@@ -3170,7 +3225,7 @@ def main(
                         idle_resume("Windows Hello")  # (the click that asked was the user's)
                     said = hello_gate.result(res, time.monotonic())
                     if said:
-                        toast = (said, now + 5.0)
+                        toast = shortmsg.up(shortmsg.problem(said))
                     if hello_gate.take_retry(not window_hidden and winwindow.is_on_screen(hwnd)):
                         logger.info("Windows Hello: its answer failed, asking once more")
                         hello_ask("automatic retry", retry=True)
@@ -3181,7 +3236,7 @@ def main(
                     logger.info("Windows Hello availability after a request: %s", res)
                     said = hello_gate.confirmed(res, time.monotonic())
                     if said:
-                        toast = (said, now + 5.0)
+                        toast = shortmsg.up(shortmsg.problem(said))
                 elif kind == "available":
                     hello_state["availability"] = res
                     logger.info("Windows Hello: %s", res)
@@ -3192,7 +3247,7 @@ def main(
                         hello_gate.set_enabled(True, time.monotonic())
                         update_config(settings=settings)
                     else:
-                        toast = ("Set up Windows Hello in Windows' sign-in options first", now + 5.0)
+                        toast = shortmsg.up(shortmsg.info("Set up Windows Hello in Windows' sign-in options first"))
                 redraw = True
             elif ev.type == TRAY_EVENT:
                 action = getattr(ev, "action", "")
@@ -3264,6 +3319,8 @@ def main(
                 logger.debug("a press aimed at the layout before this one: used up")  # (it hasn't been drawn yet)
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and apps_on and (ev.button != 1 or app_press(ev.pos)):
+                redraw = True
+            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not menu_on and recording_press(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and tips_press(ev.pos):
                 redraw = True
@@ -3519,6 +3576,13 @@ def main(
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
+                if rec_held.finger is not None and ev.finger_id == rec_held.finger:
+                    if ev.type == pygame.FINGERUP:
+                        recording_release((wx, wy))
+                    else:
+                        rec_held.at = (wx, wy)
+                    redraw = True
+                    continue
                 if fail_press["finger"] is not None and ev.finger_id == fail_press["finger"]:
                     if ev.type == pygame.FINGERUP:
                         fail_release((wx, wy))
@@ -3534,7 +3598,7 @@ def main(
                 if ev.type == pygame.FINGERDOWN and in_phone((wx, wy)):
                     # as a left click: the app search, the "⋯" menu's rows, the cards; anything else PhonyScreen drew
                     # there is used up (owner 2026-12-21: a tap on the tips card or the search box reached the iPhone)
-                    if (apps_on and app_press((wx, wy))) or (menu_on and press_chrome((wx, wy), ev.finger_id)) or card_press((wx, wy)):
+                    if (apps_on and app_press((wx, wy))) or (menu_on and press_chrome((wx, wy), ev.finger_id)) or card_press((wx, wy), ev.finger_id):
                         redraw = True
                         continue
                     ui_here = ui_under((wx, wy))
@@ -3811,8 +3875,8 @@ def main(
             if mirror.target_height != target_h:  # a new connection starts with the size it was given
                 mirror.target_height = target_h
         msg = box.pop("toast", None)
-        if msg:  # text, or (text, seconds)
-            toast, redraw = ((msg[0], now + msg[1]) if isinstance(msg, tuple) else (msg, now + 2.5)), True
+        if msg:
+            toast, redraw = shortmsg.up(msg), True
         saved = box.pop("report_saved", None)
         if saved is not None:  # Report an issue: its card takes the drop card's place
             report_state["card"] = {"path": saved[0], "rows": saved[1], "facts": saved[2],
@@ -3821,7 +3885,7 @@ def main(
         if box.get("dropping") is not None:  # a file drop on its way to the phone
             res = getattr(box["dropping"], "drop_result", None)
             if box["dropping"] is not mirror:  # the connection went away under it
-                box["dropping"], toast, redraw = None, ("Couldn't send it: the connection dropped", now + 4.0), True
+                box["dropping"], toast, redraw = None, shortmsg.up(shortmsg.problem("Couldn't send it: the connection dropped")), True
             elif res is not None and res[0] != box.get("drop_seq"):
                 box["dropping"], redraw = None, True
                 card = res[2] if len(res) > 2 else None
@@ -3833,7 +3897,7 @@ def main(
                                           "until": now + DROP_CARD_SECONDS}
                     report_state["card"] = None  # (one card at that place)
                 else:
-                    toast = (res[1], now + 5.0)
+                    toast = shortmsg.up(shortmsg.problem(res[1]))
         if "clip_seqno" in box:
             copies.came_from_us(box.pop("clip_seqno"))
         done_drag = box.pop("drag_done", None)
@@ -3841,14 +3905,14 @@ def main(
             if done_drag in photo_drags:
                 photo_drags.remove(done_drag)
             if done_drag.result == "failed":
-                toast, redraw = ("Couldn't copy from the iPhone", now + 3.0), True
+                toast, redraw = shortmsg.up(shortmsg.problem("Couldn't copy from the iPhone")), True
         if photo_saver is not None and photo_saver.finished and not photo_cache.get("save_told"):
             photo_cache["save_told"] = True
             n, bad = len(photo_saver.saved), len(photo_saver.failed)
             msg = f"Saved {n} to Pictures › iPhone" if not bad else f"Saved {n}, {bad} couldn't be copied"
             if not photo_saver.saved and not bad:
                 msg = "Already in Pictures › iPhone"
-            toast, redraw = (msg, now + 3.0), True
+            toast, redraw = shortmsg.up(shortmsg.Message(msg, "problem" if bad else "ok")), True
             if photo_saver.saved:
                 with contextlib.suppress(Exception):
                     os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
@@ -4000,7 +4064,7 @@ def main(
             moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
-        if not (redraw or status or reconnecting or fail_fade.moving(now) or (idle, camera_on, protected) != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or any(f.moving(now) for f in (fail_fade, rec_motion, msg_motion)) or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
@@ -4116,10 +4180,10 @@ def main(
             with contextlib.suppress(Exception):
                 update_config(**support.count_run(load_config(), time.time()))
         if keys_note and got_picture and toast is None and not tips_hits:  # after the tips are put away
-            toast, keys_note = ("Shortcut keys changed: see Settings › Input", now + 6.0), False
+            toast, keys_note = shortmsg.up(shortmsg.info("Shortcut keys changed: see Settings › Input")), False
             update_config(keys_note_shown=True)
         if bar_note and mini and pill_fader.state in ("hiding", "hidden") and toast is None:
-            toast, bar_note = (BAR_NOTE, now + 6.0), False
+            toast, bar_note = shortmsg.up(shortmsg.info(BAR_NOTE)), False
             update_config(bar_note_shown=True)
         if hello_cover:
             pass
@@ -4229,20 +4293,6 @@ def main(
             else:
                 tile_player.hover(None, None, None, now)
             show_tile_frame(now)
-        notes: list[tuple[str, tuple]] = []
-        if mirror is not None and mirror.recorder is not None:
-            secs = int(mirror.recorder.seconds)
-            notes.append((f"●  Recording  {secs // 60}:{secs % 60:02d}", (120, 20, 20, 230)))
-        if toast is not None:
-            notes.append((toast[0], (18, 18, 20, 235)))
-        ny = lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))
-        for text_, bg in notes:  # wrapped to the screen: a long message (an update that rolled back) stays readable
-            nfs = max(12, round(13 * ui))
-            for line in style.wrap(text_, nfs, max(60, lay.screen.w - px_ui(56))):
-                img = style.toast(line, nfs, bg=bg)
-                screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
-                ny += img.get_height() + px_ui(2)
-            ny += px_ui(4)
         card_at.clear()
         draw_old_copy_card()
         draw_tips()
@@ -4250,6 +4300,7 @@ def main(
         draw_drop_card()
         draw_report_card()
         draw_pass_card()
+        said_bottom = draw_messages()
         hint = drop_state.get("hint")
         if hint is not None:  # over everything on the phone while files are dragged over the window
             draw_drag_hint(view, y0, disp[0], disp[1], hint.title, hint.sub, hint.ok, ui)
@@ -4301,7 +4352,7 @@ def main(
                     f"decode {Stats.avg(st.decode_ms):4.1f} ms | convert {Stats.avg(st.convert_ms):4.1f} ms"
                     f" | restarts {st.restarts}"
                 )
-        y = y0 + max(44, int(disp[1] * 0.065)) + (len(notes) * px_ui(34))  # below the corners, the camera and the notes
+        y = max(y0 + max(44, int(disp[1] * 0.065)), said_bottom)  # below the corners, the camera and the messages
         for line in lines:
             img = style.toast(line, max(13, disp[1] // 66))
             view.blit(img, ((disp[0] - img.get_width()) // 2, y))

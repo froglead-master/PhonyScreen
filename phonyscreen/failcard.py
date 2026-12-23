@@ -68,7 +68,7 @@ def even(words: str, size: int, width: int, weight: str = "regular") -> list[str
     while len(lines) > 1 and high - low > 2:
         mid = (low + high) // 2
         got = style.wrap(words, size, mid, weight)
-        if len(got) == len(lines) and all(style.measure(ln, size, weight) <= width for ln in got):
+        if len(got) == len(lines) and " ".join(got) == " ".join(lines) and all(style.measure(ln, size, weight) <= width for ln in got):
             high, best = mid, got
         else:
             low = mid
