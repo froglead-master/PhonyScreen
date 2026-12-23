@@ -1619,6 +1619,7 @@ class LeanMirror(vs.VncStreamServer):
                 self._streams_stopped = True
                 logger.info("streams not started: %s", "the phone's camera is on" if self.camera_paused
                             else "hidden in the tray" if self.tray_paused else "not used for a while")
+                self.status = ""  # connected, only paused: nothing is starting (#350)
                 return
             await self._start_video()  # (a failure here ends this connection's start, as before)
             self._streams_stopped = False
@@ -1649,6 +1650,8 @@ class LeanMirror(vs.VncStreamServer):
                 self._push_input(("phone_mute_sync",))  # no sound here now: the phone gets its speaker back
             else:
                 logger.info("mirror resumed: %s", why)
+                if getattr(self, "slot", None) is None:  # (connected while paused: no picture of this connection yet)
+                    self.status = "Starting video..."
                 await self._start_streams()
 
     async def _release_phone_streams(self) -> None:

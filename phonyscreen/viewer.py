@@ -2546,8 +2546,8 @@ def main(
 
         def paint_hello_cover() -> None:
             """The cover over the phone's screen now, in the window's picture (drawn and shown)."""
-            if mirror is None and not got_picture:
-                return  # nothing shown yet: the connecting screen stays
+            if "error" in box and not got_picture:
+                return  # "Couldn't connect" stays, with its buttons
             if layout_waits or not fits_screen():
                 return  # (minimized: nothing to cover on screen)
             view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
@@ -3985,8 +3985,12 @@ def main(
         fail_hits.clear()
         fail_keep.clear()
         fail_over_picture["on"] = False
-        hello_cover = hello_gate.covered and picture is not None  # (no picture yet: the connecting screen shows)
-        resting = idle_timer.paused and picture is not None and not reconnecting  # Pause when idle (v0.7 R14)
+        # over the connecting screen too, at the start and after a reconnect (#350); "Couldn't connect" shows, with
+        # its buttons: nothing on it comes from the iPhone
+        hello_cover = hello_gate.covered and (picture is not None or "error" not in box)
+        # Pause when idle (v0.7 R14), also with no picture under it: connected again while paused, none comes (#350)
+        resting = idle_timer.paused and not reconnecting and (picture is not None or (mirror is not None
+                                                                                      and "error" not in box))
         if tray_stale["seq"] is not None and show is not None:
             if window_hidden or getattr(mirror, "tray_paused", False):
                 tray_stale["seq"] = show[6]  # the last frames arrive as the streams stop: old too by the time it's back
@@ -4010,11 +4014,12 @@ def main(
             view.blit(blur_cache["surf"], (0, y0))
         elif picture is not None:
             view.blit(picture, (0, y0))
-        else:  # no video yet: app name and progress, or why it couldn't connect
+        else:  # no video yet: app name and progress, or why it couldn't connect (paused: only the background)
             ox, oy = view.get_abs_offset()
             mx, my = pygame.mouse.get_pos()
             retry_at = box.get("retry_at")
-            hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now, body=not idle,
+            hits = draw_connecting(view, y0, disp[0], disp[1], status, "error" in box, now,
+                                   body=not (idle or resting or camera_on),
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
                                    step=start_line.see(status, time.time()), keep=(kept := []))

@@ -81,6 +81,9 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        reconnect and before the first picture.
      - Tests that fail first: each of these after the connection drops and comes back, the pause in the tray as well, and
        with Windows Hello on no picture or text from the iPhone before a yes.
+     - **Built 2026-12-23** (branch `couldnt-reconnect`): seven of its ten tests failed before. The tray's pause never got
+       stuck. "Couldn't connect" still shows under Windows Hello, for its buttons: nothing on it is the iPhone's. The tray
+       icon said "Connecting…" during such a pause too; now it says paused.
      And as another commit (owner 2026-12-23): **the log says why notifications didn't connect.** `ancs.find_phone` drops
      the answer's status, so "didn't answer" and "answered without offering notifications" give one line. Only the text of
      its last `NotReady` changes, for each paired device by kind ("iPhone" / "other device", never a name or address):
