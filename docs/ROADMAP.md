@@ -2338,6 +2338,29 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     itself after the update (owner 2026-12-23). To check too: two monitors with different scaling, the window at a screen
     edge, a touchscreen, dragging without a connection. The owner's idea to check: Auto is always a sharp size, Actual always
     the iPhone's exact real size, even if slightly soft; the same text shown in both, to decide.
+  - **Findings (2026-12-23; nothing built, the owner decides):** measured with made-up iPhone text at 11 to 17 pt, through the
+    decoder's own scaling (`frame.reformat`), without the stream's compression; no iPhone used.
+    - **(a) The blur at in-between sizes comes from the scaling method, not from the size.** Exact fractions use the area filter,
+      every other size `FAST_BILINEAR`, which skips pixels: strokes come out jagged and unevenly thick. Its error against an
+      ideal picture is 24 to 32 grey levels of 255 at 1146 and 912 px. With the area filter it's 3 to 4, the same as at the
+      exact 1/2 and 1/3. It costs 1.5 ms more a picture at 1146 px and 0.6 ms at 912 (8.5 instead of 7.0 ms, as much
+      as Large takes today). Lanczos looks no better and takes ~100 ms.
+    - **(b) Which exact sizes fit** (from `sizing.py`, with a taskbar): 1080p 1/3 and 1/4 (874, 656 px), at 200 % only 1/4; 1440p 1/3
+      and 1/4; 4K 1/2, 1/3 and 1/4; the owner's laptop (2304 x 1536, 150 %) 1/2, 1/3 and 1/4. Today's names already take them
+      where one is near: not sharp are Small on 1080p, Large on 1440p and 4K, and Large on 1080p at 200 %.
+    - **(c) Actual is almost never an exact fraction** (owner's laptop: 1146 px = 1/2.29; 27" 4K: 930 = 1/2.82; 24" 1080p: 523 =
+      1/5). With the area filter that no longer matters to the eye, so it can be both: the real size and crisp. It relies on the
+      size the monitor reports, and is smaller than real where the iPhone doesn't fit (1080p at 13.3": 944 px needed).
+    - **Small, Medium and Large stay.** Their heights don't change with the filter, so no saved size moves by itself.
+    - **Auto as a button of its own is always one of the others** (Large on 1080p and the owner's laptop, Medium on 1440p and 4K). It
+      only gets a meaning with dragging.
+    - **Dragging the edges** can't use the frame: a press there starts a swipe on the iPhone. It needs a strip of its own just
+      outside it (as `pillcatch.py` has for the bar), over other programs' windows, ~8 px wide: fine for a mouse, too thin
+      for a finger, for which Settings stays. While dragging only an outline would jump from size to size, and the window
+      changes once on letting go, so the picture's frame rate isn't touched. Two monitors: the names are worked out again on each
+      one already (`refit_to_monitor`); at a screen edge the opposite corner holds still and `fit_on_monitor` moves the window
+      in; without a connection sizes already work (`last_shape`). Two monitors and a touchscreen can only be tried by hand.
+    - **Proposal:** the area filter at every size in 0.9.0 (one line and its tests). Dragging with Auto in 0.9.1.
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.0, from 0.9.1 on 2026-12-23, owner)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
 - [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
