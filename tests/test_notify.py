@@ -8,7 +8,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import ancs, cardwin, launcher, notify, panel, style, toasts
+from phonyscreen import ancs, cardlook, cardwin, launcher, notify, panel, style, toasts
 
 TURKISH = "Örnek Kişi Çığ İçş"  # a made-up name with the letters fonts and rules get wrong: ç ş ğ ı İ ö
 
@@ -219,6 +219,7 @@ def test_a_second_call_leaves_the_first_ones_card():
     first, second = (next(i.key for i in c.cards() if i.title == who) for who in ("Mira Oslen", "Tobin Marsh"))
     assert first != second
     c.on_link("removed", 12)  # it rang out, or was declined on the iPhone
+    c.tick(time.monotonic() + notify.ENDED_SECONDS + 0.1)
     assert [i.title for i in c.cards()] == ["Mira Oslen"]
     c.press(first, "hangup")
     assert performed == [(11, False)] and c.cards() == []
@@ -308,9 +309,9 @@ def test_notes_from_one_app_stack_on_one_card(pg):
     cards = notify.render_card_list(c.cards(), 1.0)
     assert [(k, top) for k, _s, _h, top, _o in cards] == [("app:com.apple.MobileSMS", "9"), ("app:net.whatsapp.WhatsApp", "5")]
     single, stacked = cards[0][1], cards[1][1]
-    assert stacked.get_height() > single.get_height()  # "4 more from ..." and the edges under it
+    assert stacked.get_height() > single.get_height()  # the edges of the ones under it
     names = [n for _r, n in cards[1][2]]
-    assert names == ["open:app:net.whatsapp.WhatsApp", "close:app:net.whatsapp.WhatsApp"]
+    assert names == ["open:app:net.whatsapp.WhatsApp", "close:app:net.whatsapp.WhatsApp", "more:app:net.whatsapp.WhatsApp"]
     c.press("app:net.whatsapp.WhatsApp", "close")  # x (or a swipe): the whole stack
     assert [it.key for it in c.cards()] == ["9"]
 
@@ -418,7 +419,7 @@ def test_cards_draw_with_their_buttons(pg):
     surf, hits = notify.render_cards(items, 1.5)
     names = [n for _r, n in hits]
     assert {"decline:call", "answer:call", "open:app:Messages", "close:app:Messages"} <= set(names)
-    assert surf.get_width() == round(356 * 1.5)
+    assert surf.get_width() == round(344 * 1.5)
     for (x, y, w, h), _n in hits:
         assert 0 <= x and 0 <= y and x + w <= surf.get_width() and y + h <= surf.get_height()
     _s, hits = notify.render_cards([notify.Item(key="call", kind="call", title="Sam Example", started=time.time() - 75)], 1.0)
@@ -476,8 +477,8 @@ def test_card_text_stays_inside_the_card(pg):
     # nothing drawn in the card's right padding (the text ran out of the bubble before)
     pad = round(14 * 1.5)
     for x in range(w - pad + 2, w - 3):
-        for y in range(round(60 * 1.5), surf.get_height() - pad):
-            assert surf.get_at((x, y))[:3] == notify.CARD_BG[:3], (x, y)
+        for y in range(round(46 * 1.5), surf.get_height() - round(24 * 1.5)):  # (between the round corners)
+            assert surf.get_at((x, y))[:3] == style.THEMES["dark"]["PILL"], (x, y)
 
 
 class _Pic:
@@ -486,6 +487,9 @@ class _Pic:
 
     def get_height(self):
         return self.h
+
+    def get_width(self):
+        return 344
 
 
 def test_cards_slide_in_glide_and_slide_out():
@@ -742,22 +746,23 @@ def test_cards_draw_the_apps_icon(pg):
         asked.append((app_id, px))
         return red if app_id == "com.x" else None
 
-    pad = round(14 * 1.5)
+    pad = round(10 * 1.5)
     surf, _hits = notify.render_cards([notify.Item(key="1", kind="note", title="A", app="X", app_id="com.x")], 1.5, icon=icon)
-    assert ("com.x", 57) in asked and tuple(surf.get_at((pad + 20, pad + 20)))[:3] == (255, 0, 0)  # the app's icon
+    assert ("com.x", 54) in asked and tuple(surf.get_at((pad + 20, pad + 20)))[:3] == (255, 0, 0)  # the app's icon
     surf, _hits = notify.render_cards([notify.Item(key="2", kind="note", title="B", app="Y", app_id="com.y",
                                                    category=ancs.SOCIAL)], 1.5, icon=icon)
-    tile = notify.CATEGORY_COLORS[ancs.SOCIAL]
+    tile = cardlook.CATEGORY_COLORS[ancs.SOCIAL]
     assert tuple(surf.get_at((pad + 4, pad + 28)))[:3] == tuple(tile[:3])  # no icon yet: the letter tile
 
 
 # -- cards in the bottom-right corner (v0.6 R16) --------------------------------------------------------
 def test_card_area_top_or_bottom_right():
     work = (0, 0, 1920, 1040)  # a 40 px taskbar below
-    x, y, area = notify.card_area((300, 200), work, 1.0)
-    assert (x, y, area) == (1920 - 300 - 16, 64, None)  # top right, as before
-    x, y, area = notify.card_area((300, 200), work, 1.0, "bottom")
-    assert (x, y) == (1920 - 300 - 16, 64) and y + area == 1040 - 16  # the stack's bottom above the taskbar
+    one = [("a", pygame.Surface((300, 200)), [], "a", "")]
+    x, y, area, room = notify.card_area(one, work, 1.0)
+    assert (x, y, area) == (1920 - 300 - 16, 64, None) and y + room == 1040 - 16  # top right, as before
+    x, y, area, room = notify.card_area(one, work, 1.0, "bottom")
+    assert (x, y) == (1920 - 300 - 16, 64) and y + area == 1040 - 16 and area == room  # its bottom above the taskbar
     assert notify.CORNERS == ("top", "bottom")
 
 

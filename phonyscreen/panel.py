@@ -456,7 +456,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         idle_on = str(info.get("idle_pause", idlepause.DEFAULT)) != "off"
         return [
             Row("toggle", "clipboard", "Share clipboard", "Copy on one, paste on the other: text and pictures."),
-            Row("toggle", "notify_text", "Show message text", "In notifications. Off: only the app and sender."),
+            Row("toggle", "notify_text", "Show message text", "In notifications. Off: the app, the sender, the kind."),
             Row("header", label="When you step away"),
             Row("note", hint="Mirroring keeps the iPhone awake. Paused, it can lock itself."),
             Row("toggle", "lock_on_windows_lock", "Lock when Windows locks"),

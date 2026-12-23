@@ -1912,6 +1912,20 @@ reconnect" screen, and the setup window's buttons.
     reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
   - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
 - [ ] **1. The new cards (0.9.0):** large. Best as two PRs: the look with the calls, then the keyboard.
+  - **PR 1 built (2026-12-23), waiting for the iPhone check and the owner's try.** `phonyscreen/cardlook.py` has the drawing.
+    Two bugs of 0.8.3 fixed first, each in its own commit: a second call took the first one's card (with its end nothing
+    was left to hang up the first), and Bluetooth dropping during a call left its card up for good.
+  - **Folded calls:** a call answered on the iPhone stays folded; a new one always gets a whole card. The iPhone may report the
+    end of the ringing before "in a call": the card waits up to a second, without its buttons. The half second also
+    covers × and the capsule, so a double click on either does nothing more.
+  - **Holding still** (`Stack.set(held=True)`): what arrives waits past the last card, what goes leaves its gap; 0.35 s after
+    the pointer left, everything glides to its place. Only a call that wouldn't fit on the screen that way comes at once.
+  - **A small screen (owner):** calls always stay whole on it, messages give way, the oldest first, and their 7 seconds run
+    once they show. The stack starts higher up if the calls need the room. Tested with two calls and three messages at
+    200 % on 1366x768 and 1280x720, in both corners.
+  - **Left out of the mockup: the soft shadow.** Windows gives a window's faintly drawn pixels the clicks too, so a shadow
+    would take those meant for what is behind the cards.
+  - "Gamze Uc" in the test cards and the tests is a made-up "Sam Example" now (owner).
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its

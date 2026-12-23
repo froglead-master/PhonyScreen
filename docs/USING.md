@@ -42,7 +42,8 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 ## Notifications and calls
 
 - **notifications**: the iPhone's notifications show as cards in the top-right corner of the screen (or bottom right: Settings › Notifications › Cards), also while PhonyScreen is hidden in the tray, and each one also goes quietly into Windows' notification list. They come over Bluetooth, so the PC must be paired with the iPhone and **Share System Notifications** on (iPhone: Settings › Bluetooth › (i) next to the PC); the setup checklist's last step and the [setup guide](SETUP.md#notifications-and-calls) walk through it. Settings › Notifications turns single apps off
-- **calls**: a ringing call shows the caller with **Answer** and **Decline**, then **Hang Up** while it lasts. The call's sound stays on the iPhone
+- **on a card**: a click opens the app on the iPhone, the × or a swipe to the right puts the card away. Messages from one app share a card: a click, or the number on it, opens them all. **Show all** shows the rest of a long text (the iPhone sends the first 300 bytes at most). A card stays 7 seconds, 12 if its text is cut, and as long as the pointer is on it; the cards don't move while it is. With **Show message text** off (Settings › Privacy) a card says only what it is, such as "New message"
+- **calls**: a ringing call shows the caller with **Answer** and **Decline**, then **Hang Up** while it lasts. The call's sound stays on the iPhone. The × or a swipe to the right folds the card to a small capsule: the iPhone rings on, and a click on the capsule brings the card back. Each call has a card of its own
 - If Phone Link shows the iPhone's notifications too, each one shows twice: turn them off in one of the two (Settings › Notifications › **Open Mobile devices** goes to Phone Link's switches)
 
 ## Locked phone and camera

@@ -1080,6 +1080,7 @@ def main(
     # iPhone notifications and calls over Bluetooth (v0.4): from start to quit, also while hidden in the tray
     # and with "Pause while hidden" on (the link is separate from the tunnel and the streams)
     from phonyscreen import ancs as ancsmod
+    from phonyscreen import cardlook
     from phonyscreen import notify as notifymod
 
     notify_q: queue.Queue = queue.Queue()
@@ -1172,16 +1173,20 @@ def main(
                 logger.warning("notifications: no card window")
                 return
             box["cards_win"] = win
-        ui_c = winwindow.ui_scale(hwnd) if hwnd else 1.0
-        cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface, unfolded=center.unfolded)
+        ui_c, cut = winwindow.ui_scale(hwnd) if hwnd else 1.0, set()
+        cards = notifymod.render_card_list(items, ui_c, center.hover, icon=app_icons.surface, unfolded=center.unfolded,
+                                           pressed=center.pressed, expanded=center.expanded, icon_version=app_icons.version,
+                                           cut=cut)
         if not cards:
             win.hide()
             return
-        x, y, area_h = notifymod.card_area(cards[0][1].get_size(), winwindow.work_area(hwnd), ui_c,
-                                           settings["notify_corner"])
+        gap, work = max(1, round(notifymod.CARD_GAP * ui_c)), winwindow.work_area(hwnd)
+        x, y, area_h, room = notifymod.card_area(cards, work, ui_c, settings["notify_corner"])
+        cards, waiting = cardlook.fit(cards, gap, room)  # (calls always, the messages that have room)
+        center.shown(cut, {c[3] for c in waiting})
         # slide room: to the work area's right edge, so a card never slides onto the next monitor
-        win.show_cards(cards, x, y, round(notifymod.CARD_MARGIN * ui_c), max(1, round(notifymod.CARD_GAP * ui_c)),
-                       animate=minimize.animations_enabled(), area_h=area_h)
+        win.show_cards(cards, x, y, round(notifymod.CARD_MARGIN * ui_c), gap, animate=minimize.animations_enabled(),
+                       area_h=area_h, ui=ui_c, room=room)
 
     def notify_pump() -> None:
         while True:
@@ -1203,8 +1208,12 @@ def main(
                     if ev_kind == "click" and target:
                         action, _, key = target.partition(":")
                         center.press(key, action)
-                    elif ev_kind in ("hover", "leave"):
-                        center.set_hover(target)
+                    elif ev_kind == "press":
+                        center.set_pressed(target)
+                    elif ev_kind in ("hover", "over", "leave"):
+                        center.set_over(ev_kind != "leave")
+                        if ev_kind != "over":
+                            center.set_hover(target)
             except Exception:  # noqa: BLE001 - never stop the window over a notification
                 logger.exception("notifications: handling an event failed")
         app_icons.retry()  # icons wanted while the phone wasn't connected

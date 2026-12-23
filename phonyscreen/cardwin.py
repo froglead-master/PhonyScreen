@@ -7,9 +7,10 @@ picture with where it goes and its hit rectangles; this thread shows it (UpdateL
 reports mouse moves and clicks: ``on_event(kind, target)`` with kind "hover" / "click" and target the
 hit's name (or None), called on this thread.
 
-Cards slide (owner 2026-12-12: "a slide in and slide out"): each card comes in from the screen's right
-edge on the resize morph's spring (``morphplan.spring``) while it fades in, goes back out to the edge
-(faster, fading) when it's closed, clicked or expires, and the cards under it glide to their new places.
+Cards slide (owner 2026-12-12: "a slide in and slide out"; 2026-12-22: over ``TRAVEL`` px, no longer the whole
+width): each card comes in from the right on the resize morph's spring (``morphplan.spring``) while it fades in,
+goes out the same way (faster, fading) when it's closed, clicked or expires, and the cards under it glide to
+their new places.
 The window thread hands over each card's picture (``show_cards``); ``Stack`` works out where every card
 is at a given moment, and this thread draws the frames, paced by DwmFlush, so the phone window's loop
 never runs for an animation. Windows' "Animation effects" off -> cards appear and go at once.
@@ -17,8 +18,15 @@ never runs for an animation. Windows' "Animation effects" off -> cards appear an
 Swipe to dismiss (owner 2026-12-12): a note dragged sideways follows the pointer (to the right; leftwards
 it resists), and on release goes out if it travelled ``SWIPE_FRACTION`` of its width or was flicked
 (``SWIPE_SPEED``), else springs back. Going out = a click on its x (``on_event("click", "close:KEY")``),
-so the phone side does what the x does. Calls aren't swiped (their buttons stay); a press that doesn't
+so the phone side does what the x does. A call is folded that way (its x: "fold:KEY"), the iPhone rings on; its
+capsule ("fold:KEY" as a card) takes its place. A press that starts on a button is never a swipe; one that doesn't
 move ``DRAG_START`` px sideways stays a click.
+
+Nothing moves while the pointer or a finger is on the cards (owner 2026-12-22, ``Stack.set(held=True)``): what
+arrives waits past the last card, what goes leaves its gap. ``RELEASE_SECONDS`` after the pointer left, everything
+glides to its place. Only a call that wouldn't fit on the screen that way moves them at once.
+
+A finger needs ``cardlook.TOUCH`` px to hit: small buttons take its taps that far around them (``finger_hit``).
 
 Clicks (v0.8.3, #322): the press and the release must be on the same button (or the same card's free part),
 else nothing happens. Answer, Decline and Hang Up take no clicks for ``CALL_GUARD`` after their place changed
@@ -39,14 +47,15 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import morphplan
+from phonyscreen import cardlook, morphplan
 
 logger = logging.getLogger(__name__)
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 WM_CLOSE, WM_MOUSEMOVE, WM_LBUTTONUP, WM_MOUSELEAVE, WM_MOUSEACTIVATE, WM_SETCURSOR = 0x10, 0x200, 0x202, 0x2A3, 0x21, 0x20
-WM_LBUTTONDOWN, WM_CAPTURECHANGED = 0x201, 0x215
+WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_TIMER = 0x201, 0x215, 0x113
+TOUCH_MASK, TOUCH_SIGN = 0xFFFFFF00, 0xFF515700  # GetMessageExtraInfo: a mouse message made from a finger or a pen
 WM_QUIT = 0x12
 WM_APP_SHOW, WM_APP_HIDE = 0x8000 + 21, 0x8000 + 22
 PM_REMOVE = 1
@@ -114,6 +123,9 @@ def _dlls() -> tuple[Any, Any, Any]:
     u.SetWindowPos.argtypes = [wt.HWND, wt.HWND] + [ctypes.c_int] * 4 + [wt.UINT]
     u.SetCapture.argtypes, u.SetCapture.restype = [wt.HWND], wt.HWND
     u.ReleaseCapture.restype = wt.BOOL
+    u.GetMessageExtraInfo.restype = ctypes.c_ssize_t
+    u.SetTimer.argtypes, u.SetTimer.restype = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p], ctypes.c_size_t
+    u.KillTimer.argtypes = [wt.HWND, ctypes.c_size_t]
     g.CreateCompatibleDC.argtypes, g.CreateCompatibleDC.restype = [wt.HDC], wt.HDC
     g.DeleteDC.argtypes = [wt.HDC]
     g.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD]
@@ -131,18 +143,39 @@ def hit_at(hits: list[tuple[tuple[int, int, int, int], str]], x: int, y: int) ->
     return None
 
 
-LEAVE_SECONDS = 0.24  # out to the edge: quicker than coming in, speeding up as it goes
+def finger_hit(hits: list[tuple[tuple[int, int, int, int], str]], x: int, y: int, touch: int) -> Optional[str]:
+    """As ``hit_at``, for a finger: beside the card's free part, a small button (×, a count, Show all, a folded call) also
+    takes a tap up to where it would be ``touch`` px wide and high. The nearest one counts."""
+    name = hit_at(hits, x, y)
+    if name is not None and not name.startswith("open:"):
+        return name
+    best = None
+    for (rx, ry, rw, rh), n in hits:
+        if n.startswith(("open:", "answer:", "decline:", "hangup:")):
+            continue
+        gx, gy = max(0, (touch - rw) / 2), max(0, (touch - rh) / 2)
+        if rx - gx <= x < rx + rw + gx and ry - gy <= y < ry + rh + gy:
+            d = max(rx - x, x - rx - rw, 0) + max(ry - y, y - ry - rh, 0)
+            if best is None or d < best[0]:
+                best = (d, n)
+    return best[1] if best is not None else name
+
+
+LEAVE_SECONDS = 0.24  # out: quicker than coming in, speeding up as it goes
+TRAVEL = 48  # px at 100 %: how far a card comes in and goes out, fading
+RELEASE_SECONDS = 0.35  # after the pointer left the cards they go to their places (crossing a gap isn't leaving)
 DRAG_START = 8  # px sideways (and more sideways than down) before a press becomes a swipe
 SWIPE_FRACTION = 0.35  # of the card's width: let go past this and it goes
 SWIPE_SPEED = 700.0  # px/s to the right at the release: a flick goes too (once it moved SWIPE_MIN_PX)
 SWIPE_MIN_PX = 16
 SPEED_WINDOW = 0.08  # s of pointer samples the release speed is taken over
 DRAG_FADE = 0.45  # how much a card fades on its way to the edge while dragged
-NUDGE = 0.07  # of the slide: a stack's card steps out this far and back when a note joins it
+NUDGE = 0.5  # of the slide: a stack's card steps out this far and back when a note joins it
 NUDGE_SECONDS = 0.34
 FOLD_FADE = 0.16  # s: an unfolding card appears / a folding one goes within this, moving from / to its stack
 CALL_GUARD = 0.5  # s the call buttons take no clicks after their hit areas appeared or moved
-CALL_ACTIONS = ("answer:", "decline:", "hangup:")
+# (folding too: a double click on × must not open the capsule that comes up there, one on the capsule not answer)
+CALL_ACTIONS = ("answer:", "decline:", "hangup:", "fold:", "unfold:")
 Hits = list[tuple[tuple[int, int, int, int], str]]
 
 
@@ -174,7 +207,7 @@ class _Card:
     fold_t0: Optional[float] = None  # folding back since (fades out while it moves behind its stack)
 
     def _drag_alpha(self, x: float) -> float:
-        return 1.0 - DRAG_FADE * min(1.0, max(0.0, x / max(1.0, self.slide)))
+        return 1.0 - DRAG_FADE * min(1.0, max(0.0, x / max(1.0, self.surf.get_width())))
 
     @property
     def h(self) -> int:
@@ -192,7 +225,7 @@ class _Card:
             return 0.0, min(1.0, (now - self.fade_t0) / FOLD_FADE)
         if self.out_t0 is not None:
             k = _ease_in((now - self.out_t0) / LEAVE_SECONDS)
-            return self.out_x0 + (self.slide - self.out_x0) * k, (1.0 - k) * self._drag_alpha(self.out_x0)
+            return self.out_x0 + self.slide * k, (1.0 - k) * self._drag_alpha(self.out_x0)
         if self.drag is not None:
             return self.drag, self._drag_alpha(self.drag)
         if self.nudge_t0 is not None and now - self.nudge_t0 < NUDGE_SECONDS:
@@ -236,12 +269,46 @@ class Stack:
     leaving: list = field(default_factory=list)
     swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
     placed: dict = field(default_factory=dict)  # a call button's hit name -> (its hit area, there since)
+    vacated: dict = field(default_factory=dict)  # a swiped card's key -> (its place, its height): its capsule's, if a call
+
+    def _held_places(self, cards: list[tuple], gap: int, area_h: Optional[int], room: Optional[int]) -> Optional[list]:
+        """(card, y) while the pointer or a finger is on the cards: those there keep their places (pushed on only by one
+        above that grew, as Show all does), new ones wait past the last. None: a call wouldn't fit that way."""
+        up = area_h is not None  # (the stack stands at the bottom: past the last = above it)
+        height = area_h if area_h is not None else room
+
+        def place(key: str, origin: str) -> Optional[float]:
+            for k in (key, key[5:] if key.startswith("fold:") else f"fold:{key}", origin):
+                c = self.card(k) if k else None
+                at = (c.y_to, c.h) if c is not None else self.vacated.get(k)
+                if at is not None:  # (a call folded or opened takes its other card's place, an unfolded note its stack's)
+                    return area_h - at[0] - at[1] if up else at[0]  # type: ignore[operator]
+            return None
+
+        known, late = [], []
+        for n, card in enumerate(cards):
+            at = place(card[0], card[4] if len(card) > 4 else "")
+            (known if at is not None else late).append((at, n, card))
+        known.sort(key=lambda e: (e[0], -e[1] if up else e[1]))  # (from the bottom: a stack's header is above its notes)
+        out, end = [], 0.0
+        for at, _n, card in known + late:
+            y = end if at is None else max(at, end)
+            h = card[1].get_height()
+            if height is not None and y + h > height and cardlook.is_call(card):
+                return None
+            out.append((card, area_h - y - h if up else y))  # type: ignore[operator]
+            end = y + h + gap
+        if height is not None:  # (a message with no room below waits: it shows when they're let go)
+            out = [(card, y) for card, y in out if 0 <= y and y + card[1].get_height() <= height + 1
+                   or any(c.key == card[0] for c in self.cards)]
+        return sorted(out, key=lambda e: e[1])
 
     def set(self, cards: list[tuple], gap: int, slide: float, now: float, animate: bool = True,
-            area_h: Optional[int] = None) -> None:
+            area_h: Optional[int] = None, held: bool = False, room: Optional[int] = None) -> None:
         """``cards``: (key, picture, hits[, what's on top[, the card it unfolds from]]) top down. ``area_h``: the
         stack sits at the bottom of an area this tall (the bottom-right corner, v0.6 R16): the cards above
-        glide up as one arrives, down as one goes."""
+        glide up as one arrives, down as one goes. ``held``: nothing under the pointer moves (``_held_places``);
+        ``room``: the height there is."""
         old = {c.key: c for c in self.cards}
         before = dict(old)
         self.swiped &= {card[0] for card in cards}
@@ -251,7 +318,13 @@ class Stack:
         if area_h is not None and cards:
             total = sum(card[1].get_height() for card in cards) + gap * (len(cards) - 1)
             y = float(max(0, area_h - total))
-        for key, surf, hits, *rest in cards:
+        places = self._held_places(cards, gap, area_h, room) if held and self.cards and cards else None
+        if places is None:
+            places = []
+            for card in cards:
+                places.append((card, y))
+                y += card[1].get_height() + gap
+        for (key, surf, hits, *rest), y in places:
             top = rest[0] if rest else key
             origin = rest[1] if len(rest) > 1 else ""
             c = old.pop(key, None)
@@ -276,7 +349,6 @@ class Stack:
                         c.y_dur = 0.0
                     c.y_to = y
             new.append(c)
-            y += surf.get_height() + gap
         stay = {c.key: c for c in new}
         for c in old.values():  # gone: slides out from where it is (folds back if its whole stack folded)
             target = stay.get(c.origin) if c.origin else None
@@ -292,6 +364,7 @@ class Stack:
                 c.out_t0, c.slide, c.drag = now, slide, None
                 self.leaving.append(c)
         self.cards = new
+        self.vacated = {k: at for k, at in self.vacated.items() if k in self.swiped}
         self.leaving = [c for c in self.leaving if c.busy(now)]
         was = self.placed
         self.placed = {name: was[name] if name in was and was[name][0] == rect else (rect, now)
@@ -311,16 +384,20 @@ class Stack:
         return out
 
     def swipeable_at(self, x: int, y: int) -> Optional[str]:
-        """The key of the card resting under (x, y), if it can be swiped (it has an x: calls don't)."""
+        """The key of the card resting under (x, y), if it can be swiped: it has an x, and (x, y) is on its free part
+        (a press that starts on a button is never a swipe)."""
+        name = hit_at(self.hits(), x, y)
+        if name is not None and not name.startswith("open:"):
+            return None
         for c in self.cards:
             if c.y_to <= y < c.y_to + c.h and 0 <= x < c.surf.get_width():
                 return c.key if self.close_target(c.key) else None
         return None
 
     def close_target(self, key: str) -> Optional[str]:
-        """What a swipe of this card does: its x's action ("close:..."), None for a card without one."""
+        """What a swipe of this card does: its x's action ("close:...", a call's "fold:..."), None without one."""
         c = self.card(key)
-        return next((name for _r, name in c.hits if name.startswith("close:")), None) if c is not None else None
+        return next((name for _r, name in c.hits if name.startswith(("close:", "fold:"))), None) if c is not None else None
 
     def card(self, key: str) -> Optional[_Card]:
         return next((c for c in self.cards if c.key == key), None)
@@ -341,6 +418,7 @@ class Stack:
         x, c.drag = c.drag, None
         if x >= SWIPE_FRACTION * c.surf.get_width() or (speed >= SWIPE_SPEED and x >= SWIPE_MIN_PX):
             self.cards.remove(c)
+            self.vacated[key] = (c.y_to, c.h)
             c.out_x0, c.out_t0, c.y_to, c.y_dur = x, now, c.y(now), 0.0
             self.leaving.append(c)
             self.swiped.add(key)
@@ -354,10 +432,10 @@ class Stack:
         if c is not None and c.drag is not None:
             c.back_from, c.back_t0, c.drag = c.drag, now, None
 
-    def click_at(self, x: int, y: int, now: float) -> Optional[str]:
-        """What a click at (x, y) does at ``now``: the hit there, but not a call button that has only just
-        appeared or moved there (``CALL_GUARD``)."""
-        name = hit_at(self.hits(), x, y)
+    def click_at(self, x: int, y: int, now: float, touch: int = 0) -> Optional[str]:
+        """What a click at (x, y) does at ``now``: the hit there (a finger's: ``finger_hit``), but not a call button that
+        has only just appeared or moved there (``CALL_GUARD``)."""
+        name = finger_hit(self.hits(), x, y, touch) if touch else hit_at(self.hits(), x, y)
         since = self.placed.get(name)
         return None if since is not None and now - since[1] < CALL_GUARD else name
 
@@ -412,6 +490,11 @@ class CardWindow:
         self._area_h: Optional[int] = None  # the stack sits at the bottom of this tall an area (bottom right)
         self._frame_top = 0  # the shown frame starts this far below the stack's origin (frames are cut to the cards)
         self._cards: Optional[tuple] = None  # the newest show_cards, for this thread to take
+        self._last: Optional[tuple] = None  # ... as it was taken (shown again when the pointer leaves the cards)
+        self._touch = 0  # px a finger needs (at this screen's scaling)
+        self._told: dict[str, Any] = {"press": None, "on": False}  # what ``on_event`` heard last
+        self._letting_go = False  # the pointer has just left: ``RELEASE_SECONDS`` until the cards move
+        self._pictures: dict[int, tuple[Any, Any]] = {}  # id of a card's picture -> (it, premultiplied)
         self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
         self._tracking = False
@@ -431,28 +514,45 @@ class CardWindow:
         self._thread.join(timeout=2.0)
 
     def show_cards(self, cards: list[tuple], x: int, y: int, slide_room: int,
-                   gap: int, animate: bool = True, area_h: Optional[int] = None) -> None:
+                   gap: int, animate: bool = True, area_h: Optional[int] = None, ui: float = 1.0,
+                   room: Optional[int] = None) -> None:
         """The cards top down (key, picture, hits in the card's pixels[, what's on top]) with the top-left corner of the
         top one at (x, y) on screen; ``slide_room`` px right of the cards stay in the window for sliding
         (up to the work area's edge). ``area_h``: instead, the stack's bottom is ``area_h`` below y (the
-        bottom-right corner). An empty list slides the last ones out, then hides the window."""
-        prepared = [(key, premultiply(s), hits, *rest) for key, s, hits, *rest in cards]
+        bottom-right corner). ``room``: the height there is. An empty list slides the last ones out, then hides the
+        window."""
+        was, self._pictures = self._pictures, {}
+        for _key, s, *_rest in cards:  # (a picture that is shown again isn't prepared again: a call's timer is one card)
+            got = was.get(id(s))
+            self._pictures[id(s)] = got if got is not None and got[0] is s else (s, premultiply(s))
+        prepared = [(key, self._pictures[id(s)][1], hits, *rest) for key, s, hits, *rest in cards]
         width = (prepared[0][1].get_width() if prepared else 0) + slide_room
         with self._lock:
-            self._cards = (prepared, x, y, width, slide_room, gap, animate, area_h)
+            self._cards = (prepared, x, y, width, slide_room, gap, animate, area_h, ui, room)
         self._post(WM_APP_SHOW)
 
     def _take_cards(self, now: float) -> None:
         with self._lock:
             pending, self._cards = self._cards, None
-        if pending is None:
+        if pending is not None:
+            self._last = pending
+        self._arrange(now)
+
+    @property
+    def _held(self) -> bool:
+        """The pointer or a finger is on the cards (or has only just left them)."""
+        return self._tracking or self._press is not None or self._letting_go
+
+    def _arrange(self, now: float) -> None:
+        if self._last is None:
             return
-        cards, x, y, width, _slide_room, gap, animate, area_h = pending
+        cards, x, y, width, _slide_room, gap, animate, area_h, ui, room = self._last
+        self._touch = round(cardlook.TOUCH * ui)
         if cards:
             if self._stack.cards and ((x, y, width) != self._place or area_h != self._area_h):
                 self._stack = Stack()  # another monitor, scaling or corner: the cards just show there
             self._place, self._area_h = (x, y, width), area_h
-        self._stack.set(cards, gap, self._place[2], now, animate, area_h=self._area_h)
+        self._stack.set(cards, gap, TRAVEL * ui, now, animate, area_h=self._area_h, held=self._held, room=room)
         with self._lock:
             self._hits = self._stack.hits()
 
@@ -471,7 +571,7 @@ class CardWindow:
         with self._lock:
             self._frame = None
             self._hits = []
-            self._cards = None
+            self._cards = self._last = None
             self._stack = Stack()
         self._post(WM_APP_HIDE)
 
@@ -531,6 +631,21 @@ class CardWindow:
             with self._lock:
                 return hit_at(self._hits, x, y)
 
+        def press(t: Optional[str]) -> None:
+            if t != self._told["press"]:
+                self._told["press"] = t
+                self.on_event("press", t)
+
+        def finger() -> bool:
+            return u.GetMessageExtraInfo() & TOUCH_MASK == TOUCH_SIGN
+
+        def left(hwnd: int) -> None:
+            """The pointer or finger is off the cards: they go to their places in a moment."""
+            self._letting_go = True
+            u.SetTimer(hwnd, 1, round(RELEASE_SECONDS * 1000), None)
+            self._told["on"] = False
+            self.on_event("leave", None)
+
         def hover(t: Optional[str]) -> None:
             if t != self._hover:
                 self._hover = t
@@ -542,10 +657,17 @@ class CardWindow:
                     return MA_NOACTIVATE  # a click never takes the focus from what the user is doing
                 if msg == WM_LBUTTONDOWN:
                     x, y = point(lparam)
-                    self._press = {"key": self._stack.swipeable_at(x, y), "x": x, "y": y, "swiping": False,
-                                   "target": self._stack.click_at(x, y, time.perf_counter()),
+                    touch = self._touch if finger() else 0
+                    t = self._stack.click_at(x, y, time.perf_counter(), touch)
+                    on_button = t is not None and not t.startswith("open:")
+                    self._press = {"key": None if on_button else self._stack.swipeable_at(x, y), "x": x, "y": y,
+                                   "swiping": False, "target": t, "touch": touch,
                                    "samples": [(time.perf_counter(), x)]}
                     u.SetCapture(hwnd)  # the swipe goes on outside the window
+                    press(t)
+                    if not self._told["on"]:
+                        self._told["on"] = True
+                        self.on_event("over", None)
                     return 0
                 if msg == WM_MOUSEMOVE and self._press is not None:
                     x, y = point(lparam)
@@ -555,23 +677,42 @@ class CardWindow:
                     dx, dy = x - pr["x"], y - pr["y"]
                     if not pr["swiping"] and pr["key"] and abs(dx) >= DRAG_START and abs(dx) > abs(dy):
                         pr["swiping"] = True
+                        press(None)
                     if pr["swiping"]:
                         self._stack.drag(pr["key"], dx)
                         return 0
+                if msg == WM_MOUSEMOVE and finger():
+                    return 0  # (a finger has no hover, and Windows wouldn't say when it's gone)
                 if msg == WM_MOUSEMOVE:
+                    if self._letting_go:
+                        self._letting_go = False
+                        u.KillTimer(hwnd, 1)
                     if not self._tracking:
                         tme = TRACKMOUSEEVENT(ctypes.sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0)
                         u.TrackMouseEvent(ctypes.byref(tme))
                         self._tracking = True
                     t = target(lparam)
-                    if self._press is not None and t != self._press["target"]:
-                        t = None  # letting go here does nothing: don't light it up
+                    if self._press is not None:
+                        if t != self._press["target"]:
+                            t = None  # letting go here does nothing: don't light it up
+                        press(t)
+                    if not self._told["on"]:
+                        self._told["on"] = True
+                        self.on_event("over", None)
                     hover(t)
                     return 0
                 if msg == WM_MOUSELEAVE:
                     self._tracking = False
                     self._hover = None
-                    self.on_event("leave", None)
+                    left(hwnd)
+                    return 0
+                if msg == WM_TIMER:
+                    u.KillTimer(hwnd, 1)
+                    self._letting_go = False
+                    now = time.perf_counter()
+                    self._arrange(now)
+                    self._render(now)
+                    paint(hwnd)
                     return 0
                 if msg == WM_SETCURSOR:
                     u.SetCursor(hand if self._hover and ":" in self._hover else arrow)
@@ -579,6 +720,9 @@ class CardWindow:
                 if msg == WM_LBUTTONUP:
                     pr, self._press = self._press, None
                     u.ReleaseCapture()
+                    press(None)
+                    if pr is not None and pr["touch"]:
+                        left(hwnd)
                     if pr is not None and pr["swiping"]:
                         x, _y = point(lparam)
                         t0, x0 = pr["samples"][0]
@@ -591,7 +735,7 @@ class CardWindow:
                         with self._lock:
                             self._hits = self._stack.hits()
                         return 0
-                    t = self._stack.click_at(*point(lparam), time.perf_counter())
+                    t = self._stack.click_at(*point(lparam), time.perf_counter(), pr["touch"] if pr is not None else 0)
                     if pr is not None and t is not None and t == pr["target"]:
                         self.on_event("click", t)
                     elif self._tracking:  # nothing: what's under the pointer lights up again
@@ -599,6 +743,9 @@ class CardWindow:
                     return 0
                 if msg == WM_CAPTURECHANGED and self._press is not None:  # taken away mid-swipe: back it goes
                     pr, self._press = self._press, None
+                    press(None)
+                    if pr["touch"]:
+                        left(hwnd)
                     if pr["swiping"]:
                         self._stack.cancel(pr["key"], time.perf_counter())
                     return 0

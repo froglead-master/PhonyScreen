@@ -27,31 +27,34 @@ import contextlib
 import logging
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import ancs, style
+from phonyscreen import ancs, cardlook
+from phonyscreen.cardlook import CARD_GAP, CARD_MARGIN, CARD_W
 
 logger = logging.getLogger(__name__)
 
-NOTE_SECONDS = 7.0  # a card stays this long (longer while the pointer is on the cards)
+NOTE_SECONDS = 7.0  # a card stays this long ...
+CUT_SECONDS = 12.0  # ... this long when its text is cut ("Show all")
+AFTER_SECONDS = 4.0  # ... and at least this long after the pointer or a finger left the cards
+ENDED_SECONDS = 1.0  # a call that stopped ringing: its card waits this long for "in a call" to take its place (the iPhone
+# may report the end first), so it doesn't blink
 MAX_NOTE_CARDS = 3  # stacks (apps) on screen at once
 MAX_IN_STACK = 50  # notes a stack remembers (its count)
-MAX_UNFOLDED = 6  # notes shown when a stack is unfolded (the header counts them all)
 # below a maximized window's title bar: its minimize / maximize / close buttons (32 px tall at 100 %; browser
 # tab rows and Explorer's ~40) stay visible and clickable under the cards (owner 2026-12-10)
 CARD_TOP = 64
 MAX_LISTED = 200  # copies in Windows' list we remember (to take them out when the phone clears them)
 MISSED_MEMORY = 600.0  # a missed call with the same caller and time within this is the same one
 CALL_KEY = "call"
+__all__ = ["CARD_GAP", "CARD_MARGIN", "CARD_W", "NotificationCenter"]  # (the cards' sizes: cardlook.py)
 # app names Apple's own apps report by bundle id; others come from the phone (Get App Attributes)
 KNOWN_APPS = {"com.apple.MobileSMS": "Messages", "com.apple.mobilephone": "Phone", "com.apple.mobilemail": "Mail",
               "com.apple.mobilecal": "Calendar", "com.apple.reminders": "Reminders", "com.apple.facetime": "FaceTime",
               "com.apple.Passbook": "Wallet", "com.apple.Health": "Health", "com.apple.findmy": "Find My"}
-CATEGORY_COLORS = {ancs.SOCIAL: (48, 209, 88), ancs.EMAIL: (10, 132, 255), ancs.SCHEDULE: (255, 69, 58),
-                   ancs.NEWS: (255, 55, 95), ancs.MISSED_CALL: (48, 209, 88), ancs.VOICEMAIL: (48, 209, 88)}
 # short: Settings > Notifications' first row; a hint below says what to do (panel.NOTIFY_HINTS)
 STATUS_TEXT = {"starting": "Starting…", "connecting": "Looking for it…", "connected": "Connected",
                "not paired": "Not paired", "no notifications shared": "Not reachable", "off": "Off",
@@ -90,13 +93,6 @@ def app_label(app_id: str, apps: dict) -> str:
     return tail[:1].upper() + tail[1:] if tail else "iPhone"
 
 
-def initials(name: str) -> str:
-    words = [w for w in name.replace("+", " ").split() if w[:1].isalpha()]
-    if not words:
-        return ""
-    return (words[0][0] + (words[-1][0] if len(words) > 1 else "")).upper()
-
-
 @dataclass
 class Item:
     key: str
@@ -111,6 +107,11 @@ class Item:
     expires: Optional[float] = None
     silent: bool = False
     test: bool = False
+    at: float = field(default_factory=time.monotonic)  # when it came ("now", "2 min")
+    hidden: bool = False  # "Show message text" is off: its kind instead of its text
+    folded: bool = False  # a call's card folded to a small capsule (× or a swipe): the iPhone goes on
+    ended: Optional[float] = None  # a call that stopped ringing then (``ENDED_SECONDS``)
+    waiting: bool = False  # no room on the screen now: its time runs once it shows
 
     @property
     def stack(self) -> str:
@@ -156,6 +157,11 @@ class NotificationCenter:
         self._tests = 0
         self.counts: dict[str, int] = {}
         self.unfolded: set[str] = set()  # stacks the user opened up (each note its own card)
+        self.expanded: set[str] = set()  # notes whose whole text shows ("Show all")
+        self.pressed: Optional[str] = None  # what's held down on the cards
+        self.over = False  # the pointer or a finger is on the cards: nothing goes meanwhile
+        self._text_on = bool(settings.get("notify_text", True))
+        self._ages: tuple = ()  # the "2 min" on the cards, as drawn
 
     # -- the copy in Windows' notification list ---------------------------------------------------
     def toaster(self) -> Any:
@@ -172,7 +178,8 @@ class NotificationCenter:
         from phonyscreen import toasts
 
         icon = self.icons.path(it.app_id) if self.icons is not None and it.app_id else None
-        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text, it.app, icon)):
+        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text or (cardlook.kind_words(it.category) if it.hidden else ""), it.app,
+                                         icon)):
             self._listed.pop(it.key, None)
             self._listed[it.key] = it.app_id
             while len(self._listed) > MAX_LISTED:
@@ -202,7 +209,9 @@ class NotificationCenter:
                     self.save_apps(self.apps)
         elif kind == "removed":  # cleared on the phone (or a call's end): the card and the copy in Windows' list go
             for key, it in list(self.items.items()):
-                if it.uid == value:
+                if it.uid == value and it.kind == "ringing" and it.ended is None:
+                    it.ended, self.changed = time.monotonic(), True  # answered on the iPhone? (``tick`` drops it)
+                elif it.uid == value and it.kind != "ringing":
                     self._drop(key)
             self._unlist(str(value))
         elif kind == "note":
@@ -224,12 +233,12 @@ class NotificationCenter:
         if n.event == ancs.MODIFIED:  # a change to one on screen: new text, no new card
             it = self.items.get(str(n.uid))
             if it is not None:
-                it.title, it.text = self._title_text(n)
+                it.title, it.text, it.hidden = self._title_text(n)
                 self.changed = True
             if str(n.uid) in self._listed:
-                title, text = self._title_text(n)
+                title, text, hidden = self._title_text(n)
                 self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
-                                app_id=n.app_id))
+                                app_id=n.app_id, category=n.category, hidden=hidden))
             return
         why = ("off" if not self.settings.get("notify", True) else "already on the phone" if n.preexisting
                else "app switched off" if n.app_id and (self.apps.get(n.app_id) or {}).get("muted")
@@ -245,9 +254,9 @@ class NotificationCenter:
         if why:
             logger.info("notifications: %s not shown (%s)", cat, why)  # kinds only, never text
             return
-        title, text = self._title_text(n)
+        title, text, hidden = self._title_text(n)
         it = Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
-                  app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent,
+                  app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent, hidden=hidden,
                   expires=time.monotonic() + NOTE_SECONDS)
         self._list(it)
         if quiet:  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
@@ -256,14 +265,14 @@ class NotificationCenter:
         logger.info("notifications: %s card%s", cat, " + list copy" if it.key in self._listed else "")
         self._show(it)
 
-    def _title_text(self, n: ancs.Note) -> tuple[str, str]:
+    def _title_text(self, n: ancs.Note) -> tuple[str, str, bool]:
+        """(title, text, is the text hidden)."""
         if n.category == ancs.MISSED_CALL:
-            return "Missed call", n.title
+            return "Missed call", n.title, False
         title = n.title or app_label(n.app_id, self.apps)
         if not self.settings.get("notify_text", True):
-            return title, ""
-        text = " · ".join(t for t in (n.subtitle, n.message) if t)
-        return title, text
+            return title, "", True
+        return title, " · ".join(t for t in (n.subtitle, n.message) if t), False
 
     def _call(self, n: ancs.Note, front: bool) -> None:
         if not self.settings.get("notify_calls", True):
@@ -274,11 +283,13 @@ class NotificationCenter:
         key = old.key if old is not None else self._call_key()
         if n.category == ancs.INCOMING_CALL:
             it = Item(key=key, kind="ringing", title=n.title or "Unknown caller", uid=n.uid,
-                      category=n.category, started=old.started if old is not None else time.time())
+                      category=n.category, started=old.started if old is not None else time.time(),
+                      folded=old is not None and old.folded)
         else:  # an ongoing call: the time counts from when it was answered
             it = Item(key=key, kind="call", title=n.title or (old.title if old else "Call"), uid=n.uid,
                       category=n.category,
-                      started=old.started if old is not None and old.kind == "call" else time.time())
+                      started=old.started if old is not None and old.kind == "call" else time.time(),
+                      folded=old is not None and old.folded)
         self._show(it)
 
     def calls(self) -> list[Item]:
@@ -340,7 +351,49 @@ class NotificationCenter:
         """The notes on a stack's card, newest first."""
         return next((notes for k, notes in stacks(list(self.items.values())) if k == key), [])
 
+    def set_over(self, on: bool) -> None:
+        """The pointer or a finger is on the cards, or left them: what's there stays ``AFTER_SECONDS`` more."""
+        if self.over and not on:
+            until = time.monotonic() + AFTER_SECONDS
+            for it in self.items.values():
+                if it.expires is not None:
+                    it.expires = max(it.expires, until)
+        self.over = on
+
+    def set_pressed(self, target: Optional[str]) -> None:
+        if target != self.pressed:
+            self.pressed = target
+            self.changed = True
+
+    def shown(self, cut: Any = (), waiting: Any = ()) -> None:
+        """What the drawing found out: notes whose text is cut stay longer; the time of those with no room yet
+        (``waiting``) runs once they show."""
+        now = time.monotonic()
+        no_room = {self.items[k].stack for k in waiting if k in self.items}
+        for it in self.items.values():
+            if it.kind != "note" or it.expires is None:
+                continue
+            if it.waiting and it.stack not in no_room:
+                it.expires = max(it.expires, now + NOTE_SECONDS)
+            it.waiting = it.stack in no_room
+            if it.key in cut:
+                it.expires = max(it.expires, it.at + CUT_SECONDS)
+
     def press(self, key: str, action: str) -> None:
+        if action in ("fold", "unfold"):  # a call's card: small or whole; the iPhone rings or talks on either way
+            it = self.items.get(key)
+            if it is not None and it.kind != "note" and it.folded != (action == "fold"):
+                it.folded = action == "fold"
+                self.changed = True
+            return
+        if action == "all":  # the whole text, or two lines again
+            notes = [self.items[key]] if key in self.items else self.members(key)[:1]
+            if notes:
+                self.expanded ^= {notes[0].key}
+                self.changed = True
+            return
+        if action == "more":  # a stack's count: as a click on the stack
+            action = "open"
         if action in ("open", "collapse") and key.startswith("app:") and key not in self.items:
             notes = self.members(key)
             if action == "collapse" or (len(notes) > 1 and key not in self.unfolded):
@@ -403,12 +456,21 @@ class NotificationCenter:
     def tick(self, now: Optional[float] = None) -> bool:
         """Expire notes (not while the pointer is on the cards); True when the cards need drawing."""
         now = time.monotonic() if now is None else now
+        if self._text_on != bool(self.settings.get("notify_text", True)):
+            self._text_on = not self._text_on
+            for it in self.items.values():  # turned off: the texts on screen go too (nothing brings them back)
+                if not self._text_on and it.kind == "note" and it.category != ancs.MISSED_CALL:
+                    it.text, it.hidden, self.changed = "", True, True
         for key, it in list(self.items.items()):
-            if it.kind == "note" and it.expires is not None and now > it.expires:
-                if self.hover is not None:
-                    it.expires = now + 2.0
+            if it.ended is not None and now > it.ended + ENDED_SECONDS:
+                self._drop(key)
+            elif it.kind == "note" and it.expires is not None and now > it.expires:
+                if self.over or self.hover is not None or it.waiting:
                     continue
                 self._drop(key)
+        ages = tuple(cardlook.ago(now - it.at) for it in self.items.values() if it.kind == "note")
+        if ages != self._ages:
+            self._ages, self.changed = ages, True
         if any(it.kind == "call" for it in self.items.values()):
             sec = int(time.time())
             if sec != getattr(self, "_last_sec", None):
@@ -416,6 +478,8 @@ class NotificationCenter:
                 self.changed = True
         if self.unfolded:
             self.unfolded &= {k for k, notes in stacks(list(self.items.values())) if len(notes) > 1}
+        if self.expanded:
+            self.expanded &= set(self.items)
         changed, self.changed = self.changed, False
         return changed
 
@@ -431,7 +495,7 @@ class NotificationCenter:
         if self.icons is not None:  # (its icon only; a click doesn't open Messages on the phone)
             self.icons.want(TEST_APP)
         if not self.settings.get("notify_text", True):
-            it.text = ""
+            it.text, it.hidden = "", True
         self._list(it)
         self._show(it)
 
@@ -451,183 +515,20 @@ def _system_sound() -> None:
         winsound.PlaySound("SystemNotification", winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
 
 
-# -- drawing the cards (dark, like the pill; owner's mockup B) -------------------------------------------
-CARD_BG = (28, 28, 31, 245)
-CARD_EDGE = (64, 64, 70)
-SHELF_BG = ((40, 40, 44, 240), (34, 34, 38, 230))  # the notes under a stack's top one, nearest first
-SHELF = 7  # px at 100 % each one shows under the card
-GREEN, RED = (48, 209, 88), (255, 69, 58)
-CARD_W, CARD_GAP, CARD_MARGIN = 356, 10, 16  # at 100 %: width, space between cards, from the screen's edge
-
-
-def _ellipsize(s: str, size: int, max_w: int, weight: str = "regular") -> str:
-    return style.ellipsize(s, size, max_w, weight)
-
-
-def _button(w: int, h: int, label: str, color: tuple, hover: bool, size: int) -> pygame.Surface:
-    c = tuple(min(255, v + 25) for v in color[:3]) if hover else color
-    s = style.round_rect(w, h, h / 2, c).copy()
-    style.blit_center(s, style.text(label, size, style.ON_ACCENT, "semibold"), (w / 2, h / 2))
-    return s
-
-
-def _duration(seconds: float) -> str:
-    seconds = max(0, int(seconds))
-    return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60:02d}:{seconds % 60:02d}"
-
-
-def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None,
-                     now_wall: Optional[float] = None,
-                     icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None,
-                     unfolded: Any = ()) -> list[tuple[str, pygame.Surface, list, str, str]]:
-    """Each card on its own, top down for the top-right corner (calls first, then the newest stack):
-    (key, picture, hit rectangles ((x, y, w, h), "action:key") in the card's pixels, what's on top: a new
-    note on a stack changes it, the card it unfolds from / folds into or ""). The corner window animates
-    them one by one (cardwin.Stack). A stack in ``unfolded``: its header, then each note (the newest keeps
-    the stack's card).
-    ``icon(app_id, px)``: the app's icon, else a coloured letter tile."""
-    if not items:
-        return []
-    now_wall = time.time() if now_wall is None else now_wall
-
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    w = p(CARD_W)
-    pad = p(14)
-    out: list[tuple[str, pygame.Surface, list, str, str]] = []
-    # (card key, the key its clicks act on, item, notes on it, unfolds from, header)
-    entries = [(it.key, it.key, it, 1, "", False) for it in items if it.kind in ("ringing", "call")]
-    for k, notes in stacks(items):
-        if k in unfolded and len(notes) > 1:
-            entries.append((f"head:{k}", k, notes[0], len(notes), k, True))
-            entries += [(k if i == 0 else n.key, n.key, n, 1, "" if i == 0 else k, False)
-                        for i, n in enumerate(notes[:MAX_UNFOLDED])]
-        else:
-            entries.append((k, k, notes[0], len(notes), "", False))
-    for card_key, key, it, count, origin, head in entries:
-        hits: list = []
-        if head:  # an unfolded stack's header: the app, Show less, Clear
-            h, small = p(36), p(12)
-            s = pygame.Surface((w, h), pygame.SRCALPHA)
-            s.blit(style.round_rect(w, h, h / 2, CARD_BG), (0, 0))
-            s.blit(style.round_rect(w, h, h / 2, CARD_EDGE, 1), (0, 0))
-            cr = pygame.Rect(w - p(6) - p(26), (h - p(26)) // 2, p(26), p(26))
-            lbl = style.text("Show less", small, style.ON_DARK_SOFT, "semibold")
-            lr = pygame.Rect(0, (h - p(24)) // 2, lbl.get_width() + p(20), p(24))
-            lr.right = cr.left - p(6)
-            for r, name in ((lr, f"collapse:{key}"), (cr, f"close:{key}")):
-                fill = (255, 255, 255, 46 if hover == name else 24)
-                s.blit(style.round_rect(r.w, r.h, r.h / 2, fill), r.topleft)
-                hits.append(((r.x, r.y, r.w, r.h), name))
-            style.blit_center(s, lbl, lr.center)
-            style.blit_center(s, style.icon("close", p(12), style.ON_DARK_SOFT), cr.center)
-            title = _ellipsize(f"{it.app.upper()} · {count}", small, lr.left - p(16) - pad)
-            s.blit(style.text(title, small, style.ON_DARK_MUTED, "semibold"), (pad + p(2), (h - small) // 2 - p(2)))
-            out.append((card_key, s, hits, it.key, origin))
-            continue
-        if it.kind == "note":
-            fs, small = p(14), p(12)
-            isz = p(38)
-            tw = w - 3 * pad - isz
-            lines = style.wrap(it.text, fs, tw) if it.text else []
-            if len(lines) > 3:
-                lines = lines[:2] + [_ellipsize(lines[2] + " " + lines[3], fs, tw)]
-            more = f"{count - 1} more from {it.app}" if count > 1 else ""
-            h = pad + small + p(4) + fs + p(4) + len(lines) * (fs + p(5)) + (small + p(6) if more else 0) + pad
-            h = max(h, isz + 2 * pad)
-            layers = min(2, count - 1)  # the edges of the notes under the top one
-            s = pygame.Surface((w, h + layers * SHELF * ui), pygame.SRCALPHA)
-            s.set_clip(pygame.Rect(0, h - 1, w, s.get_height()))  # only below the card (it's a little see-through)
-            for i in range(layers, 0, -1):
-                inset, sh = p(12) * i, p(30)
-                shelf = pygame.Rect(inset, h + round(i * SHELF * ui) - sh, w - 2 * inset, sh)
-                s.blit(style.round_rect(shelf.w, shelf.h, p(14), SHELF_BG[i - 1]), shelf.topleft)
-                s.blit(style.round_rect(shelf.w, shelf.h, p(14), CARD_EDGE, 1), shelf.topleft)
-            s.set_clip(None)
-            s.blit(style.round_rect(w, h, p(18), CARD_BG), (0, 0))
-            s.blit(style.round_rect(w, h, p(18), CARD_EDGE, 1), (0, 0))
-            pic = None
-            if icon is not None and it.app_id:
-                with contextlib.suppress(Exception):
-                    pic = icon(it.app_id, isz)
-            if pic is not None:
-                s.blit(pic, (pad, pad))
-            else:
-                color = CATEGORY_COLORS.get(it.category, (110, 110, 120))
-                s.blit(style.round_rect(isz, isz, p(9), color), (pad, pad))
-                style.blit_center(s, style.text((it.app[:1] or "•").upper(), p(18), style.ON_ACCENT, "semibold"),
-                                  (pad + isz / 2, pad + isz / 2))
-            x = pad * 2 + isz
-            head = style.text(_ellipsize(it.app.upper(), small, tw - p(40)), small, style.ON_DARK_MUTED)
-            s.blit(head, (x, pad))
-            close_key = f"close:{key}"
-            if hover is not None and hover.endswith(":" + key):  # the ×, on hover
-                cr = pygame.Rect(w - pad - p(22), pad - p(4), p(22), p(22))
-                if hover == close_key:
-                    s.blit(style.circle(cr.w, (255, 255, 255, 40)), cr.topleft)
-                style.blit_center(s, style.icon("close", p(14), style.ON_DARK_SOFT), cr.center)
-            else:
-                now_img = style.text("now", small, style.ON_DARK_MUTED)
-                s.blit(now_img, (w - pad - now_img.get_width(), pad))
-            y = pad + small + p(4)
-            s.blit(style.text(_ellipsize(it.title, fs, tw), fs, style.ON_DARK, "semibold"), (x, y))
-            y += fs + p(4)
-            for ln in lines:
-                s.blit(style.text(ln, fs, style.ON_DARK_SOFT), (x, y))
-                y += fs + p(5)
-            if more:
-                s.blit(style.text(_ellipsize(more, small, tw), small, style.ON_DARK_MUTED), (x, y + p(2)))
-            hits.append(((0, 0, w, h), f"open:{key}"))
-            hits.append(((w - pad - p(26), 0, pad + p(26), pad + p(22)), close_key))
-        elif it.kind == "ringing":
-            av, bh = p(52), p(44)
-            h = pad + av + p(14) + bh + pad
-            s = pygame.Surface((w, h), pygame.SRCALPHA)
-            s.blit(style.round_rect(w, h, p(18), CARD_BG), (0, 0))
-            s.blit(style.round_rect(w, h, p(18), CARD_EDGE, 1), (0, 0))
-            s.blit(style.circle(av, (90, 90, 98)), (pad, pad))
-            style.blit_center(s, style.text(initials(it.title) or "?", p(18), style.ON_DARK, "semibold"),
-                              (pad + av / 2, pad + av / 2))
-            x = pad * 2 + av
-            s.blit(style.text(_ellipsize(it.title, p(18), w - x - pad), p(18), style.ON_DARK, "semibold"), (x, pad + p(6)))
-            sub = "Incoming call · sound stays on the iPhone"  # answering here doesn't bring the call's sound (R16)
-            s.blit(style.text(_ellipsize(sub, p(13), w - x - pad), p(13), style.ON_DARK_MUTED), (x, pad + p(32)))
-            by = pad + av + p(14)
-            bw = (w - 2 * pad - p(10)) // 2
-            for i, (action, label, color) in enumerate((("decline", "Decline", RED), ("answer", "Answer", GREEN))):
-                bx = pad + i * (bw + p(10))
-                key = f"{action}:{it.key}"
-                s.blit(_button(bw, bh, label, color, hover == key, p(14)), (bx, by))
-                hits.append(((bx, by, bw, bh), key))
-            hits.insert(0, ((0, 0, w, by), f"open:{it.key}"))
-        else:  # on a call: a slim card with Hang Up
-            h = p(52)
-            s = pygame.Surface((w, h), pygame.SRCALPHA)
-            s.blit(style.round_rect(w, h, h / 2, CARD_BG), (0, 0))
-            s.blit(style.round_rect(w, h, h / 2, CARD_EDGE, 1), (0, 0))
-            s.blit(style.circle(p(10), GREEN), (p(18), h // 2 - p(5)))
-            bw, bh = p(92), p(36)
-            x = p(38)
-            s.blit(style.text(_ellipsize(it.title, p(14), w - x - bw - p(20)), p(14), style.ON_DARK, "semibold"),
-                   (x, p(9)))
-            s.blit(style.text(f"{_duration(now_wall - it.started)} · on your iPhone", p(12), style.ON_DARK_MUTED),
-                   (x, p(28)))
-            key = f"hangup:{it.key}"
-            bx = w - p(8) - bw
-            s.blit(_button(bw, bh, "Hang Up", RED, hover == key, p(13)), (bx, (h - bh) // 2))
-            hits.append(((0, 0, bx, h), f"open:{it.key}"))
-            hits.append(((bx, (h - bh) // 2, bw, bh), key))
-        out.append((card_key, s, hits, it.key, origin))
-    return out
+# -- drawing the cards: cardlook.py ----------------------------------------------------------------------
+def render_card_list(items: list[Item], ui: float, hover: Optional[str] = None, now_wall: Optional[float] = None,
+                     icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None, unfolded: Any = (),
+                     **more: Any) -> list[cardlook.Card]:
+    """``cardlook.render_card_list`` for these items."""
+    return cardlook.render_card_list(items, stacks(items), ui, hover, now_wall, icon, unfolded, **more)
 
 
 def render_cards(items: list[Item], ui: float, hover: Optional[str] = None,
                  now_wall: Optional[float] = None,
-                 icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None
+                 icon: Optional[Callable[[str, int], Optional[pygame.Surface]]] = None, **more: Any
                  ) -> tuple[Optional[pygame.Surface], list]:
     """The cards stacked in one picture, with their hit rectangles (as they rest, after any animation)."""
-    cards = render_card_list(items, ui, hover, now_wall, icon)
+    cards = render_card_list(items, ui, hover, now_wall, icon, **more)
     if not cards:
         return None, []
     gap = max(1, round(CARD_GAP * ui))
@@ -658,12 +559,13 @@ def card_position(size: tuple[int, int], work: tuple[int, int, int, int], ui: fl
 CORNERS = ("top", "bottom")  # Settings > Notifications > Cards (v0.6 R16; top right is the owner's default)
 
 
-def card_area(size: tuple[int, int], work: tuple[int, int, int, int], ui: float,
-              corner: str = "top") -> tuple[int, int, Optional[int]]:
-    """Where the stack goes: (x, y, area height). Top right: the stack hangs from (x, y), no area. Bottom
-    right: the same (x, y), and the stack sits at the bottom of an area reaching down to the work area's
-    bottom edge (the margin above the taskbar), so a new card pushes the others up."""
-    x, y = card_position(size, work, ui)
-    if corner != "bottom":
-        return x, y, None
-    return x, y, max(size[1], work[3] - round(CARD_MARGIN * ui) - y)
+def card_area(cards: list[cardlook.Card], work: tuple[int, int, int, int], ui: float,
+              corner: str = "top") -> tuple[int, int, Optional[int], int]:
+    """Where the stack goes: (x, y, area height, the height there is). Top right: the stack hangs from (x, y), no area.
+    Bottom right: the same (x, y), and the stack sits at the bottom of an area reaching down to the work area's
+    bottom edge (the margin above the taskbar), so a new card pushes the others up. On a small screen it starts
+    higher up if the calls need it (``cardlook.top_offset``)."""
+    x, _y = card_position(cards[0][1].get_size(), work, ui)
+    y = work[1] + cardlook.top_offset(cards, max(1, round(CARD_GAP * ui)), work[3] - work[1], ui, round(CARD_TOP * ui))
+    room = work[3] - round(CARD_MARGIN * ui) - y
+    return x, y, (room if corner == "bottom" else None), room
