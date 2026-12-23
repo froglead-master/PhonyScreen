@@ -1960,6 +1960,12 @@ reconnect" screen, and the setup window's buttons.
     55.1 / 54.7, 2.7 / 36 ms; a message and a stack standing still 54.9 / 54.5, 2.9 / 33 ms; with a call's timer running
     56.9 / 56.8, 2.8 / 26 ms; that call folded 55.5 / 55.2, 2.7 / 35 ms; no cards again 56.2 / 56.2, 2.8 / 23 ms. No packets
     lost, no restarts: cards cost no frames. The timer draws one card a second, 1.2 ms at most.
+  - **Do Not Disturb** (its own small PR, #344): Windows' older question (`SHQueryUserNotificationState`) says "shows
+    notifications" with Do Not Disturb on, so it never held a card back; the tests had made up its answer. Now each message
+    also asks the newer one (`ToastNotificationManager.notification_mode`: priority only or alarms only = no card, only
+    Windows' list; about 1 ms). Calls always show. No answer (older Windows): as before, said once in the log. Checked on
+    the owner's PC by turning it on and off (off, on, off, all seen); "alarms only" isn't offered there, so only with made-up
+    answers.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
@@ -2525,3 +2531,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   as two PRs, the look with the calls first.
 - 2026-12-23: the owner found Windows Hello's yes sometimes not counting while trying the cards (known issue posted). Two
   small PRs go between the cards' look and their keyboard: switching windows, and Windows Hello asking again by itself.
+- 2026-12-23: the owner tried the cards: good, but Do Not Disturb never held them back (#344). Its fix is a small PR of its
+  own, before the two others.
