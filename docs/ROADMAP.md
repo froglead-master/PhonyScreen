@@ -2031,7 +2031,7 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   gestures): low on the left, live while dragging; a pop-out points at its button and closes on a click outside; a
   hidden gesture needs another way that shows (the tooltip, Settings › Sound, F11 / F12). It tells iPhone apps to use
   the system's volume control instead of a slider: not our case, this is only PhonyScreen's volume on the PC.
-- **Built (2026-12-23), waiting for the phone check and the owner's try** (`phonyscreen/volume.py`): click = mute or back;
+- **Built (2026-12-23), phone check done, waiting for the owner's try** (`phonyscreen/volume.py`): click = mute or back;
   held 0.35 s or moved = the slider; the wheel = a notch, the pill for 1.6 s (not from under the pointer); a finger's tap
   = the slider, whose speaker mutes. Where the bar has no room for Volume it's a row with its slider in "⋯", which stays
   open. Choices not discussed before:
@@ -2041,6 +2041,11 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   - With "Sound on this PC" off the button is struck through, and a click (or turning it up) turns that on.
   - With the slider open, F11 / F12 are its own even while nothing plays (else they are the iPhone's then, as before).
   - The smallest mini mode's pill has no per cent, or its track would be 36 px long.
+  - **Phone check** (2026-12-23, Wi-Fi, from source, Legal Notices scrolled 10 s each; pictures a second received / shown,
+    then the window's turn, median / longest): the slider closed 58.8 / 58.8, 2.9 / 23 ms; open 59.1 / 59.0,
+    3.2 / 52 ms; dragged all the time 58.3 / 58.1, 3.0 / 40 ms. No packets lost, no restarts. Muted and back, held
+    open, pressed and moved, Esc twice: nothing reached the iPhone. "Mute iPhone speaker" switched four times in 16 s on
+    a page that didn't move: no restart, not counted as input.
 
 ## 10g. 0.9.0: the bar redesigned ✅
 
