@@ -200,7 +200,7 @@ class Small(overlays_test.FakeMirror):
 class Window:
     def __init__(self, monkeypatch):
         self.lay = self.st = None
-        self.pills, self.levels, self.moved, self.sounds = [], [], [], []
+        self.pills, self.levels, self.moved, self.sounds, self.turns = [], [], [], [], {"n": 0}
         draw_bar, draw = chrome.draw_bar, volume.draw
 
         def bar(surf, lay, st):
@@ -211,6 +211,13 @@ class Window:
             self.pills.append((time.perf_counter(), p.box.copy(), a))
             draw(surf, p, *a, **k)
 
+        turns, tick = self.turns, volume.Volume.tick
+
+        def counted(v, now):  # (once per turn of the window loop, after that turn's events)
+            turns["n"] += 1
+            return tick(v, now)
+
+        monkeypatch.setattr(volume.Volume, "tick", counted)
         monkeypatch.setattr(chrome, "draw_bar", bar)
         monkeypatch.setattr(volume, "draw", pill)
         monkeypatch.setattr(viewer, "start_window_drag", lambda: self.moved.append("mouse"))
@@ -226,6 +233,14 @@ class Window:
         self.moved.clear()
         return chrome.bar_rects(self.lay, self.st)
 
+    def settle(self):
+        """Until the window has handled what was posted, and drawn it. A fixed 0.04 s was too short on GitHub's machine
+        (2026-12-23: the click had worked, the test looked too soon)."""
+        for _ in range(2):  # (the turn that is under way, the one with the event; then its drawing is over too)
+            n = self.turns["n"]
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+            wait_until(lambda: self.turns["n"] >= n + 2, what="the window's next turns")
+
     @property
     def place(self):
         return volume.place(self.lay, self.st)
@@ -234,32 +249,34 @@ class Window:
     def level(self):
         return self.levels[-1]
 
-    def mouse(self, kind, pos, down=False, button=1):
+    def mouse(self, kind, pos, down=False, button=1, settle=True):
         kw = {"rel": (0, 0), "buttons": (int(down), 0, 0)} if kind == pygame.MOUSEMOTION else {"button": button}
         pygame.event.post(pygame.event.Event(kind, pos=pos, touch=False, **kw))
-        time.sleep(0.04)
+        if settle:
+            self.settle()
 
     def click(self, pos):
-        self.mouse(pygame.MOUSEBUTTONDOWN, pos)
+        self.mouse(pygame.MOUSEBUTTONDOWN, pos, settle=False)  # (on a slow machine a wait here would make it a hold)
         self.mouse(pygame.MOUSEBUTTONUP, pos)
 
-    def finger(self, kind, pos, fid=5):
+    def finger(self, kind, pos, fid=5, settle=True):
         w, h = pygame.display.get_surface().get_size()
         pygame.event.post(pygame.event.Event(kind, touch_id=1, finger_id=fid, x=(pos[0] + 0.5) / w, y=(pos[1] + 0.5) / h,
                                              dx=0, dy=0, pressure=1.0))
-        time.sleep(0.04)
+        if settle:
+            self.settle()
 
     def tap(self, pos):
-        self.finger(pygame.FINGERDOWN, pos)
+        self.finger(pygame.FINGERDOWN, pos, settle=False)
         self.finger(pygame.FINGERUP, pos)
 
     def key(self, key):
         for t in (pygame.KEYDOWN, pygame.KEYUP):
             pygame.event.post(pygame.event.Event(t, key=key, mod=0, unicode="\x1b" if key == pygame.K_ESCAPE else "", scancode=0))
-            time.sleep(0.04)
+            self.settle()
 
     def is_open(self):
-        time.sleep(0.1)
+        self.settle()
         return self.st.volume_open
 
     def sent(self):
@@ -300,14 +317,14 @@ def test_held_at_a_low_volume_then_moved(monkeypatch, tmp_path, mini):
 @pytest.mark.parametrize("touch", [False, True], ids=["mouse", "finger"])
 def test_moved_straight_away_the_slider_follows_and_the_window_stays(monkeypatch, tmp_path, mini, touch):
     """Owner's change 2: every other button moves the window then."""
+    monkeypatch.setattr(volume, "HOLD", 60.0)  # (only moving can open it here, however slow the machine)
+
     def script(w, rects):
         x, y = rects["volume"].center
         move = ((lambda p: w.finger(pygame.FINGERMOTION, p)) if touch
                 else (lambda p: w.mouse(pygame.MOUSEMOTION, p, down=True)))
-        t0 = time.perf_counter()
         (w.finger if touch else w.mouse)(pygame.FINGERDOWN if touch else pygame.MOUSEBUTTONDOWN, (x, y))
         move((x + 20, y))
-        assert time.perf_counter() - t0 < volume.HOLD
         assert w.is_open()
         move((x + 20 + round(w.place.track.w * 0.2), y))
         assert w.level == pytest.approx(0.4, abs=0.02)
@@ -415,9 +432,12 @@ def test_the_wheel_over_the_button_or_the_pill(monkeypatch, tmp_path):
     def wheel(y):
         pygame.event.post(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=y, precise_x=0.0, precise_y=float(y), flipped=False,
                                              which=0, touch=False))
-        time.sleep(0.06)
+        window[0].settle()
+
+    window = []
 
     def script(w, rects):
+        window.append(w)
         at["pos"] = rects["volume"].center
         wheel(1)
         assert w.level == pytest.approx(9 / 16) and w.is_open()
@@ -431,8 +451,8 @@ def test_the_wheel_over_the_button_or_the_pill(monkeypatch, tmp_path):
         wait_until(lambda: not w.st.volume_open, 4, "the pill gone by itself")
         assert w.sent() == []
         wheel(1)  # over the iPhone's picture it's a scroll again
-        time.sleep(0.2)
-        assert w.level == pytest.approx(7 / 16) and any(e[0] == "touch" for e in w.sent())
+        wait_until(lambda: any(e[0] == "touch" for e in w.sent()), what="the scroll")
+        assert w.level == pytest.approx(7 / 16)
 
     play(monkeypatch, tmp_path, script, level=0.5)
 
@@ -452,7 +472,7 @@ def test_up_and_down_while_muted(monkeypatch, tmp_path, how):
                 return
             pygame.event.post(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=1 if up else -1, precise_x=0.0,
                                                  precise_y=1.0 if up else -1.0, flipped=False, which=0, touch=False))
-            time.sleep(0.08)
+            w.settle()
 
         if how == "wheel":
             at["pos"] = rects["volume"].center
