@@ -77,6 +77,12 @@ dates, on 2026-12-22 (owner).
      its last `NotReady` changes, for each paired device by kind ("iPhone" / "other device", never a name or address):
      "no paired device offers ANCS (iPhone: didn't answer)" / "(iPhone: answered without it)" / "answered with an error" /
      "Windows refused access" / "couldn't be opened". The status, the texts in Settings and how it connects stay as they are.
+     - **To watch** (owner 2026-12-23; how it connects stays as it is for now): notifications failed on every try for 38
+       minutes (13:46 to 14:24), while the iPhone was reachable over Wi-Fi and Windows showed its Bluetooth as connected. One
+       turn of the iPhone's Bluetooth off and on in its Settings brought them back on the next try, PhonyScreen still
+       running. The PC had woken from sleep 27 s before that start; another start 40 s after waking connected in a second, so
+       sleep alone doesn't explain it. The only start of its kind in the log since 20 December: the new line will say which
+       of the two it is next time. In USING.md: what to do when Settings › Notifications doesn't say "Connected".
   6. The QR card (10c, item 5).
   7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
      the owner then.
