@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from phonyscreen import __version__, damaged
-from phonyscreen.config import load_config, save_config
+from phonyscreen.config import load_config, save_config, update_config
 
 logger = logging.getLogger("phonyscreen.launcher")
 tunnel_log = logging.getLogger("phonyscreen.tunnel")
@@ -283,6 +283,12 @@ def usb_phones(timeout: float = 5.0) -> list[dict]:
     return [{"UniqueDeviceID": d.serial, "ConnectionType": "USB"} for d in devices if d.is_usb]
 
 
+def keep_phone(cfg: dict) -> None:
+    """Saves which iPhone this is and where it was found, and nothing else: ``cfg`` was read as PhonyScreen started, and
+    writing all of it back undid every setting changed since (2026-12-23)."""
+    update_config(**{k: cfg[k] for k in ("udid", "wifi_ip", "wifi_enabled_for") if k in cfg})
+
+
 def remember_usb_phone(cfg: dict, device: dict) -> None:
     """Over USB: remember which phone this is and allow Wi-Fi connections (once), so later
     Wi-Fi sessions can find and verify it without any setup."""
@@ -295,7 +301,7 @@ def remember_usb_phone(cfg: dict, device: dict) -> None:
         if res.returncode == 0:
             cfg["wifi_enabled_for"], changed = udid, True
     if changed:
-        save_config(cfg)
+        keep_phone(cfg)
 
 
 def create_shortcuts() -> None:
@@ -582,6 +588,18 @@ def start_wifi_tunnel(ip: str, job: Optional[object] = None, on_line: Optional[C
                          "Is the phone unlocked, on the same network, and was `phonyscreen setup` run?", stopped)
 
 
+class CableOnly(Exception):
+    """"Use only the USB cable" was turned on while the iPhone was looked for on Wi-Fi."""
+
+
+CABLE_BLINK = 2.0  # seconds a cable connection may be gone before the window asks to plug the iPhone in
+
+
+def usb_only(cfg: dict) -> bool:
+    """Settings › General › Use only the USB cable, as saved."""
+    return bool((cfg.get("settings") or {}).get("usb_only"))
+
+
 class Tunnels:
     """The tunnel to the phone, for the viewer's backend: ``open`` (find the phone and start the
     tunnel; again after the connection was lost), ``close`` (stop our tunnel helpers) and ``check``
@@ -604,6 +622,11 @@ class Tunnels:
         self._skip_mount = False
         self._wake = threading.Event()  # Try again on "Couldn't reconnect" while the Wi-Fi search runs (#240)
         self._stop = threading.Event()  # the window has closed (``stop``)
+        # Settings › General › Use only the USB cable (0.9.0, #282): nothing goes to the iPhone over Wi-Fi
+        self._cable = threading.Event()
+        if usb_only(cfg):
+            self._cable.set()
+        self.waiting_cable = False  # it's on and no iPhone is on the cable: the window says so
 
     def stop(self) -> None:
         """The window has closed: a search under way ends now, and opens nothing any more. Until 0.9.0 it went on for up to
@@ -612,9 +635,26 @@ class Tunnels:
         self._stop.set()
         self._wake.set()
 
+    def set_cable_only(self, on: bool) -> None:
+        """The switch changed: a Wi-Fi search under way ends now, or one starts."""
+        if on:
+            self._cable.set()
+        else:
+            self._cable.clear()
+        self._wake.set()
+
     def _still_wanted(self) -> None:
         if self._stop.is_set():
             raise SearchStopped("the window closed")
+
+    def _no_wifi(self) -> bool:
+        """Anything on its way over Wi-Fi ends: the window closed, or only the cable is to be used from now on."""
+        return self._stop.is_set() or self._cable.is_set()
+
+    def _wifi_wanted(self) -> None:
+        self._still_wanted()
+        if self._cable.is_set():
+            raise CableOnly("only the USB cable from now on")
 
     def wake(self) -> None:
         """Try again while a search for the iPhone on Wi-Fi runs (#240, from the backend): the next scan starts at
@@ -774,6 +814,39 @@ class Tunnels:
                            "connects by itself")
 
     def _open(self) -> tuple[str, int]:
+        while True:
+            if self._cable.is_set():
+                addr = self._wait_for_cable()
+                if addr is not None:
+                    return addr
+                self.last_mode = None  # Wi-Fi is wanted now: no waiting for a cable that was pulled out (USB_RETURN_SECONDS)
+            try:
+                return self._open_any()
+            except CableOnly:
+                logger.info("only the USB cable from now on: the Wi-Fi search ends")
+
+    def _wait_for_cable(self) -> Optional[tuple[str, int]]:
+        """With "Use only the USB cable" on: the iPhone on the cable, for as long as it takes. Nothing here, or called from
+        here, may reach for the network (tests/test_usb_only.py). None: the switch was turned off."""
+        # a cable connection that dropped: the iPhone is often off the cable's list for a second and back
+        shown_from = time.time() + (CABLE_BLINK if self.last_mode == "usb" else 0.0)
+        try:
+            while self._cable.is_set():
+                self._still_wanted()
+                devs = usb_phones()
+                if devs:
+                    self.waiting_cable = False
+                    return self._open_usb(devs[0])
+                if not self.waiting_cable and time.time() >= shown_from:
+                    self.waiting_cable = True
+                    say("Plug in your iPhone: PhonyScreen uses only the USB cable.")
+                self._wake.wait(1)
+                self._wake.clear()
+            return None
+        finally:
+            self.waiting_cable = False
+
+    def _open_any(self) -> tuple[str, int]:
         cfg = self.cfg
         devs = usb_phones()
         if devs and not self.wifi_ip:
@@ -785,7 +858,7 @@ class Tunnels:
             deadline = time.time() + USB_RETURN_SECONDS
             while time.time() < deadline:
                 self._stop.wait(1)
-                self._still_wanted()
+                self._wifi_wanted()
                 devs = usb_phones()
                 if devs:
                     return self._open_usb(devs[0])
@@ -799,7 +872,7 @@ class Tunnels:
         attempt = 0
         last_error = ""
         while True:
-            self._still_wanted()
+            self._wifi_wanted()
             attempt += 1
             say("Finding your iPhone on Wi-Fi..." if attempt == 1 else
                 "Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...")
@@ -809,23 +882,26 @@ class Tunnels:
                     return self._open_usb(devs[0])
             last_ip = self.wifi_ip or cfg.get("wifi_ip")
             knocked = attempt == 1 and bool(last_ip and cfg.get("udid"))
-            if knocked and answers(str(last_ip), stopped=self._stop.is_set):
+            if knocked and answers(str(last_ip), stopped=self._no_wifi):
                 # the saved address answers: straight to the tunnel, which only works with our pairing (v0.7 R6:
                 # a separate lockdown session to check the UDID first took ~0.5 s); if it fails, the next try scans
                 found: Optional[tuple[str, str]] = (str(last_ip), cfg["udid"])
             else:  # (no second knock at an address that just didn't answer: it's scanned with the rest)
-                found = find_phone(cfg.get("udid"), last_ip, knocked=knocked, stopped=self._stop.is_set)
-            self._still_wanted()
+                found = find_phone(cfg.get("udid"), last_ip, knocked=knocked, stopped=self._no_wifi)
+            self._wifi_wanted()
             if found is not None:
                 ip, udid = found
                 if (cfg.get("wifi_ip"), cfg.get("udid")) != (ip, udid):
                     cfg.update(wifi_ip=ip, udid=udid)
-                    save_config(cfg)
+                    keep_phone(cfg)
                 self._before_tunnel()
-                self._still_wanted()
+                self._wifi_wanted()
                 try:
-                    p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line, stopped=self._stop.is_set)
-                except (damaged.FilesDamagedError, SearchStopped):  # trying again can't help, or isn't wanted
+                    p, host, port = start_wifi_tunnel(ip, self.job, on_line=self._on_wifi_line, stopped=self._no_wifi)
+                except SearchStopped:
+                    self._wifi_wanted()  # (the switch, not the window)
+                    raise
+                except damaged.FilesDamagedError:  # trying again can't help
                     raise
                 except RuntimeError as e:
                     last_error = str(e)
@@ -858,6 +934,8 @@ class Tunnels:
         """Why the tunnel is dead, if that can be told from here (else None; the viewer also asks the phone)."""
         if self._dead:
             return self._dead
+        if self.mode == "wifi" and self._cable.is_set():
+            return "only the USB cable from now on"
         for p in self.procs:
             if p.poll() is not None:
                 return f"the tunnel helper exited (code {p.returncode})"
@@ -953,7 +1031,7 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None) -
         if d is None:
             return False, "Connect the iPhone with the cable again."
         remember_usb_phone(cfg, d)
-        return True, "On"
+        return True, "PhonyScreen uses only the cable" if usb_only(cfg) else "On"
 
     def notify() -> tuple[bool, str]:  # v0.4: paired over Bluetooth and sharing notifications (optional step)
         if sys.platform != "win32":
@@ -1013,7 +1091,7 @@ def cmd_setup() -> int:
     from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
-    flow = SetupFlow({}, warnings=setup_warnings(), notes=setup_notes())
+    flow = SetupFlow({}, warnings=setup_warnings(), notes=setup_notes(), cable_only=usb_only(cfg))
     flow.checks = setup_checks(cfg, status=flow.set_status)
     if not SetupWindow(flow, intro=not cfg.get("udid")).run():  # "Before you start" on a first setup
         logger.info("setup closed before it was finished")
@@ -1027,6 +1105,9 @@ def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str])
     in the window (no console needed), and again whenever the connection is lost."""
     global _status_cb
     cfg = load_config()
+    if wifi_ip and usb_only(cfg):
+        logger.info("--wifi isn't used: only the USB cable (Settings › General)")
+        wifi_ip = None
     if wifi_ip:
         cfg["wifi_ip"] = wifi_ip
         save_config(cfg)
@@ -1132,7 +1213,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import tunnelsteps
 
         if tunnelsteps.wants(argv[1:]):  # a tunnel helper says each step and its timing (a hang shows where)
-            tunnelsteps.install_quietly()
+            tunnelsteps.install_quietly(argv[1:])
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
     if argv[:1] == ["pmd3-wait"]:  # a tunnel helper started ahead of time (standby.py): load, then wait
@@ -1146,7 +1227,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import tunnelsteps
 
         if tunnelsteps.wants(command):
-            tunnelsteps.install_quietly()
+            tunnelsteps.install_quietly(command)
         sys.argv = ["pymobiledevice3", *command]
         return int(pmd3_main() or 0)
 

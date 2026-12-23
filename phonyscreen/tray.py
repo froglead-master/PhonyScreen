@@ -180,11 +180,11 @@ def tip_with_update(tip: str, update: bool) -> str:
 
 def state_and_tip(connected: bool, asleep: bool = False, paused: str = "", failed: bool = False,
                   reconnecting: bool = False, model: str = "", mode: str = "",
-                  battery: Optional[tuple[int, bool]] = None) -> tuple[str, str]:
+                  battery: Optional[tuple[int, bool]] = None, cable: bool = False) -> tuple[str, str]:
     """(icon state, tooltip) from what the window knows, e.g. ("connected", "PhonyScreen · iPhone 17 ·
     Wi-Fi · 80%"). ``paused`` = why the picture is paused ("" = it isn't)."""
     if not connected:
-        why = "Reconnecting…" if reconnecting else "Couldn't connect" if failed else "Connecting…"
+        why = "Plug in your iPhone" if cable else "Reconnecting…" if reconnecting else "Couldn't connect" if failed else "Connecting…"
         return "off", f"PhonyScreen · {why}"
     parts = [model or "iPhone"]
     if paused:

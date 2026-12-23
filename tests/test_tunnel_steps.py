@@ -70,7 +70,7 @@ def test_the_helper_installs_it_for_a_tunnel(monkeypatch, command, wanted):
     import pymobiledevice3.__main__ as pmd3_main_module
 
     installed = []
-    monkeypatch.setattr(tunnelsteps, "install_quietly", lambda: installed.append(True))
+    monkeypatch.setattr(tunnelsteps, "install_quietly", lambda command: installed.append(True))
     monkeypatch.setattr(pmd3_main_module, "main", lambda: 0)
     monkeypatch.setattr(sys, "argv", list(sys.argv))  # (the passthrough sets sys.argv for pymobiledevice3)
     assert launcher.main(["pmd3", *command]) == 0
@@ -84,7 +84,7 @@ def test_the_helper_started_ahead_of_time_installs_it_too(monkeypatch):
     from phonyscreen import standby
 
     installed = []
-    monkeypatch.setattr(tunnelsteps, "install_quietly", lambda: installed.append(True))
+    monkeypatch.setattr(tunnelsteps, "install_quietly", lambda command: installed.append(True))
     monkeypatch.setattr(pmd3_main_module, "main", lambda: 0)
     monkeypatch.setattr(standby, "read_command", lambda stream: ["lockdown", "start-tunnel", "--script-mode"])
     monkeypatch.setattr(sys, "argv", list(sys.argv))

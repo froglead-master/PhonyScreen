@@ -26,6 +26,9 @@ from phonyscreen import minimize, style, uianim, winwindow
 
 logger = logging.getLogger(__name__)
 
+CABLE_NOTE = "PhonyScreen uses only the USB cable: that's on in Settings › General."
+CABLE_READY = ("PhonyScreen is ready. From now on, start it and plug the iPhone in: it uses only the USB cable (Settings › "
+               "General).")
 POLL = 3.0  # seconds between checks while a step waits for the user
 FOOTER_H = 98  # px at 100 %: the line, what setup is doing, the buttons
 PRESSED = 0.88  # a grey button held down, darker
@@ -117,6 +120,7 @@ class SetupFlow:
     checks: dict[str, Callable[[], tuple[bool, str]]]
     steps: list[Step] = field(default_factory=default_steps)
     warnings: dict[str, Callable[[], str]] = field(default_factory=dict)  # step key -> a warning, or ""
+    cable_only: bool = False  # "Use only the USB cable" is on: the steps say so (setup itself only ever uses the cable)
     notes: list[str] = field(default_factory=list)  # said on the All set page (e.g. a zip copy asks for admin)
     status: str = ""
     error: Optional[str] = None
@@ -126,6 +130,14 @@ class SetupFlow:
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: Optional[threading.Thread] = None
     poll: float = POLL
+
+    def __post_init__(self) -> None:
+        if self.cable_only:
+            for st in self.steps:
+                if st.key == "phone":
+                    st.body = [st.body[0], CABLE_NOTE]
+                elif st.key == "wifi":
+                    st.body = ["Nothing to do here.", CABLE_NOTE + " Turn it off there to use Wi-Fi too."]
 
     @property
     def current(self) -> Optional[Step]:
@@ -564,7 +576,8 @@ class SetupWindow:
             self._footer(s, x0, [("begin", "Start setup")], frame)
             return
         if self.flow.finished:
-            body = ["PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
+            body = [CABLE_READY if self.flow.cable_only else
+                    "PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
                     "Keep the iPhone unlocked the first time so the picture can start."]
             if any(st.state == "skipped" and st.key == "notify" for st in self.flow.steps):
                 body.append("Notifications and calls: Settings › Notifications whenever you want them.")

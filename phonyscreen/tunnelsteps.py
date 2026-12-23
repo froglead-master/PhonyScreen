@@ -20,7 +20,7 @@ from __future__ import annotations
 import functools
 import logging
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger("pymobiledevice3.phonyscreen.steps")  # (pymobiledevice3's CLI prints its loggers)
 
@@ -80,12 +80,32 @@ def install() -> None:
     _wrap_method(tunnel_service.RemotePairingTcpTunnel, "start_tunnel", "5. tunnel interface")
 
 
-def install_quietly() -> None:
+def cable_means_cable() -> None:
+    """A tunnel over the cable takes the iPhone on the cable or none. Apple's driver can list the same iPhone over Wi-Fi too
+    (Wi-Fi sync), and pymobiledevice3 takes that one when the cable has just gone: the "USB" tunnel then went over Wi-Fi
+    (2026-12-23, found for "Use only the USB cable")."""
+    from pymobiledevice3 import service_connection, usbmux
+
+    real = usbmux.select_device
+    if getattr(real, "_phonyscreen_cable", False):
+        return
+
+    @functools.wraps(real)
+    async def on_the_cable(udid: Any = None, connection_type: Any = None, usbmux_address: Any = None) -> Any:
+        return await real(udid, "USB", usbmux_address)
+
+    on_the_cable._phonyscreen_cable = True  # type: ignore[attr-defined]
+    usbmux.select_device = service_connection.select_device = on_the_cable
+
+
+def install_quietly(command: Optional[list[str]] = None) -> None:
     """``install``, unless pymobiledevice3's modules don't load: then pymobiledevice3's own start fails as it would
     have, with its usual error line. A damaged copy is recognised by that line ("PackageNotFoundError: ...", the
     window's ``damaged.in_output``); an error raised here first came out as "importlib.metadata.
     PackageNotFoundError: ..." and the copy wasn't called damaged (CI's damaged-copy check, 2026-12-21)."""
     try:
+        if command is not None and "--mobdev2-host" not in command:
+            cable_means_cable()
         install()
     except Exception:  # noqa: BLE001 - see above: the CLI meets the same error and says it
         pass

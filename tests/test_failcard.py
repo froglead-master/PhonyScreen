@@ -147,6 +147,9 @@ def test_the_short_sentences_name_what_they_mean():
 
     for name, p in PROBLEMS.items():
         assert p.short, name
+        if p.calm:  # its title names it, right above ("Plug in your iPhone"; the owner's words, 2026-12-23)
+            assert "iPhone" in cp.CABLE_TITLE
+            continue
         it = re.search(r"\b(it|its|it's)\b", p.short, re.I)
         assert it is None or re.search("iPhone|PhonyScreen", p.short[:it.start()]), (name, p.short)
 

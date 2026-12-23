@@ -57,7 +57,7 @@ from phonyscreen.mirror import (  # moved out of this file; still importable fro
     DEV, KEY_FOR_CHAR, NEWFRAME, LeanMirror, Stats, describe, reconnect_stuck, run_backend, stuck_problem)
 from phonyscreen.overlays import (  # moved out of this file; still importable from here
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
-    connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, draw_locked, draw_protected, draw_reconnect_failed,
+    connecting_background, draw_connecting, draw_plug_in, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, draw_locked, draw_protected, draw_reconnect_failed,
     draw_reconnecting, keypad_layout, privacy_blur,
     support_card)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
@@ -262,6 +262,7 @@ DEFAULT_SETTINGS = {
     # then two switches, "tray_pause" and "lock_on_hide" (mapped in load_settings)
     "when_hidden": "mirror",
     "close_to_tray": True,  # the window's close button hides PhonyScreen in the tray (Alt+F4 and the tray's Quit quit)
+    "usb_only": False,  # only the USB cable, nothing over Wi-Fi (0.9.0, #282; launcher.Tunnels.set_cable_only)
     "autostart": False,  # start with Windows (a scheduled task; autostart.py); mirrors the task, checked at start
     "theme": "system",  # "system" = like Windows' light / dark app mode, or "dark" / "light" (Settings > General)
     "auto_update": True,  # check GitHub for a new version about once a day (installing always needs a click)
@@ -602,7 +603,7 @@ def main(
         threading.Thread(target=minimize.gpuanim.warm, name="gpu-warm", daemon=True).start()
 
     box.update({"status": "Connecting...", "userspace": args.userspace, "target_h": target_h,
-                "userspace_wifi": args.userspace_wifi})
+                "userspace_wifi": args.userspace_wifi, "cable_only": bool(settings["usb_only"])})
     ready = threading.Event()
     rsd_addr = (args.rsd[0], int(args.rsd[1])) if args.rsd else None
     backend = threading.Thread(
@@ -1499,7 +1500,8 @@ def main(
     while running:
         busy = scroll.active or pinch.active or wheel.active or pad.gesture.active or (
             box.get("mirror") and box["mirror"].phone_clip and box["mirror"].phone_clip is not last_phone_clip)
-        busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
+        busy = busy or (((not got_picture and "error" not in box) or "reconnecting" in box)  # keep the spinner turning
+                        and not getattr(prepare, "waiting_cable", False))  # (none on that card: it may wait for hours)
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
         busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion))
@@ -1560,6 +1562,7 @@ def main(
             return traymod.state_and_tip(
                 connected=m is not None and not m.status, asleep=bool(backlight) and not backlight.startswith("active"),
                 paused=paused, failed="error" in box, reconnecting="reconnecting" in box,
+                cable=bool(getattr(prepare, "waiting_cable", False)),
                 model=models.model_name(getattr(getattr(m, "_rsd", None), "product_type", None)) if m is not None else "",
                 mode={"usb": "USB", "wifi": "Wi-Fi"}.get(str(mode), "") if mode else "",
                 battery=getattr(m, "battery", None) if m is not None else None)
@@ -2150,6 +2153,8 @@ def main(
                 elif act[0] == "toggle":
                     key = act[1]
                     settings[key] = not settings[key]
+                    if key == "usb_only":
+                        cable_only_changed()
                     show_stats = bool(settings["stats"])
                     if key == "sound" and mirror is not None:
                         mirror.set_sound(bool(settings["sound"]))
@@ -3032,6 +3037,20 @@ def main(
                 fail_fade.to(1.0, now, failcard.FADE)
             return fail_fade.value(now) if on else 1.0
 
+        def cable_only_changed() -> None:
+            """Settings › General › Use only the USB cable: the search changes at once, and a connection over Wi-Fi ends
+            (closed properly: the iPhone's sound is its own again) and comes back over the cable."""
+            nonlocal redraw
+            on = box["cable_only"] = bool(settings["usb_only"])
+            logger.info("only the USB cable: %s", "on" if on else "off")
+            if hasattr(prepare, "set_cable_only"):
+                prepare.set_cable_only(on)
+            over_wifi = (getattr(prepare, "mode", None) == "wifi") or bool(args.userspace_wifi)
+            if on and over_wifi and mirror is not None and hasattr(mirror, "request_stop"):
+                box["relink"] = True
+                mirror.request_stop()
+            redraw = True
+
         def connect_failure_action(what: str) -> None:
             """The "Couldn't connect" screen's buttons (R4), and "Couldn't reconnect"'s (#240)."""
             nonlocal quit_for
@@ -3044,7 +3063,11 @@ def main(
 
                 with contextlib.suppress(Exception):
                     webbrowser.open(connectproblem.guide_url(
-                        stuck_problem(box) if fail_over_picture["on"] else connectproblem.explain(box.get("error"))))
+                        connectproblem.CABLE if getattr(prepare, "waiting_cable", False) else stuck_problem(box) if fail_over_picture["on"] else connectproblem.explain(box.get("error"))))
+            elif what == "wifi":  # "Use Wi-Fi too": the switch in Settings goes off
+                settings["usb_only"] = False
+                update_config(settings=settings)
+                cable_only_changed()
             elif what == "report":
                 make_report()
             elif what == "download":  # PhonyScreen's own files are damaged (v0.8.1): the setup again
@@ -4049,7 +4072,11 @@ def main(
             redraw = True
         status = mirror.status if mirror is not None and "error" not in box else box.get("status", "")
         reconnecting = mirror is None and "reconnecting" in box
-        stuck = reconnecting and reconnect_stuck(box, now)  # tries failing for a while: why, and buttons (#240)
+        cable = mirror is None and bool(getattr(prepare, "waiting_cable", False))  # only the cable, and it isn't plugged in
+        if cable != box.get("_cable_logged", False):
+            box["_cable_logged"] = cable
+            logger.info("only the USB cable: %s", "waiting for the iPhone on it" if cable else "no longer waiting")
+        stuck = reconnecting and not cable and reconnect_stuck(box, now)  # tries failing for a while: why, and buttons (#240)
         if stuck != box.get("_stuck_logged", False):
             box["_stuck_logged"] = stuck
             logger.info("reconnecting: %s", f"still no connection ({stuck_problem(box).guide}"
@@ -4207,7 +4234,7 @@ def main(
         fail_over_picture["on"] = False
         # over the connecting screen too, at the start and after a reconnect (#350); "Couldn't connect" shows, with
         # its buttons: nothing on it comes from the iPhone
-        hello_cover = hello_gate.covered and (picture is not None or "error" not in box)
+        hello_cover = hello_gate.covered and (picture is not None or not ("error" in box or cable))
         # Pause when idle (v0.7 R14), also with no picture under it: connected again while paused, none comes (#350)
         resting = idle_timer.paused and not reconnecting and (picture is not None or (mirror is not None
                                                                                       and "error" not in box))
@@ -4234,6 +4261,13 @@ def main(
             view.blit(blur_cache["surf"], (0, y0))
         elif picture is not None:
             view.blit(picture, (0, y0))
+        elif cable:  # nothing went wrong: it waits for the cable
+            ox, oy = view.get_abs_offset()
+            mx, my = pygame.mouse.get_pos()
+            hits = draw_plug_in(view, y0, disp[0], disp[1], ui, (mx - ox, my - oy), fail_pressed, fail_level(True),
+                                report_room(), keep=(kept := []))
+            fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
+            fail_keep.extend(r.move(ox, oy) for r in kept)
         else:  # no video yet: app name and progress, or why it couldn't connect (paused: only the background)
             ox, oy = view.get_abs_offset()
             mx, my = pygame.mouse.get_pos()
@@ -4266,6 +4300,13 @@ def main(
             update_config(bar_note_shown=True)
         if hello_cover:
             pass
+        elif cable and picture is not None:
+            ox, oy = view.get_abs_offset()
+            mx, my = pygame.mouse.get_pos()
+            hits = draw_plug_in(view, y0, disp[0], disp[1], ui, (mx - ox, my - oy), fail_pressed, fail_level(True),
+                                report_room(), over_picture=True, keep=(kept := []))
+            fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
+            fail_keep.extend(r.move(ox, oy) for r in kept)
         elif reconnecting and picture is not None and stuck:  # over the blurred picture: why, and buttons (#240)
             ox, oy = view.get_abs_offset()
             mx, my = pygame.mouse.get_pos()
