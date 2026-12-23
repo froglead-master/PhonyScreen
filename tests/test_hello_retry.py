@@ -27,6 +27,7 @@ class Windows:
     def __init__(self, monkeypatch, answers, dialog="closes"):
         self.answers, self.dialog, self.asked, self.up = list(answers), dialog, [], False
         self.on_screen, self.at_answer, self.availability_asked = True, None, 0
+        self.why = []  # what the log says made it ask
         monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
         monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: self.on_screen)
         monkeypatch.setattr(hello, "verify", self.verify)
@@ -35,9 +36,10 @@ class Windows:
         monkeypatch.setattr(hello, "DIALOG_CLOSE_WAIT", 0.3, raising=False)
         real, asked = hello.Asker.ask, self.asked
 
-        def ask(asker, hwnd, windowless=False):
+        def ask(asker, hwnd, windowless=False, about=""):
             asked.append("no window" if windowless else "window")
-            real(asker, hwnd, windowless)
+            self.why.append(about.split(", ")[0])
+            real(asker, hwnd, windowless, about)
 
         monkeypatch.setattr(hello.Asker, "ask", ask)
 
@@ -102,6 +104,7 @@ def test_it_asks_again_by_itself_and_a_yes_shows_the_iphone(monkeypatch, tmp_pat
     win = Windows(monkeypatch, [FAILS, "verified"])
     assert play(monkeypatch, tmp_path, win) is None
     assert win.asked == ["window", "no window"]
+    assert win.why == ["start", "automatic retry"]  # (in the log)
 
 
 def test_it_fails_twice_covered_until_a_click(monkeypatch, tmp_path):

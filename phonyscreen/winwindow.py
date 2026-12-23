@@ -299,6 +299,15 @@ def bring_forward(hwnd: Optional[int]) -> None:
             _user32.SetForegroundWindow(hwnd)
 
 
+def is_foreground(hwnd: Optional[int]) -> Optional[bool]:
+    """Our window is the one in front (it has the keyboard); None: can't tell."""
+    if _user32 is None or not hwnd:
+        return None
+    with contextlib.suppress(Exception):
+        return _user32.GetForegroundWindow() == hwnd
+    return None
+
+
 def is_shown(hwnd: Optional[int]) -> bool:
     """Visible, not minimized and in front: what the show / hide hotkey hides (anything else, it shows)."""
     if _user32 is None or not hwnd:
