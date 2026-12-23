@@ -272,6 +272,7 @@ class Desk:
             u.GetShellWindow = lambda: 11
             u.IsWindow = u.IsWindowVisible = lambda h: h not in self.gone
             u.SetFocus = lambda h: None
+            u.TrackMouseEvent = lambda tme: 1  # (Windows knows the real mouse is elsewhere and would say it left)
             u.SetForegroundWindow = lambda h: self.choose(h, asked=True)
             return u, g, k
 
