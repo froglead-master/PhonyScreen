@@ -57,6 +57,12 @@ dates, on 2026-12-22 (owner).
        Measured from the owner's log (20-23 December): 2 of 41 prompts of the installed app failed, 10 of 15 started from
        source with administrator rights (why isn't known: they differ in both); the prompt without a window failed 1 of 4.
   5. "Couldn't reconnect" (10c, item 4).
+     With it, as its own commit (owner 2026-12-23): **a reconnect during a pause leaves "Starting video…" up.** The new
+     connection starts no stream while paused (`_first_streams`), so it has no picture, and "Paused" is only drawn over
+     one (`resting` in the viewer): the connecting screen stays until a click. In 0.8.3 too. Test first: paused, the
+     connection drops and comes back, and the window says "Paused. Not used for a while. Click to resume." with no
+     picture under it. The same check for a pause in the tray and the camera's pause (also no picture then), and with
+     Windows Hello on: no picture or text from the iPhone before a yes.
   6. The QR card (10c, item 5).
   7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
      the owner then.
