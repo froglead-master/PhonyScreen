@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+import threading
 from typing import Optional
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
@@ -314,6 +315,44 @@ def enable(hwnd: Optional[int]) -> None:
     if _user32 is not None and hwnd:
         with contextlib.suppress(Exception):
             _user32.EnableWindow(wintypes.HWND(hwnd), True)
+
+
+HELD = threading.Event()  # our window is on but must not react (``hold_ready``): Windows Hello's dialog is in front of it
+_HOLD_PROC: list = []  # (kept: Windows calls it)
+
+
+def hold_ready(hwnd: Optional[int]) -> None:
+    """While ``HELD`` is set, a click or a touch on our window neither brings it to the front nor does anything. From the
+    window's own thread, once per window. Needed because our window is switched on again while Windows' dialog is still up
+    (hello.py): only then does Windows go straight back to it."""
+    if _user32 is None or not hwnd:
+        return
+    with contextlib.suppress(Exception):
+        c32 = ctypes.WinDLL("comctl32")
+        proto = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                   ctypes.c_size_t, ctypes.c_size_t)
+        c32.SetWindowSubclass.argtypes = [wintypes.HWND, proto, ctypes.c_size_t, ctypes.c_size_t]
+        c32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        c32.DefSubclassProc.restype = ctypes.c_ssize_t
+        if not _HOLD_PROC:
+            @proto
+            def proc(h, msg, wp, lp, uid, ref):  # noqa: ANN001
+                if msg == 0x0021 and HELD.is_set():  # WM_MOUSEACTIVATE
+                    return 4  # MA_NOACTIVATEANDEAT
+                if msg == 0x024B and HELD.is_set():  # WM_POINTERACTIVATE (touch, pen)
+                    return 3  # PA_NOACTIVATE
+                return c32.DefSubclassProc(h, msg, wp, lp)
+
+            _HOLD_PROC.append(proc)
+        c32.SetWindowSubclass(hwnd, _HOLD_PROC[0], 0x5054, 0)
+
+
+def is_enabled(hwnd: Optional[int]) -> bool:
+    if _user32 is None or not hwnd:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(_user32.IsWindowEnabled(wintypes.HWND(hwnd)))
+    return True
 
 
 def take_front(hwnd: Optional[int]) -> bool:

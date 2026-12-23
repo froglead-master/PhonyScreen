@@ -76,8 +76,14 @@ Hands-on test: Windows-on-Arm laptop (Snapdragon), iPhone 17 on iOS 27.2, pymobi
       the older log lines don't say what was in front when an answer failed.
     - **But our window then went behind another one.** Windows' dialog switches its owner (our window) off. Rebuilt with real
       windows of three programs: when the dialog goes while the owner is still off, Windows puts the next window in front;
-      with the owner on again, the owner. So PhonyScreen switches its window on again as the answer comes, before the
-      dialog goes, and Windows gives it the front with the keyboard. If the dialog was gone first, `take_front` gets it back
+      with the owner on again, the owner. Switched on as the answer comes was too late: in the owner's 4 tries Windows had
+      closed the dialog by then, another window came up and PhonyScreen followed ~0.1 s later (at the start not at all: a
+      Command Prompt's front can't be taken back). So our window goes on again while the dialog is still in front, and
+      reacts to nothing until it's gone (`winwindow.HELD`: a click or touch isn't an activation, the viewer drops input).
+      Measured with real windows, the order every ~2 ms and Windows' own reports of the window in front: before, another
+      window above ours for 130-165 ms; now never, the front goes from the dialog straight to ours, in 14 cases (both kinds
+      of prompt, on top on and off, closing before and after the answer, Cancel, a lost answer, the dialog's program killed,
+      a real click on our window meanwhile). Not as administrator. If Windows still picks another window, `take_front` gets it back
       (a plain `SetForegroundWindow` is refused then; the input queues joined for that moment work). Neither if the user
       went to another window: it keeps the front. As administrator the dialog used to stay behind ours, so ours never lost
       the front; that's why it showed only now.
