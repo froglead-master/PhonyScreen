@@ -18,4 +18,8 @@ def run() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    code = run()
+    from phonyscreen.launcher import leave
+
+    leave(code)
+    sys.exit(code)

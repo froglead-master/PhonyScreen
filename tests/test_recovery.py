@@ -656,7 +656,7 @@ def fake_tunnels(monkeypatch, usb_answers):
         def wait(self, timeout=None):
             return self.returncode
 
-    def usb_tunnel(udid, job=None, on_line=None):
+    def usb_tunnel(udid, job=None, on_line=None, **_k):
         calls["tunnel"] += 1
         calls["udid"], calls["on_line"] = udid, on_line
         return Helper(), "fd5f::1", "56517"

@@ -237,7 +237,7 @@ def tunnels(monkeypatch, tunnel=None):
     monkeypatch.setattr(launcher, "usb_phones", lambda: [])
     monkeypatch.setattr(launcher, "save_config", lambda cfg: None)
     monkeypatch.setattr(launcher, "WIFI_WAIT_SECONDS", 0)
-    monkeypatch.setattr(disc, "answers", lambda ip: True)
+    monkeypatch.setattr(disc, "answers", lambda ip, **_k: True)
     if tunnel is not None:
         monkeypatch.setattr(launcher, "start_wifi_tunnel", tunnel)
     t = launcher.Tunnels({"udid": "u", "wifi_ip": "192.168.1.20"}, False, None)
@@ -248,7 +248,7 @@ def tunnels(monkeypatch, tunnel=None):
 def test_the_wifi_search_ends_at_once_but_a_wifi_failure_is_still_wifi(monkeypatch):
     tries = []
 
-    def broken(ip, job=None, on_line=None):
+    def broken(ip, job=None, on_line=None, **_k):
         tries.append(ip)
         raise damaged.FilesDamagedError("x")
 
@@ -256,7 +256,7 @@ def test_the_wifi_search_ends_at_once_but_a_wifi_failure_is_still_wifi(monkeypat
     monkeypatch.setattr(launcher, "WIFI_WAIT_SECONDS", 600)
     assert cp.explain(raised(lambda: t.open(lambda s: None))) == cp.DAMAGED and len(tries) == 1
 
-    def no_answer(ip, job=None, on_line=None):
+    def no_answer(ip, job=None, on_line=None, **_k):
         raise RuntimeError("no tunnel after 45 s")
 
     t = tunnels(monkeypatch, no_answer)
