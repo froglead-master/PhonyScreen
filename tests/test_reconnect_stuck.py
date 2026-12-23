@@ -226,7 +226,7 @@ def test_launcher_wifi_search_scans_again_when_woken(monkeypatch):
 
     scans: list[float] = []
 
-    def find_phone(udid, ip, knocked=False):
+    def find_phone(udid, ip, knocked=False, stopped=None):
         scans.append(time.perf_counter())
         if len(scans) == 2:
             raise LookupError("stop here")

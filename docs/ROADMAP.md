@@ -2098,7 +2098,18 @@ reconnect" screen, and the setup window's buttons.
     (Small) it gives way until the report card is put away. Taps on these buttons never worked on a touchscreen: now they do.
     The deeper blue is on every blue button with white words. After the pictures (owner 2026-12-23): the short sentences name
     the iPhone ("Unlock the iPhone and check its Wi-Fi, or plug it in."), and the report card's text follows Windows' scaling
-    too (at Small and 150 % it was drawn at 100 %). **To do:** the owner's try.
+    too (at Small and 150 % it was drawn at 100 %).
+    **The owner's first try (2026-12-23, 16:26-16:41):** the buttons, taps and the pause good. Fixed after it, tests first:
+    - **Size without a picture:** disconnected, connecting or paused, a size or mini mode was only saved (`end_resize` needed a
+      mirror), and the window jumped as the picture came back. Now it follows at once in the last picture's shape
+      (`last_shape`, the placeholder's before there was one), on its side too, and mini mode's key works without a connection.
+    - **"Open setup" left the old PhonyScreen running:** its window closed, but a Wi-Fi search under way went on for 52 s, wrote
+      its "Waiting" lines, and opened a connection to the iPhone 42 s after the setup was closed. Any quit during a search did
+      this, in 0.8.3 too. Now the search ends with the window (`Tunnels.stop`), and the process at the latest 10 s after it
+      (`launcher.leave`).
+    - **Windows Hello:** seven requests in three starts, four of them failed by Windows (`0x80098044`). PhonyScreen itself asked
+      once per start and at most once more. The log doesn't say what a request was for; nothing changed yet.
+    **To do:** the owner's second try.
 - [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).
