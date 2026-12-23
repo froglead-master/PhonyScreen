@@ -103,7 +103,7 @@ def test_paused_it_says_so_with_no_picture_and_a_click_brings_it_back(monkeypatc
         wait_until(lambda: new.idle_paused and f.last()[0] == ("paused",), what="the paused screen")
         time.sleep(0.5)
         after = [x for x in f.all[n + 1:] if x[0] != ("reconnecting",)]
-        assert after and all(x == (("paused",), False) for x in after)
+        assert f.last() == (("paused",), False) and all(x == f.last() for x in after)  # (a still one may be drawn only once)
         click()
         wait_until(lambda: not new.idle_paused and f.last()[0] == ("connecting",), what="it starts again")
         assert not [e for _t, e in new.posted if e[0] == "touch"]  # that click only resumes
