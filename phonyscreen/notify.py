@@ -425,7 +425,7 @@ class NotificationCenter:
     # -- About > Developer: try the cards without a phone -------------------------------------------
     def test_note(self) -> None:
         self._tests += 1
-        it = Item(key=f"test-{self._tests}", kind="note", title="Gamze Uc",
+        it = Item(key=f"test-{self._tests}", kind="note", title="Sam Example",
                   text="Running ten minutes late, see you at the entrance.", app="Messages",
                   app_id=TEST_APP, category=ancs.SOCIAL, expires=time.monotonic() + NOTE_SECONDS, test=True)
         if self.icons is not None:  # (its icon only; a click doesn't open Messages on the phone)
@@ -436,7 +436,7 @@ class NotificationCenter:
         self._show(it)
 
     def test_call(self) -> None:
-        self._show(Item(key=CALL_KEY, kind="ringing", title="Gamze Uc",
+        self._show(Item(key=CALL_KEY, kind="ringing", title="Sam Example",
                         started=time.time(), test=True))
 
     def clear(self) -> None:
