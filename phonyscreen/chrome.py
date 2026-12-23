@@ -41,7 +41,6 @@ PANEL_GAP = 8  # between the phone and the settings panel
 PANEL_W = 440  # settings panel width at 100 % scaling
 PAD = 4  # from the capsule's end to its first and last item
 DIVIDER = 9
-DOT_D, DOT_HIT = 10, 44  # the faded bar's dot, and how wide a click or tap on it may be
 PRESS_DIM_ALPHA = 70  # a button held down: black at this alpha over it (roadmap 10b)
 DRAG, DRAG_TOUCH = 6, 14  # a button pressed and moved this far (px at 100 %; a finger's further) moves the window
 ALL = ("home", "switcher", "rotate", "volume", "photos", "settings", "more")
@@ -239,12 +238,6 @@ def bar_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
 def dragged(start: tuple[int, int], pos: tuple[int, int], ui: float, touch: bool = False) -> bool:
     """A press at ``start`` that is at ``pos`` now moves the window (a shaky click stays a click)."""
     return math.hypot(pos[0] - start[0], pos[1] - start[1]) > (DRAG_TOUCH if touch else DRAG) * ui
-
-
-def dot_rect(lay: Layout) -> pygame.Rect:
-    """Where the faded bar's dot takes clicks and taps (window coordinates)."""
-    w = min(lay.bar.w, px(DOT_HIT, lay.ui))
-    return pygame.Rect(lay.bar.centerx - w // 2, lay.bar.y, w, lay.bar.h)
 
 
 QUIET = (150, 150, 158)  # the bar's words and icons while another window is in front
@@ -594,7 +587,7 @@ def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[s
 
 def shape_rects(lay: Layout, screen_radius: float, bar: bool = True) -> list[tuple[int, int, int, int, int]]:
     """Window shape: rounded phone frame, bar and panel (x, y, w, h, corner diameter). ``bar`` False: the bar has
-    faded away (pillfade.py); its place lets clicks through to what is behind, but for the dot (bardot.py)."""
+    faded away (pillfade.py); its place lets clicks through to what is behind."""
     f, b = lay.frame, lay.bar
     out = [(f.x, f.y, f.w, f.h, max(8, int(2 * (screen_radius + lay.bz))))]
     if bar:

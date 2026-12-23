@@ -1,5 +1,5 @@
 """The bar redesigned (roadmap 10g, 2026-12-22): what fits at each width, the phone's sizes unchanged by the taller bar,
-taps where they were, a button pressed and moved moves the window, the dot of the faded bar, the title, the quieter bar."""
+taps where they were, a button pressed and moved moves the window, the title, the quieter bar."""
 
 import functools
 import sys
@@ -8,7 +8,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import bardot, chrome, inputs, minimize, models, pillfade, placement, sizing, style, viewer, winwindow
+from phonyscreen import chrome, inputs, minimize, models, placement, sizing, style, viewer, winwindow
 from tests.test_overlays import run_window
 from tests.windowloop import wait_until
 
@@ -437,93 +437,6 @@ def test_no_move_loop_once_the_button_is_up(monkeypatch):
         assert len(sent) == n
 
 
-# -- the dot -----------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("ui", SCALES)
-@pytest.mark.parametrize("mini", [False, True])
-def test_the_dots_place_and_picture(fonts, ui, mini):
-    lay = chrome.compute((round(200 * ui), round(434 * ui)), 12, ui, mini=mini)
-    r = chrome.dot_rect(lay)
-    assert r.w == chrome.px(44, ui) and r.h == lay.bar.h and lay.bar.contains(r) and abs(r.centerx - lay.bar.centerx) <= 1
-    pic = bardot.picture(r.w, r.h, ui)
-    assert min(pic.get_at((x, y))[3] for x in range(0, r.w, 3) for y in range(0, r.h, 3)) >= 1  # all of it takes clicks
-    assert pic.get_at((1, 1))[3] == 1 and pic.get_at((r.w // 2, r.h // 2))[3] == 255  # only the dot shows
-
-
-@windows_only
-def test_the_dots_window_takes_clicks_and_follows():
-    """A real one on a window of our own: hit there, never focused, moving with its owner, hidden with it."""
-    import ctypes
-
-    from phonyscreen import pillcatch
-
-    if minimize._W is None:
-        pytest.skip("no window station")
-    u = pillcatch._user32()
-    u.GetWindowRect.argtypes = [ctypes.wintypes.HWND, ctypes.POINTER(ctypes.wintypes.RECT)]
-    inst = u._k32.GetModuleHandleW(None)
-    owner = u.CreateWindowExW(0x80 | 0x08000000, "STATIC", None, 0x80000000, 200, 200, 300, 500, None, None, inst, None)
-    got = []
-    dot = bardot.Dot(owner, lambda kind, x, y: got.append((kind, x, y)))
-    try:
-        u.ShowWindow(owner, 4)
-        lay = chrome.compute((276, 470), 12, 1.0)
-        dot.update(lay)
-        assert not u.IsWindowVisible(dot.hwnd)  # not until the bar fades
-        dot.show(True, animate=False)
-        r = ctypes.wintypes.RECT()
-        u.GetWindowRect(dot.hwnd, ctypes.byref(r))
-        d = chrome.dot_rect(lay)
-        assert (r.left, r.top, r.right, r.bottom) == (200 + d.x, 200 + d.y, 200 + d.right, 200 + d.bottom)
-        assert u.IsWindowVisible(dot.hwnd) and not minimize._W.u.GetWindowLongPtrW(dot.hwnd, -20) & 0x20  # not click-through
-        assert u.SendMessageW(dot.hwnd, pillcatch.WM_MOUSEACTIVATE, owner, 0) == pillcatch.MA_NOACTIVATE
-        u.SendMessageW(dot.hwnd, pillcatch.WM_LBUTTONDOWN, 1, (4 << 16) | 3)
-        u.SendMessageW(dot.hwnd, pillcatch.WM_LBUTTONUP, 0, (4 << 16) | 3)
-        assert got == [("down", r.left + 3, r.top + 4), ("up", r.left + 3, r.top + 4)]
-        for hook in list(minimize.POS_HOOKS):
-            hook(owner, False, 260, 240, 0)  # the owner is about to move there
-        u.GetWindowRect(dot.hwnd, ctypes.byref(r))
-        assert (r.left, r.top) == (260 + d.x, 240 + d.y)
-        dot.show(False, animate=False)
-        assert not u.IsWindowVisible(dot.hwnd)
-    finally:
-        dot.close()
-        u.DestroyWindow(owner)
-    assert not [h for h in minimize.POS_HOOKS if getattr(h, "__self__", None) is dot]
-
-
-@windows_only
-def test_the_dot_and_the_catcher_each_get_their_own_clicks():
-    """One window class, one procedure (Windows keeps the first): with one per catcher, the second one's messages went to
-    the first, and crashed the process once that was gone."""
-    import gc
-
-    from phonyscreen import pillcatch
-
-    u = pillcatch._user32()
-    owner = u.CreateWindowExW(0x80 | 0x08000000, "STATIC", None, 0x80000000, 200, 200, 300, 500, None, None,
-                              u._k32.GetModuleHandleW(None), None)
-    try:
-        for _ in range(3):
-            got = []
-            dot = bardot.Dot(owner, lambda kind, x, y: got.append(("dot", kind)))
-            dot.update(chrome.compute((276, 470), 12, 1.0))
-            catcher = pillcatch.Catcher(owner, lambda kind, x, y: got.append(("bar", kind)))
-            catcher.place((210, 210, 100, 30))
-            for hwnd in (catcher.hwnd, dot.hwnd):
-                u.SendMessageW(hwnd, pillcatch.WM_LBUTTONDOWN, 1, 0)
-                assert (catcher.captured, dot.win.mouse.captured) == ((True, False) if hwnd == catcher.hwnd else (False, True))
-                u.SendMessageW(hwnd, pillcatch.WM_LBUTTONUP, 0, 0)
-            assert got == [("bar", "down"), ("bar", "up"), ("dot", "down"), ("dot", "up")]
-            dot.close()
-            del dot
-            gc.collect()
-            u.SendMessageW(catcher.hwnd, pillcatch.WM_MOUSEMOVE, 0, 0)  # (still there, the first one gone)
-            catcher.close()
-            assert not pillcatch._CATCHERS
-    finally:
-        u.DestroyWindow(owner)
-
-
 @windows_only
 def test_a_finger_on_the_bar_acts_while_windows_hello_covers_the_phone(monkeypatch, tmp_path):
     from phonyscreen import hello
@@ -547,54 +460,3 @@ def test_a_finger_on_the_bar_acts_while_windows_hello_covers_the_phone(monkeypat
         wait_until(lambda: last["st"].settings_on, 5, "Settings open")
 
     run_window(monkeypatch, tmp_path, script, cfg={**CFG, "settings": {"hello": True, "hide_bar": "off"}})
-
-
-class FakeDot:
-    last = None
-
-    def __init__(self, owner, on_mouse):
-        self.on_mouse, self.on, self.pic, self.hwnd, self.log = on_mouse, False, None, None, []
-        FakeDot.last = self
-
-    def update(self, lay):
-        self.lay = lay
-
-    def show(self, on, animate=True):
-        if on != self.on:
-            self.on = on
-            self.log.append(on)
-
-    def close(self):
-        pass
-
-
-@windows_only
-@pytest.mark.parametrize("mini", [False, True], ids=["always", "mini"])
-def test_a_click_on_the_dot_only_brings_the_bar_back(monkeypatch, tmp_path, mini):
-    monkeypatch.setattr(pillfade, "HIDE_AFTER", 0.3)
-    monkeypatch.setattr(winwindow, "is_on_screen", lambda hwnd: True)
-    monkeypatch.setattr(winwindow, "pointer_client", lambda hwnd, also=(): None)  # a finger: no pointer comes near
-    monkeypatch.setattr(winwindow, "screen_to_client", lambda hwnd, x, y: (x, y))
-    monkeypatch.setattr(viewer, "apply_window_shape", lambda lay, bar=True: shapes.append(bar))
-    monkeypatch.setattr(viewer.bardot, "Dot", FakeDot)
-    monkeypatch.setattr(FakeDot, "last", None)  # (back to None after the test: it would keep this whole window alive)
-    front = []
-    monkeypatch.setattr(winwindow, "bring_forward", lambda hwnd: front.append(1))
-    shapes, got = [], {}
-
-    def script(mirror):
-        wait_until(lambda: FakeDot.last.on and shapes and shapes[-1] is False, what="the bar faded to its dot")
-        mirror.posted.clear()
-        lay = FakeDot.last.lay
-        at = chrome.dot_rect(lay).center
-        got["under"] = chrome.bar_hit(lay, chrome.BarState(mini=mini), at)
-        FakeDot.last.on_mouse("down", *at)
-        FakeDot.last.on_mouse("up", *at)
-        wait_until(lambda: shapes[-1] is True, what="the bar back")
-        got["dot"] = FakeDot.last.on
-        time.sleep(0.15)
-        got["posted"] = [e for _t, e in mirror.posted if e[0] in ("button", "app_switcher", "touch")]
-        wait_until(lambda: shapes[-1] is False, what="the bar fading again")
-
-    run_window(monkeypatch, tmp_path, script, cfg={**CFG, "mini": mini, "settings": {"hide_bar": "always"}})
-    assert got["posted"] == [] and got["dot"] is False and front == [], got

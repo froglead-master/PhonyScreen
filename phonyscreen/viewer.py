@@ -44,7 +44,7 @@ from phonyscreen import capture, chrome, dropfile, logsetup, minimize, models, s
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import bardot, damaged, instances, pillcatch, steam, uianim
+from phonyscreen import damaged, instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
@@ -318,7 +318,7 @@ PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this lon
 
 WHEN_HIDDEN = ("mirror", "pause", "lock")  # setting "when_hidden" (Settings › Privacy)
 HIDE_BAR = ("off", "mini", "always")  # setting "hide_bar" (Settings › General)
-BAR_NOTE = "The bar hides in mini mode. Point at the dot above the phone to bring it back."  # once (config bar_note_shown)
+BAR_NOTE = "The bar hides in mini mode. Point at the top of the phone to bring it back."  # once (config bar_note_shown)
 
 
 def bar_hides(settings: dict, mini: bool) -> bool:
@@ -552,22 +552,10 @@ def main(
     pill_fader = pillfade.Fader(pill_shape, pill_play, pill_stop)
 
     def pill_mouse(kind: str, sx: int, sy: int) -> None:
-        """A press on the pill while it fades (pillcatch.py), or on its dot (bardot.py). On the dot, while that is
-        what shows, it only brings the bar back (owner 2026-12-22). Else: PhonyScreen in front, the pill back at
-        once, and the press, moves and release handed on as the window's own (the button acts on release, as
-        always)."""
-        nonlocal pill_tap
-        if box.get("dot_press"):  # (the rest of a press on the dot)
-            if kind == "up":
-                box["dot_press"] = False
-            return
+        """A press on the pill while it fades (pillcatch.py): PhonyScreen in front, the pill back at once, and the
+        press, moves and release handed on as the window's own (the button acts on release, as always)."""
         pos = winwindow.screen_to_client(hwnd, sx, sy)
         if pos is None:
-            return
-        if (kind == "down" and pill_fader.state != "shown" and chrome.dot_rect(lay).collidepoint(pos)
-                and pill_fader.visibility(time.perf_counter()) < 0.5):
-            logger.info("the dot: clicked, the bar comes back")
-            box["dot_press"] = pill_tap = True
             return
         if kind == "down":
             logger.info("pill: a click while it faded, caught (state %s)", pill_fader.state)
@@ -592,16 +580,6 @@ def main(
             at = winwindow.client_to_screen(hwnd, lay.bar.x, lay.bar.y)
             rect = (at[0], at[1], lay.bar.w, lay.bar.h) if at is not None else None
         pill_catch.place(rect)
-
-    pill_dot = bardot.Dot(hwnd if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_SHADOW") else None,
-                          pill_mouse)
-    pill_dot.update(lay)
-
-    def place_pill_dot() -> None:
-        """The dot while the bar has faded, or is fading (not in the tray, the taskbar or a resize morph)."""
-        want = (pill_fader.state in ("hiding", "hidden") and not window_hidden and not minimizer.morphing
-                and winwindow.is_on_screen(hwnd))
-        pill_dot.show(want, animate=minimize.animations_enabled() and not window_hidden)
     # a soft shadow and a hairline edge (v0.7 R9): an owned layered window over ours, following its moves
     win_shadow = shadowmod.Shadow(hwnd if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_SHADOW")
                                   else None)
@@ -1305,7 +1283,6 @@ def main(
             place_mini = False  # at its mini size now: the bottom-right corner of the monitor
             winwindow.move_window(hwnd, *corner_position("br", lay.size, wa, px_ui(16)))
         win_shadow.update(lay, screen_radius(*disp), style.theme)
-        pill_dot.update(lay)
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
             if over > 0:
@@ -1367,8 +1344,6 @@ def main(
         for x, y, w, h, d in chrome.shape_rects(lay, screen_radius(*disp), pill_fader.in_shape):
             mask.blit(style.round_rect(w, h, d / 2, (255, 255, 255)), (x, y))
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        if pill_dot.on and pill_dot.pic is not None:  # (it flies with the window into the tray and out)
-            surf.blit(pill_dot.pic, pill_dot.rect.topleft)
         return surf
 
     DEV["snapshot"] = shaped_snapshot  # the test driver's window pictures (README screenshots)
@@ -1398,7 +1373,6 @@ def main(
         instant): its picture goes into an overlay; ``end_resize`` takes the new size at once, and the
         morph plays after the next drawn frame (minimize.Minimizer.finish_morph)."""
         pill_fader.show_now()  # (the morph moves the pill with the window; it fades again later)
-        pill_dot.show(False, animate=False)
         if not window_hidden and not minimizer.morphing and winwindow.is_shown(hwnd):
             if minimizer.begin_morph(hwnd, winwindow.window_rect(hwnd), shaped_snapshot, morph_parts()):
                 box["morph_t"] = time.perf_counter()
@@ -3699,7 +3673,7 @@ def main(
             if window_hidden or minimizer.morphing or not winwindow.is_on_screen(hwnd):
                 pill_fader.finish()
             else:
-                pc = winwindow.pointer_client(hwnd, tuple(h for h in (pill_catch.hwnd, pill_dot.hwnd) if h))
+                pc = winwindow.pointer_client(hwnd, (pill_catch.hwnd,) if pill_catch.hwnd else ())
                 near = pill_tap or (pc is not None and pc[2] and pillfade.near_zone(lay).collidepoint(pc[0], pc[1]))
                 hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
                         or hello_gate.covered or not got_picture or "error" in box or spanel.dragging is not None)
@@ -3713,7 +3687,6 @@ def main(
             pill_retire(now)
             if box.pop("pill_redraw", False):
                 redraw = True
-        place_pill_dot()
         if not redraw and settings_on and not window_hidden and tile_player.due(now):
             show_tile_frame(now, update=True)  # only the tile changes: only the tile goes to the screen
         for fade_, cache_, shown_ in ((panel_fade, panel_cache, settings_on and not photos_on),
@@ -4112,7 +4085,6 @@ def main(
     audio.close_all()  # a backend still running past its join: SDL_Quit would close the device holding the GIL
     win_shadow.close()
     pill_catch.close()
-    pill_dot.close()
     pygame.quit()
     style.reset()  # its fonts died with pygame.quit(): nothing later in this process may draw with them
     return 0

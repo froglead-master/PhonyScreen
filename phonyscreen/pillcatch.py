@@ -78,9 +78,8 @@ _CLASS: Any = None  # the window class as registered; it and its procedure stay 
 
 @WNDPROC
 def _dispatch(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
-    """The class's one window procedure, for every catcher (the bar's and its dot's): Windows keeps the one the class
-    was registered with, so a catcher's own would get the others' messages too, and crash once that one was gone
-    (2026-12-22, the first whole test run with the dot)."""
+    """The class's one window procedure, for every catcher: Windows keeps the one the class was registered with, so a
+    catcher's own would get a later catcher's messages too, and crash once it was gone (2026-12-22, in a test run)."""
     c = _CATCHERS.get(hwnd)
     return c._wndproc(hwnd, msg, wparam, lparam) if c is not None else _user32().DefWindowProcW(hwnd, msg, wparam, lparam)
 
@@ -96,10 +95,9 @@ class Catcher:
         self.rect: Optional[tuple[int, int, int, int]] = None
         self.captured = False
 
-    def window(self) -> Optional[int]:
-        """The bare layered window with our mouse handling (the dot's too: bardot.py), hidden."""
+    def _create(self) -> bool:
         if sys.platform != "win32" or not self.owner:
-            return None
+            return False
         u = _user32()
         inst = u._k32.GetModuleHandleW(None)
         global _CLASS
@@ -110,14 +108,8 @@ class Catcher:
         self.hwnd = u.CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, "", WS_POPUP,
                                       0, 0, 1, 1, self.owner, None, inst, None)
         if not self.hwnd:
-            return None
-        _CATCHERS[self.hwnd] = self
-        return self.hwnd
-
-    def _create(self) -> bool:
-        if not self.window():
             return False
-        u = _user32()
+        _CATCHERS[self.hwnd] = self
         u.SetLayeredWindowAttributes(self.hwnd, 0, 1, LWA_ALPHA)  # (invisible, still hit by the mouse)
         return True
 

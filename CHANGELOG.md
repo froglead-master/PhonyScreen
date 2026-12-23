@@ -4,7 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
-- **A new bar above the iPhone**: it shows the iPhone's model and whether it's connected over Wi-Fi or USB, has bigger buttons (easier to hit with a finger) and Rotate, and gets quieter while you work in another window. On a smaller phone, Photos, Settings and then Rotate move into "⋯". When the bar hides, a small dot stays: point at it or tap it, and the bar comes back
+- **A new bar above the iPhone**: it shows the iPhone's model and whether it's connected over Wi-Fi or USB, has bigger buttons (easier to hit with a finger) and Rotate, and gets quieter while you work in another window. On a smaller phone, Photos, Settings and then Rotate move into "⋯".
 - **Move the window by any button on the bar**: press a button and drag, and the window moves; the button then doesn't act. In mini mode there was hardly any other place to drag it by
 - **One Rotate in place of two**: it turns the picture right, then left, then back upright. "Gestures and keys" is no longer in "⋯": it's in Settings › Help
 - **The setup asks less often about a file in use**: after "Try again", a file that another program held for just a moment more brought the same question straight back. The setup now waits a few seconds for it first, as it already did before asking the first time

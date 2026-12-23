@@ -1,9 +1,9 @@
 """The pill bar fades away and comes back (v0.7 R7, owner 2026-12-12: "let's do this", above all for mini mode).
 
 Setting ``hide_bar`` (Settings › General: Off / In mini mode (default) / Always; v0.7.3). About ``HIDE_AFTER`` seconds after the pointer
-leaves the top of the phone the pill fades out, shrinking to a dot in its middle (bardot.py); it fades back in on a spring
+leaves the top of the phone the pill fades out, drifting up a little and shrinking; it fades back in on a spring
 as the pointer comes near the top of the phone again (``near_zone``), or on a tap on the frame above the screen
-or on the dot (a touchscreen has no pointer to hover; the screen's own top strip stays the phone's: scroll to top, Notification
+(a touchscreen has no pointer to hover; the screen's own top strip stays the phone's: scroll to top, Notification
 and Control Center start there). It never hides while the viewer holds it (``hold``: "⋯", Settings, Photos, the
 keypad, a locked phone, a button held down, ...).
 
@@ -29,7 +29,8 @@ from phonyscreen import morphplan
 HIDE_AFTER = 2.0  # seconds after the pointer left the top of the phone
 HIDE_SECONDS = 0.30  # fading out: settles without overshoot
 SHOW_SECONDS = 0.36  # coming back: on the spring (morphplan's: about 1.5 % overshoot, in its size only)
-SHRINK = (0.30, 0.45)  # its width and height when gone: toward the dot in its middle (bardot.py; roadmap 10g)
+DRIFT = 6.0  # px at 100 %: how far up it drifts as it goes
+SHRINK = 0.92  # its size when gone
 NEAR_MARGIN = 16  # px at 100 %: around the phone and above the pill, where the pointer counts as near
 TOP_SHARE = 0.10  # the top of the phone's screen that brings it back (share of the screen's height) ...
 TOP_MIN = 40  # ... at least this many px at 100 %
@@ -68,10 +69,10 @@ def curve(v0: float, v1: float, duration: float) -> Callable[[Any], Any]:
     return lambda t: v0 + (v1 - v0) * ease(t)
 
 
-def pose(v: Any) -> tuple[Any, Any, Any]:
-    """(width, height, opacity) at visibility ``v``: 1 = as it is."""
+def pose(v: Any, ui: float) -> tuple[Any, Any, Any]:
+    """(scale, drift in px (negative = up), opacity) at visibility ``v``."""
     v = np.asarray(v, np.float64)
-    return SHRINK[0] + (1 - SHRINK[0]) * v, SHRINK[1] + (1 - SHRINK[1]) * v, np.clip(v, 0.0, 1.0)
+    return SHRINK + (1 - SHRINK) * v, -DRIFT * ui * (1 - np.minimum(v, 1.0)), np.clip(v, 0.0, 1.0)
 
 
 class Fader:
