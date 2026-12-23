@@ -2087,6 +2087,8 @@ def run_backend(
             addr = await asyncio.to_thread(prepare, set_status) or addr
         set_status("Starting video...")
         check = getattr(link, "check", None)
+        if box.get("userspace_wifi") and box.get("cable_only"):  # (the developer option too)
+            raise RuntimeError("only the USB cable: no connection over Wi-Fi")
         if addr is None and (box.get("userspace") or box.get("userspace_wifi")):
             # No admin rights needed: pymobiledevice3's in-process tunnel (a Python TCP/IP stack).
             userspace_no_delay()
@@ -2223,6 +2225,8 @@ def run_backend(
                     mirror.lost = describe(e)
             finally:
                 state["muted"] = mirror._phone_muted
+                if box.pop("relink", None) and mirror.lost is None and not box.get("quit"):
+                    mirror.lost = "only the USB cable from now on"  # (closed properly: the iPhone's speaker is on again)
                 if getattr(mirror, "frame_seq", 0) > 0:
                     box.pop("reconnect_since", None)  # it showed pictures: a later drop counts from then
                     if hasattr(link, "mark_ok"):

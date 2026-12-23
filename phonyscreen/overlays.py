@@ -550,6 +550,19 @@ def draw_reconnect_failed(screen: pygame.Surface, y0: int, w: int, h: int, statu
                          pressed, keep, searching, level, below)[0]
 
 
+def draw_plug_in(screen: pygame.Surface, y0: int, w: int, h: int, ui: float = 1.0, mouse: tuple[int, int] = (-1, -1),
+                 pressed: Optional[str] = None, level: float = 1.0, below: int = 0, over_picture: bool = False,
+                 keep: Optional[list] = None) -> dict[str, pygame.Rect]:
+    """"Use only the USB cable" is on and the iPhone isn't on it (0.9.0, #282): a calm card, over the blurred last picture
+    or the connecting screen's background. Returns its buttons' rects (in ``screen``)."""
+    if over_picture:
+        screen.blit(cached_overlay(("reconnect-shade", w, h), w, h, lambda s: s.fill((0, 0, 0, 70))), (0, y0))
+    else:
+        screen.blit(connecting_background(w, h), (0, y0))
+    return _failure_card(screen, y0, w, h, ui, connectproblem.CABLE_TITLE, connectproblem.CABLE, None, ["wifi", "help"],
+                         mouse, pressed, keep, False, level, below)[0]
+
+
 def _failure_card(screen: pygame.Surface, y0: int, w: int, h: int, ui: float, title: str,
                   problem: connectproblem.Problem, retry_in: Optional[float], keys: list[str], mouse: tuple[int, int],
                   pressed: Optional[str], keep: Optional[list], searching: bool, level: float,

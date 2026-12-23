@@ -22,10 +22,15 @@ class Problem:
     setup: bool = False  # the setup window is the way out (pairing, Developer Mode): "Open setup" comes first
     download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
     short: str = ""  # the same for a narrow phone (mini mode): what to do, in a few words (0.9.0)
+    calm: bool = False  # nothing went wrong: a plug instead of the orange mark, no blue button, "It connects by itself."
 
 
 NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected",
                      short="Plug the iPhone in with the USB cable and unlock it.")
+# "Use only the USB cable" is on (Settings › General; #282) and no iPhone is on the cable
+CABLE_TITLE = "Plug in your iPhone"
+CABLE = Problem("PhonyScreen uses only the USB cable. Plug the iPhone in and unlock it.", "iphone-connected",
+                short="Plug it in and unlock it.", calm=True)
 NO_WIFI = Problem("Your iPhone didn't answer on Wi-Fi. Unlock it and check it's on the same Wi-Fi as this PC, "
                   "or plug it in with USB.", "wi-fi-access",
                   short="Unlock the iPhone and check its Wi-Fi, or plug it in.")
