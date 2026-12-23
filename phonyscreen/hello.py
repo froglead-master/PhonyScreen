@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import threading
 import time
 import uuid
@@ -48,6 +49,7 @@ MESSAGE = "Show your iPhone in PhonyScreen"
 POLL = 0.05  # seconds between looks at the async operation
 CANCEL_WAIT = 2.0  # seconds a cancelled request may take to end before a new one is asked anyway
 TRY_AGAIN = "Click to try again."  # an error's note (the cover stays; a click asks again)
+LOST_TWICE = "Windows lost the answer. Click to try again, or use your PIN."  # from the 2nd interrupted answer in a row
 # Windows' dialog showed but its answer failed (a Hello dialog left on screen, or a key press or a click on our
 # tray icon while ours was up: docs/FINDINGS.md #28): Hello works on this PC, so it never counts toward
 # ERRORS_TO_SHOW (otherwise a few key presses would show the iPhone)
@@ -55,7 +57,16 @@ INTERRUPTED = "interrupted"
 INTERRUPTED_HR = 0x80098044
 INTERRUPTED_CLOSED = "interrupted, its dialog closed"  # INTERRUPTED, and Windows' dialog was seen to close
 DIALOG_CLASS = "Credential Dialog Xaml Host"  # the window of Windows' dialog (Windows.UI.CredDialogController.dll)
+DIALOG_PROCESS = "CredentialUIBroker.exe"  # whose it is, in Windows' own System32
 DIALOG_LOOK = 0.1  # seconds between looks for it while a request is open
+# Windows refuses a face's answer (0x80098044, "invalid ticket") when its dialog isn't the window in front while the camera
+# looks; it opens behind an administrator's window more often (docs/FINDINGS.md #28)
+FRONT_SECONDS = 2.0  # how long after it opened it's brought to the front when it isn't there
+STEADY = 0.3  # seconds our window is in front before PhonyScreen asks by itself
+BACK_WAIT = 3.0  # seconds after the answer for the dialog to go, before our window comes back
+BACK_TRIES = 5
+BACK_AFTER = 0.06  # seconds Windows gets to bring the next window forward itself
+RETRY_WAIT = 3.0  # seconds the automatic retry waits for our window to be in front again; then only a click asks
 DIALOG_CLOSE_WAIT = 2.0  # seconds it may take to close after its answer failed; longer = it may still be open
 HIDE_WAIT = "Answer Windows Hello first"  # a hide asked for while Windows' dialog is up
 ERRORS_TO_SHOW = 3  # errors in a row before the phone shows without Hello (fewer: covered, ``TRY_AGAIN``)
@@ -89,6 +100,8 @@ class Gate:
         self.cover_t = now if enabled else None
 
     def fresh(self, now: float) -> bool:
+        if os.environ.get("PHONYSCREEN_HELLO_EVERY_TIME") == "1":  # for tries by hand: each return from the tray asks
+            return False
         return self.ok_t is not None and now - self.ok_t < GRACE
 
     def returning(self, now: float) -> None:
@@ -176,7 +189,7 @@ class Gate:
         if res == "error":  # Windows couldn't be asked (logged): covered, a click asks again (#239)
             return self._error()
         if res == INTERRUPTED:  # the dialog showed: covered, a click asks again; never counted, nor a reset
-            self.note = TRY_AGAIN
+            self.note = LOST_TWICE if self.interrupted >= 2 else TRY_AGAIN
             self.retry_due = closed and self.interrupted == 1 and not self.left  # (the 2nd in a row: only a click)
             return ""
         self.errors = 0  # a real answer (canceled, busy, too many tries): covered, a click asks again
@@ -420,7 +433,15 @@ def setup_turn_on(hwnd: Optional[int], save: Callable[[], None]) -> bool:
         if avail == "available":
             about = about_request("click in setup", hwnd)
             logger.info("setup: Windows Hello: asking (%s)", about)
-        res = verify(hwnd) if avail == "available" else avail
+            watch = DialogWatch(hwnd)
+            try:
+                res = verify(hwnd)
+            finally:
+                _enable(hwnd)
+                logger.info("setup: Windows Hello: %s; %s", watch.answer(), come_back(hwnd, watch))
+                watch.over.set()
+        else:
+            res = avail
     except Exception as e:  # noqa: BLE001 - said on the step
         logger.warning("setup: Windows Hello: %s", e)
         res = "error"
@@ -447,42 +468,215 @@ def _open(url: str) -> None:
         os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606 - Windows' own settings page
 
 
+def _process_path(user32: object, hwnd: int) -> tuple[int, str]:
+    """Whose window it is: the process number and its program's path ("" when Windows doesn't say)."""
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.argtypes, k.OpenProcess.restype = [wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE
+    k.CloseHandle.argtypes = [wt.HANDLE]
+    k.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+    pid = wt.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))  # type: ignore[attr-defined]
+    h = k.OpenProcess(0x1000, False, pid.value) if pid.value else None  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return pid.value, ""
+    try:
+        buf, n = ctypes.create_unicode_buffer(1024), wt.DWORD(1024)
+        return pid.value, buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k.CloseHandle(h)
+
+
+def _front_user32() -> object:
+    u = ctypes.WinDLL("user32")
+    u.GetForegroundWindow.argtypes, u.GetForegroundWindow.restype = [], wt.HWND
+    u.SetForegroundWindow.argtypes, u.SetForegroundWindow.restype = [wt.HWND], wt.BOOL
+    u.AllowSetForegroundWindow.argtypes, u.AllowSetForegroundWindow.restype = [wt.DWORD], wt.BOOL
+    u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+    u.GetWindowThreadProcessId.restype = wt.DWORD
+    return u
+
+
+def dialog_program() -> str:
+    """The program Windows' Hello dialog belongs to."""
+    system = ctypes.create_unicode_buffer(260)
+    ctypes.WinDLL("kernel32").GetSystemDirectoryW(system, 260)
+    return os.path.join(system.value, DIALOG_PROCESS)
+
+
+def windows_dialog() -> Optional[tuple[int, int]]:
+    """Windows' Hello dialog on screen (window, process number), found by its class and by the program it belongs to:
+    never any other window. None: none, or it can't be told."""
+    try:
+        u = _front_user32()
+        want = os.path.normcase(dialog_program())
+        for hwnd in _dialogs():
+            pid, path = _process_path(u, hwnd)
+            if os.path.normcase(path) == want:
+                return hwnd, pid
+    except (OSError, AttributeError):  # not Windows
+        pass
+    return None
+
+
+def dialog_in_front(dialog: tuple[int, int]) -> bool:
+    u = _front_user32()
+    front = u.GetForegroundWindow()  # type: ignore[attr-defined]
+    pid = wt.DWORD(0)
+    if front:
+        u.GetWindowThreadProcessId(front, ctypes.byref(pid))  # type: ignore[attr-defined]
+    return bool(front) and (front == dialog[0] or pid.value == dialog[1])
+
+
+def bring_dialog(dialog: tuple[int, int]) -> None:
+    """Windows' dialog to the front: allowed while PhonyScreen is the program in front, else Windows refuses it."""
+    u = _front_user32()
+    u.AllowSetForegroundWindow(dialog[1])  # type: ignore[attr-defined]  # (it may also come by itself: only its process)
+    u.SetForegroundWindow(dialog[0])  # type: ignore[attr-defined]
+
+
 def dialog_open() -> Optional[bool]:
     """Whether a Windows Hello dialog is on screen, ours or one left behind; None if Windows doesn't say."""
     try:
-        user32, dwm = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
-        user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
-        user32.FindWindowExW.restype = wt.HWND
-        user32.IsWindowVisible.argtypes = [wt.HWND]
-        dwm.DwmGetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
-        hwnd = user32.FindWindowExW(None, None, DIALOG_CLASS, None)
-        while hwnd:
-            cloaked = wt.DWORD(0)  # (Windows can keep one ready, "visible" but not drawn)
-            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED
-            if user32.IsWindowVisible(hwnd) and not cloaked.value:
-                return True
-            hwnd = user32.FindWindowExW(None, hwnd, DIALOG_CLASS, None)
-        return False
+        return bool(_dialogs())
     except (OSError, AttributeError):  # not Windows
         return None
 
 
+def _dialogs() -> list[int]:
+    """The windows of Windows' Hello dialog on screen."""
+    user32, dwm, out = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi"), []
+    user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowExW.restype = wt.HWND
+    user32.IsWindowVisible.argtypes = [wt.HWND]
+    dwm.DwmGetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+    hwnd = user32.FindWindowExW(None, None, DIALOG_CLASS, None)
+    while hwnd:
+        cloaked = wt.DWORD(0)  # (Windows can keep one ready, "visible" but not drawn)
+        dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED
+        if user32.IsWindowVisible(hwnd) and not cloaked.value:
+            out.append(hwnd)
+        hwnd = user32.FindWindowExW(None, hwnd, DIALOG_CLASS, None)
+    return out
+
+
+def _front_owner() -> int:
+    """The process number of the window in front (0: none)."""
+    u, pid = _front_user32(), wt.DWORD(0)
+    front = u.GetForegroundWindow()  # type: ignore[attr-defined]
+    if front:
+        u.GetWindowThreadProcessId(front, ctypes.byref(pid))  # type: ignore[attr-defined]
+    return pid.value
+
+
+def _pressed_elsewhere(dialog_pid: int) -> bool:
+    """Since the last look the user clicked a window that is neither Windows' dialog nor ours, or pressed Alt + Tab or the
+    Windows key: they're going somewhere else. (Which window or key it was goes nowhere.)"""
+    try:
+        u = _front_user32()
+        u.GetAsyncKeyState.argtypes, u.GetAsyncKeyState.restype = [ctypes.c_int], ctypes.c_short  # type: ignore[attr-defined]
+        u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [wt.POINT], wt.HWND  # type: ignore[attr-defined]
+        down = {k: u.GetAsyncKeyState(k) for k in (0x01, 0x02, 0x04, 0x12, 0x09, 0x5B, 0x5C)}  # type: ignore[attr-defined]
+        if down[0x5B] or down[0x5C] or (down[0x12] and down[0x09]):  # the Windows keys, Alt + Tab
+            return True
+        if not (down[0x01] or down[0x02] or down[0x04]):  # the mouse buttons
+            return False
+        at, pid = wt.POINT(), wt.DWORD(0)
+        ctypes.WinDLL("user32").GetCursorPos(ctypes.byref(at))
+        under = u.WindowFromPoint(at)  # type: ignore[attr-defined]
+        if under:
+            u.GetWindowThreadProcessId(under, ctypes.byref(pid))  # type: ignore[attr-defined]
+        return pid.value not in (0, dialog_pid, os.getpid())
+    except (OSError, AttributeError):  # not Windows
+        return False
+
+
 class DialogWatch:
     """Looks for Windows' dialog while a request is open, on a thread of its own. ``closed``: it was seen, and is gone.
-    Never seen counts as "may still be open": then PhonyScreen can't tell."""
+    Never seen counts as "may still be open": then PhonyScreen can't tell. For ``FRONT_SECONDS`` after it opened it's
+    brought to the front whenever it isn't there; later it's left alone (the user may want another window).
+    ``said``: for the log, whether it was in front as it opened and as the answer came."""
 
-    def __init__(self) -> None:
+    def __init__(self, ours: Optional[int] = None) -> None:
+        self.ours = ours  # our window: switched on again as soon as the dialog is in front of it
         self.seen = False
         self.over = threading.Event()
+        self.opened_front: Optional[bool] = None  # in front when first seen
+        self.front: Optional[bool] = None  # at the last look
+        self.brought = 0  # how often it was brought there
+        self.front_after: Optional[float] = None  # seconds until it was in front
+        self.behind = 0.0  # seconds in all it wasn't
+        self.left = False  # the user went to another window meanwhile: ours never takes the front from it
+        self.pid = 0  # the dialog's process
+        self._other = 0  # looks in a row with another program in front
+        self.answered = False  # then only a press says the user left: the dialog closing changes the front by itself
         threading.Thread(target=self._look, daemon=True, name="hello-dialog").start()
 
     def _look(self) -> None:
-        while not self.seen and not self.over.wait(DIALOG_LOOK):
-            self.seen = dialog_open() is True
+        first = last = None
+        while not self.over.wait(DIALOG_LOOK):
+            self.seen = self.seen or dialog_open() is True
+            dialog = windows_dialog() if self.seen else None
+            if dialog is None:
+                continue
+            now = time.monotonic()
+            front = dialog_in_front(dialog)
+            self.pid = dialog[1]
+            pressed = _pressed_elsewhere(dialog[1])  # (at every look: Windows remembers a click until it's asked)
+            if self.front_after is not None:  # (not before: the click on the tray icon made us ask)
+                other = not self.answered and not front and _front_owner() not in (0, dialog[1], os.getpid())
+                self._other = self._other + 1 if other else 0
+                self.left = self.left or pressed or self._other >= 2
+            if first is None:
+                first, self.opened_front = now, front
+            elif last is not None and not front:
+                self.behind += now - last
+            last, self.front = now, front
+            if front:
+                self._ready_for_the_end()
+                self.front_after = now - first if self.front_after is None else self.front_after
+            elif now - first < FRONT_SECONDS:
+                self.brought += 1
+                bring_dialog(dialog)
+
+    def _ready_for_the_end(self) -> None:
+        """Windows' dialog switched our window off. When the dialog goes, Windows gives the front to its owner only if that
+        is on; otherwise another window comes up, and ours only after it (seen by the owner, 2026-12-23: switched on at the
+        answer was too late every time). So it goes on now, and reacts to nothing until the dialog is gone (``HELD``)."""
+        from phonyscreen import winwindow
+
+        if self.ours and not self.answered and not winwindow.is_enabled(self.ours):
+            winwindow.HELD.set()  # before it's on
+            winwindow.enable(self.ours)
+
+    def gone(self, seconds: float) -> bool:
+        """Waits until Windows' dialog is off the screen; False: it's still there (or never was seen: nothing to wait for)."""
+        until = time.monotonic() + seconds
+        while self.seen:
+            if dialog_open() is not True:
+                return True
+            if time.monotonic() >= until:
+                return False
+            time.sleep(0.02)
+        return True
+
+    def answer(self) -> str:
+        """The answer came: what to say about the dialog."""
+        self.answered = True
+        return self.said()
+
+    def said(self) -> str:
+        """Never which other window was in front."""
+        if self.opened_front is None:
+            return "dialog not checked" if self.seen else "dialog not seen"
+        opened = "in front" if self.opened_front else "not in front"
+        if not self.opened_front:
+            opened += (", brought there after %.1f s" % self.front_after if self.front_after is not None
+                       else ", couldn't be brought there")
+        return "dialog opened %s, %s at the answer%s" % (
+            opened, "in front" if self.front else "not in front", ", behind for %.1f s" % self.behind if self.behind else "")
 
     def closed(self, cancel: threading.Event) -> bool:
         """After the answer: waits up to ``DIALOG_CLOSE_WAIT`` for it to go."""
-        self.over.set()
         until = time.monotonic() + DIALOG_CLOSE_WAIT
         while self.seen and not cancel.is_set():
             if dialog_open() is False:
@@ -491,6 +685,12 @@ class DialogWatch:
                 break
             time.sleep(POLL)
         return False
+
+
+def _enable(hwnd: Optional[int]) -> None:
+    from phonyscreen import winwindow
+
+    winwindow.enable(hwnd)
 
 
 def about_request(why: str, hwnd: Optional[int]) -> str:
@@ -506,46 +706,99 @@ def about_request(why: str, hwnd: Optional[int]) -> str:
     return f"{why}, {'in front unknown' if front is None else 'in front' if front else 'not in front'}, {admin}"
 
 
+def come_back(hwnd: Optional[int], watch: DialogWatch) -> str:
+    """After the answer: our window is the one in front again, once Windows' dialog is really gone. Windows does that by
+    itself when our window is on again by then (``winwindow.enable``); if it picked another one, we take the front back.
+    Never from a window the user went to. For the log: what happened."""
+    from phonyscreen import winwindow
+
+    gone = watch.gone(BACK_WAIT)
+    winwindow.HELD.clear()
+    if not gone:
+        return "its dialog is still there, PhonyScreen stays behind it"
+    for n in range(BACK_TRIES):
+        time.sleep(BACK_AFTER)  # (Windows brings the next window forward)
+        front = winwindow.is_foreground(hwnd)
+        if front is not False:
+            return "in front unknown" if front is None else "PhonyScreen is in front" + (", brought back" if n else "")
+        if watch.left or _pressed_elsewhere(watch.pid):
+            return "PhonyScreen stays behind: the user went to another window"
+        if not winwindow.is_on_screen(hwnd):
+            return "PhonyScreen is hidden or minimized"
+        winwindow.take_front(hwnd)
+    return "PhonyScreen couldn't come to the front"
+
+
 class Asker:
     """Runs ``verify`` on a thread; ``done(result)`` is called there ("error" if Windows couldn't be asked).
     A cancelled request's answer is dropped: each request has its own cancel event."""
 
-    def __init__(self, done: Callable[[str], None], verify_fn: Optional[Callable[..., str]] = None) -> None:
+    def __init__(self, done: Callable[[str], None], verify_fn: Optional[Callable[..., str]] = None,
+                 back: Optional[Callable[[], None]] = None) -> None:
         self.done = done
+        self.back = back  # called there once Windows' dialog is gone and our window's place is settled
         self.verify_fn = verify_fn
         self.cancel = threading.Event()
         self.cancel_t: Optional[float] = None  # when the open request was cancelled
         self.thread: Optional[threading.Thread] = None
+        self.watch: Optional[DialogWatch] = None  # the open request's
 
     def ask(self, hwnd: Optional[int], windowless: bool = False, about: str = "") -> None:
         """A request for our window ``hwnd``, or with no owner window (``windowless``: ``Gate.windowless``). ``about``:
         only for the log, with the question and its answer (``about_request``)."""
         cancel = self.cancel = threading.Event()
         self.cancel_t = None
+        ours = hwnd
         hwnd = None if windowless else hwnd
         about = "%s%s prompt" % (about + ", " if about else "", "window" if hwnd else "windowless")
         logger.info("Windows Hello: asking (%s)", about)
 
         def work() -> None:
+            from phonyscreen import winwindow
+
             t0 = time.perf_counter()
-            watch = DialogWatch()
+            watch = self.watch = DialogWatch(ours)
+            front = ""
             try:
-                res = (self.verify_fn or verify)(hwnd, MESSAGE, cancel)  # (looked up now: tests swap it)
+                try:
+                    res = (self.verify_fn or verify)(hwnd, MESSAGE, cancel)  # (looked up now: tests swap it)
+                finally:
+                    front = watch.answer()  # (as the answer came: right after it, it closes)
+                    _enable(ours)  # before the dialog goes: then Windows gives the front back to us, not to another window
             except Exception as e:  # noqa: BLE001 - said in the log; the window decides what to show
                 logger.warning("Windows Hello: %s", e)
                 res = error_result(e)  # (0x80098044: "interrupted", never counted as an error)
                 if res == INTERRUPTED and watch.closed(cancel):
                     res = INTERRUPTED_CLOSED
-            finally:
-                watch.over.set()
             if cancel.is_set():
+                watch.over.set()
+                winwindow.HELD.clear()
                 logger.info("Windows Hello: cancelled (%s, %s, %.1f s)", res, about, time.perf_counter() - t0)
                 return
-            logger.info("Windows Hello: %s (%s, %.1f s)", res, about, time.perf_counter() - t0)
+            logger.info("Windows Hello: %s (%s, %s, %.1f s)", res, about, front, time.perf_counter() - t0)
             self.done(res)
+            logger.info("Windows Hello: %s", come_back(ours, watch))
+            watch.over.set()
+            if self.back is not None:
+                self.back()
 
-        self.thread = threading.Thread(target=work, daemon=True, name="hello")
+        def run() -> None:
+            from phonyscreen import winwindow
+
+            try:
+                work()
+            finally:  # (whatever happened: our window takes input again)
+                if self.thread is threading.current_thread():
+                    winwindow.HELD.clear()
+
+        self.thread = threading.Thread(target=run, daemon=True, name="hello")
         self.thread.start()
+
+    def bring(self) -> None:
+        """The open request's dialog to the front (the user clicked the tray icon: our window stays behind it)."""
+        dialog = windows_dialog()
+        if dialog is not None and not (self.watch is not None and self.watch.answered):  # (closing: leave it)
+            bring_dialog(dialog)
 
     def cancel_ask(self) -> None:
         """Drops the open request: its answer never reaches ``done``. Windows' dialog stays on screen (the

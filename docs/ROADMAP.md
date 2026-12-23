@@ -25,8 +25,8 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
-| 0.9.0 (29 December 2026) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card and the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons); from 10h the Wi-Fi mirroring switch (#282). Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
-| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice. The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways. The theme change's fade |
+| 0.9.0 (29 December 2026) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card and the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons); from 10h the Wi-Fi mirroring switch (#282). Moved here from 0.9.1 on 23 December, as far as they're merged by the evening of the 26th: 10h's sharp iPhone frame and sizes "Auto" and "Actual", 10c's Windows' own notifications as a choice. Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card. The rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways. The theme change's fade. And what of the sharp frame, the sizes and Windows' notifications wasn't merged by the evening of 26 December |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -106,10 +106,17 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
      **If it gets tight** (owner 2026-12-23): it moves to 0.9.1 if "Couldn't reconnect" and the other cards (a) and (b) aren't
      merged by the evening of 26 December; then setup's buttons. No test and no part of the hand pass is ever skipped for
      the date; the owner hears early if it's coming.
-  8. The QR card (10c, item 5).
+     **Then three more, from 0.9.1** (owner 2026-12-23), in this order, one PR each, each tried by the owner before it merges:
+     - The iPhone's frame drawn sharply at every Windows scale (10h): pictures of today and new first.
+     - Sizes "Auto" and "Actual" (10h): findings first, nothing built before the owner has decided. If dragging the edges is
+       too risky for the date, what can go in without it.
+     - Windows' own notifications as a choice (10c, item 3): what's unknown is tried in Windows first.
+     **Cutoff:** whatever of the three isn't merged by the evening of 26 December goes back to 0.9.1, Windows' notifications
+     first. 0.9.0 stays on 29 December.
+  8. The QR card (10c, item 5): last of all, whatever happens with those three. Its try can come in between.
   9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
-     show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
-     and call cards change them too.
+     show 0.8.3's bar) and the clip are redone once, in one docs PR, after the frame and the sizes are merged or moved back,
+     so they show the final look. Right before the version bump.
   10. **0.9.0's hand pass gets a real second call** (owner 2026-12-23, #338: so far only simulated): a second call during the
      first, each with its own card, and ending one leaves the other. Without a third phone, a WhatsApp or FaceTime call
      from another device during a normal call may do.
@@ -1955,7 +1962,7 @@ into 0.9.0.
 
 Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
 screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR. **Split (owner
-2026-12-22, item 6 moved on 2026-12-23):** items 1, 4, 5 and 6 in 0.9.0; 2 and 3 in 0.9.1.
+2026-12-22, item 6 moved on 2026-12-23):** items 1, 3, 4, 5 and 6 in 0.9.0 (3 since 2026-12-23); 2 in 0.9.1.
 
 Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
 2026-12-22); then, in round 2 (settled the same day), the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
@@ -2064,8 +2071,8 @@ reconnect" screen, and the setup window's buttons.
   - The rule was written as a prototype. It took no wrong number in the owner's 24 messages but missed four; the improved one
     gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
     tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
-- [ ] **3. Windows' own notifications as a choice, messages only (0.9.1):** medium with unknowns, after 1, best after 2 (it uses its
-  rule). One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
+- [ ] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
+  a card (2) stays in 0.9.1. One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
   - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
     copies, as the notification itself goes to the list ("Keep them in Windows' list" is hidden); Windows decides how
@@ -2297,7 +2304,7 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
 
 Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
 then mockups where it shows, then one PR. **Split (owner 2026-12-22):** the setup's quiet tries and the Wi-Fi mirroring
-switch in 0.9.0, the rest in 0.9.1.
+switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the sizes are in 0.9.0 too, up to the cutoff.
 
 - [x] **The setup tries quietly after "Try again" too (0.9.0, the first PR after 0.8.3;** owner 2026-12-22, who looks at
   it before it merges**).** Before its "file in use" question the setup tries five times, a second apart; after "Try
@@ -2317,7 +2324,7 @@ switch in 0.9.0, the rest in 0.9.1.
     without 0.8.1's `/SUPPRESSMSGBOXES`. RELEASING.md has a step to move it to the new release each time, and
     `tests/test_install.py` fails once it's a release behind. Right after a release `main` has the same version, so the
     installed PhonyScreen.exe is compared with the build's too.
-- [ ] **Sizes "Auto" and "Actual" (0.9.1)** (replaces the "resizing set aside" note in "Ideas, not planned"):
+- [ ] **Sizes "Auto" and "Actual" (0.9.0, from 0.9.1 on 2026-12-23, owner)** (replaces the "resizing set aside" note in "Ideas, not planned"):
   - **Auto**: dragging the window's edges snaps to the nearest size that keeps the picture sharp, picked again when
     the window moves to another monitor. (Edge resizing was removed on 2026-12-01; this brings it back, snapping.)
   - **Actual**: the real iPhone's physical size on every screen. Today's Actual (`sizing.py`: monitor raw DPI x
@@ -2327,8 +2334,11 @@ switch in 0.9.0, the rest in 0.9.1.
       1/4 of the phone's pixels, `sizing.preset_heights`).
     - (b) List the sharp sizes that fit on 1080p, 1440p and 4K at 100-200 % scale.
     - (c) Say whether Actual can be both physical size and sharp, or which one must give.
-  - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual.
-- [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.1)**: the bezel, its corners and the
+  - To settle with the findings: whether Small / Medium / Large stay beside Auto and Actual. A saved size must not change by
+    itself after the update (owner 2026-12-23). To check too: two monitors with different scaling, the window at a screen
+    edge, a touchscreen, dragging without a connection. The owner's idea to check: Auto is always a sharp size, Actual always
+    the iPhone's exact real size, even if slightly soft; the same text shown in both, to decide.
+- [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.0, from 0.9.1 on 2026-12-23, owner)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
 - [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
   redraws all of Settings in the new theme (80-160 ms), and the fade's 0.22 s (`uianim.THEME_FADE`) count from before that

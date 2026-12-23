@@ -139,6 +139,8 @@ def hover_rects(keys: Sequence[Optional[str]], hits_before: dict, hits_now: dict
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
 # what counts as using PhonyScreen (Pause when idle, v0.7 R14)
+HELD_INPUT = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL, pygame.FINGERDOWN,
+              pygame.DROPBEGIN, pygame.DROPFILE, pygame.DROPCOMPLETE)  # (not the releases: nothing may stay held)
 IDLE_INPUT = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
               pygame.MOUSEMOTION, pygame.MOUSEWHEEL, pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP,
               pygame.DROPFILE)
@@ -481,8 +483,10 @@ def main(
         return chrome.compute(picture, frame, ui, panel_open, mini=mini,
                               squeezed=0 if mini else chrome.squeeze(picture, frame, ui, wa[3] - wa[1]))
 
+    hello_up = {"on": False}  # Windows Hello's dialog is up: our window stays behind it
+
     def on_top_now() -> bool:
-        return mini or bool(settings["on_top"])
+        return (mini or bool(settings["on_top"])) and not hello_up["on"]
 
     box: dict[str, Any] = {}
     target_h = args.height or (mini_size() if mini else max(sizing.min_height(ui), size_from_settings()))
@@ -497,6 +501,7 @@ def main(
     set_always_on_top(on_top_now())
     with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
+        winwindow.hold_ready(pygame.display.get_wm_info()["window"])
     # files dragged over the window: "Drop to send to iPhone" (v0.7 R17; dropin.py). Not as admin: Explorer can't
     # reach an elevated window's OLE drop target, and registering one would take away the WM_DROPFILES drop
     drop_target = None
@@ -569,7 +574,8 @@ def main(
             logger.info("pill: a click while it faded, caught (state %s)", pill_fader.state)
             pill_fader.show_now()
             box["pill_redraw"] = True
-            winwindow.bring_forward(hwnd)
+            if not hello_up["on"]:
+                winwindow.bring_forward(hwnd)
             pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(0, 0, 0),
                                                  touch=False))
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1, touch=False))
@@ -1056,14 +1062,14 @@ def main(
     idle_timer = idlepause.IdleTimer(time.perf_counter())  # Pause when idle (v0.7 R14)
     start_line = starttime.Timeline(starttime.process_start())  # time to picture (v0.7 R6)
     idle_swallow = {"until": 0.0}  # the text of the key that resumed it isn't typed on the phone
-    hello_state = {"availability": "", "auto": "start"}  # Windows' answer, looked up once (Settings › Privacy says so);
-    # "auto": why it asks by itself, for the log
+    hello_state: dict[str, Any] = {"availability": "", "auto": "start", "front_t": None, "retry_until": None}  # Windows' answer, looked up once (Settings › Privacy says so);
+    # "auto": why it asks by itself, for the log; "front_t": in front since; "retry_until": the automatic retry waits for that
 
     def hello_post(kind: str, result: str) -> None:
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(HELLO_EVENT, kind=kind, result=result))
 
-    hello_asker = hellomod.Asker(lambda res: hello_post("verify", res))
+    hello_asker = hellomod.Asker(lambda res: hello_post("verify", res), back=lambda: hello_post("back", ""))
 
     def hello_availability(kind: str = "available") -> None:
         """Windows' availability on a thread -> HELLO_EVENT ``kind``: "available" (Settings' hint), "enable" (the
@@ -1497,6 +1503,8 @@ def main(
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
         busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion))
+        busy = busy or hello_state["retry_until"] is not None or (  # (it asks once the window has been in front a moment)
+            hello_gate.should_auto() and not window_hidden and focus["on"])
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -2624,6 +2632,7 @@ def main(
                 return
             if hello_gate.hidden():  # (safety net) a request still open: dropped, asked again on the return
                 hello_asker.cancel_ask()
+                hello_up["on"] = False
             menu_on = False
             bar.hover = None
             pill_fader.finish()
@@ -2669,11 +2678,25 @@ def main(
             ``why`` is only for the log."""
             if hello_gate.can_ask() and not hello_asker.busy():  # (busy: a cancelled request still ending)
                 hello_gate.begin(retry)
+                hello_state["retry_until"] = None
+                hello_up["on"] = True
+                set_always_on_top(False)  # (Windows' dialog would open behind a window kept on top)
                 hello_asker.ask(hwnd, windowless=retry or hello_gate.windowless(),
                                 about=hellomod.about_request(why, hwnd))
 
+        def hello_front(t: float) -> bool:
+            """Our window is shown and has been the one in front for ``STEADY`` s: only then does PhonyScreen ask by itself.
+            Windows' dialog opens on top of the window in front, and a face's answer only counts with it there."""
+            ok = (focus["on"] and not window_hidden and not minimizer.morphing and winwindow.is_on_screen(hwnd)
+                  and winwindow.is_foreground(hwnd) is not False)
+            since = hello_state["front_t"] = (hello_state["front_t"] or t) if ok else None
+            return since is not None and t - since >= hellomod.STEADY
+
         def show_from_tray() -> None:
             nonlocal window_hidden, photos_on, keypad_on
+            if hello_up["on"] and not window_hidden:  # Windows Hello is asking: its dialog comes to the front, not us
+                hello_asker.bring()
+                return
             if not window_hidden:  # on screen already (behind other windows) or minimized: to the front, and the tray
                 winwindow.show_window(hwnd)  # animation only from the tray (owner 2026-12-10: it played on every
                 return  # tray click while the window was on screen)
@@ -3194,6 +3217,8 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
+            if ev.type in HELD_INPUT and winwindow.HELD.is_set():  # Windows Hello's dialog is in front: nothing here
+                continue  # reacts until its answer (our window is on only so that the front comes straight back to it)
             if vol_event(ev):
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
@@ -3260,9 +3285,13 @@ def main(
                         toast = shortmsg.up(shortmsg.problem(said))
                     if hello_gate.take_retry(not window_hidden and winwindow.is_on_screen(hwnd)):
                         logger.info("Windows Hello: its answer failed, asking once more")
-                        hello_ask("automatic retry", retry=True)
+                        hello_state["retry_until"] = time.perf_counter() + hellomod.RETRY_WAIT  # (once we're in front again)
                     if hello_gate.confirming:  # "can't ask here": shown only if Windows' availability agrees
                         hello_availability("confirm")
+                elif kind == "back" and not hello_gate.asking:  # Windows' dialog is gone: "on top" holds again
+                    hello_up["on"] = False
+                    if on_top_now():
+                        set_always_on_top(True)
                 elif kind == "confirm":
                     hello_state["availability"] = res
                     logger.info("Windows Hello availability after a request: %s", res)
@@ -3334,6 +3363,8 @@ def main(
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):
                 focus["on"] = redraw = True
+                if winwindow.HELD.is_set():  # Alt + Tab or the taskbar, to us: Windows Hello's dialog is in front of us
+                    hello_asker.bring()
                 push_windows_clipboard()
             elif ev.type == pygame.DROPBEGIN:
                 drop_paths = []
@@ -3838,10 +3869,17 @@ def main(
                 if keysym and mirror is not None:
                     mirror.post_input("key", False, keysym)
 
-        if (hello_gate.should_auto() and focus["on"] and not window_hidden and not minimizer.morphing
-                and winwindow.is_on_screen(hwnd)):
-            hello_ask(hello_state["auto"])  # covered and in front: Windows asks by itself (once; after a No, a click asks)
-            redraw = True
+        hello_t = time.perf_counter()
+        if hello_gate.covered and hello_front(hello_t):
+            if hello_state["retry_until"] is not None and hello_gate.can_ask() and not hello_gate.left:
+                hello_ask("automatic retry", retry=True)
+                redraw = True
+            elif hello_gate.should_auto():
+                hello_ask(hello_state["auto"])  # Windows asks by itself (once; after a No, a click asks)
+                redraw = True
+        if hello_state["retry_until"] is not None and (hello_t > hello_state["retry_until"] or hello_gate.left
+                                                       or not hello_gate.can_ask()):
+            hello_state["retry_until"] = None  # not in front in time, or Windows locked: a click asks
         # Pause when idle (v0.7 R14): not while the phone's sound plays, a recording runs or another pause holds
         idle_after = idlepause.seconds(settings["idle_pause"])
         if idle_timer.paused and idle_after <= 0:

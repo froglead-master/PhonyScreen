@@ -145,9 +145,9 @@ def test_an_interrupted_answer_never_counts():
     """0x80098044 (the dialog showed, its answer failed: a key pressed during the prompt, #239) means Hello
     works here: never counted toward ERRORS_TO_SHOW, or a few key presses would show the iPhone."""
     g = hello.Gate(True, 0.0)
-    for _ in range(5):
+    for n in range(5):
         assert _ask(g, hello.INTERRUPTED) == ""
-        assert g.covered and g.note == hello.TRY_AGAIN and g.errors == 0
+        assert g.covered and g.note == (hello.LOST_TWICE if n else hello.TRY_AGAIN) and g.errors == 0
         assert g.can_ask() and not g.should_auto()  # a click asks again
 
 
@@ -182,7 +182,7 @@ def test_interrupted_answers_never_show_the_phone():
     g = hello.Gate(True, 0.0)
     for i in range(5):
         assert _ask(g, hello.INTERRUPTED) == ""
-        assert g.covered and g.errors == 0 and g.note == hello.TRY_AGAIN
+        assert g.covered and g.errors == 0 and g.note == (hello.LOST_TWICE if i else hello.TRY_AGAIN)
         assert g.windowless() == (i >= 1)
 
 

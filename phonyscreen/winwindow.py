@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+import threading
 from typing import Optional
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
@@ -306,6 +307,73 @@ def is_foreground(hwnd: Optional[int]) -> Optional[bool]:
     with contextlib.suppress(Exception):
         return _user32.GetForegroundWindow() == hwnd
     return None
+
+
+def enable(hwnd: Optional[int]) -> None:
+    """Our window takes input again. Windows' own dialogs switch their owner off; one that closes while the owner is still
+    off leaves some other window in front (measured 2026-12-23)."""
+    if _user32 is not None and hwnd:
+        with contextlib.suppress(Exception):
+            _user32.EnableWindow(wintypes.HWND(hwnd), True)
+
+
+HELD = threading.Event()  # our window is on but must not react (``hold_ready``): Windows Hello's dialog is in front of it
+_HOLD_PROC: list = []  # (kept: Windows calls it)
+
+
+def hold_ready(hwnd: Optional[int]) -> None:
+    """While ``HELD`` is set, a click or a touch on our window neither brings it to the front nor does anything. From the
+    window's own thread, once per window. Needed because our window is switched on again while Windows' dialog is still up
+    (hello.py): only then does Windows go straight back to it."""
+    if _user32 is None or not hwnd:
+        return
+    with contextlib.suppress(Exception):
+        c32 = ctypes.WinDLL("comctl32")
+        proto = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                   ctypes.c_size_t, ctypes.c_size_t)
+        c32.SetWindowSubclass.argtypes = [wintypes.HWND, proto, ctypes.c_size_t, ctypes.c_size_t]
+        c32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        c32.DefSubclassProc.restype = ctypes.c_ssize_t
+        if not _HOLD_PROC:
+            @proto
+            def proc(h, msg, wp, lp, uid, ref):  # noqa: ANN001
+                if msg == 0x0021 and HELD.is_set():  # WM_MOUSEACTIVATE
+                    return 4  # MA_NOACTIVATEANDEAT
+                if msg == 0x024B and HELD.is_set():  # WM_POINTERACTIVATE (touch, pen)
+                    return 3  # PA_NOACTIVATE
+                return c32.DefSubclassProc(h, msg, wp, lp)
+
+            _HOLD_PROC.append(proc)
+        c32.SetWindowSubclass(hwnd, _HOLD_PROC[0], 0x5054, 0)
+
+
+def is_enabled(hwnd: Optional[int]) -> bool:
+    if _user32 is None or not hwnd:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(_user32.IsWindowEnabled(wintypes.HWND(hwnd)))
+    return True
+
+
+def take_front(hwnd: Optional[int]) -> bool:
+    """Our window to the front although another program's is there. Windows refuses ``SetForegroundWindow`` then, unless our
+    input is joined with that window's for the moment. Only for a front we just lost to nobody's choice (hello.py)."""
+    if _user32 is None or not hwnd:
+        return False
+    with contextlib.suppress(Exception):
+        front = _user32.GetForegroundWindow()
+        its = _user32.GetWindowThreadProcessId(wintypes.HWND(front), None) if front else 0
+        # our window's thread, and this one (hello.py's own has no window: alone, Windows ignores it)
+        threads = {_user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), None),
+                   ctypes.WinDLL("kernel32").GetCurrentThreadId()} - {0, its}
+        joined = [t for t in threads if its and _user32.AttachThreadInput(t, its, True)]
+        try:
+            _user32.SetForegroundWindow(hwnd)
+        finally:
+            for t in joined:
+                _user32.AttachThreadInput(t, its, False)
+        return bool(_user32.GetForegroundWindow() == hwnd)
+    return False
 
 
 def is_shown(hwnd: Optional[int]) -> bool:
