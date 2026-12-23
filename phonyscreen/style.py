@@ -409,21 +409,25 @@ def _speaker_body(s, u):
                                     ((3.5, 9), (7.5, 9), (12.5, 4.5), (12.5, 19.5), (7.5, 15), (3.5, 15))])
 
 
-def _icon_speaker(s, u):  # sound on (the volume pill, v0.6 R18)
+def _icon_speaker(s, u):  # sound (the protected video's note)
     _speaker_body(s, u)
     _stroke(s, _arc_pts(13, 12, 3.6, -0.75, 0.75, 16), 1.8, u)
     _stroke(s, _arc_pts(13, 12, 7.2, -0.8, 0.8, 20), 1.8, u)
 
 
-def _icon_speaker_low(s, u):
-    _speaker_body(s, u)
-    _stroke(s, _arc_pts(13, 12, 3.6, -0.75, 0.75, 16), 1.8, u)
+def _volume_waves(n: int):
+    """The bar's Volume button (roadmap 10e): a speaker with 0-3 waves."""
+    def draw(s, u):
+        _speaker_body(s, u)
+        for r in (3.6, 6.6, 9.6)[:n]:
+            _stroke(s, _arc_pts(13, 12, r, -0.75, 0.75, 20), 1.7, u)
+    return draw
 
 
-def _icon_speaker_off(s, u):
-    _speaker_body(s, u)
-    _stroke(s, [(15.5, 9), (21, 15)], 1.8, u)
-    _stroke(s, [(21, 9), (15.5, 15)], 1.8, u)
+def _icon_volume_muted(s, u):
+    _volume_waves(1)(s, u)
+    pygame.draw.line(s, _CLEAR, (4.9 * u, 2.1 * u), (21.4 * u, 18.6 * u), int(3.0 * u))  # a clear line beside the slash
+    _stroke(s, [(3.5, 3.5), (20, 20)], 1.8, u)
 
 
 def _icon_lock(s, u):
@@ -829,7 +833,9 @@ def _p_pinch(s, u):
 
 _ICONS = {
     "home": _icon_home, "switcher": _icon_switcher, "rotate": _icon_rotate, "wifi": _icon_wifi, "usb": _icon_usb, "keypad": _icon_keypad,
-    "speaker": _icon_speaker, "speaker_low": _icon_speaker_low, "speaker_off": _icon_speaker_off,
+    "speaker": _icon_speaker,
+    "volume_0": _volume_waves(0), "volume_1": _volume_waves(1), "volume_2": _volume_waves(2), "volume_3": _volume_waves(3),
+    "volume_muted": _icon_volume_muted,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,

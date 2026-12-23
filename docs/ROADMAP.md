@@ -45,6 +45,9 @@ dates, on 2026-12-22 (owner).
   6. The QR card (10c, item 5).
   7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
      the owner then.
+  8. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
+     show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
+     and call cards change them too.
 
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
@@ -1818,9 +1821,9 @@ into 0.9.0.
   - Known issue #322, closed with 0.8.3 the same day.
 - [ ] **Watch** (fix only if cheap) (owner 2026-12-18): notes to keep an eye on; measure when they come
   back before changing anything.
-  - Settings › Sound › Mute iPhone speaker still goes through `post_input` (`LeanMirror.set_mute_phone`), as "Sound on
+  - Settings › Sound › Mute iPhone speaker went through `post_input` (`LeanMirror.set_mute_phone`), as "Sound on
     this PC" did until 0.8.3: it counts as input to the iPhone, so on a still screen the watchdog could restart the
-    picture for it. From the code (2026-12-22), not seen.
+    picture for it. From the code (2026-12-22), not seen. **Changed with 10e (0.9.0).**
   - Long two-finger touchpad scrolls grip again 28 pt from the edge, where the wheel's grips were ignored (found
     2026-12-20). The owner's long scrolls didn't stall: fix it only if it shows up.
   - Photos' video thumbnails take ~3 s to load over Wi-Fi (photos the usual fraction of that).
@@ -1993,12 +1996,12 @@ reconnect" screen, and the setup window's buttons.
     every 3 s); Check again and Skip grey; the waiting line across the whole width; Tab and Enter work. "Open the guide"
     without "Stuck?", so it stays clear of Skip on the notifications step.
 
-## 10e. 0.9.0: a volume button on the bar 💤
+## 10e. 0.9.0: a volume button on the bar ⏳
 
 Added 2026-12-19 (owner). Nothing is built before 0.8.0 ships; then it runs like 10b: a screenshot or mockups
 first, phone-check numbers in the PR, Animation effects off = no animation.
 
-- [ ] **First: a short HIG check and two mockups.** Apple's HIG pages on buttons, sliders, popovers, icons (SF
+- [x] **First: a short HIG check and two mockups** (2026-12-23: three, on the full-size bar and in mini mode). Apple's HIG pages on buttons, sliders, popovers, icons (SF
   Symbols' speaker set) and accessibility, as a table (what we'd do, what the HIG says, the pick), and two mockups of
   the mini mode bar with the button, for the owner to pick from.
 - [ ] **The button** (mini mode's bar; the full-size bar too, see below): one speaker button. A click mutes or
@@ -2016,6 +2019,28 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
     ways to the same volume.
   - **Link to 10f's earbuds item:** if the audio stream can be stopped and started mid-session, "muted" could stop
     it, so muting also frees Bluetooth earbuds for the PC. Decided once that investigation has its answer.
+- **Decided (owner 2026-12-23): "1", the slider under the button,** a pill over the top of the phone. Turned down: an
+  upright slider like Control Center's, and the bar itself turning into the slider. With these changes to the mockup:
+  1. Holding the button and moving changes the volume from where it is now, never to the pointer's place on the track
+     (20 % became 60 % at once). A click or drag on the slider's own track goes straight there.
+  2. Volume never moves the window: pressed and moved straight away, the slider opens and follows.
+  3. The bar doesn't fade while the slider is open. Esc closes it, and nothing reaches the iPhone.
+  4. F11 / F12 show the same pill in the same place, and move the slider if it's open.
+  5. "Mute iPhone speaker" no longer counts as input to the iPhone, in the same PR.
+- **What the HIG adds** (2026-12-23: sliders, popovers, buttons, toolbars, icons, SF Symbols, playing audio, accessibility,
+  gestures): low on the left, live while dragging; a pop-out points at its button and closes on a click outside; a
+  hidden gesture needs another way that shows (the tooltip, Settings › Sound, F11 / F12). It tells iPhone apps to use
+  the system's volume control instead of a slider: not our case, this is only PhonyScreen's volume on the PC.
+- **Built (2026-12-23), waiting for the phone check and the owner's try** (`phonyscreen/volume.py`): click = mute or back;
+  held 0.35 s or moved = the slider; the wheel = a notch, the pill for 1.6 s (not from under the pointer); a finger's tap
+  = the slider, whose speaker mutes. Where the bar has no room for Volume it's a row with its slider in "⋯", which stays
+  open. Choices not discussed before:
+  - Muted isn't saved: a new start plays at the saved volume. It stays muted over a reconnect.
+  - Turned up while muted (F12, scrolling up): the volume from before comes back, and only the next step goes higher;
+    F11 or scrolling down leaves it muted (owner 2026-12-23). The slider dragged while muted starts from 0, as it shows.
+  - With "Sound on this PC" off the button is struck through, and a click (or turning it up) turns that on.
+  - With the slider open, F11 / F12 are its own even while nothing plays (else they are the iPhone's then, as before).
+  - The smallest mini mode's pill has no per cent, or its track would be 36 px long.
 
 ## 10g. 0.9.0: the bar redesigned ✅
 
@@ -2441,3 +2466,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   recordings, five videos, none of them started in a silent spell.
 - 2026-12-23: the owner tried the bar: good, but not the dot the faded bar left, turned down and taken out. The recording
   still starts with the picture on screen (its own small PR, next), so a silent spell can't cost a recording.
+- 2026-12-23: the recording fix merged (#335, tried by the owner). 10e's slider picked: "1", under the button, with five
+  changes. New pictures for the guide and the README come once, right before 0.9.0's version bump (owner).

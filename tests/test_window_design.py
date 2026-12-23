@@ -106,10 +106,10 @@ def test_pill_items_and_keypad_only_while_locked(fonts):
     lay = chrome.compute((420, 912), 15, 1.0)
     st = chrome.BarState()
     items = chrome.bar_items(lay, st)
-    for name in ("home", "switcher", "settings", "more", "minimize", "close"):
+    for name in ("home", "switcher", "volume", "settings", "more", "minimize", "close"):
         assert name in items
-    for name in ("keypad", "battery", "screenshot", "record", "volume", "grip"):
-        assert name not in items  # keypad only while locked; Volume comes with 10e; the rest in the "⋯" menu
+    for name in ("keypad", "battery", "screenshot", "record", "grip"):
+        assert name not in items  # keypad only while locked; the rest in the "⋯" menu
     # in groups (v0.7.3, review 2 N6): places on the iPhone, tools; a divider before each group but the first
     assert [k for k, _l, _i in chrome.menu_items(st)] == ["apps", "control_center", "notification_center", "screenshot",
                                                          "record", "mini"]

@@ -46,6 +46,7 @@ from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
 from phonyscreen import damaged, instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
+from phonyscreen import volume as volumemod
 from phonyscreen import shadow as shadowmod
 from phonyscreen.inputs import (  # moved out of this file; still importable from here
     HOME_BUTTON, SCROLL_MAX, SCROLL_MIN, BezelDrag, FingerTracker, PadBridge, PinchGesture, ScrollGesture, SystemSwipe,
@@ -58,7 +59,7 @@ from phonyscreen.overlays import (  # moved out of this file; still importable f
     SOUND_RECENT, _OVERLAYS, BlackWithSound, app_icon, cached_overlay, draw_camera_on,
     connecting_background, draw_connecting, draw_drag_hint, draw_hello, draw_keypad, draw_paused, drop_card, report_card, passcode_card, draw_locked, draw_protected, draw_reconnect_failed,
     draw_reconnecting, keypad_layout, privacy_blur,
-    support_card, tips_card, volume_hud, volume_step)
+    support_card, tips_card)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
     saved_position, screen_radius, set_always_on_top, start_window_drag, window_position)
@@ -167,7 +168,6 @@ SHIFT_KEYSYM = 0xFFE1
 # Keys for the phone itself (v0.2). Buttons are Consumer-page usages through the same path as Home.
 BTN_PLAY_PAUSE, BTN_NEXT_TRACK, BTN_PREV_TRACK = (0x0C, 0xCD), (0x0C, 0xB5), (0x0C, 0xB6)
 SIRI_HOLD = 1.0  # Siri's button starts listening only when held about this long
-VOLUME_HUD_SECONDS = 1.6  # the level pill over the picture after a volume key (the last 0.3 s it fades)
 # right-click = touch and hold (R10): the finger stays down at least this long, so a quick click opens the menu;
 # iOS opens context menus and Home Screen quick actions after ~0.5 s and starts editing the Home Screen ~1 s later
 LONG_PRESS = 0.6
@@ -620,7 +620,8 @@ def main(
     pressed_keysyms: dict[int, int] = {}
     typed = TypedText()  # KEYDOWN and TEXTINPUT both carry a typed character: send it once
     touch_down = False  # a mouse button holds a finger on the phone
-    vol_hud: Optional[tuple[float, float]] = None  # PhonyScreen's volume level shown over the picture, until
+    vol = volumemod.Volume(settings["pc_volume"], minimize.animations_enabled)  # the bar's Volume button (roadmap 10e)
+    vol_seen: dict[str, Any] = {"layout": None, "speaker": False}  # the layout its slider opened in; the pointer on its speaker
     touch_button = 1  # which one: 1, or 3 for right-click's touch and hold
     hold_t0 = 0.0  # when right-click's finger went down (it stays at least LONG_PRESS)
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
@@ -1457,7 +1458,8 @@ def main(
                                                                 and box["mirror"].phone_clip[0] != last_clip_seq)
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
-        busy = busy or recording or toast is not None or time.perf_counter() < flash_until or vol_hud is not None
+        busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
         busy = busy or tile_player.active  # a gesture tile plays (~30 fps)
@@ -1468,6 +1470,7 @@ def main(
         t_now = time.perf_counter()
         controls_moving = (controls_moving or panel_fade.active(t_now) or photo_fade.active(t_now)
                            or (fold_motion["m"] is not None and settings_on and not photos_on) or steam_busy(t_now)
+                           or vol.fade.moving(t_now)
                            or (not window_hidden and pill_fader.state == "shown" and bar_fades_moving(t_now)))
         if photos_on:  # thumbnails arriving, a scan or a save under way: keep the panel moving
             busy = busy or photo_cache.get("seen") != photo_versions() or (photo_lib is not None and photo_lib.state == "scanning")                 or (photo_saver is not None and not photo_saver.finished)
@@ -2068,8 +2071,9 @@ def main(
                     update_config(settings=settings)
                 elif act[0] == "set":
                     settings[act[1]] = act[2]
-                    if act[1] == "pc_volume" and mirror is not None:  # the slider: heard as it moves
-                        mirror.set_pc_level(float(act[2]))
+                    if act[1] == "pc_volume":  # the slider: heard as it moves (and it un-mutes)
+                        vol.from_settings(float(act[2]), now)
+                        volume_changed()
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
                                   "notify_corner", "idle_pause", "when_hidden", "hide_bar"):  # a click: saved now
                         update_config(settings=settings)
@@ -2624,6 +2628,149 @@ def main(
             with contextlib.suppress(Exception):
                 update_config(mini_corner=mini_corner, mini_pos=list(mini_pos))
 
+        def volume_changed() -> None:
+            """The volume button, its slider, the wheel, F11 / F12 or Settings › Sound changed it: heard at once,
+            saved a moment later (``volume_tick``)."""
+            nonlocal redraw
+            redraw = True
+            settings["pc_volume"] = vol.level
+            if vol.sound and not settings["sound"]:  # turned up, or un-muted by a click: "Sound on this PC" is on again
+                settings["sound"], vol.dirty = True, now
+                logger.info("volume: sound on this PC turned on")
+                if mirror is not None:
+                    mirror.set_sound(True)
+            if mirror is not None:
+                mirror.set_pc_level(vol.level if not vol.muted else 0.0)
+
+        def volume_click(why: str) -> None:
+            vol.click(now)
+            logger.info("volume: %s (%s)", "muted" if vol.heard <= 0 else "back", why)
+            volume_changed()
+
+        def volume_place() -> volumemod.Place:
+            return volumemod.place(lay, bar_shown())
+
+        def volume_row(pos: tuple[int, int]) -> Optional[chrome.MenuPlan]:
+            """The menu's plan while ``pos`` is on its Volume row."""
+            plan = chrome.menu_plan(lay, bar) if menu_on else None
+            return plan if plan is not None and "volume" in plan.rows and plan.rows["volume"].collidepoint(pos) else None
+
+        def volume_press(pos: tuple[int, int], finger: Any) -> bool:
+            """A press on the open slider, or outside it. True: used up."""
+            nonlocal redraw
+            p = volume_place()
+            if p.box.collidepoint(pos):
+                redraw = True
+                if pos[0] < p.track.x - px_ui(6):
+                    vol.speaker = (finger, p.speaker.union(pygame.Rect(p.box.x, p.box.y, 1, p.box.h)))  # acts on release
+                else:
+                    vol.track = (finger, p.track)
+                    vol.to_track(pos[0], now)
+                    volume_changed()
+                return True
+            if vol.until is not None or chrome.bar_hit(lay, bar_shown(), pos) == "volume":
+                return False  # (F11 / F12's pill is in no one's way; the button itself: ``release_buttons``)
+            vol.close(now)
+            redraw = True
+            return in_phone(pos)  # on the phone the click only closes it; on the bar or a panel it goes on
+
+        def vol_event(ev: Any) -> bool:
+            """The Volume button's moves, its slider, the wheel and Esc, before anything of it can reach the iPhone or
+            move the window. True: used up."""
+            nonlocal redraw
+            t = ev.type
+            if t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION) and getattr(ev, "touch", False):
+                return False  # (a finger's: handled as FINGER events)
+            if t == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE and vol.open and not (menu_on or apps_on):
+                vol.close(now)
+                redraw = True
+                return True
+            if t == pygame.MOUSEWHEEL:
+                pos = pygame.mouse.get_pos()
+                row = volume_row(pos) is not None
+                if not (row or (not menu_on and chrome.bar_hit(lay, bar_shown(), pos) == "volume")
+                        or (vol.open and volume_place().box.collidepoint(pos))):
+                    return False
+                notches = float(getattr(ev, "precise_y", ev.y)) * (-1 if getattr(ev, "flipped", False) else 1)
+                if notches:
+                    vol.step(notches, now)
+                    if not row:
+                        vol.show(now, volumemod.SHOWN)
+                    volume_changed()
+                return True
+            finger = t in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP)
+            if not finger and t not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+                return False
+            pos = (int(ev.x * win_size[0]), int(ev.y * win_size[1])) if finger else ev.pos
+            who = ev.finger_id if finger else None
+            if t in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
+                if not vol.open or layout_moved() or menu_on:
+                    return False
+                if not finger and ev.button != 1:
+                    return volume_place().box.collidepoint(pos)
+                return volume_press(pos, who)
+            if t in (pygame.FINGERMOTION, pygame.MOUSEMOTION):
+                if not finger and not ev.buttons[0]:  # let go outside the window
+                    if vol.track is not None and vol.track[0] is None:
+                        vol.track = None
+                    if vol.press is not None and vol.press.finger is None:
+                        vol.press = bar.pressed = None
+                if vol.track is not None and vol.track[0] == who:
+                    vol.to_track(pos[0], now)
+                    volume_changed()
+                    return True
+                if vol.press is not None and vol.press.finger == who:
+                    if vol.press_move(pos, now, ui, volume_place().track.w):
+                        bar.press_off = True  # (letting go isn't a click any more)
+                        volume_changed()
+                    return True  # (never the window's: Volume is the one button that doesn't move it)
+                over = not finger and vol.open and not menu_on and volume_place().speaker.collidepoint(pos)
+                if over != vol_seen["speaker"]:
+                    vol_seen["speaker"], redraw = over, True
+                return False
+            if not finger and ev.button != 1:
+                return False
+            if vol.track is not None and vol.track[0] == who:
+                vol.track = None
+                if vol.until is not None:
+                    vol.show(now, volumemod.SHOWN)
+                return True
+            if vol.speaker is not None and vol.speaker[0] == who:
+                if vol.speaker[1].collidepoint(pos):
+                    volume_click("the slider's speaker")
+                vol.speaker = None
+                return True
+            return False
+
+        def volume_tick() -> None:
+            """Every turn: the hold and the pill's clock, what closes the slider, a new connection's level, saving."""
+            nonlocal redraw
+            vol.sound = bool(settings["sound"])
+            if vol.press is not None and bar.pressed != "volume":
+                vol.press = None
+            if vol.open and vol_seen["layout"] is None:
+                vol_seen["layout"] = shown["gen"]
+            if (vol.open and (menu_on or apps_on or keypad_on or window_hidden or minimizer.morphing
+                              or vol_seen["layout"] != shown["gen"])):  # something else took its place
+                vol.close(now, at_once=True)
+                redraw = True
+            if vol.until is not None and not window_hidden and volume_place().box.collidepoint(pygame.mouse.get_pos()):
+                vol.until = max(vol.until, now + 0.5)  # (not from under the pointer)
+            if vol.tick(now):
+                redraw = True
+            if not vol.open:
+                vol_seen.update(layout=None, speaker=False)
+            level = 0.0 if vol.muted else vol.level
+            if mirror is not None and abs(getattr(mirror, "pc_level", level) - level) > 1e-6:
+                mirror.set_pc_level(level)  # (a new connection starts at the saved level: muted stays muted)
+            if vol.dirty is not None and not vol.held and now - vol.dirty > 0.4:
+                vol.dirty = None
+                update_config(settings=settings)
+            shows = (vol.heard, vol.muted or not vol.sound, vol.sound, vol.open)
+            if shows != (bar.volume, bar.muted, bar.sound, bar.volume_open):
+                bar.volume, bar.muted, bar.sound, bar.volume_open = shows
+                redraw = True
+
         def bar_action(hit: str) -> None:
             nonlocal running, keypad_on, keypad_last, keypad_digits, settings_on, menu_on, photos_on
             if hello_gate.covered and hit in HELLO_PHONE_HITS:  # the phone is hidden: Windows Hello first
@@ -2670,6 +2817,8 @@ def main(
                 set_mini(False)
             elif hit == "rotate":  # upright -> right -> left -> upright
                 set_turn(next_turn(rot_turn), "bar")
+            elif hit == "volume":
+                volume_click("the bar")
 
         def set_turn(turn: int, why: str) -> None:
             """The picture turned by the user (or put back upright): the window changes shape like Rotate always
@@ -2780,6 +2929,15 @@ def main(
             """A press on the bar, the "⋯" menu or the panel; True if it was theirs. ``finger``: a touch's id."""
             if menu_on:
                 h = chrome.menu_hit(lay, bar, pos)
+                plan = volume_row(pos)
+                if plan is not None and plan.track is not None:  # its row stays open: the speaker mutes, the slider slides
+                    if pos[0] < plan.rows["volume"].x + plan.text_x:
+                        volume_click("menu")
+                    elif pos[0] >= plan.track.x - px_ui(8):
+                        vol.track = (finger, plan.track)
+                        vol.to_track(pos[0], now)
+                        volume_changed()
+                    return True
                 if h != "box":
                     menu_action(h)
                 if h is None and chrome.bar_hit(lay, bar, pos) == "more":
@@ -2794,6 +2952,8 @@ def main(
                 # moved more than a few px, it moves the window instead and doesn't act (owner 2026-12-22)
                 bar.pressed, bar.press_off = h, False
                 bar_hold.update(rect=chrome.bar_rects(lay, bar_shown())[h], at=pos, gen=shown["gen"])
+                if h == "volume":  # (held or moved, its slider opens instead: ``vol_event``)
+                    vol.press_down(pos, now, finger)
                 return True
             if lay.panel is not None and lay.panel.collidepoint(pos):
                 if photos_on:
@@ -2818,8 +2978,14 @@ def main(
                 held = True
             if bar.pressed is not None:
                 name, bar.pressed = bar.pressed, None
-                if bar_hold["rect"].collidepoint(pos) and bar_hold["gen"] == shown["gen"]:
-                    bar_action(name)
+                held_volume, vol.press = vol.press, None
+                if name == "volume" and held_volume is not None and held_volume.slid:
+                    pass  # it slid: the slider stays open
+                elif bar_hold["rect"].collidepoint(pos) and bar_hold["gen"] == shown["gen"]:
+                    if name == "volume" and held_volume is not None and held_volume.finger is not None:
+                        vol.close(now) if vol.open else vol.show(now)  # a finger's tap: the slider (its speaker mutes)
+                    else:
+                        bar_action(name)
                 held = True
             return held
 
@@ -2887,6 +3053,10 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
+            if vol_event(ev):
+                if not idle_timer.paused:
+                    idle_timer.used(time.perf_counter())
+                continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 if release_buttons(ev.pos):  # a held button acts now (if let go over it); its dim fades out
                     redraw = True
@@ -3278,7 +3448,7 @@ def main(
                 if ev.type == pygame.FINGERDOWN and in_phone((wx, wy)):
                     # as a left click: the app search, the "⋯" menu's rows, the cards; anything else PhonyScreen drew
                     # there is used up (owner 2026-12-21: a tap on the tips card or the search box reached the iPhone)
-                    if (apps_on and app_press((wx, wy))) or (menu_on and press_chrome((wx, wy))) or card_press((wx, wy)):
+                    if (apps_on and app_press((wx, wy))) or (menu_on and press_chrome((wx, wy), ev.finger_id)) or card_press((wx, wy)):
                         redraw = True
                         continue
                     ui_here = ui_under((wx, wy))
@@ -3418,15 +3588,13 @@ def main(
                     run_shortcut(act)
                     redraw = True
                 elif (ev.key in (pygame.K_F11, pygame.K_F12) and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)
-                      and getattr(mirror, "sound_here", False)):
+                      and (getattr(mirror, "sound_here", False) or (vol.open and vol.until is None))):
                     # the sound plays here, the iPhone's speaker is muted: its own volume key would unmute it
                     # (_press_volume refuses it then), so F11 / F12 are PhonyScreen's volume (v0.6 R18)
-                    level = volume_step(settings["pc_volume"], 1 if ev.key == pygame.K_F12 else -1)
-                    settings["pc_volume"] = level
-                    mirror.set_pc_level(level)
-                    vol_hud = (level, now + VOLUME_HUD_SECONDS)
-                    update_config(settings=settings)
-                    redraw = True
+                    vol.step(1 if ev.key == pygame.K_F12 else -1, now)
+                    if not menu_on:
+                        vol.show(now, volumemod.SHOWN)  # (an open slider just moves)
+                    volume_changed()
                 elif ev.key in PHONE_SHORTCUTS and not ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT):
                     what, events = PHONE_SHORTCUTS[ev.key]
                     logger.info("key %s -> %s", pygame.key.name(ev.key) or hex(ev.key), what)
@@ -3545,7 +3713,9 @@ def main(
                 last_clip_seqno = winclip.sequence_number()
                 logger.info("phone picture -> Windows clipboard (%d KB)%s", size // 1024, "" if ok else " FAILED")
         geom.update(disp=disp, bz=bz, blocked=bool(idle or keypad_on or mirror is None or touch_down
-                                                   or hello_gate.covered))  # (the touchpad's own fingers too)
+                                                   or hello_gate.covered  # (the touchpad's own fingers too)
+                                                   or (vol.open and volume_place().box.collidepoint(pygame.mouse.get_pos()))
+                                                   or volume_row(pygame.mouse.get_pos()) is not None))
         if geom["hwnd"] is None:
             with contextlib.suppress(Exception):
                 geom["hwnd"] = pygame.display.get_wm_info()["window"]
@@ -3601,10 +3771,7 @@ def main(
             redraw = True  # (draw_drop_card puts it away)
         if report_state["card"] is not None and time.perf_counter() > report_state["card"]["until"]:
             redraw = True
-        if vol_hud is not None:  # the volume pill shows, then fades
-            redraw = True
-            if now > vol_hud[1]:
-                vol_hud = None
+        volume_tick()
         if now < flash_until + 0.05 or (mirror is not None and mirror.recorder is not None):
             redraw = True
         bar.locked = bool(idle or keypad_on)
@@ -3679,7 +3846,7 @@ def main(
                 hold = (menu_on or settings_on or photos_on or keypad_on or apps_on or idle or reconnecting
                         or hello_gate.covered or not got_picture or "error" in box or spanel.dragging is not None)
                 pressed = (touch_down or bool(fingers.down_ids) or bool(system.active)
-                           or any(pygame.mouse.get_pressed()))  # (keeps it, never brings it back)
+                           or any(pygame.mouse.get_pressed()) or vol.open or vol.held)  # (keeps it, never brings it back)
                 if pill_fader.state in ("hidden", "hiding") and autohide and (near or hold):
                     place_pill_catch(True)  # (coming back: catching before the overlay is built, ~5-30 ms)
                 pill_fader.tick(now, autohide, hold, near, pressed)
@@ -3901,7 +4068,8 @@ def main(
             hp = (spanel.hover, spanel.pressed_shown)  # (only these changed: the change fades, only where they are)
             pkey = ((lay.panel.size, ui, spanel.page, int(spanel.scroll), tuple(sorted(spanel.open_folds)),
                      tuple(sorted(spanel.pending.items())),
-                     tuple(sorted(settings.items())),
+                     # (the volume only on its page: the bar's slider would redraw all of Settings at every move)
+                     tuple(sorted((k, v) for k, v in settings.items() if k != "pc_volume" or spanel.page == "Sound")),
                      spanel.live_rows(info), info["status_short"], info["update_status"], info["update_available"],
                      info["update_notes"], info["autostart_hint"], info["hello_hint"], info["install_app_status"],
                      info["notify_status"],
@@ -3972,11 +4140,6 @@ def main(
                 screen.blit(img, (lay.screen.centerx - img.get_width() // 2, ny))
                 ny += img.get_height() + px_ui(2)
             ny += px_ui(4)
-        if vol_hud is not None:  # under the Dynamic Island, like the iPhone's own volume indicator
-            fade = max(0.0, min(1.0, (vol_hud[1] - now) / 0.3))
-            pill = volume_hud(vol_hud[0], ui, fade)
-            screen.blit(pill, (lay.screen.centerx - pill.get_width() // 2,
-                               lay.screen.top + max(px_ui(44), int(disp[1] * 0.065))))
         card_at.clear()
         draw_old_copy_card()
         draw_tips()
@@ -3999,6 +4162,9 @@ def main(
             chrome.draw_menu(screen, lay, bar, menu_hover)
         else:
             chrome.draw_tip(screen, lay, bar)
+            if vol.open or vol.fade.value(now) > 0.01:  # the volume's pill (its point only under a bar that's there)
+                volumemod.draw(screen, volume_place(), ui, vol.heard, vol.muted or not vol.sound, vol.fade.value(now),
+                               pill_fader.state == "shown", vol_seen["speaker"])
         drawn = dict(card_at)  # what's PhonyScreen's over the phone in this picture (see ``shown``)
         for name, hits in (("drop", drop_card_hits), ("report", report_hits), ("passcode", pass_hits)):
             if "card" in hits:
@@ -4009,6 +4175,8 @@ def main(
             drawn["apps"] = pygame.Rect(lay.screen)  # (a click anywhere on the screen is the box's: it closes it)
         if menu_on:
             drawn["menu"] = chrome.menu_rects(lay, bar)[0]
+        elif vol.open:
+            drawn["volume"] = volume_place().box
         shown.update(ui=drawn, drawn_gen=shown["gen"])
         bar_hold["locked"] = bar.locked  # (as it was drawn)
         if now < flash_until:  # screenshot taken
@@ -4051,6 +4219,9 @@ def main(
     if m_last is not None and m_last.recorder is not None:
         rec, m_last.recorder = m_last.recorder, None
         rec.stop()
+    if vol.dirty is not None:  # changed just before closing
+        with contextlib.suppress(Exception):
+            update_config(settings=settings)
     box["quit"] = True  # the backend stops reconnecting
     wp = window_position()
     if mini:  # the mini window's place; the full-size window keeps where it was

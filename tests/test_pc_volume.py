@@ -7,7 +7,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import audio, panel, viewer
+from phonyscreen import audio, panel, viewer, volume
 from tests.test_overlays import run_window
 
 
@@ -24,30 +24,17 @@ def test_scaled_volume():
 
 
 def test_volume_steps():
-    assert viewer.volume_step(1.0, 1) == 1.0 and viewer.volume_step(0.0, -1) == 0.0
-    assert viewer.volume_step(1.0, -1) == 15 / 16
-    assert viewer.volume_step(0.5, 1) == 9 / 16
-    assert viewer.volume_step(0.33, 1) == 6 / 16  # off-grid (the slider): onto the grid
+    for level, direction, want in ((1.0, 1, 1.0), (0.0, -1, 0.0), (1.0, -1, 15 / 16), (0.5, 1, 9 / 16),
+                                   (0.33, 1, 6 / 16)):  # off-grid (the slider): onto the grid
+        v = volume.Volume(level)
+        v.step(direction, 0.0)
+        assert v.level == want
 
 
 def test_sound_page_has_the_volume():
     row = next(r for r in panel.page_rows("Sound", {}) if r.key == "pc_volume")
     assert row.kind == "slider" and row.lo == 0.0 and row.hi == 1.0
     assert viewer.DEFAULT_SETTINGS["pc_volume"] == 1.0
-
-
-def test_pill_draws_every_level():
-    pygame.init()
-    from phonyscreen import style
-
-    style.reset()
-    try:
-        for lv in (0.0, 0.3, 0.7, 1.0):
-            s = viewer.volume_hud(lv, 1.5, 0.5)
-            assert s.get_width() > s.get_height() > 0
-    finally:  # fonts die with pygame.quit(): leave none behind for the next test
-        pygame.quit()
-        style.reset()
 
 
 def _press(key):

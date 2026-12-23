@@ -16,9 +16,9 @@ from tests.test_overlays import run_window  # noqa: E402
 def test_slim_pill_and_no_panel():
     lay = chrome.compute((270, 588), 12, 1.5, panel_open=True, mini=True)
     assert lay.panel is None and lay.mini
-    # the connection's sign, then the buttons; "~": Volume's place (10e). Locked: the keypad in Rotate's place
-    assert chrome.bar_items(lay, chrome.BarState(mini=True)) == ["title", "home", "rotate", "~", "expand", "close"]
-    assert chrome.bar_items(lay, chrome.BarState(mini=True, locked=True)) == ["title", "home", "keypad", "~", "expand",
+    # the connection's sign, then the buttons. Locked: the keypad in Rotate's place
+    assert chrome.bar_items(lay, chrome.BarState(mini=True)) == ["title", "home", "rotate", "volume", "expand", "close"]
+    assert chrome.bar_items(lay, chrome.BarState(mini=True, locked=True)) == ["title", "home", "keypad", "volume", "expand",
                                                                               "close"]
     rects = chrome.bar_rects(lay, chrome.BarState(mini=True))
     assert {r.w for k, r in rects.items() if k != "title"} == {42}  # 28 px buttons, at the smallest size 26

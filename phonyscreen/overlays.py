@@ -12,7 +12,6 @@ import pygame
 from phonyscreen import appicon, connectproblem, starttime, style
 
 
-VOLUME_STEPS = 16  # PhonyScreen's own volume: as many steps as the iPhone's
 KEYPAD_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
 KEYPAD_HEADER = 80  # hint line + "Show passcode screen" button above the digits
 
@@ -463,35 +462,6 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
     if area is not None:
         hits["email"] = area.inflate(p(8), p(8))
     return s, hits
-
-
-def volume_step(level: float, direction: int) -> float:
-    """One step of PhonyScreen's volume up (+1) or down (-1), on the 16-step grid."""
-    steps = round(max(0.0, min(1.0, level)) * VOLUME_STEPS) + direction
-    return max(0, min(VOLUME_STEPS, steps)) / VOLUME_STEPS
-
-
-def volume_hud(level: float, ui: float, alpha: float = 1.0) -> pygame.Surface:
-    """The level pill (v0.6 R18): a speaker (struck through at 0) and a bar, dark like the iPhone's own."""
-    def p(v: float) -> int:
-        return max(1, round(v * ui))
-
-    w, h = p(176), p(36)
-    s = pygame.Surface((w, h), pygame.SRCALPHA)
-    s.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 235)), (0, 0))
-    s.blit(style.round_rect(w, h, h / 2, (255, 255, 255, 30), 1), (0, 0))
-    name = "speaker_off" if level <= 0 else "speaker_low" if level < 0.5 else "speaker"
-    style.blit_center(s, style.icon(name, p(20), style.ON_DARK), (p(24), h // 2))
-    cy = h // 2
-    bar = pygame.Rect(p(46), cy - p(3), w - p(46) - p(16), p(6))
-    s.blit(style.round_rect(bar.w, bar.h, bar.h / 2, (255, 255, 255, 60)), bar.topleft)
-    fill = round(bar.w * max(0.0, min(1.0, level)))
-    if fill >= bar.h:
-        s.blit(style.round_rect(fill, bar.h, bar.h / 2, (255, 255, 255, 235)), bar.topleft)
-    if alpha < 0.999:
-        v = max(0, min(255, round(alpha * 255)))
-        s.fill((255, 255, 255, v), special_flags=pygame.BLEND_RGBA_MULT)
-    return s
 
 
 def draw_camera_on(screen: pygame.Surface, y0: int, w: int, h: int) -> None:

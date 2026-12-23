@@ -87,7 +87,8 @@ def test_the_words_stay_in_their_row(ui, size, sideways):
         side = chrome.px(chrome.MENU_SIDE, ui)
         for key, end in ends(plan, plan.rows).items():
             assert end <= plan.rows[key].right and end <= plan.box.right - side, (key, ui, size, sideways, st.turn, st.keys)
-            assert plan.labels[key] in (full[key], full[key].split("  ·  ")[0])  # at most its key is left out
+            # at most its key is left out; Volume's row is its slider, on the narrowest phone without the word
+            assert plan.labels[key] in (full[key], full[key].split("  ·  ")[0]) or (key == "volume" and plan.track is not None)
         if sideways or size in ("medium", "large"):
             assert plan.labels == full, (ui, size, sideways)
 
