@@ -47,7 +47,7 @@ def describe(paths: list[str]) -> Hint:
                      else "text" if ext == ".txt" else "file")
     title = "Drop to send to iPhone"
     if all(k == "picture" for k in kinds):
-        return Hint(True, title, "Then paste it in any app" if len(files) == 1 else "Then paste them in any app")
+        return Hint(True, title, "Then paste it, such as in a message" if len(files) == 1 else "Then paste them, such as in a message")
     if len(files) == 1 and kinds[0] == "text":
         return Hint(True, title, "Its text, ready to paste")
     if len(files) == 1:
