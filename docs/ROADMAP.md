@@ -48,6 +48,9 @@ dates, on 2026-12-22 (owner).
   8. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
      and call cards change them too.
+  9. **0.9.0's hand pass gets a real second call** (owner 2026-12-23, #338: so far only simulated): a second call during the
+     first, each with its own card, and ending one leaves the other. Without a third phone, a WhatsApp or FaceTime call
+     from another device during a normal call may do.
 
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
@@ -1912,7 +1915,7 @@ reconnect" screen, and the setup window's buttons.
     reserves Windows-key shortcuts for Windows, as for Win + Shift + I).
   - Unchanged: Do Not Disturb, the silent copies in Windows' list, what Answer / Decline / Hang Up do.
 - [ ] **1. The new cards (0.9.0):** large. Best as two PRs: the look with the calls, then the keyboard.
-  - **PR 1 built, iPhone check done (2026-12-23), waiting for the owner's try.** `phonyscreen/cardlook.py` has the drawing.
+  - **PR 1 built, iPhone check and the owner's try done (2026-12-23).** `phonyscreen/cardlook.py` has the drawing.
     Two bugs of 0.8.3 fixed first, each in its own commit: a second call took the first one's card (with its end nothing
     was left to hang up the first), and Bluetooth dropping during a call left its card up for good.
   - **Folded calls:** a call answered on the iPhone stays folded; a new one always gets a whole card. The iPhone may report the
@@ -1929,6 +1932,11 @@ reconnect" screen, and the setup window's buttons.
   - **Left out of the mockup: the soft shadow.** Windows gives a window's faintly drawn pixels the clicks too, so a shadow
     would take those meant for what is behind the cards.
   - The test cards and the tests use made-up names (owner).
+  - **The owner's try** (2026-12-23, real calls and messages): the stack, holding still, message text off, a folded call that
+    rang out, declining while typing in Notepad (no letter lost), answering and hanging up on the PC, a folded call
+    answered on the iPhone: all good. Bluetooth turned off during a call took its card away and brought it back. Do Not
+    Disturb didn't hold the cards back: an older bug, in 0.8.3 too (#344), its own small PR next. Not tried: a second call
+    during the first (no third phone).
   - **iPhone check** (2026-12-23, Wi-Fi, from source, Legal Notices scrolled 10 s each, made-up cards on the PC, only the
     scrolling sent to the iPhone; pictures a second received / shown, then the window's turn, median / longest): no cards
     55.1 / 54.7, 2.7 / 36 ms; a message and a stack standing still 54.9 / 54.5, 2.9 / 33 ms; with a call's timer running
