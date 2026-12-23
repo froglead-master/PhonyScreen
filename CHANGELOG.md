@@ -11,6 +11,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **New notification and call cards**, dark like the bar: who wrote (initials, or the app's icon), the app and how long ago, two lines of text with **Show all** for the rest, and the × always in sight. With message text off, the card says what it is: "New message", "New email"
 - **Fold a call away**: the × or a swipe to the right makes a call's card a small capsule while the iPhone rings on, or with the call's time. A click opens it again
 - **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight
+- **Do Not Disturb holds the cards back**: with Windows' Do Not Disturb on, messages showed as cards all the same. Now they only go into Windows' list; calls still show
 - **A second call no longer takes away the first one's card**: when it ended, the first call couldn't be hung up from the PC any more. Each call has its own card now
 - **A call's card goes when Bluetooth drops**: it stayed for good, its time running on, because the iPhone could no longer say that the call had ended. If the call is still on when Bluetooth is back, its card comes back
 - **Recordings start with the picture on screen**: when nothing moves, the iPhone now and then sends no new picture for a few seconds. A short recording made just then could end as "Recording failed". It now starts with the picture you see, the moment you press Record
