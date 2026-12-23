@@ -411,14 +411,14 @@ def test_nothing_in_our_window_reacts_until_the_answer(monkeypatch, tmp_path, mi
         time.sleep(0.8)
         got["same"] = pygame.display.get_surface().get_size() == size and len(win.asked) == 1
         got["posted"] = [e for _t, e in mirror.posted[n:] if e[0] in ("key", "touch", "button", "type_text")]
-        got["brought"] = len(brought)
+        got["brought"] = len(brought) >= 1  # (SDL may say twice that we have the focus)
         winwindow.HELD.clear()
         wait_until(lambda: not win.answers, what="the answer")
         time.sleep(0.4)
 
     run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}, "mini": mini, "tips_shown": True})
     winwindow.HELD.clear()
-    assert got == {"same": True, "posted": [], "brought": 1}
+    assert got == {"same": True, "posted": [], "brought": True}
 
 
 def focus():
