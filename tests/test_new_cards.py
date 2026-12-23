@@ -434,6 +434,58 @@ def test_only_messaging_apps_get_initials(pg):
         assert asked == [(app, size)]
 
 
+@pytest.mark.parametrize("ui", SCALES)
+@pytest.mark.parametrize("hidden", [False, True], ids=["with text", "text off"])
+def test_the_badge_leaves_both_initials_whole(pg, ui, hidden, monkeypatch):
+    """Owner 2026-12-23: the app's icon covered the second letter's foot, "MO" read as "MQ"."""
+    real = cardlook._badge
+    names = ("Mira Oslen", "Mina Wells", "Wim Woods", "Örnek Şahsiyet", "Çiçek Ğ", "İnci Işık", "Quinn Quill", "Gil Jay", "Ada")
+    for who in names:
+        item = notify.Item("1", "note", who, "" if hidden else "hi", "Chirp", CHAT, ancs.SOCIAL, hidden=hidden)
+        pics = []
+        for badge in (lambda *a: None, real):
+            monkeypatch.setattr(cardlook, "_badge", badge)
+            cardlook._CACHE.clear()
+            pics.append(notify.render_card_list([item], ui)[0][1])
+        plain, badged = pics
+        face = pygame.Rect(round(10 * ui), round(8 * ui), round(36 * ui), round(36 * ui))
+        ink = [(x, y) for x in range(face.x, face.right) for y in range(face.y, face.bottom)
+               if plain.get_at((x, y)).g > cardlook.AVATAR[1] + 12]  # (the letters, their soft edges too)
+        assert len(ink) > 20 * ui, who
+        assert all(badged.get_at(at) == plain.get_at(at) for at in ink), (who, cardlook.initials(who), ui)
+        r = face.w / 2 - ui
+        assert all((x + 0.5 - face.centerx) ** 2 + (y + 0.5 - face.centery) ** 2 <= r * r for x, y in ink), (who, ui)
+        h = badged.get_height()
+        assert all(badged.get_at((x, h - 1)) == plain.get_at((x, h - 1)) for x in range(badged.get_width()))  # the edge stays
+
+
+@pytest.mark.parametrize("ui", SCALES)
+def test_a_folded_call_says_who_while_there_is_another(pg, ui, monkeypatch):
+    drawn, real, now = [], style.text, time.time()
+    monkeypatch.setattr(style, "text", lambda s, *a, **k: (drawn.append(s), real(s, *a, **k))[1])
+
+    def capsule(who, secs, *others):
+        drawn.clear()
+        cardlook._CACHE.clear()
+        call = notify.Item("call", "call", who, started=now - secs, folded=True)
+        cards = {k: h for k, _s, h, *_r in notify.render_card_list([call, *others], ui, now_wall=now)}
+        (x, _y, w, _h), _n = cards["fold:call"][0]
+        return next(s for s in drawn if ":" in s), x, w
+
+    ringing = notify.Item("call2", "ringing", "Tobin Marsh")
+    assert capsule("Mira Oslen", 154)[0] == "02:34"  # alone: as it was
+    words, _x, w = capsule("Mira Oslen", 154, ringing)
+    assert words == "Mira Oslen · 02:34"
+    assert capsule("Mira Oslen", 111, ringing)[2] == w  # (the same size from second to second)
+    for who in NAMES[1:4]:
+        words, x, w = capsule(who * 2, 36125, ringing)
+        assert words.endswith(" · 10:02:05") and "…" in words and x >= 0 and w <= round(344 * ui), who
+    message = notify.Item("1", "note", "Tobin Marsh", "hi", "Chirp", CHAT)
+    assert capsule("Mira Oslen", 154, message)[0] == "02:34"  # a message isn't another call
+    both = notify.Item("call2", "call", "Tobin Marsh", started=now - 5, folded=True)
+    assert capsule("Mira Oslen", 154, both)[0] == "Mira Oslen · 02:34"
+
+
 def test_a_calls_timer_redraws_its_card_alone(pg):
     c = center()
     c.on_link("note", talk(1))

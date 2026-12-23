@@ -1923,6 +1923,9 @@ reconnect" screen, and the setup window's buttons.
   - **A small screen (owner):** calls always stay whole on it, messages give way, the oldest first, and their 7 seconds run
     once they show. The stack starts higher up if the calls need the room. Tested with two calls and three messages at
     200 % on 1366x768 and 1280x720, in both corners.
+  - **After the screenshots (owner 2026-12-23):** the app's icon sits further out and the initials a little up and left, so it
+    no longer covers the second one ("MO" read as "MQ"); while there are two calls, a folded one in progress says who it is
+    too ("Mira Oslen · 02:34").
   - **Left out of the mockup: the soft shadow.** Windows gives a window's faintly drawn pixels the clicks too, so a shadow
     would take those meant for what is behind the cards.
   - "Gamze Uc" in the test cards and the tests is a made-up "Sam Example" now (owner).

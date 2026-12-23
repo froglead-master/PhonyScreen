@@ -165,18 +165,30 @@ class _Pen:
         style.blit_center(self.s, style.text((it.app[:1] or "•").upper(), max(8, round(r.w * 0.47)), style.ON_ACCENT, "semibold"),
                           r.center)
 
-    def person(self, r: pygame.Rect, name: str, known: bool = True) -> None:
-        """Initials on a grey disc; a plain figure for a number or an unknown caller."""
+    def person(self, r: pygame.Rect, name: str, known: bool = True, badge: bool = False) -> None:
+        """Initials on a grey disc; a plain figure for a number or an unknown caller. ``badge``: up and left a little,
+        clear of the app's icon at the disc's corner (owner 2026-12-23: it made "MO" read as "MQ")."""
         self.s.blit(style.circle(r.w, AVATAR), r.topleft)
         who = initials(name) if known and not any(ch.isdigit() for ch in name) else ""
         if who:
-            style.blit_center(self.s, style.text(who, round(r.w * 0.35), style.ON_DARK, "semibold"), r.center)
+            img = style.text(who, round(r.w * (0.33 if badge else 0.35)), style.ON_DARK, "semibold")
+            style.blit_center(self.s, img, (r.centerx - 1.5 * self.ui, r.centery - 3 * self.ui) if badge else r.center)
         else:
             style.blit_center(self.s, style.icon("person", round(r.w * 0.62), style.ON_DARK), r.center)
 
     def dim(self) -> None:
         """The card itself held down."""
         self.s.fill((225, 225, 225, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+
+def _badge(pen: _Pen, it: Any, face: pygame.Rect, icon: Any) -> None:
+    """The app's icon at the corner of a person's disc, with the card's colour around it."""
+    p = pen.p
+    b = pygame.Rect(0, 0, p(BADGE), p(BADGE))
+    b.bottomright = face.right + p(8), face.bottom + p(5)
+    ring = b.inflate(2 * p(1.5), 2 * p(1.5))
+    pen.s.blit(style.round_rect(ring.w, ring.h, p(6), chrome.dark("PILL")), ring.topleft)
+    pen.tile(it, b, icon)
 
 
 def _note(pen: _Pen, key: str, it: Any, count: int, now: float, icon: Any, expanded: bool) -> bool:
@@ -194,12 +206,8 @@ def _note(pen: _Pen, key: str, it: Any, count: int, now: float, icon: Any, expan
     cy = p(8) + row // 2
     face = pygame.Rect(p(10), p(8), row, row)
     if it.app_id in TALK and it.category != ancs.MISSED_CALL and looks_like_a_name(it.title, it.app):
-        pen.person(face, it.title)
-        b = pygame.Rect(0, 0, p(BADGE), p(BADGE))
-        b.bottomright = face.right + p(6), face.bottom + p(5)
-        ring = b.inflate(2 * p(2), 2 * p(2))
-        pen.s.blit(style.round_rect(ring.w, ring.h, p(6), chrome.dark("PILL")), ring.topleft)
-        pen.tile(it, b, icon)
+        pen.person(face, it.title, badge=True)
+        _badge(pen, it, face, icon)
     else:
         pen.tile(it, face, icon)
     cross = pygame.Rect(w - p(8) - p(28), cy - p(14), p(28), p(28))
@@ -285,14 +293,20 @@ def _in_call(pen: _Pen, it: Any, now_wall: float) -> None:
              top + p(18), p(16))
 
 
-def _folded(pen: _Pen, it: Any, now_wall: float) -> None:
-    """The small capsule at the card's right end: the iPhone rings on, or the call's time."""
+def _folded(pen: _Pen, it: Any, now_wall: float, named: bool) -> None:
+    """The small capsule at the card's right end: the iPhone rings on, or the call's time. ``named``: with who it is too,
+    while there is another call (owner 2026-12-23)."""
     p, w, h, small = pen.p, pen.p(CARD_W), pen.p(32), pen.p(12)
     name = f"unfold:{it.key}"
     ringing = it.kind == "ringing"
-    words = style.ellipsize(it.title, small, p(170), "semibold") if ringing else duration(now_wall - it.started)
+    clock = "" if ringing else duration(now_wall - it.started)
     # (the time's width is its digits' at their widest: the capsule keeps its size from second to second)
-    text_w = style.measure(words if ringing else "".join("0" if c.isdigit() else c for c in words), small, "semibold")
+    clock_w = style.measure("".join("0" if c.isdigit() else c for c in clock), small, "semibold") if clock else 0
+    who = ""
+    if ringing or named:
+        sep = " · " if clock else ""
+        who = style.ellipsize(it.title, small, p(170) - (style.measure(sep, small, "semibold") if sep else 0), "semibold") + sep
+    words, text_w = who + clock, (style.measure(who, small, "semibold") if who else 0) + clock_w
     mark = p(15) if ringing else p(9)
     r = pygame.Rect(0, 0, p(12) + mark + p(7) + text_w + p(12), h)
     r.right = w
@@ -318,6 +332,7 @@ def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] 
     now_wall = time.time() if now_wall is None else now_wall
     now = time.monotonic() if now is None else now
     # (card key, the key its clicks act on, item, notes on it, unfolds from, what it is)
+    several = sum(it.kind in ("ringing", "call") for it in items) > 1
     entries: list[tuple] = [(f"fold:{it.key}" if it.folded else it.key, it.key, it, 1, "", "folded" if it.folded else it.kind)
                             for it in items if it.kind in ("ringing", "call")]
     for k, notes in groups:
@@ -333,7 +348,7 @@ def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] 
         hov, prs = mine(hover), mine(pressed)
         timed = duration(now_wall - it.started) if it.kind == "call" else ago(now - it.at) if what == "note" else ""
         sig = (what, it.key, it.title, it.text, it.app, it.app_id, it.category, it.hidden, it.ended is None, count, ui, hov, prs,
-               timed, it.key in expanded, icon_version, it.kind, id(style.font(max(1, round(14 * ui)))))
+               timed, it.key in expanded, icon_version, it.kind, several and what == "folded", id(style.font(max(1, round(14 * ui)))))
         old = _CACHE.get(card_key)
         if old is None or old[0] != sig:
             pen, was_cut = _Pen(ui, hov, prs), False
@@ -342,7 +357,7 @@ def render_card_list(items: list, groups: list, ui: float, hover: Optional[str] 
             elif what == "note":
                 was_cut = _note(pen, key, it, count, now, icon, it.key in expanded)
             elif what == "folded":
-                _folded(pen, it, now_wall)
+                _folded(pen, it, now_wall, several)
             elif what == "ringing":
                 _ringing(pen, it)
             else:
