@@ -100,12 +100,13 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        running. The PC had woken from sleep 27 s before that start; another start 40 s after waking connected in a second, so
        sleep alone doesn't explain it. The only start of its kind in the log since 20 December: the new line will say which
        of the two it is next time. In USING.md: what to do when Settings › Notifications doesn't say "Connected".
-  6. The QR card (10c, item 5).
-  7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
-     toasts and the recording sign's Stop button; (b) the passcode card and the tips; (c) setup's buttons.
-  8. The Wi-Fi mirroring switch (10h, #282), findings first.
-     **If 29 December gets tight** (owner 2026-12-23): this moves to 0.9.1 first, then setup's buttons. No test and no part of
-     the hand pass is ever skipped for the date; the owner hears early if it's coming.
+  6. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in three PRs: (a) the toasts and the recording sign's Stop
+     button; (b) the passcode card and the tips; (c) setup's buttons.
+  7. The Wi-Fi mirroring switch (10h, #282): PhonyScreen's own switch.
+     **If it gets tight** (owner 2026-12-23): it moves to 0.9.1 if "Couldn't reconnect" and the other cards (a) and (b) aren't
+     merged by the evening of 26 December; then setup's buttons. No test and no part of the hand pass is ever skipped for
+     the date; the owner hears early if it's coming.
+  8. The QR card (10c, item 5).
   9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
      and call cards change them too.
