@@ -23,7 +23,7 @@ import contextlib
 import logging
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 import numpy as np
 import pygame
@@ -52,10 +52,10 @@ def band(ui: float) -> int:
     return max(1, round(1.25 * ui))
 
 
-def parts(lay: Any, screen_radius: float, nav: bool = True) -> list[tuple[str, tuple[int, int, int, int], Any]]:
+def parts(lay: Any, screen_radius: float) -> list[tuple[str, tuple[int, int, int, int], Any]]:
     """What casts a shadow and gets a hairline: the phone (frame) and the open panel, as (kind, (x, y, w, h),
-    the screen's corner radius and the frame's width; the panel: its corner's radius, and whether its left side is
-    Settings' list of pages (``nav``: another colour)) in window pixels; and the pill's place ("pill"), which casts none and is kept clear of the
+    the screen's corner radius and the frame's width; its corner's own for the panel) in window
+    pixels; and the pill's place ("pill"), which casts none and is kept clear of the
     phone's shadow, whether it shows or has faded away (pillfade.py): the shadow never changes with it."""
     from phonyscreen import chrome
 
@@ -64,7 +64,7 @@ def parts(lay: Any, screen_radius: float, nav: bool = True) -> list[tuple[str, t
            ("pill", (b.x, b.y, b.w, b.h), b.h / 2)]  # no shadow there (a soft hole), shown or faded away
     if lay.panel is not None:
         p = lay.panel
-        out.append(("panel", (p.x, p.y, p.w, p.h), (chrome.px(44, lay.ui) / 2, nav)))
+        out.append(("panel", (p.x, p.y, p.w, p.h), chrome.px(44, lay.ui) / 2))
     return out
 
 
@@ -80,7 +80,7 @@ def _covers(kind: str, w: int, h: int, r: Any, wide: int) -> tuple[Any, Any]:
         radius, out = round(phoneshape.fits(w - 2 * r[1], h - 2 * r[1], r[0]), 3), r[1]
         outer, inner = phoneshape.corner_cover(radius, out + wide), phoneshape.corner_cover(radius, out)
     else:
-        outer, inner = phoneshape.round_cover(r[0] + wide), phoneshape.round_cover(r[0])
+        outer, inner = phoneshape.round_cover(r + wide), phoneshape.round_cover(r)
     a, b = np.ones((outer.shape[0],) * 2, np.float32), np.ones((outer.shape[0],) * 2, np.float32)
     a[...] = outer
     b[:wide], b[:, :wide] = 0, 0
@@ -103,10 +103,10 @@ def _put(alpha: Any, rgb: Any, o: Any, i: Any, line_color: tuple, own: tuple) ->
 
 
 def _edge(out: pygame.Surface, box: tuple[int, int, int, int], kind: str, r: Any, wide: int, color: tuple,
-          own: tuple[tuple, tuple]) -> None:
+          own: tuple) -> None:
     """Cuts a part out of the shadow and draws the line around it, exactly: per pixel, how much belongs to the shadow, the
     line and the part. (Blending smooth pictures onto each other left gaps and beads where two smooth edges met.) The pixels
-    a curve only cuts through are drawn here, in the part's ``own`` colour (left, right); the window has only whole ones."""
+    a curve only cuts through are drawn here, in the part's ``own`` colour; the window has only whole ones."""
     x, y, w, h = box
     outer, inner = _covers(kind, w, h, r, wide)
     n = min(outer.shape[0], (w + 2 * wide) // 2, (h + 2 * wide) // 2)
@@ -114,14 +114,14 @@ def _edge(out: pygame.Surface, box: tuple[int, int, int, int], kind: str, r: Any
     alpha, rgb = pygame.surfarray.pixels_alpha(out), pygame.surfarray.pixels3d(out)
     left, top, right, bottom = x - wide, y - wide, x + w + wide, y + h + wide
 
-    for flip_x, px, mine in ((1, slice(left, left + n), own[0]), (-1, slice(right - n, right), own[1])):
+    for flip_x, px in ((1, slice(left, left + n)), (-1, slice(right - n, right))):
         for flip_y, py in ((1, slice(top, top + n)), (-1, slice(bottom - n, bottom))):
-            _put(alpha[px, py], rgb[px, py], outer[::flip_x, ::flip_y], inner[::flip_x, ::flip_y], color, mine)
+            _put(alpha[px, py], rgb[px, py], outer[::flip_x, ::flip_y], inner[::flip_x, ::flip_y], color, own)
     # between the corners: the line along each side, then everything inside
     for px, py in ((slice(left + n, right - n), slice(top, y)), (slice(left + n, right - n), slice(y + h, bottom)),
                    (slice(left, x), slice(top + n, bottom - n)), (slice(x + w, right), slice(top + n, bottom - n))):
         shape = alpha[px, py].shape
-        _put(alpha[px, py], rgb[px, py], np.ones(shape, np.float32), np.zeros(shape, np.float32), color, own[0])
+        _put(alpha[px, py], rgb[px, py], np.ones(shape, np.float32), np.zeros(shape, np.float32), color, own)
     del alpha, rgb
     out.fill((0, 0, 0, 0), (left + n, y, w + 2 * wide - 2 * n, h))
     out.fill((0, 0, 0, 0), (x, top + n, w, h + 2 * wide - 2 * n))
@@ -141,7 +141,7 @@ def render(shapes: list[tuple[str, tuple[int, int, int, int], Any]], size: tuple
     casting = [sh for sh in shapes if sh[0] != "pill"]
     for kind, (x, y, pw, ph), r in casting:
         sx, sy = (x + m) / k, (y + m + dy) / k
-        r = r[0] + r[1] if kind == "phone" else r[0]  # (blurred: a quarter circle is as good)
+        r = r[0] + r[1] if kind == "phone" else r  # (blurred: a quarter circle is as good)
         small.blit(style.round_rect(max(1, round(pw / k)), max(1, round(ph / k)), r / k, (0, 0, 0)),
                    (round(sx), round(sy)))
     radius = max(1, round(BLUR * ui / k / 2))
@@ -159,42 +159,16 @@ def render(shapes: list[tuple[str, tuple[int, int, int, int], Any]], size: tuple
     # 3. the shapes cut out (never over the phone's picture or the panel), and around them the hairline
     for kind, (x, y, pw, ph), r in casting:
         line_color = EDGE_PHONE if kind == "phone" else EDGE_PANEL.get(theme, EDGE_PANEL["dark"])
-        t = style.THEMES[theme if theme in style.THEMES else "dark"]
-        own = (BAND, BAND) if kind == "phone" else (t["NAV_BG"] if r[1] else t["PANEL"], t["PANEL"])
+        own = BAND if kind == "phone" else style.THEMES.get(theme, style.THEMES["dark"])["PANEL_EDGE"]  # (its border)
         _edge(out, (x + m, y + m, pw, ph), kind, r, line(ui), line_color, own)
     return out.premul_alpha() if premultiplied else out
 
 
-class _ThreadCalls:
-    """Win32 calls with full prototypes on a private WinDLL, for the fade's thread."""
-
-    def __init__(self) -> None:
-        import ctypes
-        from ctypes import wintypes
-
-        u, k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
-        u.ShowWindowAsync.argtypes, u.ShowWindowAsync.restype = [wintypes.HWND, ctypes.c_int], wintypes.BOOL
-        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        u.GetWindowThreadProcessId.restype = wintypes.DWORD
-        k.GetCurrentThreadId.argtypes, k.GetCurrentThreadId.restype = [], wintypes.DWORD
-        self.ShowWindowAsync, self._u, self._k = u.ShowWindowAsync, u, k
-
-    def on_window_thread(self, hwnd: int) -> bool:
-        return self._u.GetWindowThreadProcessId(hwnd, None) == self._k.GetCurrentThreadId()
-
-
-_CALLS: Optional[_ThreadCalls] = None
-
-
-def _thread_calls() -> _ThreadCalls:
-    global _CALLS
-    if _CALLS is None:
-        _CALLS = _ThreadCalls()
-    return _CALLS
-
-
 class ShadowWindow:
-    """The layered window owned by ``owner`` that shows ``render``'s picture around it."""
+    """The layered window owned by ``owner`` that shows ``render``'s picture around it. Only the window's own thread shows,
+    hides or redraws it; a fade's thread changes nothing but its opacity. (Until 2026-12-23 a fade hid it at its end, through
+    Windows' queue: with the window's thread busy, opening Settings for the first time, that hide came after the show, and the
+    shadow was gone until the next change.)"""
 
     def __init__(self, owner: int) -> None:
         from phonyscreen import minimize
@@ -218,7 +192,8 @@ class ShadowWindow:
         self.alpha = 255  # the whole picture's opacity (fades: the resize morph, minimize / restore)
         self._fade_id = 0  # a newer fade (or hide / show) ends an older one
         self._fade_lock = threading.Lock()
-        self._pending: Optional[tuple[pygame.Surface, int]] = None  # a picture that waits for a fade-out to end
+        self._faded = False  # faded out: still there for Windows, see-through
+        self._pending: Optional[tuple[pygame.Surface, int]] = None  # a picture for the next show, after a fade-out
         self._draw_lock = threading.Lock()  # set_picture from the window's thread or a fade's end
         self._hook = self._follow
         minimize.POS_HOOKS.append(self._hook)
@@ -227,8 +202,8 @@ class ShadowWindow:
         """A new picture (premultiplied, BGRA in memory), placed ``margin_px`` up and left of the window. While the
         old one fades out (the resize morph's start) it waits: the new layout's shadow never shows early."""
         with self._fade_lock:
+            self._pending = (pic, margin_px) if self._fading_out else None
             if self._fading_out:
-                self._pending = (pic, margin_px)
                 return
         with self._draw_lock:
             self._draw(pic, margin_px)
@@ -276,9 +251,9 @@ class ShadowWindow:
         blend = minimize._BLEND(0, 0, self.alpha, 1)
         self._W.u.UpdateLayeredWindow(self.hwnd, None, None, None, None, None, 0, minimize.ctypes.byref(blend), 2)
 
-    def fade(self, to: int, seconds: float, then: Optional[Callable[[], None]] = None) -> None:
+    def fade(self, to: int, seconds: float) -> None:
         """From the opacity it has to ``to`` over ``seconds`` (ease-out), on a thread of its own: nothing waits for
-        it. ``then`` runs at the end unless a newer fade, hide or show came first."""
+        it. A newer fade, hide or show ends it."""
         with self._fade_lock:
             self._fade_id += 1
             fid, start = self._fade_id, self.alpha
@@ -299,8 +274,8 @@ class ShadowWindow:
                 if fid != self._fade_id:
                     return
                 self._fading_out = False
-            if then is not None:
-                then()
+                if to == 0:
+                    self.shown, self._faded = False, True
 
         threading.Thread(target=run, daemon=True, name="shadow-fade").start()
 
@@ -308,7 +283,7 @@ class ShadowWindow:
         with self._fade_lock:
             self._fade_id += 1
             self._fading_out = False
-            pending, self._pending = self._pending, None
+            pending = self._pending
         if pending is not None:
             self.set_picture(*pending)
 
@@ -330,18 +305,10 @@ class ShadowWindow:
         picture meanwhile waits for it)."""
         self.wanted = False
         if fade > 0 and self.shown:
-            self.fade(0, fade, then=self._faded_out)
+            self.fade(0, fade)
             return
         self._cancel_fade()
         self._apply()
-
-    def _faded_out(self) -> None:
-        self._apply()
-        self._set_alpha(255)  # (hidden: ready to show at once)
-        with self._fade_lock:
-            pending, self._pending = self._pending, None
-        if pending is not None:
-            self.set_picture(*pending)
 
     def show(self, fade: float = 0.0) -> None:
         """Shown again; with ``fade``, fading in from nothing (the morph's end, a restore)."""
@@ -368,13 +335,10 @@ class ShadowWindow:
         self._set_shown(self.wanted and self.has_picture and winwindow.is_on_screen(self.owner))
 
     def _set_shown(self, on: bool) -> None:
-        if on != self.shown:
-            self.shown = on
-            cmd = 4 if on else 0  # SW_SHOWNOACTIVATE / SW_HIDE
-            if _thread_calls().on_window_thread(self.hwnd):
-                self._W.u.ShowWindow(self.hwnd, cmd)
-            else:  # a fade's thread: ShowWindow would wait for the window's thread (busy in an animation)
-                _thread_calls().ShowWindowAsync(self.hwnd, cmd)
+        """(The window's thread.)"""
+        if on != self.shown or self._faded:
+            self.shown, self._faded = on, False
+            self._W.u.ShowWindow(self.hwnd, 4 if on else 0)  # SW_SHOWNOACTIVATE / SW_HIDE
 
     def close(self) -> None:
         from phonyscreen import minimize
@@ -402,10 +366,10 @@ class Shadow:
             except Exception as e:
                 logger.info("no window shadow: %s", e)
 
-    def update(self, lay: Any, screen_radius: float, theme: str, force: bool = False, nav: bool = True) -> None:
+    def update(self, lay: Any, screen_radius: float, theme: str, force: bool = False) -> None:
         if self.win is None:
             return
-        shapes = parts(lay, screen_radius, nav)
+        shapes = parts(lay, screen_radius)
         key = (tuple(shapes), lay.size, round(lay.ui, 3), theme)
         if key == self._key and not force:
             return

@@ -763,7 +763,7 @@ def main(
             theme_change["shadow_at"] = t + uianim.THEME_FADE / 2
         else:
             theme_change["shadow_at"] = None
-            win_shadow.update(lay, screen_radius(*disp), style.theme, nav=not photos_on)
+            win_shadow.update(lay, screen_radius(*disp), style.theme)
     bar_press = {"name": None, "fade": uianim.Fade(enabled=minimize.animations_enabled)}  # the button held down
 
     def bar_levels(t: float) -> tuple[dict, tuple]:
@@ -1320,7 +1320,7 @@ def main(
         elif place_mini and mini and wr is not None and (box.get("mirror") is None or max(disp) <= target_h + 2):
             place_mini = False  # at its mini size now: the bottom-right corner of the monitor
             winwindow.move_window(hwnd, *corner_position("br", lay.size, wa, px_ui(16)))
-        win_shadow.update(lay, screen_radius(*disp), style.theme, nav=not photos_on)
+        win_shadow.update(lay, screen_radius(*disp), style.theme)
         if opening and wr is not None:  # keep the panel on the monitor
             over = min(wr[2] - wa[2], wr[0] - wa[0])
             if over > 0:
@@ -4151,7 +4151,7 @@ def main(
             pygame.display.update(lay.bar)
         if theme_change["shadow_at"] is not None and now >= theme_change["shadow_at"]:
             theme_change["shadow_at"] = None  # half-way through the panel's cross-fade: the shadow's hairline too
-            win_shadow.update(lay, screen_radius(*disp), style.theme, nav=not photos_on)
+            win_shadow.update(lay, screen_radius(*disp), style.theme)
         if size_pending is not None and (now >= size_pending[1] or not spanel.choice_moving("size_mode", now)):
             pending_mode, size_pending = size_pending[0], None  # the thumb is there: now the window resizes
             apply_size_mode(pending_mode)
