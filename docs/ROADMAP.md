@@ -74,6 +74,8 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        The owner's try (2026-12-23): all good but one, a picture copied once, ç typed, Ctrl+V: the ç again, as a picture can't
        be put back. The first test had copied the picture a second time. Now Ctrl+V sends the PC's copy again if a typed
        letter replaced it (also a text, within the 1.5 s before it's put back), never over something from the iPhone.
+       Tried again by the owner: works. **Not covered, and fine so (owner):** with a dropped file or the iPhone's own picture
+       on its clipboard before the ç, Ctrl+V still pastes the ç.
   5. "Couldn't reconnect" (10c, item 4).
      With it, as its own commit (owner 2026-12-23, #350): **a reconnect during a pause leaves "Starting video…" up.** The
      new connection starts no stream while paused (`_first_streams`), so it has no picture, and "Paused" is only drawn
@@ -2026,7 +2028,8 @@ reconnect" screen, and the setup window's buttons.
     - **The owner's try (2026-12-23):** all good but one: a card put away by hand (Delete, × or a swipe) left its gap under the
       pointer. **Now the others move up at once**, and the ring goes to the card that takes the place (the one above after
       the last). What goes or comes by itself still holds still, and a call's buttons that move this way wait half a second.
-      A call folded by hand counts too: the others move up to its capsule. (`Stack.put_away`, `_closing`.)
+      A call folded by hand counts too: the others move up to its capsule. (`Stack.put_away`, `_closing`.) Tried again by the
+      owner with ×, a swipe and Delete: good.
     - Found on the way, in 0.8.3 too: swiping away the newest message of an open stack hid the next one, which takes over the
       stack's card. And that card slid out in its place; now the next one's own card moves up.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
