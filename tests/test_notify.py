@@ -222,6 +222,32 @@ def test_a_second_call_leaves_the_first_ones_card():
     assert performed == [(11, False)] and c.cards() == []
 
 
+def test_bluetooth_dropping_during_a_call_takes_its_card_away():
+    """In 0.8.3 the card stayed for good, its time running on: the iPhone's "removed" never comes then."""
+    for status in ("connecting", "not paired", "no bluetooth", "error"):
+        c, _t, performed, *_ = make()
+        c.on_link("status", "connected")
+        c.on_link("note", note(5, message="Running late"))
+        c.on_link("note", note(11, cat=ancs.ACTIVE_CALL, app="com.apple.mobilephone", title="Mira Oslen", message=""))
+        c.on_link("note", note(12, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone", title="Tobin Marsh", message=""))
+        c.on_link("status", status)
+        assert [i.kind for i in c.cards()] == ["note"], status  # (a message stays: it's still true)
+        # still on when Bluetooth is back: the iPhone sends it again, and it can be hung up
+        c.on_link("status", "connected")
+        c.on_link("note", note(21, cat=ancs.ACTIVE_CALL, flags=ancs.F_PREEXISTING, app="com.apple.mobilephone",
+                               title="Mira Oslen", message=""))
+        call = next(i for i in c.cards() if i.kind == "call")
+        c.press(call.key, "hangup")
+        assert performed == [(21, False)]
+
+
+def test_the_test_call_stays_when_bluetooth_drops():
+    c, *_ = make()
+    c.test_call()
+    c.on_link("status", "connecting")
+    assert [i.kind for i in c.cards()] == ["ringing"]
+
+
 def test_each_of_two_calls_has_its_own_buttons():
     c, _t, performed, *_ = make()
     call = lambda uid, cat, who: note(uid, cat=cat, app="com.apple.mobilephone", title=who, message="")  # noqa: E731

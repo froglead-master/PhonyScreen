@@ -188,6 +188,11 @@ class NotificationCenter:
     def on_link(self, kind: str, value: Any, *, front: bool = False, quiet: bool = False) -> None:
         if kind == "status":
             self.status = str(value)
+            if self.status != "connected":  # Bluetooth is gone: a call's end wouldn't be told any more. One still on
+                for it in self.calls():  # when it's back is sent again
+                    if not it.test:
+                        logger.info("notifications: a call's card goes: no Bluetooth connection")
+                        self._drop(it.key)
         elif kind == "app":
             app_id, name = value
             if app_id and name:
