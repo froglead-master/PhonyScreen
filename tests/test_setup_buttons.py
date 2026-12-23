@@ -172,3 +172,18 @@ def test_what_each_button_does(monkeypatch):
         assert win._act(k) is None
     assert done == ["skip", "again", "hello"] and len(opened) == 3
     assert win._act("close") is False and win._act("start") is True
+
+
+def test_the_next_step_starts_with_no_ring_and_nothing_held():
+    """Found on the real window: Skip kept the ring, so a second Enter skipped the next step too."""
+    win = window("notify")
+    key(win, pygame.K_TAB)
+    key(win, pygame.K_TAB)
+    assert win.focus == "skip" and key(win, pygame.K_RETURN) == "skip"
+    win._event(event(pygame.MOUSEBUTTONDOWN, button=1, pos=win.hits["skip"].center))
+    for st in win.flow.steps:
+        st.state = {"notify": "skipped", "hello": "now"}.get(st.key, "done")
+    draw(win)
+    assert win.focus is None and win.held is None
+    assert win._event(event(pygame.MOUSEBUTTONUP, button=1, pos=win.hits["skip"].center)) is None
+    assert key(win, pygame.K_RETURN) == "hello"  # the blue one

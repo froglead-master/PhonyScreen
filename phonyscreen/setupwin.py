@@ -340,6 +340,7 @@ class SetupWindow:
         self.focus: Optional[str] = None  # the button Tab is on (its ring); None until Tab is used
         self.primary: Optional[str] = None  # the blue button, as drawn: Enter presses it
         self.order: list[str] = []  # Tab's order, as drawn
+        self._page: Optional[str] = None  # the step drawn last
         self.hits: dict[str, pygame.Rect] = {}
         self.ui = 1.0
         self.hwnd: Optional[int] = None
@@ -503,6 +504,9 @@ class SetupWindow:
         p, ui = self.p, self.ui
         w, h = s.get_size()
         self.hits, self.order, self.primary = {}, [], None
+        page = "intro" if self.intro else self.flow.current.key if self.flow.current else ""
+        if page != self._page:  # another step: no ring and nothing held, or a second Enter on Skip skipped this one too
+            self._page, self.focus, self.held = page, None, None
         s.fill(style.PANEL)
         left = pygame.Rect(0, 0, p(LEFT_W), h)
         s.fill(style.NAV_BG, left)
