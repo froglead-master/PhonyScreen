@@ -97,6 +97,44 @@ def test_answered_input_does_not_count(monkeypatch):
     assert not m.still_screen(now)  # one after it, unanswered for longer than STALL_SECONDS
 
 
+# -- what isn't input to the iPhone (known issue #343) -----------------------------------------------------------------
+NOT_INPUT = [("focus_lost",), ("clip_to_phone", "copied on the PC"), ("clip_image_to_phone", b"png")]
+
+
+def wired(m):
+    """``m`` with a real way for events to go: ``post_input`` -> ``input_buf`` (nothing takes them out)."""
+    m._loop, m.input_evt, m.input_buf, m.pump = asyncio.get_running_loop(), asyncio.Event(), [], None
+    m.camera_paused = m.tray_paused = m.idle_paused = False
+    return m
+
+
+@pytest.mark.parametrize("event", NOT_INPUT, ids=lambda e: e[0])
+def test_switching_windows_doesnt_restart_a_still_screen(fast, event):
+    """Losing the focus, and Windows' clipboard sent as it comes back: nothing on the iPhone's screen answers them, so
+    the watchdog restarted a still picture for them ~6 s later, with iOS's banner."""
+    async def run():
+        m = wired(bare_mirror())
+        m.post_input(*event)
+        await watch(m, 1.0)
+        assert list(m.input_buf) == [event]  # still passed on
+        assert m.restarts == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("event", [("touch", "mouse", "down", 0.5, 0.5, 0.0), ("key", True, 97), ("button", (12, 64)),
+                                   ("type_text", "\u00e7"), ("type_keys", [97]), ("app_switcher",)], ids=lambda e: e[0])
+def test_real_input_still_counts(fast, event):
+    async def run():
+        m = wired(bare_mirror())
+        m.post_input("clip_to_phone", "copied on the PC")  # (one before it takes nothing away)
+        m.post_input(*event)
+        await watch(m, 1.0)
+        assert m.restarts and m.restarts[0].startswith("no video")
+
+    asyncio.run(run())
+
+
 class FakeTransport:
     def __init__(self, packets):
         self.packets = list(packets)

@@ -35,6 +35,9 @@ logger = logging.getLogger("phonyscreen.viewer")  # the log keeps its old name (
 
 STALL_SECONDS = 6.0  # no video for this long -> restart the stream (unless the screen is just still: still_screen)
 RTCP_ALIVE = 3.0  # the phone's last RTCP report on the video stream within this long -> the stream is alive
+# Events the window sends by itself as it loses or gets the focus: nothing on the iPhone's screen answers them, so
+# they aren't input for ``still_screen`` (known issue #343)
+NOT_INPUT = ("focus_lost", "clip_to_phone", "clip_image_to_phone")
 RESTART_BACKOFF = 5.0  # min gap between "no video" restart attempts
 STEADY_SECONDS = 10.0  # video still arriving this long after a restart -> back-off resets
 FROZEN_SECONDS = 3.0  # video data still arriving but no picture this long -> restart the stream
@@ -618,7 +621,8 @@ class LeanMirror(vs.VncStreamServer):
             lab.on_post(event)
         if self.streams_paused and event[0] in ("touch", "key", "type_text", "swipe_up", "swipe_down"):
             return  # no stream: the phone takes no touches or keys (and the window says why)
-        self.last_input_t = time.perf_counter()  # still_screen: input the phone never answered with a picture
+        if event[0] not in NOT_INPUT:
+            self.last_input_t = time.perf_counter()  # still_screen: input the phone never answered with a picture
         loop = self._loop
         if loop is None or self.input_evt is None:
             return
