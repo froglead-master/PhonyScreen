@@ -54,6 +54,11 @@ dates, on 2026-12-22 (owner).
      - **Windows Hello asks again by itself after `0x80098044`:** once, with the prompt that has no window; if that fails too, the
        iPhone stays covered with "Click to try again." Never more than one retry, none after a No or a cancel, none while
        the window is hidden, no second dialog over one that may still be on screen; nothing shows the iPhone without a yes.
+       **Built 2026-12-23** (branch `hello-retry`): PhonyScreen looks for Windows' dialog itself ("Credential Dialog Xaml
+       Host", the name in Windows' own dialog module) and asks again only once it saw it and saw it close, within 2 s.
+       Never seen counts as still open. Of the second prompt's answers only a yes does anything: an error, or "not set up",
+       isn't counted toward the older rules that show the iPhone without Hello. To see on the owner's PC: that the dialog
+       is found under that name.
        Measured from the owner's log (20-23 December): 2 of 41 prompts of the installed app failed, 10 of 15 started from
        source with administrator rights (why isn't known: they differ in both); the prompt without a window failed 1 of 4.
   5. "Couldn't reconnect" (10c, item 4).
@@ -2561,3 +2566,4 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   to start beside a running PhonyScreen, however it was started (owner).
 - 2026-12-23: the Do Not Disturb fix (#345) tried by the owner: works. Switching windows no longer counts as input to the
   iPhone (known issue #343), its own small PR.
+- 2026-12-23: Windows Hello asks once more by itself (known issue #341) written, its PR after #347.
