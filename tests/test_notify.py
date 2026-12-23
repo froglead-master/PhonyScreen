@@ -8,7 +8,9 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import ancs, cardwin, launcher, notify, panel, style, toasts
+from phonyscreen import ancs, cardlook, cardwin, launcher, notify, panel, style, toasts
+
+TURKISH = "Örnek Kişi Çığ İçş"  # a made-up name with the letters fonts and rules get wrong: ç ş ğ ı İ ö
 
 
 # -- the wire format -------------------------------------------------------------------------------
@@ -38,12 +40,12 @@ def test_parser_finds_our_reply_between_phone_links():
     assert p.feed(b"\x00\x01\x02 someone else's reply") == []  # nothing asked: not ours
     p.expect_note(5)
     theirs = reply(5, {0: "com.apple.MobileSMS", 1: "X"}, ids=[0, 1])  # Phone Link asked the same uid, fewer attributes
-    ours = reply(5, {0: "com.apple.MobileSMS", 1: "Gamze Uc", 3: "Running late"})
+    ours = reply(5, {0: "com.apple.MobileSMS", 1: "Sam Example", 3: "Running late"})
     data = theirs + ours
     got = p.feed(data[:7]) + p.feed(data[7:30]) + p.feed(data[30:])  # in pieces, as the Data Source sends them
     assert len(got) == 1
     kind, uid, attrs = got[0]
-    assert (kind, uid) == ("note", 5) and attrs[1] == "Gamze Uc" and attrs[3] == "Running late"
+    assert (kind, uid) == ("note", 5) and attrs[1] == "Sam Example" and attrs[3] == "Running late"
     assert not p.waiting and p.buf == bytearray()
 
 
@@ -91,7 +93,7 @@ def make(toaster_ok=True, **settings):
     return c, toaster, performed, opened, saved, asked
 
 
-def note(uid=1, cat=ancs.SOCIAL, flags=0, event=ancs.ADDED, app="net.whatsapp.WhatsApp", title="Gamze Uc",
+def note(uid=1, cat=ancs.SOCIAL, flags=0, event=ancs.ADDED, app="net.whatsapp.WhatsApp", title="Sam Example",
          message="Running late", **kw):
     return ancs.Note(uid=uid, category=cat, flags=flags, event=event, app_id=app, title=title, message=message, **kw)
 
@@ -102,7 +104,7 @@ def test_notes_are_cards_with_a_copy_in_windows_list_calls_only_cards():
     c.on_link("note", note(2, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone"))
     assert [it.key for it in c.cards()] == ["1", notify.CALL_KEY] and c.items[notify.CALL_KEY].kind == "ringing"
     assert list(toaster.shown) == ["1"]  # the call isn't copied
-    assert "Gamze Uc" in toaster.shown["1"]
+    assert "Sam Example" in toaster.shown["1"]
 
 
 def test_list_copy_off_or_refused_still_shows_the_card():
@@ -160,7 +162,7 @@ def test_filters_settings_mute_front_quiet():
 def test_message_text_off_keeps_app_and_sender():
     c, *_ = make(notify_text=False)
     c.on_link("note", note(1))
-    assert c.items["1"].title == "Gamze Uc" and c.items["1"].text == ""
+    assert c.items["1"].title == "Sam Example" and c.items["1"].text == ""
 
 
 def test_removed_on_the_phone_goes_here_too_and_modified_updates():
@@ -179,15 +181,15 @@ def test_missed_calls_show_once():
     c.on_link("note", note(1, cat=ancs.MISSED_CALL, date="20261210T180400", app="com.apple.mobilephone"))
     c.on_link("note", note(2, cat=ancs.MISSED_CALL, date="20261210T180400", app="com.apple.mobilephone"))  # the burst
     assert "1" in c.items and "2" not in c.items
-    assert c.items["1"].title == "Missed call" and c.items["1"].text == "Gamze Uc"
+    assert c.items["1"].title == "Missed call" and c.items["1"].text == "Sam Example"
 
 
 def test_call_answer_then_hang_up():
     c, _t, performed, *_ = make()
-    c.on_link("note", note(10, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone", title="Gamze Uc"))
+    c.on_link("note", note(10, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone", title="Sam Example"))
     c.press(notify.CALL_KEY, "answer")
     assert performed == [(10, True)] and c.items[notify.CALL_KEY].kind == "ringing"  # until the phone says so
-    c.on_link("note", note(11, cat=ancs.ACTIVE_CALL, app="com.apple.mobilephone", title="Gamze Uc"))
+    c.on_link("note", note(11, cat=ancs.ACTIVE_CALL, app="com.apple.mobilephone", title="Sam Example"))
     c.on_link("removed", 10)  # the ringing one goes after the ongoing one came
     call = c.items[notify.CALL_KEY]
     assert call.kind == "call" and call.uid == 11
@@ -203,6 +205,64 @@ def test_call_decline_and_calls_off():
     c.settings["notify_calls"] = False
     c.on_link("note", note(12, cat=ancs.INCOMING_CALL))
     assert notify.CALL_KEY not in c.items
+
+
+def test_a_second_call_leaves_the_first_ones_card():
+    """In 0.8.3 the second call took the first one's card: when it ended, the first call couldn't be hung up here."""
+    c, _t, performed, *_ = make()
+    call = lambda uid, cat, who: note(uid, cat=cat, app="com.apple.mobilephone", title=who, message="")  # noqa: E731
+    c.on_link("note", call(10, ancs.INCOMING_CALL, "Mira Oslen"))
+    c.on_link("note", call(11, ancs.ACTIVE_CALL, "Mira Oslen"))
+    c.on_link("removed", 10)
+    c.on_link("note", call(12, ancs.INCOMING_CALL, "Tobin Marsh"))
+    assert {(i.title, i.kind) for i in c.cards()} == {("Mira Oslen", "call"), ("Tobin Marsh", "ringing")}
+    first, second = (next(i.key for i in c.cards() if i.title == who) for who in ("Mira Oslen", "Tobin Marsh"))
+    assert first != second
+    c.on_link("removed", 12)  # it rang out, or was declined on the iPhone
+    c.tick(time.monotonic() + notify.ENDED_SECONDS + 0.1)
+    assert [i.title for i in c.cards()] == ["Mira Oslen"]
+    c.press(first, "hangup")
+    assert performed == [(11, False)] and c.cards() == []
+
+
+def test_bluetooth_dropping_during_a_call_takes_its_card_away():
+    """In 0.8.3 the card stayed for good, its time running on: the iPhone's "removed" never comes then."""
+    for status in ("connecting", "not paired", "no bluetooth", "error"):
+        c, _t, performed, *_ = make()
+        c.on_link("status", "connected")
+        c.on_link("note", note(5, message="Running late"))
+        c.on_link("note", note(11, cat=ancs.ACTIVE_CALL, app="com.apple.mobilephone", title="Mira Oslen", message=""))
+        c.on_link("note", note(12, cat=ancs.INCOMING_CALL, app="com.apple.mobilephone", title="Tobin Marsh", message=""))
+        c.on_link("status", status)
+        assert [i.kind for i in c.cards()] == ["note"], status  # (a message stays: it's still true)
+        # still on when Bluetooth is back: the iPhone sends it again, and it can be hung up
+        c.on_link("status", "connected")
+        c.on_link("note", note(21, cat=ancs.ACTIVE_CALL, flags=ancs.F_PREEXISTING, app="com.apple.mobilephone",
+                               title="Mira Oslen", message=""))
+        call = next(i for i in c.cards() if i.kind == "call")
+        c.press(call.key, "hangup")
+        assert performed == [(21, False)]
+
+
+def test_the_test_call_stays_when_bluetooth_drops():
+    c, *_ = make()
+    c.test_call()
+    c.on_link("status", "connecting")
+    assert [i.kind for i in c.cards()] == ["ringing"]
+
+
+def test_each_of_two_calls_has_its_own_buttons():
+    c, _t, performed, *_ = make()
+    call = lambda uid, cat, who: note(uid, cat=cat, app="com.apple.mobilephone", title=who, message="")  # noqa: E731
+    c.on_link("note", call(11, ancs.ACTIVE_CALL, "Mira Oslen"))
+    c.on_link("note", call(12, ancs.INCOMING_CALL, "Tobin Marsh"))
+    ringing = next(i.key for i in c.cards() if i.kind == "ringing")
+    c.press(ringing, "answer")
+    assert performed == [(12, True)]
+    c.on_link("note", call(13, ancs.ACTIVE_CALL, "Tobin Marsh"))  # answered: its own card changes, not the first one
+    assert {(i.title, i.kind, i.uid) for i in c.cards()} == {("Mira Oslen", "call", 11), ("Tobin Marsh", "call", 13)}
+    c.press(ringing, "hangup")
+    assert performed[-1] == (13, False) and [i.title for i in c.cards()] == ["Mira Oslen"]
 
 
 def test_close_clears_on_the_phone_only_when_asked():
@@ -249,9 +309,9 @@ def test_notes_from_one_app_stack_on_one_card(pg):
     cards = notify.render_card_list(c.cards(), 1.0)
     assert [(k, top) for k, _s, _h, top, _o in cards] == [("app:com.apple.MobileSMS", "9"), ("app:net.whatsapp.WhatsApp", "5")]
     single, stacked = cards[0][1], cards[1][1]
-    assert stacked.get_height() > single.get_height()  # "4 more from ..." and the edges under it
+    assert stacked.get_height() > single.get_height()  # the edges of the ones under it
     names = [n for _r, n in cards[1][2]]
-    assert names == ["open:app:net.whatsapp.WhatsApp", "close:app:net.whatsapp.WhatsApp"]
+    assert names == ["open:app:net.whatsapp.WhatsApp", "close:app:net.whatsapp.WhatsApp", "more:app:net.whatsapp.WhatsApp"]
     c.press("app:net.whatsapp.WhatsApp", "close")  # x (or a swipe): the whole stack
     assert [it.key for it in c.cards()] == ["9"]
 
@@ -354,15 +414,15 @@ def pg():
 
 
 def test_cards_draw_with_their_buttons(pg):
-    items = [notify.Item(key="call", kind="ringing", title="Gamze Uc"),
-             notify.Item(key="1", kind="note", title="Gamze Uc", text="Running late " * 20, app="Messages")]
+    items = [notify.Item(key="call", kind="ringing", title="Sam Example"),
+             notify.Item(key="1", kind="note", title="Sam Example", text="Running late " * 20, app="Messages")]
     surf, hits = notify.render_cards(items, 1.5)
     names = [n for _r, n in hits]
     assert {"decline:call", "answer:call", "open:app:Messages", "close:app:Messages"} <= set(names)
-    assert surf.get_width() == round(356 * 1.5)
+    assert surf.get_width() == round(344 * 1.5)
     for (x, y, w, h), _n in hits:
         assert 0 <= x and 0 <= y and x + w <= surf.get_width() and y + h <= surf.get_height()
-    _s, hits = notify.render_cards([notify.Item(key="call", kind="call", title="Gamze Uc", started=time.time() - 75)], 1.0)
+    _s, hits = notify.render_cards([notify.Item(key="call", kind="call", title="Sam Example", started=time.time() - 75)], 1.0)
     assert "hangup:call" in [n for _r, n in hits]
     assert notify.render_cards([], 1.0) == (None, [])
     data = notify.premultiplied_bgra(surf)
@@ -384,7 +444,8 @@ def test_emoji_come_from_the_emoji_font(pg):
     if style.emoji_font(14) is None:
         pytest.skip("no Segoe UI Emoji here")
     assert style.runs(f"Reacted {HEART} to it") == (("Reacted ", False), (HEART, True), (" to it", False))
-    assert style.runs("Gamze \u00dc\u00e7 \u015f\u0130 \u2014 \u2026") == (("Gamze \u00dc\u00e7 \u015f\u0130 \u2014 \u2026", False),)
+    assert style.runs(TURKISH + " \u2014 \u2026") == ((TURKISH + " \u2014 \u2026", False),)
+    assert all(letter in TURKISH for letter in "çşğıİ")
     thumbs = "\U0001F44D\U0001F3FD"  # with its skin tone: one run
     assert style.runs("ok " + thumbs) == (("ok ", False), (thumbs, True))
     family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
@@ -409,15 +470,15 @@ def test_long_words_wrap_inside_the_width(pg):
 
 def test_card_text_stays_inside_the_card(pg):
     link = "https://www.linkedin.com/jobs/view/" + "4450375471234" * 6
-    cards = notify.render_card_list([notify.Item(key="1", kind="note", title="Gamze \u00dc\u00e7 " * 8, text=link,
+    cards = notify.render_card_list([notify.Item(key="1", kind="note", title=(TURKISH + " ") * 5, text=link,
                                                  app="LinkedIn")], 1.5)
     (_key, surf, _hits, _top, _origin), = cards
     w = surf.get_width()
     # nothing drawn in the card's right padding (the text ran out of the bubble before)
     pad = round(14 * 1.5)
     for x in range(w - pad + 2, w - 3):
-        for y in range(round(60 * 1.5), surf.get_height() - pad):
-            assert surf.get_at((x, y))[:3] == notify.CARD_BG[:3], (x, y)
+        for y in range(round(46 * 1.5), surf.get_height() - round(24 * 1.5)):  # (between the round corners)
+            assert surf.get_at((x, y))[:3] == style.THEMES["dark"]["PILL"], (x, y)
 
 
 class _Pic:
@@ -426,6 +487,9 @@ class _Pic:
 
     def get_height(self):
         return self.h
+
+    def get_width(self):
+        return 344
 
 
 def test_cards_slide_in_glide_and_slide_out():
@@ -593,7 +657,7 @@ def test_cards_sit_top_right_newest_note_first(pg):
     assert notify.CARD_TOP >= 48  # a maximized window's close button (and tab rows) stay clear
     old = notify.Item(key="1", kind="note", title="Old", app="Messages")
     new = notify.Item(key="2", kind="note", title="New", app="Mail")
-    _s, hits = notify.render_cards([old, new, notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
+    _s, hits = notify.render_cards([old, new, notify.Item(key="call", kind="ringing", title="Sam Example")], 1.0)
     tops = {n: r[1] for r, n in hits if n.startswith("open:")}
     assert tops["open:call"] < tops["open:app:Mail"] < tops["open:app:Messages"]
 
@@ -602,10 +666,10 @@ def test_invisible_characters_dont_break_a_card(pg):
     """2026-12-11, phone test: WhatsApp's name on the iPhone starts with a left-to-right mark (U+200E); its
     cards never showed ("Text has zero width" while drawing the app's letter)."""
     assert ancs.clean("‎WhatsApp") == "WhatsApp"
-    assert ancs.clean("Gamze \U0001F468‍\U0001F469") == "Gamze \U0001F468‍\U0001F469"  # emoji joiner kept
-    note = ancs.note_from({ancs.A_APP: "net.whatsapp.WhatsApp", ancs.A_TITLE: "‎Gamze", ancs.A_MESSAGE: "⁨hi⁩"},
+    assert ancs.clean("Sam \U0001F468‍\U0001F469") == "Sam \U0001F468‍\U0001F469"  # emoji joiner kept
+    note = ancs.note_from({ancs.A_APP: "net.whatsapp.WhatsApp", ancs.A_TITLE: "‎Sam", ancs.A_MESSAGE: "⁨hi⁩"},
                           5, ancs.SOCIAL, 0, ancs.ADDED)
-    assert (note.title, note.message) == ("Gamze", "hi")
+    assert (note.title, note.message) == ("Sam", "hi")
     assert notify.app_label("net.whatsapp.WhatsApp", {"net.whatsapp.WhatsApp": {"name": "‎WhatsApp"}}) == "WhatsApp"
     surf, hits = notify.render_cards([notify.Item(key="1", kind="note", title="‎", text="‏", app="‎")], 1.5)
     assert surf is not None and hits
@@ -682,22 +746,23 @@ def test_cards_draw_the_apps_icon(pg):
         asked.append((app_id, px))
         return red if app_id == "com.x" else None
 
-    pad = round(14 * 1.5)
+    pad = round(10 * 1.5)
     surf, _hits = notify.render_cards([notify.Item(key="1", kind="note", title="A", app="X", app_id="com.x")], 1.5, icon=icon)
-    assert ("com.x", 57) in asked and tuple(surf.get_at((pad + 20, pad + 20)))[:3] == (255, 0, 0)  # the app's icon
+    assert ("com.x", 54) in asked and tuple(surf.get_at((pad + 20, pad + 20)))[:3] == (255, 0, 0)  # the app's icon
     surf, _hits = notify.render_cards([notify.Item(key="2", kind="note", title="B", app="Y", app_id="com.y",
                                                    category=ancs.SOCIAL)], 1.5, icon=icon)
-    tile = notify.CATEGORY_COLORS[ancs.SOCIAL]
+    tile = cardlook.CATEGORY_COLORS[ancs.SOCIAL]
     assert tuple(surf.get_at((pad + 4, pad + 28)))[:3] == tuple(tile[:3])  # no icon yet: the letter tile
 
 
 # -- cards in the bottom-right corner (v0.6 R16) --------------------------------------------------------
 def test_card_area_top_or_bottom_right():
     work = (0, 0, 1920, 1040)  # a 40 px taskbar below
-    x, y, area = notify.card_area((300, 200), work, 1.0)
-    assert (x, y, area) == (1920 - 300 - 16, 64, None)  # top right, as before
-    x, y, area = notify.card_area((300, 200), work, 1.0, "bottom")
-    assert (x, y) == (1920 - 300 - 16, 64) and y + area == 1040 - 16  # the stack's bottom above the taskbar
+    one = [("a", pygame.Surface((300, 200)), [], "a", "")]
+    x, y, area, room = notify.card_area(one, work, 1.0)
+    assert (x, y, area) == (1920 - 300 - 16, 64, None) and y + room == 1040 - 16  # top right, as before
+    x, y, area, room = notify.card_area(one, work, 1.0, "bottom")
+    assert (x, y) == (1920 - 300 - 16, 64) and y + area == 1040 - 16 and area == room  # its bottom above the taskbar
     assert notify.CORNERS == ("top", "bottom")
 
 
@@ -764,5 +829,5 @@ def test_the_ringing_card_says_the_sound_stays_on_the_iphone(pg, monkeypatch):
     seen = []
     real = style.text
     monkeypatch.setattr(style, "text", lambda t, *a, **k: seen.append(t) or real(t, *a, **k))
-    notify.render_card_list([notify.Item(key="call", kind="ringing", title="Gamze Uc")], 1.0)
+    notify.render_card_list([notify.Item(key="call", kind="ringing", title="Sam Example")], 1.0)
     assert any(t.startswith("Incoming call") and "iPhone" in t for t in seen)

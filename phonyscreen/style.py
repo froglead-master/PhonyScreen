@@ -430,6 +430,37 @@ def _icon_volume_muted(s, u):
     _stroke(s, [(3.5, 3.5), (20, 20)], 1.8, u)
 
 
+def _bezier(p0, p1, p2, p3, n: int = 24) -> list:
+    """A cubic curve as points (SVG's C)."""
+    return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d
+                  for a, b, c, d in zip(p0, p1, p2, p3)) for t in (i / n for i in range(n + 1))]
+
+
+def _handset(turn: float):
+    """A phone's handset lying on its back (Decline, Hang Up), or turned up (Answer)."""
+    k, sn = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+
+    def at(pts: list) -> list:
+        return [(12 + (x - 12) * k - (y - 13) * sn, 13 + (x - 12) * sn + (y - 13) * k) for x, y in pts]
+
+    def draw(s, u):
+        _stroke(s, at(_bezier((4.2, 15.2), (6.8, 9.6), (17.2, 9.6), (19.8, 15.2))), 3.2, u)
+        for end in ([(4.4, 14.2), (5, 17.2), (8.4, 16.2), (8, 12.8)], [(19.6, 14.2), (19, 17.2), (15.6, 16.2), (16, 12.8)]):
+            pygame.draw.polygon(s, _WHITE, [(x * u, y * u) for x, y in at(end)])
+            _stroke(s, at(end), 1.4, u, closed=True)
+    return draw
+
+
+def _icon_person(s, u):  # a caller with no name
+    pygame.draw.circle(s, _WHITE, (12 * u, 8.4 * u), 4 * u)
+    body = _bezier((4.5, 20.5), (4.5, 15.8), (7.8, 13.8), (12, 13.8)) + _bezier((12, 13.8), (16.2, 13.8), (19.5, 15.8), (19.5, 20.5))
+    pygame.draw.polygon(s, _WHITE, [(x * u, y * u) for x, y in body])
+
+
+def _icon_chevron_down(s, u):
+    _stroke(s, [(6, 9.5), (12, 15.5), (18, 9.5)], 2.2, u)
+
+
 def _icon_lock(s, u):
     _stroke(s, [(8, 11)] + _arc_pts(12, 8, 4, math.pi, 0, 24) + [(16, 11)], 2.0, u)
     pygame.draw.rect(s, _WHITE, pygame.Rect(5 * u, 10.5 * u, 14 * u, 10.5 * u), border_radius=int(2.6 * u))
@@ -836,6 +867,7 @@ _ICONS = {
     "speaker": _icon_speaker,
     "volume_0": _volume_waves(0), "volume_1": _volume_waves(1), "volume_2": _volume_waves(2), "volume_3": _volume_waves(3),
     "volume_muted": _icon_volume_muted,
+    "handset": _handset(-132), "handset_down": _handset(0), "person": _icon_person, "chevron_down": _icon_chevron_down,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
     "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,

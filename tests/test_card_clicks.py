@@ -133,7 +133,8 @@ class Cards:
 
     def __init__(self):
         self.got = []
-        self.win = cardwin.CardWindow(lambda kind, target: self.got.append((kind, target)))
+        # ("press" and "over" are the new cards' (0.9.0): what's held down, the pointer on them)
+        self.win = cardwin.CardWindow(lambda kind, target: kind in ("press", "over") or self.got.append((kind, target)))
         assert self.win.start()
         self.win._tracking = True  # (else Windows says at once that the real pointer isn't on the cards)
         self.u = ctypes.WinDLL("user32")
@@ -168,7 +169,10 @@ class Cards:
 
 
 @pytest.fixture
-def win(pg):
+def win(pg, monkeypatch):
+    # the rules without the cards holding still under the pointer (0.9.0: tests/test_new_cards.py), which would keep
+    # a call from ever coming up where the pointer is
+    monkeypatch.setattr(cardwin.CardWindow, "_held", False)
     if sys.platform != "win32":
         pytest.skip("Windows only")
     w = Cards()
@@ -183,15 +187,16 @@ def settle():
 def test_a_click_needs_press_and_release_on_the_same_button(win):
     win.show([call(), message()])
     settle()
-    answer, decline, name = win.at("answer:call"), win.at("decline:call"), (20, 20)
+    answer, decline = win.at("answer:call"), win.at("decline:call")
+    name = (decline[0], 16)  # right above Decline, for the same reason
     note = (answer[0], win.at("open:app:com.apple.MobileSMS")[1])  # right below Answer (sideways it's a swipe)
     assert win.click(answer) == ["answer:call"]
     assert win.click(decline) == ["decline:call"]
     assert win.click(decline, (decline[0] + 9, decline[1] + 5)) == ["decline:call"]  # a hand that isn't still
     assert win.click(name) == ["open:call"]
-    assert win.click(name, (120, 30)) == ["open:call"]  # both on the card's free part
+    assert win.click(name, (name[0] + 5, 40)) == ["open:call"]  # both on the card's free part (further sideways: it folds)
     assert win.click(note) == ["open:app:com.apple.MobileSMS"]
-    for down, up in ((decline, answer), (answer, decline), (name, answer), (decline, name),  # another button
+    for down, up in ((decline, answer), (answer, decline), (name, decline), (decline, name),  # another button
                      (note, answer), (decline, note), (note, name),  # another card
                      (answer, (answer[0], 2000)), (answer, (-50, answer[1]))):  # off the cards
         assert win.click(down, up) == [], (down, up)
@@ -259,7 +264,7 @@ def test_clicks_through_the_whole_move_on_the_real_window(win, animate):
         win.show([message()])
         c = win.win._stack.cards[0]
         at = (spot[0], min(spot[1], c.h - 2))  # on the message, over where the button comes
-        assert cardwin.hit_at(win.win._stack.hits(), *at) == "open:app:com.apple.MobileSMS"
+        assert cardwin.hit_at(win.win._stack.hits(), *at).endswith(":app:com.apple.MobileSMS")  # (its Show all is there)
         t0 = win.show([call(), message()], animate=animate)
         assert cardwin.hit_at(win.win._stack.hits(), *at) == name
         clicks = 0
