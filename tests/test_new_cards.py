@@ -564,7 +564,7 @@ def test_do_not_disturb_calls_show_messages_dont():
 # -- on the real window -------------------------------------------------------------------------------------------------
 class Real:
     def __init__(self, c, ui=1.0):
-        self.c, self.ui, self.got = c, ui, []
+        self.c, self.ui, self.got, self.took = c, ui, [], False
         self.win = cardwin.CardWindow(self.event)
         assert self.win.start()
         self.u = ctypes.WinDLL("user32")
@@ -587,6 +587,7 @@ class Real:
         x, y = at
         y -= self.win._frame_top
         self.u.SendMessageW(self.win.hwnd, msg, 0, ((y & 0xFFFF) << 16) | (x & 0xFFFF))
+        self.took = self.took or self.u.GetForegroundWindow() == self.win.hwnd
 
     def middle(self, name):
         (x, y, w, h), _n = next(hit for hit in self.win._stack.hits() if hit[1] == name)
@@ -608,7 +609,6 @@ def test_folding_on_the_real_window_never_takes_the_focus(pg):
     c.on_link("note", note(2))
     r = Real(c)
     try:
-        front = r.u.GetForegroundWindow()
         r.show()
         assert r.u.GetWindowLongW(r.win.hwnd, -20) & 0x08000000  # WS_EX_NOACTIVATE
         assert r.u.SendMessageW(r.win.hwnd, cardwin.WM_MOUSEACTIVATE, 0, 0) == cardwin.MA_NOACTIVATE
@@ -626,7 +626,7 @@ def test_folding_on_the_real_window_never_takes_the_focus(pg):
         c.press("call", "unfold")
         r.show()
         assert r.win._stack.card("call") is not None  # back, although it was swiped away before
-        assert r.u.GetForegroundWindow() == front
+        assert not r.took  # (someone at the PC may well choose another window meanwhile)
     finally:
         r.win.stop()
 

@@ -104,6 +104,7 @@ def test_a_failed_open_is_no_sound_and_nothing_to_close():
 def _no_sound_device(monkeypatch):
     """pygame.init() and the mixer's init count as opening a sound device."""
     opened = []
+    pygame.mixer.quit()  # (a test before this one may have left it on: it depended on their order)
     monkeypatch.setattr(pygame, "init", lambda: opened.append("pygame.init"))
     monkeypatch.setattr(pygame.mixer, "init", lambda *a, **k: opened.append("mixer.init"))
     return opened

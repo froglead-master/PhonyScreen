@@ -71,6 +71,9 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        `clipnote.py`): a copy is skipped only if the iPhone is known to hold exactly that. After a reconnect an old copy is
        offered again, but never over something copied on the iPhone meanwhile. Unchanged: nothing from the iPhone goes back
        to it, the Snipping Tool's double update is sent once, private copies never go there.
+       The owner's try (2026-12-23): all good but one, a picture copied once, ç typed, Ctrl+V: the ç again, as a picture can't
+       be put back. The first test had copied the picture a second time. Now Ctrl+V sends the PC's copy again if a typed
+       letter replaced it (also a text, within the 1.5 s before it's put back), never over something from the iPhone.
   5. "Couldn't reconnect" (10c, item 4).
   6. The QR card (10c, item 5).
   7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
