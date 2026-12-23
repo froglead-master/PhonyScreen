@@ -37,11 +37,12 @@ class _Look:
     small: bool  # 12 px text, tighter
     short: bool  # the problem's short sentence
     wide: bool  # words left, buttons right
+    bare: bool = False  # without the orange mark (the lowest pictures: the title says it)
 
 
 # tried in this order; the first that fits is taken
 LOOKS = (_Look(False, False, False), _Look(False, True, False), _Look(True, True, False), _Look(False, False, True),
-         _Look(True, False, True), _Look(True, True, True))
+         _Look(True, False, True), _Look(True, True, True), _Look(True, True, True, True))
 
 
 def rows(keys: list[str]) -> list[list[str]]:
@@ -94,7 +95,7 @@ class _Draft:
         self.note_fs, self.note_lh = p(12), p(16)
         self.title = even(title, self.ts, self.words_w, "semibold")
         self.text = even(problem.short if look.short and problem.short else problem.text, self.fs, self.words_w)
-        self.mark = p(20 if look.small else 26)
+        self.mark = 0 if look.bare else p(20 if look.small else 26)
         self.rows = rows(keys)
         self.bfs = p(13)
         # short labels on a narrow phone, and wherever the full ones don't leave 10 px at each end
@@ -104,7 +105,7 @@ class _Draft:
         # two that don't fit side by side even so (Try again and Help on the narrowest): under each other
         self.rows = [part for r in self.rows for part in ([r] if self._row_fits(r, self.labels) else [[k] for k in r])]
         self.labels.update({r[0]: full[r[0]] for r in self.rows if len(r) == 1 and self._row_fits(r, full)})  # (room enough)
-        self.words_h = (self.mark + self.gap + len(self.title) * self.tlh + self.gap + len(self.text) * self.lh
+        self.words_h = ((self.mark + self.gap if self.mark else 0) + len(self.title) * self.tlh + self.gap + len(self.text) * self.lh
                         + ((self.gap + self.note_lh) if line else 0))
         self.buttons_h = len(self.rows) * self.bh + (len(self.rows) - 1) * self.gap
         body = max(self.words_h, self.buttons_h) if look.wide else self.words_h + self.gap + p(2) + self.buttons_h
@@ -166,8 +167,9 @@ def _draw(w: int, h: int, ui: float, title: str, problem: connectproblem.Problem
     s.blit(style.round_rect(d.w, d.h, p(20), chrome.dark("PANEL_EDGE"), 1), (0, 0))
     cx = d.pad[0] + d.words_w // 2
     y = top = (d.h - d.words_h) // 2 if d.look.wide else d.pad[1]
-    style.blit_center(s, style.icon("warning", d.mark, style.ON_DARK_WARN), (cx, y + d.mark / 2))
-    y += d.mark + d.gap
+    if d.mark:
+        style.blit_center(s, style.icon("warning", d.mark, style.ON_DARK_WARN), (cx, y + d.mark / 2))
+        y += d.mark + d.gap
 
     def lines(words: list[str], size: int, lh: int, color: tuple, weight: str = "regular") -> None:
         nonlocal y

@@ -80,8 +80,11 @@ DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): 
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
 RETRY_FEEDBACK = 2.0  # s: "Couldn't reconnect"'s Try again reads "Searching…" this long after a click (#240)
-REPORT_CARD_PX = 300  # the card's scale is at most the phone's width / this: on the smallest phone at 150 % it
-# was taller than the room above the "Couldn't connect" screen's buttons
+
+
+def report_card_width(w: int, ui: float) -> int:
+    """The report card's width on a phone picture ``w`` px wide."""
+    return w - 2 * max(1, round((6 if w < failcard.NARROW * ui else 12) * ui))
 
 
 def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: Any, ui: float,
@@ -93,8 +96,9 @@ def report_card_place(screen_rect: pygame.Rect, size: tuple[int, int], avoid: An
     def px(v: float) -> int:
         return max(1, round(v * ui))
 
-    x = screen_rect.x + px(12)
+    x = screen_rect.centerx - size[0] // 2
     y = screen_rect.bottom - size[1] - max(px(40), int(screen_rect.h * 0.06))  # above the home bar
+    y = max(y, screen_rect.y + (screen_rect.h - size[1]) // 2)  # (no room for that on the smallest phone: the middle)
     blocked = list(avoid) + list(keep)
     if any(pygame.Rect(x, y, *size).colliderect(r) for r in blocked):
         y = screen_rect.y + max(px(52), int(screen_rect.h * 0.07))
@@ -1733,9 +1737,8 @@ def main(
             """The height the report card takes at the bottom of the phone (0: it doesn't show)."""
             if report_state["card"] is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
                 return 0
-            k = min(ui, lay.screen.w / REPORT_CARD_PX)
-            size = report_card(lay.screen.w - max(1, round(24 * k)), k, None)[0].get_size()
-            return size[1] + max(round(40 * k), int(lay.screen.h * 0.06)) + round(10 * k)
+            size = report_card(report_card_width(lay.screen.w, ui), ui, None)[0].get_size()
+            return size[1] + max(px_ui(40), int(lay.screen.h * 0.06)) + px_ui(10)
 
         def draw_report_card() -> None:
             """Near the bottom of the phone (the drop card's place: one of the two at a time), until × or
@@ -1748,9 +1751,8 @@ def main(
                 report_state["card"] = card = None
             if card is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
                 return  # (mini mode: too small for it; it's back when the window is full size again)
-            k = min(ui, lay.screen.w / REPORT_CARD_PX)
-            surf, hits = report_card(lay.screen.w - max(1, round(24 * k)), k, hover)
-            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), k, fail_keep)
+            surf, hits = report_card(report_card_width(lay.screen.w, ui), ui, hover)
+            x, y = report_card_place(lay.screen, surf.get_size(), fail_hits.values(), ui, fail_keep)
             if fail_keep and y < fail_keep[0].top and not fail_over_picture["on"]:
                 # at the top of "Couldn't connect": the app's icon and name would peek out under it (UX review of
                 # #228); the card stands in for them

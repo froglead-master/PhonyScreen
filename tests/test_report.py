@@ -361,13 +361,15 @@ def test_the_failure_card_moves_up_for_the_report_card() -> None:
         for h in range(round(360 * ui), round(980 * ui), round(40 * ui)):
             w = round(h * 1206 / 2622)
             screen = pygame.Rect(0, 0, w, h)
-            k = min(ui, w / viewer.REPORT_CARD_PX)
-            size = viewer.report_card(w - max(1, round(24 * k)), k, None)[0].get_size()
-            below = size[1] + max(round(40 * k), int(h * 0.06)) + round(10 * k)  # (as report_room)
+            card, places = viewer.report_card(viewer.report_card_width(w, ui), ui, None)
+            size = card.get_size()
+            assert all(card.get_rect().contains(r) for k, r in places.items() if k != "email"), (w, h, ui)
+            below = size[1] + max(round(40 * ui), int(h * 0.06)) + round(10 * ui)  # (as report_room)
             for problem in (connectproblem.NO_WIFI, connectproblem.NOT_TRUSTED):
                 kept: list = []
                 hits = viewer.draw_reconnect_failed(pygame.Surface((w, h)), 0, w, h, "", problem, ui=ui, keep=kept, below=below)
-                at = pygame.Rect(*viewer.report_card_place(screen, size, hits.values(), k, kept), *size)
+                at = pygame.Rect(*viewer.report_card_place(screen, size, hits.values(), ui, kept), *size)
+                assert screen.inflate(0, -2 * round(6 * ui)).contains(at), (w, h, ui, at)  # at full scaling, all of it
                 assert not any(at.colliderect(r) for r in [*hits.values(), *kept]) and bool(hits) == bool(kept)
                 assert all(screen.contains(r) for r in hits.values())
                 both += bool(hits)

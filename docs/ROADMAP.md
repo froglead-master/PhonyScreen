@@ -2092,7 +2092,9 @@ reconnect" screen, and the setup window's buttons.
     fit; Try again stays during a try on "Couldn't connect" as well, and the line under the text only says "Trying again…"
     then, so nothing moves under the pointer; the report card gets the bottom, this one moves up, and where both don't fit
     (Small) it gives way until the report card is put away. Taps on these buttons never worked on a touchscreen: now they do.
-    The deeper blue is on every blue button with white words. **To do:** the owner's look at the pictures and their try.
+    The deeper blue is on every blue button with white words. After the pictures (owner 2026-12-23): the short sentences name
+    the iPhone ("Unlock the iPhone and check its Wi-Fi, or plug it in."), and the report card's text follows Windows' scaling
+    too (at Small and 150 % it was drawn at 100 %). **To do:** the owner's try.
 - [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).

@@ -399,19 +399,22 @@ def report_card(width: int, ui: float, hover: Optional[str] = None) -> tuple[pyg
     """After Settings › Help › Report an issue saved its zip (UX review 2026-12-15: two windows at once, the browser
     and Explorer, with no word on how they relate, confused): what it is, that GitHub is public, what the log leaves
     out; Open the form (blue), Show the file, ×, and an e-mail line for those without a GitHub account. On a narrow
-    phone (the smallest size at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top."""
+    phone (Small at 150 %) the title and the e-mail line wrap and the buttons stack, the blue one on top; on the
+    smallest one everything is a little closer together. Its text follows Windows' scaling at every size (0.9.0)."""
+    tight = width < failcard.NARROW * ui
+
     def p(v: float) -> int:
         return max(1, round(v * ui))
 
     fs, small = max(12, round(13 * ui)), max(11, round(12 * ui))
-    pad, bh, gap = p(14), p(30), p(8)
+    pad, bh, gap = p(11 if tight else 14), p(30), p(6 if tight else 8)
     inner = width - 2 * pad
     close_w = p(22)
     heads = [style.text(t, fs + 1, style.ON_DARK, "semibold")
              for t in style.wrap(REPORT_CARD_TITLE, fs + 1, inner - close_w - p(6))]
     head_h = sum(im.get_height() for im in heads)
     wrapped = [ln for t in REPORT_CARD_LINES for ln in style.wrap(t, small, inner)]
-    line_h = small + p(5)
+    line_h = small + p(4 if tight else 5)
     labels = (("form", "Open the form", True), ("file", "Show the file", False))
     imgs = {k: style.text(t, small, style.ON_ACCENT if primary else style.ON_DARK, "semibold") for k, t, primary in labels}
     side_by_side = sum(im.get_width() + p(28) for im in imgs.values()) + gap <= inner

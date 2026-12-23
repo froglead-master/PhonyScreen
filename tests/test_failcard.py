@@ -141,6 +141,16 @@ def test_no_word_is_left_alone(pg):
     assert failcard.even(cp.NO_WIFI.text, 20, 330)[-1] != "USB."
 
 
+def test_the_short_sentences_name_what_they_mean():
+    """"Unlock it" said nothing on a phone too narrow for the whole sentence (owner 2026-12-23)."""
+    import re
+
+    for name, p in PROBLEMS.items():
+        assert p.short, name
+        it = re.search(r"\b(it|its|it's)\b", p.short, re.I)
+        assert it is None or re.search("iPhone|PhonyScreen", p.short[:it.start()]), (name, p.short)
+
+
 def test_blue_under_white_words():
     """Apple asks for 4.5 to 1; ACCENT gave 3.6."""
     def light(c):
