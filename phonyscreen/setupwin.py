@@ -617,7 +617,7 @@ class SetupWindow:
         else:
             r.x = x
         hov = self.hover == key
-        color = (style.ACCENT if not hov else style.ACCENT_HOVER) if primary else (style.PILL_HOVER if hov else style.BUTTON)
+        color = (style.BLUE if not hov else style.BLUE_HOVER) if primary else (style.PILL_HOVER if hov else style.BUTTON)
         s.blit(style.round_rect(r.w, r.h, p(10), color), r.topleft)
         style.blit_center(s, img, r.center)
         self.hits[key] = r

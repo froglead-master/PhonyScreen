@@ -337,16 +337,40 @@ def test_report_card_on_the_couldnt_connect_screen(monkeypatch, tmp_path) -> Non
     with deadline():
         assert viewer.main([]) == 0
     assert not errors
-    assert seen["avoid"] and seen["keep"], "the Couldn't connect screen with its buttons"
-    card = pygame.Rect(*seen["at"], *seen["size"])
+    card, scr = pygame.Rect(*seen["at"], *seen["size"]), seen["screen"]
     assert not any(card.colliderect(r) for r in seen["avoid"] + seen["keep"])
-    keep = seen["keep"][0]
-    if card.bottom < keep.top:  # at the top: a clear gap, and only background between the card and the mark
-        assert keep.top - card.bottom >= round(16 * seen["ui"])
-        scr = seen["screen"]
+    if not seen["avoid"]:  # no room for both on this phone: the failure card gives way until this one is put away (0.9.0)
         bg = overlays.connecting_background(scr.w, scr.h)
-        for y in range(card.bottom + 2, keep.top - round(6 * seen["ui"])):
+        for y in range(scr.y + scr.h // 10, card.top - 2, 3):  # nothing of it is left above
             for x in range(scr.x + 20, scr.right - 20, 7):
-                got = seen["pixels"].get_at((x, y))[:3]
-                want = bg.get_at((x - scr.x, y - scr.y))[:3]
+                got, want = seen["pixels"].get_at((x, y))[:3], bg.get_at((x - scr.x, y - scr.y))[:3]
                 assert max(abs(a - b) for a, b in zip(got, want)) < 12, (x, y, got, want)
+
+
+def test_the_failure_card_moves_up_for_the_report_card() -> None:
+    """Both show where both fit, clear of each other; else the report card alone, never one half under the other."""
+    import pygame
+
+    from phonyscreen import connectproblem, style, viewer
+
+    pygame.init()
+    pygame.display.set_mode((100, 100))
+    style.reset()
+    both = 0
+    for ui in (1.0, 1.25, 1.5, 2.0):
+        for h in range(round(360 * ui), round(980 * ui), round(40 * ui)):
+            w = round(h * 1206 / 2622)
+            screen = pygame.Rect(0, 0, w, h)
+            k = min(ui, w / viewer.REPORT_CARD_PX)
+            size = viewer.report_card(w - max(1, round(24 * k)), k, None)[0].get_size()
+            below = size[1] + max(round(40 * k), int(h * 0.06)) + round(10 * k)  # (as report_room)
+            for problem in (connectproblem.NO_WIFI, connectproblem.NOT_TRUSTED):
+                kept: list = []
+                hits = viewer.draw_reconnect_failed(pygame.Surface((w, h)), 0, w, h, "", problem, ui=ui, keep=kept, below=below)
+                at = pygame.Rect(*viewer.report_card_place(screen, size, hits.values(), k, kept), *size)
+                assert not any(at.colliderect(r) for r in [*hits.values(), *kept]) and bool(hits) == bool(kept)
+                assert all(screen.contains(r) for r in hits.values())
+                both += bool(hits)
+    assert both > 40
+    pygame.quit()
+    style.reset()

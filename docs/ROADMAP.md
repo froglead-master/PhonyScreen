@@ -2079,6 +2079,12 @@ reconnect" screen, and the setup window's buttons.
     and Download for Open download page). On the smallest phone and in small mini mode a shorter sentence per problem.
   - **Test:** every problem text at every size preset, the smallest phone and mini mode's range, at 100-200 %: every
     button inside the picture, and at least 10 px between its words and its edge.
+  - **Built 2026-12-23** (`failcard.py`, branch `couldnt-reconnect`): the approved design, for "Couldn't connect" too. Not
+    discussed before: a phone on its side gets the words on the left and the buttons on the right where the tall card doesn't
+    fit; Try again stays during a try on "Couldn't connect" as well, and the line under the text only says "Trying again…"
+    then, so nothing moves under the pointer; the report card gets the bottom, this one moves up, and where both don't fit
+    (Small) it gives way until the report card is put away. Taps on these buttons never worked on a touchscreen: now they do.
+    The deeper blue is on every blue button with white words. **To do:** the owner's look at the pictures and their try.
 - [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).
@@ -2300,6 +2306,9 @@ switch in 0.9.0, the rest in 0.9.1.
     on: `launcher.py`, `pmd3 lockdown wifi-connections on`) can be switched off and on again cleanly with it, so the
     cable is the only way in while it's off. Findings before building.
   - Replaces the `--usb` launch option (the shortcut it was until now).
+  - **Decided (owner 2026-12-23):** two PRs. Only the first, PhonyScreen's own switch, in 0.9.0, after the other cards.
+    Settings and the guide say only that PhonyScreen uses the cable, nothing about the iPhone's own Wi-Fi access. The second
+    waits for the owner's decision in 0.9.1. #282 is answered by the owner alone.
   - **Findings (2026-12-23, from the code and what others published; nothing tried on the iPhone yet):**
     - The iPhone's own Wi-Fi access is one value (`EnableWifiConnections`), read and written over the cable. Setup only
       ever writes "on" (`remember_usb_phone`); "off" is the same request. Whether iOS takes it, closes the way in at once

@@ -76,7 +76,7 @@ def play(monkeypatch, tmp_path, win, script=None, settle=1.2):
     cover = {}
     real_draw = viewer.draw_hello
 
-    def draw_hello(screen, y0, w, h, asking, note=""):
+    def draw_hello(screen, y0, w, h, asking, note="", ui=1.0):
         cover["now"] = note
         real_draw(screen, y0, w, h, asking, note)
 

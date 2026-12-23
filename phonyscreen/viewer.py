@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, instances, pillcatch, steam, uianim
+from phonyscreen import damaged, failcard, instances, pillcatch, steam, uianim
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
 from phonyscreen import shadow as shadowmod
@@ -625,6 +625,9 @@ def main(
     fail_hits: dict[str, pygame.Rect] = {}  # the "Couldn't connect" screen's buttons (window coordinates)
     fail_keep: list[pygame.Rect] = []  # and the part of it the report card keeps clear of
     fail_over_picture = {"on": False}  # they're "Couldn't reconnect" over the blurred picture (#240)
+    # its button held down (by which finger, where that is now): it acts when let go on it
+    fail_press: dict[str, Any] = {"key": None, "finger": None, "at": (-1, -1)}
+    fail_fade = uianim.Fade(enabled=minimize.animations_enabled)  # the card coming in and going
     retry_clicked = {"t": -1e9}  # when Try again was last clicked (its "Searching…")
     mouse_home = tc.HomeSwipe()
     keypad_on = False
@@ -1468,6 +1471,7 @@ def main(
         busy = busy or (not got_picture and "error" not in box) or "reconnecting" in box  # keep the spinner turning
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
+        busy = busy or fail_fade.moving(time.perf_counter())
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -1725,6 +1729,14 @@ def main(
                 report_state["card"] = None
             return True  # (its buttons stay where they were drawn until the next drawing: a quick next click counts)
 
+        def report_room() -> int:
+            """The height the report card takes at the bottom of the phone (0: it doesn't show)."""
+            if report_state["card"] is None or mini or hello_gate.covered or apps_on or menu_on or keypad_on:
+                return 0
+            k = min(ui, lay.screen.w / REPORT_CARD_PX)
+            size = report_card(lay.screen.w - max(1, round(24 * k)), k, None)[0].get_size()
+            return size[1] + max(round(40 * k), int(lay.screen.h * 0.06)) + round(10 * k)
+
         def draw_report_card() -> None:
             """Near the bottom of the phone (the drop card's place: one of the two at a time), until × or
             REPORT_CARD_SECONDS."""
@@ -1959,7 +1971,7 @@ def main(
                 r = pygame.Rect(bx, chip.y + px_ui(4), wpart if key != "close" else h - px_ui(8), h - px_ui(8))
                 hover = r.collidepoint(mouse)
                 if key == "open":
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.BLUE_HOVER if hover else style.BLUE), r.topleft)
                 elif hover:
                     screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 40)), r.topleft)
                 style.blit_center(screen, img, r.center)
@@ -2402,7 +2414,7 @@ def main(
                 r.right = bx
                 hover = r.collidepoint(mouse)
                 if filled:
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.ACCENT_HOVER if hover else style.ACCENT), r.topleft)
+                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.BLUE_HOVER if hover else style.BLUE), r.topleft)
                 else:
                     screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 50 if hover else 28)), r.topleft)
                 style.blit_center(screen, img, r.center)
@@ -2552,7 +2564,7 @@ def main(
                 return  # (minimized: nothing to cover on screen)
             view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
             view_.fill((0, 0, 0), pygame.Rect(0, y0, disp[0], disp[1]))
-            draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+            draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note, ui)
             draw_bezel(screen, y0, disp[0], disp[1], bz)
             pygame.display.flip()
 
@@ -2876,6 +2888,29 @@ def main(
                 for e in SHORTCUT_EVENTS[act]:
                     mirror.post_input(*e)
 
+        def fail_under(pos: tuple[int, int]) -> Optional[str]:
+            """The card's button there: a finger needs more room (44 px) than the mouse."""
+            return failcard.hit(fail_hits, pos, round(failcard.TOUCH * ui) if fail_press["finger"] is not None else 0)
+
+        def fail_shown() -> Optional[str]:
+            """The button to draw as held down: not once the pointer or the finger has left it."""
+            key = fail_press["key"]
+            at = fail_press["at"] if fail_press["finger"] is not None else pygame.mouse.get_pos()
+            return key if key is not None and fail_under(at) == key else None
+
+        def fail_release(pos: tuple[int, int]) -> None:
+            """Let go: on the same button it acts, elsewhere nothing."""
+            fail, same = fail_press["key"], fail_under(pos) == fail_press["key"]
+            fail_press.update(key=None, finger=None)
+            if same:
+                connect_failure_action(fail)
+
+        def fail_level(on: bool) -> float:
+            """How far the card has come in (0..1)."""
+            if on:
+                fail_fade.to(1.0, now, failcard.FADE)
+            return fail_fade.value(now) if on else 1.0
+
         def connect_failure_action(what: str) -> None:
             """The "Couldn't connect" screen's buttons (R4), and "Couldn't reconnect"'s (#240)."""
             nonlocal quit_for
@@ -3065,6 +3100,10 @@ def main(
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
                 continue
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and fail_press["key"] is not None:
+                fail_release(ev.pos)  # "Couldn't reconnect"
+                redraw = True
+                continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 if release_buttons(ev.pos):  # a held button acts now (if let go over it); its dim fades out
                     redraw = True
@@ -3220,8 +3259,8 @@ def main(
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and press_chrome(ev.pos):
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not menu_on and (
-                    fail := next((k for k, r in fail_hits.items() if r.collidepoint(ev.pos)), None)):
-                connect_failure_action(fail)
+                    fail := failcard.hit(fail_hits, ev.pos)):
+                fail_press.update(key=fail, finger=None)
                 redraw = True
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button in (1, 2, 3) and in_phone(ev.pos):
                 if menu_on:
@@ -3457,6 +3496,18 @@ def main(
                         panel_finger = ev.finger_id
                     if spanel.pressed_key == "button:support":
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
+                    redraw = True
+                    continue
+                if fail_press["finger"] is not None and ev.finger_id == fail_press["finger"]:
+                    if ev.type == pygame.FINGERUP:
+                        fail_release((wx, wy))
+                    else:
+                        fail_press["at"] = (wx, wy)
+                    redraw = True
+                    continue
+                if (ev.type == pygame.FINGERDOWN and not menu_on and ui_under((wx, wy)) is None and (
+                        fail := failcard.hit(fail_hits, (wx, wy), round(failcard.TOUCH * ui)))):
+                    fail_press.update(key=fail, finger=ev.finger_id, at=(wx, wy))  # (a tap there did nothing until 0.9.0)
                     redraw = True
                     continue
                 if ev.type == pygame.FINGERDOWN and in_phone((wx, wy)):
@@ -3927,7 +3978,7 @@ def main(
             moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
-        if not (redraw or status or reconnecting or (idle, camera_on, protected) != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or fail_fade.moving(now) or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
@@ -3982,6 +4033,7 @@ def main(
             continue
         screen.fill((0, 0, 0))
         view = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
+        fail_pressed = fail_shown()  # (before its places are forgotten)
         fail_hits.clear()
         fail_keep.clear()
         fail_over_picture["on"] = False
@@ -4006,7 +4058,7 @@ def main(
                  and getattr(mirror, "last_frame_t", now) > on_screen["old_t"])
         on_screen["mirror"] = mirror if clear else None
         if hello_cover:  # Windows Hello first (v0.7 R13): no picture at all, not even blurred
-            draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note)
+            draw_hello(view, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note, ui)
         elif picture is not None and (idle or reconnecting or camera_on or resting or stale):
             key = (show[6], disp, rot_shown)  # type: ignore[index]
             if blur_cache.get("key") != key:
@@ -4022,7 +4074,9 @@ def main(
                                    body=not (idle or resting or camera_on),
                                    problem=connectproblem.explain(box.get("error")) if "error" in box else None,
                                    retry_in=retry_at - now if retry_at else None, ui=ui, mouse=(mx - ox, my - oy),
-                                   step=start_line.see(status, time.time()), keep=(kept := []))
+                                   step=start_line.see(status, time.time()), keep=(kept := []), pressed=fail_pressed,
+                                   searching=now - retry_clicked["t"] < RETRY_FEEDBACK, level=fail_level(bool("error" in box)),
+                                   below=report_room())
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
             fail_keep.extend(r.move(ox, oy) for r in kept)
         if picture is not None and not got_picture:  # time to picture (v0.7 R6): one log line per start
@@ -4051,21 +4105,25 @@ def main(
             hits = draw_reconnect_failed(view, y0, disp[0], disp[1], status, stuck_problem(box),
                                          retry_in=retry_at - now if retry_at else None, ui=ui,
                                          mouse=(mx - ox, my - oy), keep=(kept := []),
-                                         searching=now - retry_clicked["t"] < RETRY_FEEDBACK)
+                                         searching=now - retry_clicked["t"] < RETRY_FEEDBACK, pressed=fail_pressed,
+                                         level=fail_level(True), below=report_room())
             fail_hits.update({k: r.move(ox, oy) for k, r in hits.items()})
             fail_keep.extend(r.move(ox, oy) for r in kept)
             fail_over_picture["on"] = True
         elif reconnecting and picture is not None:
-            draw_reconnecting(view, y0, disp[0], disp[1], status, now)
+            draw_reconnecting(view, y0, disp[0], disp[1], status, now, ui)
         elif resting:
-            draw_paused(view, y0, disp[0], disp[1])
+            draw_paused(view, y0, disp[0], disp[1], ui)
         elif camera_on:
-            draw_camera_on(view, y0, disp[0], disp[1])
+            draw_camera_on(view, y0, disp[0], disp[1], ui)
         elif idle and not keypad_on:
             title = "Waiting for your iPhone" if stream_stopped and not screen_off else "iPhone is locked"
-            draw_locked(view, y0, disp[0], disp[1], title)
+            draw_locked(view, y0, disp[0], disp[1], title, ui)
         elif protected and picture is not None and not keypad_on:
             draw_protected(view, y0, disp[0], disp[1], ui)
+        if not fail_hits and not hello_cover:  # the card goes, over what has come in its place
+            fail_fade.to(0.0, now, failcard.FADE)
+            failcard.draw_leaving(view, fail_fade.value(now), ui)
         if keypad_on and picture is not None and not hello_cover:
             draw_keypad(view, y0, disp[0], disp[1])
         draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it

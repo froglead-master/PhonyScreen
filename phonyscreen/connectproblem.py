@@ -21,26 +21,40 @@ class Problem:
     guide: str = "still-stuck"  # docs/SETUP.md section (GitHub's anchor of its heading)
     setup: bool = False  # the setup window is the way out (pairing, Developer Mode): "Open setup" comes first
     download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
+    short: str = ""  # the same for a narrow phone (mini mode): what to do, in a few words (0.9.0)
 
 
-NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected")
+NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected",
+                     short="Plug it in with the USB cable and unlock it.")
 NO_WIFI = Problem("Your iPhone didn't answer on Wi-Fi. Unlock it and check it's on the same Wi-Fi as this PC, "
-                  "or plug it in with USB.", "wi-fi-access")
-LOCKED = Problem("Your iPhone is locked. Unlock it to connect.", "iphone-is-locked")  # (its own section since v0.7.3)
-TRUST_PENDING = Problem("Your iPhone asks whether to trust this PC. Tap Trust on it.", "trust-this-computer")
+                  "or plug it in with USB.", "wi-fi-access",
+                  short="Unlock it and check its Wi-Fi, or plug it in.")
+LOCKED = Problem("Your iPhone is locked. Unlock it to connect.", "iphone-is-locked",
+                 short="Unlock your iPhone.")  # (its own section since v0.7.3)
+TRUST_PENDING = Problem("Your iPhone asks whether to trust this PC. Tap Trust on it.", "trust-this-computer",
+                        short="Tap Trust on the iPhone.")
 NOT_TRUSTED = Problem("Your iPhone doesn't trust this PC any more. Open setup to pair them again.",
-                      "trust-this-computer", setup=True)
+                      "trust-this-computer", setup=True,
+                      short="The iPhone doesn't trust this PC any more.")
 DEV_MODE = Problem("Developer Mode is off on your iPhone. Open setup to turn it on again.", "developer-mode",
-                   setup=True)
+                   setup=True,
+                   short="Developer Mode is off on the iPhone.")
 DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB and open setup.",
-                     "developer-disk-image", setup=True)
+                     "developer-disk-image", setup=True,
+                     short="Plug it in with USB, then open setup.")
 USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and tap Trust if it asks.",
-                     "trust-this-computer")
-NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.")
-SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.")
-OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.")
-DAMAGED = Problem(damaged.TEXT, "damaged-files", download=True)  # (v0.8.1)
-UNKNOWN = Problem("Something went wrong while connecting. Try again, or open the guide.")
+                     "trust-this-computer",
+                     short="Unlock it, and tap Trust if it asks.")
+NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.",
+                    short="Unlock it and keep it close, or plug it in.")
+SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.",
+                  short="Restart the PC, or install PhonyScreen again.")
+OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.",
+                     short="Close the other PhonyScreen.")
+DAMAGED = Problem(damaged.TEXT, "damaged-files", download=True,
+                  short="Its files are damaged. Run the setup again.")  # (v0.8.1)
+UNKNOWN = Problem("Something went wrong while connecting. Try again, or open the guide.",
+                  short="Something went wrong.")
 
 # by class name (pymobiledevice3's exceptions, without importing them here)
 _BY_CLASS = {
