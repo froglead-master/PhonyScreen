@@ -1996,7 +1996,7 @@ reconnect" screen, and the setup window's buttons.
     every 3 s); Check again and Skip grey; the waiting line across the whole width; Tab and Enter work. "Open the guide"
     without "Stuck?", so it stays clear of Skip on the notifications step.
 
-## 10e. 0.9.0: a volume button on the bar ⏳
+## 10e. 0.9.0: a volume button on the bar ✅
 
 Added 2026-12-19 (owner). Nothing is built before 0.8.0 ships; then it runs like 10b: a screenshot or mockups
 first, phone-check numbers in the PR, Animation effects off = no animation.
@@ -2004,7 +2004,7 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
 - [x] **First: a short HIG check and two mockups** (2026-12-23: three, on the full-size bar and in mini mode). Apple's HIG pages on buttons, sliders, popovers, icons (SF
   Symbols' speaker set) and accessibility, as a table (what we'd do, what the HIG says, the pick), and two mockups of
   the mini mode bar with the button, for the owner to pick from.
-- [ ] **The button** (mini mode's bar; the full-size bar too, see below): one speaker button. A click mutes or
+- [x] **The button** (mini mode's bar; the full-size bar too, see below): one speaker button. A click mutes or
   unmutes; the icon shows the level like Apple's speaker symbols (0-3 waves, a slash when muted). Scrolling over it,
   or holding it, opens a small pop-out slider (HIG popover / slider: anchored to the button, closed by a click
   elsewhere, the value live while dragging). Hit target big enough for touch, `uianim` hover and press, acts on
@@ -2031,7 +2031,7 @@ first, phone-check numbers in the PR, Animation effects off = no animation.
   gestures): low on the left, live while dragging; a pop-out points at its button and closes on a click outside; a
   hidden gesture needs another way that shows (the tooltip, Settings › Sound, F11 / F12). It tells iPhone apps to use
   the system's volume control instead of a slider: not our case, this is only PhonyScreen's volume on the PC.
-- **Built (2026-12-23), phone check done, waiting for the owner's try** (`phonyscreen/volume.py`): click = mute or back;
+- **Built, phone check and the owner's try done (2026-12-23, #336)** (`phonyscreen/volume.py`): click = mute or back;
   held 0.35 s or moved = the slider; the wheel = a notch, the pill for 1.6 s (not from under the pointer); a finger's tap
   = the slider, whose speaker mutes. Where the bar has no room for Volume it's a row with its slider in "⋯", which stays
   open. Choices not discussed before:
@@ -2473,3 +2473,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   still starts with the picture on screen (its own small PR, next), so a silent spell can't cost a recording.
 - 2026-12-23: the recording fix merged (#335, tried by the owner). 10e's slider picked: "1", under the button, with five
   changes. New pictures for the guide and the README come once, right before 0.9.0's version bump (owner).
+- 2026-12-23: 10e, the Volume button, merged (#336, tried by the owner). Next: the notification and call cards (10c, item 1),
+  as two PRs, the look with the calls first.
