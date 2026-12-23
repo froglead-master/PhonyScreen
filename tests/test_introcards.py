@@ -8,8 +8,9 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import introcards, style, viewer
+from phonyscreen import chrome, introcards, style, viewer
 from tests.test_failcard import SCALES, screens
+from tests.test_lab_smoke import H, W
 from tests.test_overlays import run_window
 from tests.test_passcode_card import click, locked_window, phone_center
 from tests.windowloop import wait_until
@@ -175,5 +176,37 @@ def test_the_passcode_cards_buttons(monkeypatch, tmp_path, touch):
         assert not seen["keypad"]
         press(card, "pad", "pad", touch)
         wait_until(lambda: seen["keypad"], what="the number pad")
+
+    locked_window(monkeypatch, tmp_path, script)
+
+
+@windows_only
+def test_esc_closes_settings_first_then_the_passcode_card(monkeypatch, tmp_path):
+    card = spy_on(monkeypatch, "passcode_card")
+    real = viewer.setpanel.SettingsPanel.draw
+    settings = []
+    monkeypatch.setattr(viewer.setpanel.SettingsPanel, "draw", lambda self, *a: settings.append(1) or real(self, *a))
+
+    def esc():
+        for t in (pygame.KEYDOWN, pygame.KEYUP):
+            pygame.event.post(pygame.event.Event(t, key=pygame.K_ESCAPE, mod=0, unicode="", scancode=41))
+        time.sleep(0.4)
+
+    def up():  # drawn again when the window draws its next frame?
+        card.pop("at", None)
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        time.sleep(0.4)
+        return "at" in card
+
+    def script(m, seen):
+        lay = chrome.compute((W, H), viewer.bezel_width(W, H), 1.0)
+        click(chrome.bar_rects(lay, chrome.BarState())["settings"].center)
+        wait_until(lambda: settings, what="Settings")
+        click(phone_center())  # wakes it: the card
+        wait_until(lambda: "at" in card, what="the passcode card")
+        esc()
+        assert up()  # Settings went
+        esc()
+        assert not up()
 
     locked_window(monkeypatch, tmp_path, script)
