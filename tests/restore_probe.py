@@ -49,8 +49,8 @@ def main() -> None:
     winwindow.set_shape(hwnd, [(0, 0, new[0], new[1], 80)])
     pump()
     out["still_minimized"] = winwindow.is_minimized(hwnd)
-    out["front_kept"] = u.GetForegroundWindow() == front
-    out["ours_in_front"] = front == hwnd
+    # (not "the same window still in front": someone at the PC may choose another one meanwhile)
+    out["came_forward"] = front != hwnd and u.GetForegroundWindow() == hwnd
     u.ShowWindow(hwnd, 9)  # SW_RESTORE: a click on its taskbar button
     pump(0.5)
     out["restored"] = winwindow.window_rect(hwnd)
