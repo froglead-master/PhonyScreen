@@ -2363,6 +2363,23 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   (or at the next start after a crash), the level read back through the diagnostics relay. Tested 2026-12-10:
   the URL reaches Shortcuts with nothing touched on the phone. To check: a locked phone, Auto-Brightness, getting
   back to the app that was open. Setting, off by default.
+  - **Asked for by a user** (r/windowsapps, 2026-12-23): the screen off while mirroring, to save battery. Still dropped
+    and unplanned; docs/USING.md's known limitations say what helps today.
+  - **A dark screen instead of a dimmed one, measured:**
+    - 23 November: asleep, with its always-on screen, the iPhone 17 still sends about one picture a second, but only of
+      its lock screen.
+    - 12 December: the picture keeps the iPhone awake (3 minutes without a touch, never dimmed); paused, it dimmed by
+      itself.
+    - 22 December (10i): `getmediasupportinfo` lists a "virtual external video output stream", but `startvideooutput`
+      answered "not implemented".
+    - 23 December, from the owner's log: a sleeping iPhone's screen came on by itself within about two seconds of
+      connecting, 10 of 10 times.
+  - **The only route not tried, a guess:** the virtual display instead of the iPhone's own screen. It may only show a
+    copy of it, and apps stop once the iPhone locks. It is part of the same undocumented Apple service.
+  - **Before any phone test:** find out from pymobiledevice3's code and our findings how such a display is asked for.
+    So far neither shows it: pymobiledevice3 only asks for a display by its number (`DisplayByID`). If it means guessing
+    request names or values, the test doesn't happen.
+  - Looked at after 0.9.0 at the earliest, and only with the owner's OK.
 
 - **Linux** (owner 2026-12-14: an idea, after friends testing it asked about other platforms). The iPhone side is
   cross-platform (pymobiledevice3 with Linux's open-source usbmuxd, PyAV, pygame, numpy; the in-process tunnel
@@ -2525,3 +2542,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   as two PRs, the look with the calls first.
 - 2026-12-23: the owner found Windows Hello's yes sometimes not counting while trying the cards (known issue posted). Two
   small PRs go between the cards' look and their keyboard: switching windows, and Windows Hello asking again by itself.
+- 2026-12-23: first public feedback: a user asked for the iPhone's screen off while mirroring, to save battery. Not planned;
+  the idea now has what was measured and the one untried route, and the guide says what saves battery today. Tests refuse
+  to start beside a running PhonyScreen, however it was started (owner).

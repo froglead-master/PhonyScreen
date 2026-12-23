@@ -22,6 +22,16 @@ os.environ.setdefault("PHONYSCREEN_NO_HELLO_CHECK", "1")  # (no WinRT call per w
 import pytest  # noqa: E402
 
 
+def pytest_sessionstart(session):
+    """No test runs beside a PhonyScreen in use (the owner's rule), however it was started: tests/running.py."""
+    from tests import running
+
+    signs = running.running()
+    if signs:
+        pytest.exit("No tests run beside a PhonyScreen in use. Quit it from its tray icon first. Found:\n  - "
+                    + "\n  - ".join(signs), returncode=3)
+
+
 @pytest.fixture(autouse=True)
 def _dark_theme(monkeypatch):
     """The dark palette whatever this PC's Windows mode is (GitHub's runners are in light mode); tests of

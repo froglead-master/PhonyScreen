@@ -27,6 +27,7 @@ Just trying it? The zip on the [releases page](https://github.com/froglead-maste
 ## What it does
 
 - **Mirror and control**: the live screen at up to 60 fps in a window shaped like your iPhone. Click, swipe and type, in any language; touchpad gestures, keyboard shortcuts, and a small always-on-top mini mode.
+- **iMessage from a Windows PC**, no Mac needed: it's the iPhone's own Messages app, in the window.
 - **Move things across**: a shared clipboard (text and pictures), files dropped on the window go to the iPhone, its photos drag out into any folder, screenshots and recordings with sound.
 - **Notifications and calls**: as cards on the PC, also while PhonyScreen is hidden; answer and decline calls.
 - **Privacy**: Windows Hello before the screen shows, and the iPhone locks when Windows locks or you step away.
