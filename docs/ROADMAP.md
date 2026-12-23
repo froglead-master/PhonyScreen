@@ -62,6 +62,15 @@ dates, on 2026-12-22 (owner).
        PC: the dialog has that name, was found as it opened and gone as Windows took the yes.
        Measured from the owner's log (20-23 December): 2 of 41 prompts of the installed app failed, 10 of 15 started from
        source with administrator rights (why isn't known: they differ in both); the prompt without a window failed 1 of 4.
+     - **One note of what's on the iPhone's clipboard** (#349, found by the owner while trying #347; before the cards' keyboard
+       too): PhonyScreen remembered the last text and the last picture it sent, each on its own, so the same text again after
+       a picture was skipped and the picture pasted. The same mistake, each with a test that failed first: the same picture
+       after a text; the same text after a dropped file or a copy on the iPhone; after typing ç over a picture; after a
+       reconnect; a copy that failed (never tried again); and from the iPhone: the same text after a picture, a picture or
+       text that had come from the PC, the first copy after a reconnect. **Built 2026-12-23** (branch `clipboard-note`,
+       `clipnote.py`): a copy is skipped only if the iPhone is known to hold exactly that. After a reconnect an old copy is
+       offered again, but never over something copied on the iPhone meanwhile. Unchanged: nothing from the iPhone goes back
+       to it, the Snipping Tool's double update is sent once, private copies never go there.
   5. "Couldn't reconnect" (10c, item 4).
   6. The QR card (10c, item 5).
   7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
@@ -2570,3 +2579,4 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-23: Windows Hello asks once more by itself (known issue #341) written, its PR after #347.
 - 2026-12-23: #347 tried by the owner: no restarts. Found on the way, older than it: the same text copied again after a
   picture isn't sent, so the picture is pasted. Its fix is one more small PR, after Windows Hello's.
+- 2026-12-23: the shared clipboard's one note (known issue #349) written, its PR after Windows Hello's (#348).
