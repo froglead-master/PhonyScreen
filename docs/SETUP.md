@@ -2,7 +2,7 @@
 
 The first time PhonyScreen starts on a PC, a setup checklist opens by itself. Every step ticks off
 as soon as PhonyScreen sees it done; **Check again** looks right away. This page explains each step
-and what to do when one doesn't tick off. ("Stuck? Open the guide" in the checklist opens this page
+and what to do when one doesn't tick off. ("Open the guide" in the checklist opens this page
 at the step you're on.)
 
 Before you start: Windows 10 or 11, an iPhone on **iOS 27 or later**, a USB cable for the first

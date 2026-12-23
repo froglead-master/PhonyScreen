@@ -27,6 +27,9 @@ from phonyscreen import minimize, style, uianim, winwindow
 logger = logging.getLogger(__name__)
 
 POLL = 3.0  # seconds between checks while a step waits for the user
+FOOTER_H = 98  # px at 100 %: the line, what setup is doing, the buttons
+PRESSED = 0.88  # a grey button held down, darker
+FOCUS = (77, 163, 255)  # the ring around the button Tab is on
 GUIDE_URL = "https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md"
 STORE_URL = "ms-windows-store://search/?query=Apple%20Devices"
 BLUETOOTH_URL = "ms-settings:bluetooth"
@@ -49,7 +52,7 @@ class Step:
     note: str = ""
     action: Optional[tuple[str, str]] = None  # (id, label) of an extra button
     art: tuple[str, ...] = ()  # small pictures of what to tap on the iPhone (see phone_art)
-    guide: str = ""  # its section in docs/SETUP.md ("Stuck? Open the guide" opens it there)
+    guide: str = ""  # its section in docs/SETUP.md ("Open the guide" opens it there)
     optional: bool = False  # a Skip button; setup finishes without it
     state: str = "todo"  # todo, now, done, skipped, fail
     detail: str = ""  # under the title in the list
@@ -333,6 +336,10 @@ class SetupWindow:
         self.flow = flow
         self.intro = intro  # "Before you start" first; the checks wait for "Start setup"
         self.hover: Optional[str] = None
+        self.held: Optional[str] = None  # the button pressed: it acts when let go over it
+        self.focus: Optional[str] = None  # the button Tab is on (its ring); None until Tab is used
+        self.primary: Optional[str] = None  # the blue button, as drawn: Enter presses it
+        self.order: list[str] = []  # Tab's order, as drawn
         self.hits: dict[str, pygame.Rect] = {}
         self.ui = 1.0
         self.hwnd: Optional[int] = None
@@ -375,31 +382,9 @@ class SetupWindow:
                         screen = self._fit_dpi(screen)  # another monitor: its scaling, our size
                     if ev.type == pygame.MOUSEMOTION:
                         self.hover = self._hit(ev.pos)
-                    if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
-                        hit = self._hit(ev.pos)
-                        if hit == "close":
-                            return False
-                        if hit == "minimize":
-                            pygame.display.iconify()
-                        elif hit == "again":
-                            self.flow.check_again()
-                        elif hit == "start":
-                            return True
-                        elif hit == "begin":
-                            self.intro = False
-                            self.flow.start()
-                        elif hit == "guide":
-                            _open(guide_url(self.flow.current))
-                        elif hit == "store":
-                            _open(STORE_URL)
-                        elif hit == "bluetooth":
-                            _open(BLUETOOTH_URL)
-                        elif hit == "hello":
-                            self._hello()
-                        elif hit == "skip":
-                            self.flow.skip()
-                        elif hit is None and ev.pos[1] < self.p(60):
-                            winwindow.start_drag(self.hwnd)
+                    ended = self._act(self._event(ev))
+                    if ended is not None:
+                        return ended
                 self.draw(screen, step)
                 if theme_fade.old is not None and theme_fade.old.get_size() == screen.get_size():
                     theme_fade.compose(screen, time.perf_counter())  # the old theme's picture fading out
@@ -413,6 +398,51 @@ class SetupWindow:
         finally:
             self.flow.stop()
             pygame.quit()
+
+    def _event(self, ev: "pygame.event.Event") -> Optional[str]:
+        """The button this event presses, if any: with the mouse when it's let go over the button it was pressed on, with
+        Enter or Space the one Tab is on, with Enter alone the blue one."""
+        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            self.held, self.focus = self._hit(ev.pos), None
+            if self.held is None and ev.pos[1] < self.p(60):
+                winwindow.start_drag(self.hwnd)
+        elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
+            held, self.held = self.held, None
+            return held if held is not None and self._hit(ev.pos) == held else None
+        elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB and self.order:
+            back = bool(ev.mod & pygame.KMOD_SHIFT)
+            at = self.order.index(self.focus) if self.focus in self.order else (0 if back else -1)
+            self.focus = self.order[(at + (-1 if back else 1)) % len(self.order)]
+        elif ev.type == pygame.KEYDOWN and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            if self.focus in self.order:
+                return self.focus
+            return self.primary if ev.key != pygame.K_SPACE else None
+        return None
+
+    def _act(self, hit: Optional[str]) -> Optional[bool]:
+        """Does what button ``hit`` does; not None: the window is done (``run``'s answer)."""
+        if hit == "close":
+            return False
+        if hit == "start":
+            return True
+        if hit == "minimize":
+            pygame.display.iconify()
+        elif hit == "again":
+            self.flow.check_again()
+        elif hit == "begin":
+            self.intro = False
+            self.flow.start()
+        elif hit == "guide":
+            _open(guide_url(self.flow.current))
+        elif hit == "store":
+            _open(STORE_URL)
+        elif hit == "bluetooth":
+            _open(BLUETOOTH_URL)
+        elif hit == "hello":
+            self._hello()
+        elif hit == "skip":
+            self.flow.skip()
+        return None
 
     def _hello(self) -> None:
         """The Windows Hello step's button: Windows asks once (on a thread); a yes turns the setting on."""
@@ -472,7 +502,7 @@ class SetupWindow:
     def draw(self, s: pygame.Surface, frame: int) -> None:
         p, ui = self.p, self.ui
         w, h = s.get_size()
-        self.hits = {}
+        self.hits, self.order, self.primary = {}, [], None
         s.fill(style.PANEL)
         left = pygame.Rect(0, 0, p(LEFT_W), h)
         s.fill(style.NAV_BG, left)
@@ -524,13 +554,7 @@ class SetupWindow:
         ty = p(70)
         if self.intro:
             self._text_block(s, "Before you start", INTRO, INTRO_NOTE, x0, ty, cw)
-            fy = h - p(74)
-            pygame.draw.line(s, style.NAV_LINE, (x0, fy - p(14)), (w - p(32), fy - p(14)))
-            self._button(s, "begin", "Start setup", w - p(32), fy, primary=True, right=True)
-            guide = style.text("Open the guide", fs, style.LINK)
-            gr = pygame.Rect(x0, fy + p(8), guide.get_width(), guide.get_height())
-            s.blit(guide, gr.topleft)
-            self.hits["guide"] = gr
+            self._footer(s, x0, [("begin", "Start setup")], frame)
             return
         if self.flow.finished:
             body = ["PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
@@ -542,7 +566,7 @@ class SetupWindow:
             body += self.flow.notes
             warnings = [st.warning for st in self.flow.steps if st.warning and st.state == "done"]
             self._text_block(s, "All set", body, "", x0, ty, cw, warnings)
-            self._button(s, "start", "Start PhonyScreen", x0, h - p(74), primary=True)
+            self._footer(s, x0, [("start", "Start PhonyScreen")], frame, guide=False)
             return
         if cur is None:
             return
@@ -562,23 +586,64 @@ class SetupWindow:
             self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw - art_w - p(24), [cur.warning])
         else:
             self._text_block(s, cur.heading, cur.body, cur.note, x0, ty, cw, [cur.warning])
-        # footer: status, guide, buttons
-        fy = h - p(74)
-        pygame.draw.line(s, style.NAV_LINE, (x0, fy - p(14)), (w - p(32), fy - p(14)))
-        bx = w - p(32)
-        bx = self._button(s, "again", "Check again", bx, fy, primary=True, right=True)
-        if cur.action and not self.flow.error:
-            bx = self._button(s, cur.action[0], cur.action[1], bx - p(10), fy, right=True)
-        if cur.optional and not self.flow.error:
-            bx = self._button(s, "skip", "Skip", bx - p(10), fy, right=True)
-        guide = style.text("Stuck? Open the guide", fs, style.LINK)
-        gr = pygame.Rect(x0, fy + p(36) + p(8), guide.get_width(), guide.get_height())
-        s.blit(guide, gr.topleft)
-        self.hits["guide"] = gr
-        status = self.flow.status
+        if self.flow.error:  # only checking again helps: that's the button to press
+            self._footer(s, x0, [("again", "Check again")], frame)
+            return
+        buttons = [("skip", "Skip")] if cur.optional else []
+        buttons.append(("again", "Check again"))
+        self._footer(s, x0, buttons + ([cur.action] if cur.action else []), frame, bool(cur.action), self.flow.status)
+
+    def _footer(self, s: pygame.Surface, x0: int, buttons: list[tuple[str, str]], frame: int, primary: bool = True,
+                status: str = "", guide: bool = True) -> None:
+        """The line under the page: what setup is doing, across the whole width; the guide at the left; the buttons at the
+        right, the step's own one last and blue (``primary``; owner 2026-12-22: "Check again" was, although setup checks
+        by itself every ``POLL`` s)."""
+        p = self.p
+        w, h = s.get_size()
+        right, y = w - p(32), h - p(50)
+        fs = max(12, round(13 * self.ui))
+        pygame.draw.line(s, style.NAV_LINE, (x0, h - p(FOOTER_H)), (right, h - p(FOOTER_H)))
         if status:
-            for i, line in enumerate(style.wrap(status, fs, bx - x0 - p(16))[:2]):
-                s.blit(style.text(line, fs, style.DONE_TEXT), (x0, fy + p(4) + i * (fs + p(4))))
+            d = p(14)
+            line = style.text(style.ellipsize(status, fs, right - x0 - d - p(8)), fs, style.DONE_TEXT)
+            sy = h - p(FOOTER_H) + p(19)
+            style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), (x0 + d // 2, sy))
+            s.blit(line, (x0 + d + p(8), sy - line.get_height() // 2))
+        if guide:
+            img = style.text("Open the guide", fs, style.LINK)
+            r = pygame.Rect(x0 - p(10), y, img.get_width() + p(20), p(36))
+            self._plate(s, "guide", r, None)
+            style.blit_center(s, img, r.center)
+        places, x = [], right
+        for key, label in reversed(buttons):
+            blue = primary and key == buttons[-1][0]
+            img = style.text(label, fs, style.ON_ACCENT if blue else style.TEXT, "semibold" if blue else "regular")
+            r = pygame.Rect(x - img.get_width() - p(32), y, img.get_width() + p(32), p(36))
+            places.append((key, r, img, blue))
+            x = r.left - p(10)
+        for key, r, img, blue in reversed(places):  # (Tab goes from left to right)
+            self._plate(s, key, r, "blue" if blue else "grey")
+            style.blit_center(s, img, r.center)
+        self.primary = buttons[-1][0] if primary else None
+
+    def _plate(self, s: pygame.Surface, key: str, r: pygame.Rect, kind: Optional[str]) -> None:
+        """A button's shape: quiet, under the pointer, or held down; and the ring where Tab is."""
+        p = self.p
+        over = self.hover == key
+        held = self.held == key and over
+        if kind == "blue":
+            color = style.BLUE_PRESSED if held else style.BLUE_HOVER if over and self.held is None else style.BLUE
+        else:
+            color = style.PILL_HOVER if over and (held or self.held is None) else style.BUTTON if kind else None
+            if held:
+                color = tuple(round(c * PRESSED) for c in style.PILL_HOVER[:3])
+        if color is not None:
+            s.blit(style.round_rect(r.w, r.h, p(10), color), r.topleft)
+        if self.focus == key:
+            ring = r.inflate(2 * p(4), 2 * p(4))
+            s.blit(style.round_rect(ring.w, ring.h, p(14), FOCUS, p(2)), ring.topleft)
+        self.hits[key] = r
+        self.order.append(key)
 
     def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int,
                     warnings: Optional[list[str]] = None) -> None:
@@ -606,22 +671,6 @@ class SetupWindow:
             for line in style.wrap(warning, small, w - p(26)):
                 s.blit(style.text(line, small, style.BODY), (x + p(26), y))
                 y += small + p(6)
-
-    def _button(self, s: pygame.Surface, key: str, label: str, x: int, y: int, primary: bool = False,
-                right: bool = False) -> int:
-        p, ui = self.p, self.ui
-        img = style.text(label, max(12, round(13 * ui)), style.ON_ACCENT if primary else style.TEXT, "semibold" if primary else "regular")
-        r = pygame.Rect(0, y, img.get_width() + p(32), p(36))
-        if right:
-            r.right = x
-        else:
-            r.x = x
-        hov = self.hover == key
-        color = (style.BLUE if not hov else style.BLUE_HOVER) if primary else (style.PILL_HOVER if hov else style.BUTTON)
-        s.blit(style.round_rect(r.w, r.h, p(10), color), r.topleft)
-        style.blit_center(s, img, r.center)
-        self.hits[key] = r
-        return r.left
 
 
 def _open(url: str) -> None:
