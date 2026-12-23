@@ -1997,7 +1997,12 @@ reconnect" screen, and the setup window's buttons.
       wait their half second for Enter too.
     - A card that folds, opens or is answered keeps the focus; when it goes, the next one has it; after the last one, or
       Esc, the window that had it before. After Enter on a message PhonyScreen's window comes forward instead.
-    - **Still to do:** the owner's look at the ring, and their try (the key itself, typing on after Esc, a real call).
+    - **The owner's try (2026-12-23):** all good but one: a card put away by hand (Delete, × or a swipe) left its gap under the
+      pointer. **Now the others move up at once**, and the ring goes to the card that takes the place (the one above after
+      the last). What goes or comes by itself still holds still, and a call's buttons that move this way wait half a second.
+      A call folded by hand counts too: the others move up to its capsule. (`Stack.put_away`, `_closing`.)
+    - Found on the way, in 0.8.3 too: swiping away the newest message of an open stack hid the next one, which takes over the
+      stack's card. And that card slid out in its place; now the next one's own card moves up.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its

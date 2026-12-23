@@ -64,6 +64,7 @@ WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_TIMER = 0x201, 0x215, 0x113
 WM_KILLFOCUS, WM_KEYDOWN = 0x8, 0x100
 VK_TAB, VK_RETURN, VK_SHIFT, VK_ESCAPE, VK_UP, VK_DOWN, VK_DELETE = 0x9, 0xD, 0x10, 0x1B, 0x26, 0x28, 0x2E
 KEY_REPEAT = 1 << 30  # WM_KEYDOWN: the key was down already
+AWAY_SECONDS = 1.0  # a card put away goes within this (the viewer's answer), or it isn't the user's doing any more
 OPENING_SECONDS = 2.0  # Enter on a message brings PhonyScreen's window forward within this
 TOUCH_MASK, TOUCH_SIGN = 0xFFFFFF00, 0xFF515700  # GetMessageExtraInfo: a mouse message made from a finger or a pen
 WM_QUIT = 0x12
@@ -281,24 +282,62 @@ class Stack:
 
     cards: list = field(default_factory=list)  # _Card, top down
     leaving: list = field(default_factory=list)
-    swiped: set = field(default_factory=set)  # keys swiped away that the window may still send once
+    swiped: dict = field(default_factory=dict)  # swiped away, but the window may still send it once: key -> what was on top
     placed: dict = field(default_factory=dict)  # a call button's hit name -> (its hit area, there since)
     vacated: dict = field(default_factory=dict)  # a swiped card's key -> (its place, its height): its capsule's, if a call
+    away: list = field(default_factory=list)  # what the user has just put away (``put_away``): its gap closes at once
     focus: Optional[str] = None  # the card the keyboard is on (its key)
     focus_on: Optional[str] = None  # ... and the button on it (its hit's name; None: the card itself)
 
-    def _held_places(self, cards: list[tuple], gap: int, area_h: Optional[int], room: Optional[int]) -> Optional[list]:
+    def put_away(self, name: str, now: float) -> None:
+        """The user puts a card away: Delete, its × or a swipe ("close:...", a call's "fold:..."). The others move into its
+        place at once, also under the pointer or the keyboard (owner 2026-12-23); what goes by itself leaves its gap."""
+        c = next((c for c in self.cards if any(n == name for _r, n in c.hits)), None)
+        if c is not None and name.startswith(("close:", "fold:")):
+            self.away.append((c.key, c.origin or c.key, name.startswith("fold:"), now))
+
+    def _closing(self, cards: list[tuple], gap: int, now: float) -> list[tuple[float, float, float]]:
+        """The gaps that close with these ``cards``: (where a card was, its height, by how much its place shrinks). A stack
+        counts as one: with its newest note put away, the next one takes its card and leaves a place further down."""
+        new = {card[0]: card[1].get_height() for card in cards}
+        was = {c.key: (c.y_to, c.h, c.origin or c.key) for c in self.cards}
+        gaps, waiting = [], []
+        for entry in self.away:
+            key, group, fold, t0 = entry
+            if key in self.vacated:  # (a swiped card is out of the stack already)
+                was[key] = (*self.vacated[key], group)
+            if fold:
+                small = new.get(f"fold:{key}")
+                found = [(*was[key][:2], was[key][1] - small)] if small is not None and key in was and key not in new else []
+            else:
+                mine = {k: at for k, at in was.items() if at[2] == group}
+                gone = [(y, h, h + gap) for k, (y, h, _g) in mine.items() if k not in new]
+                found = gone + [(y, h, h - new[k]) for k, (y, h, _g) in mine.items() if k in new and new[k] < h] if gone else []
+            gaps += found
+            if not found and now - t0 < AWAY_SECONDS:  # the window hasn't heard yet
+                waiting.append(entry)
+        self.away = waiting
+        return gaps
+
+    def _held_places(self, cards: list[tuple], gap: int, area_h: Optional[int], room: Optional[int],
+                     gaps: Any = ()) -> Optional[list]:
         """(card, y) while the pointer or a finger is on the cards: those there keep their places (pushed on only by one
-        above that grew, as Show all does), new ones wait past the last. None: a call wouldn't fit that way."""
+        above that grew, as Show all does), new ones wait past the last; what was past one of ``gaps`` (``_closing``)
+        moves up by it. None: a call wouldn't fit that way."""
         up = area_h is not None  # (the stack stands at the bottom: past the last = above it)
         height = area_h if area_h is not None else room
+
+        def closed(at: float) -> float:
+            """How far what stands there moves up: the gaps before it."""
+            return sum(by for y, h, by in gaps if (area_h - y - h if up else y) < at - 0.5)  # type: ignore[operator]
 
         def place(key: str, origin: str) -> Optional[float]:
             for k in (key, key[5:] if key.startswith("fold:") else f"fold:{key}", origin):
                 c = self.card(k) if k else None
                 at = (c.y_to, c.h) if c is not None else self.vacated.get(k)
                 if at is not None:  # (a call folded or opened takes its other card's place, an unfolded note its stack's)
-                    return area_h - at[0] - at[1] if up else at[0]  # type: ignore[operator]
+                    d = area_h - at[0] - at[1] if up else at[0]  # type: ignore[operator]
+                    return d - closed(d)
             return None
 
         known, late = [], []
@@ -327,23 +366,32 @@ class Stack:
         ``room``: the height there is."""
         old = {c.key: c for c in self.cards}
         before, order = dict(old), self.cards
-        self.swiped &= {card[0] for card in cards}
-        cards = [card for card in cards if card[0] not in self.swiped]  # (the window hasn't heard yet)
+        tops = {card[0]: card[3] if len(card) > 3 else card[0] for card in cards}
+        # (the same card still: the window hasn't heard yet. With another note on it, it's an open stack's next one)
+        self.swiped = {key: top for key, top in self.swiped.items() if tops.get(key) == top}
+        cards = [card for card in cards if card[0] not in self.swiped]
         new: list[_Card] = []
         y = 0.0
         if area_h is not None and cards:
             total = sum(card[1].get_height() for card in cards) + gap * (len(cards) - 1)
             y = float(max(0, area_h - total))
-        places = self._held_places(cards, gap, area_h, room) if held and self.cards and cards else None
+        gaps = self._closing(cards, gap, now) if self.away else ()
+        places = self._held_places(cards, gap, area_h, room, gaps) if held and before and cards else None
         if places is None:
             places = []
             for card in cards:
                 places.append((card, y))
                 y += card[1].get_height() + gap
+        gone = []
         for (key, surf, hits, *rest), y in places:
             top = rest[0] if rest else key
             origin = rest[1] if len(rest) > 1 else ""
             c = old.pop(key, None)
+            if top in old and top not in tops:  # an open stack's newest note went: the next one's card takes its place
+                if c is not None:
+                    gone.append(c)
+                c = old.pop(top)
+                c.key, c.origin = key, origin
             if c is None and animate and origin in before:  # unfolds from behind its stack's card
                 self.leaving = [d for d in self.leaving if d.key != key]
                 y0 = before[origin].y(now)
@@ -366,7 +414,7 @@ class Stack:
                     c.y_to = y
             new.append(c)
         stay = {c.key: c for c in new}
-        for c in old.values():  # gone: slides out from where it is (folds back if its whole stack folded)
+        for c in [*old.values(), *gone]:  # gone: slides out from where it is (folds back if its whole stack folded)
             target = stay.get(c.origin) if c.origin else None
             if animate and target is not None and not any(n.origin == c.origin for n in new):
                 c.y_from, c.y_t0, c.y_to = c.y(now), now, target.y_to
@@ -440,7 +488,7 @@ class Stack:
             self.vacated[key] = (c.y_to, c.h)
             c.out_x0, c.out_t0, c.y_to, c.y_dur = x, now, c.y(now), 0.0
             self.leaving.append(c)
-            self.swiped.add(key)
+            self.swiped[key] = c.top
             return True
         c.back_from, c.back_t0 = x, now
         return False
@@ -510,10 +558,11 @@ class Stack:
         if self.focus not in keys:
             was = next((n for n, c in enumerate(before) if c.key == self.focus), 0)
             origin = before[was].origin if before else ""
+            same = next((c.key for c in self.cards if c.top == self.focus), None)  # (the stack's own card shows it now)
             whole = origin in keys and not any(c.origin == origin for c in self.cards)  # (not just this one note of it)
             other = self.focus[5:] if self.focus.startswith("fold:") else f"fold:{self.focus}"
             near = keys[min(was, len(keys) - 1)] if keys else None
-            self.focus = other if other in keys else origin if whole else near
+            self.focus = same if same is not None else other if other in keys else origin if whole else near
             self.focus_on = None
         if self.focus_on is not None and self.focus_on not in self.buttons(self.focus or ""):
             self.focus_on = None
@@ -576,6 +625,7 @@ class CardWindow:
         self._pictures: dict[int, tuple[Any, Any]] = {}  # id of a card's picture -> (it, premultiplied)
         self.frames = 0  # drawn animation frames (tests, measuring)
         self._hover: Optional[str] = None
+        self._at: tuple[int, int] = (-1, -1)  # where the pointer was last, in the stack's pixels
         self._tracking = False
         self._press: Optional[dict] = None  # a press: where, when, on what, whether it became a swipe
         self._keys = False  # the keyboard is on the cards (this window has the focus)
@@ -791,6 +841,7 @@ class CardWindow:
                     return True
                 t = st.close_target(st.focus or "") if vk == VK_DELETE else st.focus_enter(time.perf_counter())
                 if t is not None:
+                    st.put_away(t, time.perf_counter())
                     self._opening = time.perf_counter() if t.startswith("open:") else -1e9
                     self.on_event("click", t)
             else:
@@ -843,7 +894,7 @@ class CardWindow:
                         tme = TRACKMOUSEEVENT(ctypes.sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0)
                         u.TrackMouseEvent(ctypes.byref(tme))
                         self._tracking = True
-                    t = target(lparam)
+                    t, self._at = target(lparam), point(lparam)
                     if self._press is not None:
                         if t != self._press["target"]:
                             t = None  # letting go here does nothing: don't light it up
@@ -889,14 +940,18 @@ class CardWindow:
                         dt = time.perf_counter() - t0
                         speed = (x - x0) / dt if dt > 0.005 else 0.0
                         self._stack.drag(pr["key"], x - pr["x"])
-                        close = self._stack.close_target(pr["key"])
+                        close, others = self._stack.close_target(pr["key"]), list(self._stack.away)
+                        self._stack.put_away(close or "", time.perf_counter())
                         if self._stack.release(pr["key"], time.perf_counter(), speed) and close:
                             self.on_event("click", close)  # as its x
+                        else:
+                            self._stack.away = others  # (it springs back)
                         with self._lock:
                             self._hits = self._stack.hits()
                         return 0
                     t = self._stack.click_at(*point(lparam), time.perf_counter(), pr["touch"] if pr is not None else 0)
                     if pr is not None and t is not None and t == pr["target"]:
+                        self._stack.put_away(t, time.perf_counter())
                         self.on_event("click", t)
                     elif self._tracking:  # nothing: what's under the pointer lights up again
                         hover(target(lparam))
@@ -921,6 +976,8 @@ class CardWindow:
                         elif self._stack.focus is None:
                             self._stack.focus_first()
                         ring()
+                    if self._tracking and self._press is None:  # another card may have moved under the pointer
+                        hover(hit_at(self._hits, *self._at))
                     self._render(now)
                     paint(hwnd)
                     return 0

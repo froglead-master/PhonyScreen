@@ -293,7 +293,7 @@ class Window:
     def __init__(self, c, desk):
         import ctypes
 
-        self.c, self.desk, self.got = c, desk, []
+        self.c, self.desk, self.got, self.area_h = c, desk, [], None
         self.win = cardwin.CardWindow(self.event)
         assert self.win.start()
         u = ctypes.WinDLL("user32")
@@ -309,7 +309,7 @@ class Window:
             self.c.set_over(kind != "leave")
 
     def show(self, x=60):
-        self.win.show_cards(draw(self.c), x, 60, 16, 10, animate=False, ui=1.0, room=900)
+        self.win.show_cards(draw(self.c), x, 60, 16, 10, animate=False, ui=1.0, room=900, area_h=self.area_h)
         self.settle()
 
     def settle(self):
@@ -492,6 +492,176 @@ def test_another_monitor_keeps_the_card(window, desk):
     w.key(TAB)
     w.show(x=400)
     assert c.focus == "close:app:com.example.a" and w.win._keys
+
+
+# -- a card put away by hand: the others move up at once (owner 2026-12-23) -----------------------------------------------
+APPS = ["com.example.a", "com.example.b", "com.example.c"]
+
+
+def resting(w):
+    return {card.key.rpartition(".")[2]: card.y_to for card in w.win._stack.cards}
+
+
+def hit(w, name):
+    (x, y, width, h), _n = next(r for r in w.win._stack.hits() if r[1] == name)
+    return x + width // 2, y + h // 2
+
+
+def mouse(w, msg, at):
+    y = at[1] - w.win._frame_top
+    w.send(w.win.hwnd, msg, 0, ((y & 0xFFFF) << 16) | (at[0] & 0xFFFF))
+
+
+def put_away(w, key, how):
+    """As a person does it; the viewer's answer (the card is gone from the next picture) included."""
+    n = len(w.got)
+    if how == "delete":
+        w.focus()
+        w.win._stack.focus = key
+        w.key(DELETE)
+    elif how == "cross":
+        at = hit(w, f"close:{key}")
+        for m in (cardwin.WM_MOUSEMOVE, cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+            mouse(w, m, at)
+    else:
+        x, y = 90, round(w.win._stack.card(key).y_to) + 12
+        for m, dx in ((cardwin.WM_MOUSEMOVE, 0), (cardwin.WM_LBUTTONDOWN, 0), (cardwin.WM_MOUSEMOVE, 40),
+                      (cardwin.WM_MOUSEMOVE, 200), (cardwin.WM_LBUTTONUP, 200)):
+            mouse(w, m, (x + dx, y))
+    (name,) = [t for k, t in w.got[n:] if k == "click"]
+    assert name == f"close:{key}"
+    w.click(name)
+
+
+@windows_only
+@pytest.mark.parametrize("bottom", [False, True], ids=["top right", "bottom right"])
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["first", "middle", "last"])
+@pytest.mark.parametrize("how", ["delete", "cross", "swipe"])
+def test_the_others_take_the_place_of_one_put_away(window, desk, how, which, bottom):
+    c = center()
+    for uid, app in enumerate(reversed(APPS), 1):
+        c.on_link("note", note(uid, app=app))
+    w = window(c)
+    w.area_h = 900 if bottom else None
+    w.show()
+    y = resting(w)
+    order = [k for _y, k in sorted((v, k) for k, v in y.items())]
+    assert order == ["a", "b", "c"]
+    put_away(w, "app:" + APPS[which], how)
+    assert w.win._held  # the pointer or the keyboard is still on them
+    left = [k for k in order if k != order[which]]
+    places = [y[k] for k in (order[1:] if bottom else order[:-1])]  # (bottom right the stack stands on the taskbar)
+    assert [resting(w)[k] for k in left] == places
+    if how == "delete":
+        assert c.focus == "card:app:com.example." + left[min(which, 1)]
+
+
+@windows_only
+@pytest.mark.parametrize("how", ["delete", "cross"])
+def test_what_goes_or_comes_by_itself_still_holds_still(window, desk, how):
+    c = center()
+    for uid, app in enumerate(reversed(APPS), 1):
+        c.on_link("note", note(uid, app=app))
+    w = window(c)
+    w.show()
+    y = resting(w)
+    if how == "delete":
+        w.focus()
+    else:
+        mouse(w, cardwin.WM_MOUSEMOVE, (90, 20))
+    c.on_link("removed", 2)  # cleared on the iPhone: its gap stays
+    w.show()
+    assert resting(w) == {"a": y["a"], "c": y["c"]}
+    c.on_link("note", note(9, app="com.example.d"))  # a new one waits past the last
+    w.show()
+    assert resting(w)["d"] > y["c"] and resting(w)["a"] == y["a"]
+    put_away(w, "app:com.example.a", how)  # only this one's place closes: the other gap stays
+    step = y["b"] - y["a"]
+    assert resting(w)["c"] == y["c"] - step
+
+
+@windows_only
+@pytest.mark.parametrize("kind", [ring, talk], ids=["ringing", "in a call"])
+def test_a_double_click_on_a_cross_with_a_call_below(window, desk, kind):
+    """The call moves up under the pointer: the second click does nothing to it for half a second."""
+    c = center()
+    c.on_link("note", note(1))
+    w = window(c)
+    w.show()
+    mouse(w, cardwin.WM_MOUSEMOVE, (90, 20))
+    c.on_link("note", kind(2))  # it waits below
+    w.show()
+    key, st = c.cards()[0].stack, w.win._stack
+    call = next(card for card in st.cards if card.key == "call")
+    assert call.y_to > 0
+    at = hit(w, f"close:{key}")
+    put_away(w, key, "cross")
+    assert st.card("call").y_to == 0
+    under = cardwin.hit_at(st.hits(), *at)
+    assert under == "fold:call"  # its × is right there
+    n = len(w.got)
+    for m in (cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+        mouse(w, m, at)
+    for name in (("answer:call", "decline:call") if kind is ring else ("hangup:call",)):
+        for m in (cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+            mouse(w, m, hit(w, name))
+    assert [t for k, t in w.got[n:] if k == "click"] == []
+    time.sleep(GUARD + 0.05)
+    for m in (cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+        mouse(w, m, at)
+    assert [t for k, t in w.got[n:] if k == "click"] == ["fold:call"]
+
+
+@windows_only
+@pytest.mark.parametrize("how", ["delete", "cross", "swipe"])
+def test_an_open_stacks_newest_note_put_away(window, desk, how):
+    """The next note takes over the stack's own card: it shows, and the places below close up."""
+    c = center()
+    c.on_link("note", note(9, app="com.example.z"))
+    for uid in (1, 2, 3):
+        c.on_link("note", note(uid))
+    stack = c.cards()[-1].stack
+    c.press(stack, "open")
+    w = window(c)
+    w.show()
+    st, n = w.win._stack, len(w.got)
+    y = {card.key: card.y_to for card in st.cards}
+    assert list(y) == [f"head:{stack}", stack, "2", "1", "app:com.example.z"]
+    if how == "delete":
+        w.focus()
+        st.focus = stack
+        w.key(DELETE)
+    elif how == "cross":
+        for m in (cardwin.WM_MOUSEMOVE, cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+            mouse(w, m, hit(w, "close:3"))
+    else:
+        for m, x in ((cardwin.WM_LBUTTONDOWN, 90), (cardwin.WM_MOUSEMOVE, 130), (cardwin.WM_MOUSEMOVE, 290),
+                     (cardwin.WM_LBUTTONUP, 290)):
+            mouse(w, m, (x, round(y[stack]) + 12))
+        mouse(w, cardwin.WM_MOUSEMOVE, (90, round(y[stack]) + 12))
+    assert [t for k, t in w.got[n:] if k == "click"] == ["close:3"]
+    w.click("close:3")
+    now = {card.key: card.y_to for card in st.cards}
+    assert now == {f"head:{stack}": y[f"head:{stack}"], stack: y[stack], "1": y["2"], "app:com.example.z": y["1"]}
+    assert any(name == "close:2" for _r, name in st.card(stack).hits)  # the next note, on its card
+
+
+@windows_only
+def test_a_call_folded_by_hand_lets_the_others_up(window, desk):
+    c = center()
+    c.on_link("note", note(1))
+    c.on_link("note", ring(2))
+    w = window(c)
+    w.show()
+    time.sleep(GUARD + 0.05)
+    n = len(w.got)
+    for m in (cardwin.WM_MOUSEMOVE, cardwin.WM_LBUTTONDOWN, cardwin.WM_LBUTTONUP):
+        mouse(w, m, hit(w, "fold:call"))
+    assert [t for k, t in w.got[n:] if k == "click"] == ["fold:call"]
+    w.click("fold:call")
+    st = w.win._stack
+    small = st.card("fold:call")
+    assert small.y_to == 0 and st.card(c.cards()[0].stack).y_to == small.h + 10
 
 
 # -- the key and the settings -------------------------------------------------------------------------------------------
