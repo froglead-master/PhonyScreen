@@ -958,8 +958,11 @@ class LeanMirror(vs.VncStreamServer):
         return bool(self._phone_muted and self.sound_wanted and self.player is not None)
 
     def set_mute_phone(self, on: bool) -> None:
+        """"Mute iPhone speaker" (Settings › Sound). Not through ``post_input``: that counts as input to the iPhone, and
+        on a still screen the watchdog would restart the picture for it, with iOS's banner (roadmap 10i, 2026-12-22)."""
         self.mute_phone_wanted = on
-        self.post_input("phone_mute_sync")
+        if self._loop is not None and self.input_evt is not None:
+            self._loop.call_soon_threadsafe(self._push_input, ("phone_mute_sync",))
 
     def _mute_wanted(self) -> bool:
         base = bool(self.mute_phone_wanted and self.sound_wanted and self.player is not None and self.player.ok)

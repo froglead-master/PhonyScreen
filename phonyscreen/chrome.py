@@ -58,14 +58,13 @@ ROWS = (
 MINI_GAP = 4
 MINI_ROWS = ((168, 30, 28, 20), (0, 28, 26, 15))  # (from this width, bar height, button, sign)
 MINI_ITEMS = ("home", "rotate", "volume")
-NOT_YET = ("volume",)  # its place is kept; the button comes with 10e
 
 TIPS = {
     "home": "Home", "switcher": "App Switcher", "keypad": "Passcode keypad", "settings": "Settings",
     "photos": "iPhone photos",
     # (no-break spaces: a tooltip too wide for the phone wraps, never inside these names; UX review of #231)
     "more": "Screenshot, record, Control\u00a0Center, mini\u00a0mode", "minimize": "Minimize", "close": "Close",
-    "expand": "Back to full size", "rotate": "Rotate",
+    "expand": "Back to full size", "rotate": "Rotate", "volume": "Volume",
 }
 TIP_KEYS = {"home": "home", "switcher": "switcher", "expand": "mini"}  # pill item -> its shortcut (shortcuts.py)
 
@@ -89,7 +88,7 @@ class Layout:
     bar: pygame.Rect = field(default_factory=lambda: pygame.Rect(0, 0, 0, 0))
     panel: Optional[pygame.Rect] = None
     size: tuple[int, int] = (0, 0)
-    button: int = 0  # the bar's buttons, title and sign (px), and which buttons are on it (unlocked, Volume's place too)
+    button: int = 0  # the bar's buttons, title and sign (px), and which buttons are on it (unlocked)
     title: int = 0
     sign: int = 0
     buttons: tuple[str, ...] = ()
@@ -196,18 +195,29 @@ class BarState:
     pressed: Optional[str] = None  # the button held down (it acts on release over it)
     press_off: bool = False  # ... and the pointer or finger is off it now (no dim; letting go there: nothing)
     press_level: tuple = (None, 0.0)  # (button, its press dim 0..1 as it fades)
+    volume: float = 1.0  # PhonyScreen's volume as it plays now (0 while muted)
+    muted: bool = False  # by the button, or "Sound on this PC" is off
+    sound: bool = True  # setting "Sound on this PC"
+    volume_open: bool = False  # its slider shows (volume.py)
+
+
+def volume_icon(level: float, muted: bool) -> str:
+    """A speaker with 0-3 waves by the level, struck through while muted (like Apple's speaker symbols)."""
+    if muted:
+        return "volume_muted"
+    return "volume_0" if level <= 0.02 else "volume_1" if level < 0.34 else "volume_2" if level < 0.67 else "volume_3"
 
 
 def bar_items(lay: Layout, st: BarState) -> list[str]:
-    """Left to right: "title" (or the connection's sign), the buttons, "~" for a place kept empty, "|" the divider."""
+    """Left to right: "title" (or the connection's sign), the buttons, "|" the divider."""
     swap = "rotate" if st.mini else "switcher"  # the keypad takes its place while the phone is locked
-    items = ["keypad" if i == swap and st.locked else "~" if i in NOT_YET else i for i in lay.buttons]
+    items = ["keypad" if i == swap and st.locked else i for i in lay.buttons]
     return ["title", *items] + (["expand", "close"] if lay.mini else ["|", "minimize", "close"])
 
 
 def missing(lay: Layout) -> tuple[str, ...]:
     """The buttons this phone width has no room for: they are in the "⋯" menu."""
-    return () if lay.mini else tuple([i for i in ALL if i not in lay.buttons and i not in NOT_YET])
+    return () if lay.mini else tuple([i for i in ALL if i not in lay.buttons])
 
 
 def _places(lay: Layout, st: BarState) -> list[tuple[str, pygame.Rect]]:
@@ -221,7 +231,7 @@ def _places(lay: Layout, st: BarState) -> list[tuple[str, pygame.Rect]]:
 
 def bar_rects(lay: Layout, st: BarState) -> dict[str, pygame.Rect]:
     """Hit rectangles of the bar's items (window coordinates): a button takes the bar's full height."""
-    return {i: rect for i, rect in _places(lay, st) if i not in ("|", "~")}
+    return {i: rect for i, rect in _places(lay, st) if i != "|"}
 
 
 def bar_hit(lay: Layout, st: BarState, pos: tuple[int, int]) -> Optional[str]:
@@ -312,6 +322,8 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
                   or (name == "photos" and st.photos_on)
                   or (name == "more" and st.menu_on))
         lvl = st.levels.get(name, 0.0) if st.levels is not None else (1.0 if st.hover == name else 0.0)
+        if name == "volume" and st.volume_open:
+            lvl = 1.0  # (its slider hangs from it: lit, not blue like a panel's button)
         d = min(rect.w - px(2, ui), rect.h - px(2, ui), px(30, ui))
         if active:
             style.blit_center(surf, style.circle(d, dark("PILL_ACTIVE")), rect.center)
@@ -333,7 +345,7 @@ def draw_bar(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
             # has it (UX review of #231): blue on hover too (grey under it); not while its menu is open (that
             # background is blue) nor with a recording's red dot, which comes first
             on = style.ACCENT
-        style.blit_center(surf, style.icon(name, size, on), rect.center)
+        style.blit_center(surf, style.icon(volume_icon(st.volume, st.muted) if name == "volume" else name, size, on), rect.center)
         if name == "more" and st.recording:
             _mark(surf, rect, ui, dark("RED"))
         elif name == blue:
@@ -349,8 +361,11 @@ def tip_pos(lay: Layout, rect: pygame.Rect, img: pygame.Surface) -> tuple[int, i
 
 def tip_text(st: BarState, lay: Optional[Layout] = None) -> Optional[str]:
     """The hovered pill item's tooltip, with what its mark means (an update, a turned picture) and its key."""
-    if not st.hover or st.menu_on:
+    if not st.hover or st.menu_on or (st.hover == "volume" and st.volume_open):
         return None
+    if st.hover == "volume":  # what a click does, and the way to the slider, which nothing else shows
+        return ("Sound on this PC is off  ·  Click to turn it on" if not st.sound else
+                f"{'Unmute' if st.muted or st.volume <= 0 else 'Mute'}  ·  Hold or scroll for the slider")
     text = TIPS.get(st.hover)
     if text and lay is not None and st.hover == update_on(lay, st):  # the blue dot's words
         text = f"{text}  ·  Update available"
@@ -405,7 +420,7 @@ def draw_tip(surf: pygame.Surface, lay: Layout, st: BarState) -> None:
 # In groups with dividers (v0.7.3, review 2 N6; until then in the order they were added): what has no room on the bar,
 # places on the iPhone, PhonyScreen's tools. ("Gestures and keys" is in Settings › Help since 10g.)
 MENU_GROUPS = (("photos", "settings"), ("apps", "control_center", "notification_center"),
-               ("screenshot", "record", "rotate", "mini"))
+               ("screenshot", "record", "rotate", "volume", "mini"))
 MENU_DIVIDER = 9  # px x ui between two groups, a hairline in its middle
 
 
@@ -423,10 +438,11 @@ def menu_items(st: BarState, off_bar: tuple[str, ...] = ()) -> list[tuple[str, s
         ("record", with_key("Stop recording" if st.recording else "Record screen", "record", k),
          "stop" if st.recording else "record"),
         ("rotate", TIPS["rotate"], "rotate"),  # upright, right, left and back, as on the bar
+        ("volume", TIPS["volume"], "volume"),  # a row with its slider (``MenuPlan.track``); its speaker mutes
         ("mini", with_key("Mini mode", "mini", k), "mini"),
     )}
     return [items[key] for group in MENU_GROUPS for key in group
-            if key not in ("photos", "settings", "rotate") or key in off_bar]
+            if key not in ("photos", "settings", "rotate", "volume") or key in off_bar]
 
 
 def menu_dividers(st: BarState, off_bar: tuple[str, ...] = ()) -> list[str]:
@@ -453,10 +469,29 @@ class MenuPlan:
     font: int
     icon_x: float  # the icon's middle from the row's left edge
     text_x: int
+    track: Optional[pygame.Rect] = None  # the Volume row's slider
+
+
+VOLUME_TRACK, VOLUME_GAP, VOLUME_END = 56, 10, 14  # px x ui: its slider at least, before it, from it to the row's end
 
 
 def _without_key(label: str) -> str:
     return label.split("  ·  ")[0]
+
+
+def _menu_words(key: str, label: str, fs: int, ui: float) -> int:
+    """How wide a row's words are; the Volume row's with its slider."""
+    w = style.measure(label, fs) if label else 0
+    return w if key != "volume" else (w + px(VOLUME_GAP, ui) if label else 0) + px(VOLUME_TRACK + VOLUME_END - MENU_SIDE + MENU_PAD, ui)
+
+
+def _with_track(plan: MenuPlan, ui: float) -> MenuPlan:
+    r = plan.rows.get("volume")
+    if r is not None:
+        label = plan.labels["volume"]
+        x = r.x + plan.text_x + (style.measure(label, plan.font) + px(VOLUME_GAP, ui) if label else px(4, ui))
+        plan.track = pygame.Rect(x, r.y, r.right - px(VOLUME_END, ui) - x, r.h)
+    return plan
 
 
 _PLAN: dict[str, Any] = {}  # the last menu laid out, and what it was laid out for
@@ -490,7 +525,7 @@ def _menu_plan(lay: Layout, st: BarState) -> MenuPlan:
     fonts = [max(12, round(f * ui)) for f in (MENU_FONT, MENU_FONT_SMALL)]
 
     def widest(keys: list[str], fs: int, labels: Optional[dict[str, str]] = None) -> int:
-        return max(style.measure(label, fs) for key, label in (labels or dict(items)).items() if key in keys)
+        return max(_menu_words(key, label, fs, ui) for key, label in (labels or dict(items)).items() if key in keys)
 
     def rows_of(keys: list[str], x: int, w: int, y: int, row_h: int, starts: list[str]) -> dict[str, pygame.Rect]:
         out, top = {}, y + pad
@@ -517,7 +552,7 @@ def _menu_plan(lay: Layout, st: BarState) -> MenuPlan:
         lines = max(len(left), len(right))
         breaks = [k for k in starts if k in left]
         low = min(row_h, (room_h - 2 * pad) // lines, (room_h - 2 * pad - gap * len(breaks)) // len(left))
-        short = {key: _without_key(label) for key, label in items}
+        short = {key: "" if key == "volume" else _without_key(label) for key, label in items}  # (its speaker says it)
         for fs, labels in ((fonts[0], dict(items)), (fonts[1], dict(items)), (fonts[1], short)):
             lw, rw = widest(left, fs, labels), widest(right, fs, labels)
             words = tight + (px(4, ui) if fs == fonts[0] else 0)
@@ -532,7 +567,7 @@ def _menu_plan(lay: Layout, st: BarState) -> MenuPlan:
             rows = rows_of(left, x + pad, split - x - pad, y, low, breaks)
             rows |= rows_of(right, split, x + w - pad - split, y, low, [])
             box = pygame.Rect(x, y, w, max(r.bottom for r in rows.values()) + pad - y)
-            return MenuPlan(box, {k: rows[k] for k in keys}, labels, breaks, fs, side - pad + icon / 2, words)
+            return _with_track(MenuPlan(box, {k: rows[k] for k in keys}, labels, breaks, fs, side - pad + icon / 2, words), ui)
         row_h = min(row_h, (room_h - fixed) // len(keys))
 
     fs, icon_x, words = fonts[0], px(18, ui), px(38, ui)
@@ -543,10 +578,10 @@ def _menu_plan(lay: Layout, st: BarState) -> MenuPlan:
         if w < need <= scr.w - 2 * px(3, ui):  # a few px short of every key: a slimmer edge, as with two columns
             w, words, margin = need, tight - px(1, ui), (scr.w - need) // 2
     room = w - pad - words - side
-    labels = {k: t if style.measure(t, fs) <= room else _without_key(t) for k, t in items}
+    labels = {k: t if _menu_words(k, t, fs, ui) <= room else "" if k == "volume" else _without_key(t) for k, t in items}
     x = place(w, max(margin, min(clear, (scr.w - w) // 2)))
     rows = rows_of(keys, x + pad, w - 2 * pad, y, row_h, starts)
-    return MenuPlan(pygame.Rect(x, y, w, fixed + row_h * len(keys)), rows, labels, starts, fs, icon_x, words)
+    return _with_track(MenuPlan(pygame.Rect(x, y, w, fixed + row_h * len(keys)), rows, labels, starts, fs, icon_x, words), ui)
 
 
 def menu_rects(lay: Layout, st: BarState) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
@@ -577,7 +612,14 @@ def draw_menu(surf: pygame.Surface, lay: Layout, st: BarState, hover: Optional[s
         if hover == key:
             surf.blit(style.round_rect(r.w, r.h, px(8, ui), dark("PILL_HOVER")), r.topleft)
         color = dark("RED") if key == "record" and st.recording else dark("TEXT")
+        icon = volume_icon(st.volume, st.muted) if key == "volume" else icon
         style.blit_center(surf, style.icon(icon, max(12, round(MENU_ICON * ui)), color), (r.x + plan.icon_x, r.centery))
+        if key == "volume" and plan.track is not None:
+            from phonyscreen import volume
+
+            volume.draw_track(surf, plan.track, st.volume, ui)
+        if not plan.labels[key]:
+            continue
         img = style.text(plan.labels[key], plan.font, dark("TEXT"))
         surf.blit(img, (r.x + plan.text_x, r.centery - img.get_height() // 2))
         if key == "settings" and st.update:  # the update's dot, also while a recording's red one is on the "⋯"
