@@ -71,6 +71,9 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        `clipnote.py`): a copy is skipped only if the iPhone is known to hold exactly that. After a reconnect an old copy is
        offered again, but never over something copied on the iPhone meanwhile. Unchanged: nothing from the iPhone goes back
        to it, the Snipping Tool's double update is sent once, private copies never go there.
+       The owner's try (2026-12-23): all good but one, a picture copied once, ç typed, Ctrl+V: the ç again, as a picture can't
+       be put back. The first test had copied the picture a second time. Now Ctrl+V sends the PC's copy again if a typed
+       letter replaced it (also a text, within the 1.5 s before it's put back), never over something from the iPhone.
   5. "Couldn't reconnect" (10c, item 4).
      With it, as its own commit (owner 2026-12-23, #350): **a reconnect during a pause leaves "Starting video…" up.** The
      new connection starts no stream while paused (`_first_streams`), so it has no picture, and "Paused" is only drawn
@@ -2020,7 +2023,12 @@ reconnect" screen, and the setup window's buttons.
       wait their half second for Enter too.
     - A card that folds, opens or is answered keeps the focus; when it goes, the next one has it; after the last one, or
       Esc, the window that had it before. After Enter on a message PhonyScreen's window comes forward instead.
-    - **Still to do:** the owner's look at the ring, and their try (the key itself, typing on after Esc, a real call).
+    - **The owner's try (2026-12-23):** all good but one: a card put away by hand (Delete, × or a swipe) left its gap under the
+      pointer. **Now the others move up at once**, and the ring goes to the card that takes the place (the one above after
+      the last). What goes or comes by itself still holds still, and a call's buttons that move this way wait half a second.
+      A call folded by hand counts too: the others move up to its capsule. (`Stack.put_away`, `_closing`.)
+    - Found on the way, in 0.8.3 too: swiping away the newest message of an open stack hid the next one, which takes over the
+      stack's card. And that card slid out in its place; now the next one's own card moves up.
 - [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
