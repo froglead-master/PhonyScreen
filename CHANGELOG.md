@@ -10,7 +10,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **One Rotate in place of two**: it turns the picture right, then left, then back upright. "Gestures and keys" is no longer in "⋯": it's in Settings › Help
 - **New notification and call cards**, dark like the bar: who wrote (initials, or the app's icon), the app and how long ago, two lines of text with **Show all** for the rest, and the × always in sight. With message text off, the card says what it is: "New message", "New email"
 - **Fold a call away**: the × or a swipe to the right makes a call's card a small capsule while the iPhone rings on, or with the call's time. A click opens it again
-- **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight When you put a card away yourself, the others move up at once
+- **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight. When you put a card away yourself, the others move up at once
 - **Swiping away the newest message of an open stack no longer hides the next one**
 - **The cards by keyboard**: Win + Shift + K goes to them. The arrows move between cards, Tab goes to the buttons, Enter does what a click does, Delete what the × does, and Esc goes back to where you were typing. Cards never take the keyboard by themselves
 - **Do Not Disturb holds the cards back**: with Windows' Do Not Disturb on, messages showed as cards all the same. Now they only go into Windows' list; calls still show
@@ -21,6 +21,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **A deeper blue for blue buttons**, so their white words are easier to read
 - **A Stop button on the recording sign**, also in mini mode and for a finger: a recording could only be stopped from "⋯" or with a key
 - **Short messages are easier to read**: one bubble instead of one for every line, with a mark that says whether it worked, up longer the longer they are, and never behind a card
+- **The passcode card fits in mini mode too**: its words ran out of the card there. A wider **Number pad** button, bigger dots for what you typed, and the same height all along
+- **The first tips are no longer cut**: every tip is readable on every phone size, and **All gestures** opens the full list in Settings
 - **"Starting video…" no longer stays while PhonyScreen is only paused**: when the connection dropped and came back during a pause, the window looked as if it couldn't connect. It now says that it's paused, or that the iPhone's camera is on. With Windows Hello on, its screen comes first, also before the first picture
 - **The window's size changes at once without a connection too**: a click on Small, Medium or Large, or mini mode, did nothing until the picture was back, and then the window jumped
 - **PhonyScreen really ends when you close it while it looks for the iPhone**: it went on searching for up to a minute with no window, also after "Open setup", and could still open a connection

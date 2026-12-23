@@ -2129,6 +2129,10 @@ reconnect" screen, and the setup window's buttons.
     the dots; the mockup was measured with 0-14 digits at every size).
   - **Tips:** all three at once (owner; not one at a time), each as a title with its line under it, so nothing is cut;
     All gestures is a real button.
+    **Both built 2026-12-23** (`introcards.py`, branch `passcode-tips`), as designed. Not discussed before: under 220 px at
+    100 % the passcode card leaves its lock out, so the words get the room; many digits' dots get smaller and closer, so
+    each one shows; the tips wait where they don't fit (a small phone on its side); "All" where "All gestures" doesn't
+    fit. **To do:** the owner's look at the pictures and their try.
   - **Toasts:** one bubble with a tick, an "i" or an exclamation mark, instead of one capsule per line; 3 s, plus 1 s for
     every 20 letters, up to 8, problems at least 6; at the bottom while a card is at the top (today it hides behind the
     tips card). **The recording sign gets a Stop button** (owner); in mini mode only the time.
