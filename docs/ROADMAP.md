@@ -2150,6 +2150,9 @@ reconnect" screen, and the setup window's buttons.
   - **Setup's buttons:** the step's own button is blue and last (today "Check again" is, although setup checks by itself
     every 3 s); Check again and Skip grey; the waiting line across the whole width; Tab and Enter work. "Open the guide"
     without "Stuck?", so it stays clear of Skip on the notifications step.
+    **Built 2026-12-23** (branch `setup-buttons`), as designed. Not discussed before: after a problem Check again is the
+    blue one (nothing else helps); "Start PhonyScreen" at the end sits at the right like "Start setup"; Enter without Tab
+    presses the blue button, and nothing on a step that has none. **To do:** the owner's look at the pictures and their try.
 
 ## 10e. 0.9.0: a volume button on the bar ✅
 

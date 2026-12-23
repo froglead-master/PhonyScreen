@@ -287,7 +287,140 @@ def test_our_window_is_on_again_before_anyone_hears_the_answer(monkeypatch, answ
     assert order[1][1] == order[3][1] == 5  # ours, also for the prompt without a window
 
 
+# -- our window is on again while the dialog is still there, and reacts to nothing ---------------------------------------
+@pytest.fixture
+def switched(monkeypatch):
+    """Our window (7), switched off by Windows' dialog: what is done to it."""
+    did = []
+    on = {"is": False}
+    monkeypatch.setattr(winwindow, "is_enabled", lambda hwnd: on["is"])
+    monkeypatch.setattr(winwindow, "enable", lambda hwnd: did.append((hwnd, winwindow.HELD.is_set())) or on.__setitem__("is", True))
+    winwindow.HELD.clear()
+    yield did
+    winwindow.HELD.clear()
+
+
+def test_on_again_only_once_the_dialog_is_in_front_and_held_before_that(monkeypatch, switched):
+    """Windows gives the front back to a window that's on: ours has to be by the time the dialog goes (owner 2026-12-23: it
+    went behind another window for 0.1 s). Until then a click on it must not take the front from the dialog."""
+    d = Desktop(monkeypatch, behind=True, tries=10 ** 6)
+    w = hello.DialogWatch(7)
+    time.sleep(0.2)
+    assert switched == [] and not winwindow.HELD.is_set()  # behind ours: the camera would lose the answer
+    d.front = True
+    wait_until(lambda: switched, 2, "our window on")
+    assert switched[0] == (7, True)  # held before it was on
+    time.sleep(0.1)
+    assert len(switched) == 1
+    w.over.set()
+
+
+def test_never_after_the_answer(monkeypatch, switched):
+    d = Desktop(monkeypatch, behind=True, tries=10 ** 6)
+    w = hello.DialogWatch(7)
+    time.sleep(0.1)
+    w.answer()
+    d.front = True
+    time.sleep(0.1)
+    assert switched == [] and not winwindow.HELD.is_set()  # (``Asker`` switches it on then)
+    w.over.set()
+
+
+@pytest.mark.parametrize("ends", ["verified", "canceled", FAILS, "a crash", "cancelled by us"])
+def test_whatever_ends_it_our_window_reacts_again(monkeypatch, switched, ends):
+    d = Desktop(monkeypatch, behind=False)
+    After(monkeypatch, front=True)
+    back = threading.Event()
+
+    def verify(hwnd, message, cancel):
+        wait_until(winwindow.HELD.is_set, 2, "held")
+        if ends == "cancelled by us":
+            cancel.wait(2)
+        threading.Timer(0.05, lambda: setattr(d, "up", False)).start()
+        if ends == FAILS:
+            raise hello.HelloError("the async operation failed (0x80098044)", hello.INTERRUPTED_HR)
+        if ends == "a crash":
+            raise OSError("the RPC server is unavailable")
+        return "canceled" if ends == "cancelled by us" else ends
+
+    a = hello.Asker(lambda r: None, verify_fn=verify, back=back.set)
+    a.ask(7)
+    if ends == "cancelled by us":
+        wait_until(winwindow.HELD.is_set, 2, "held")
+        a.cancel_ask()
+    a.thread.join(5)
+    assert not a.thread.is_alive() and not winwindow.HELD.is_set()
+    assert back.is_set() is (ends != "cancelled by us")
+
+
+@windows_only
+def test_a_held_window_takes_no_click_and_no_touch():
+    """Asked of a real window of ours, as Windows asks it (WM_MOUSEACTIVATE, WM_POINTERACTIVATE)."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    u = ctypes.WinDLL("user32")
+    u.CreateWindowExW.restype = wt.HWND
+    u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD] + [ctypes.c_int] * 4 + [wt.HANDLE] * 4
+    u.SendMessageW.argtypes, u.SendMessageW.restype = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM], ctypes.c_ssize_t
+    u.DestroyWindow.argtypes = [wt.HWND]
+    hwnd = u.CreateWindowExW(0x08000000, "Static", "", 0x80000000, 0, 0, 10, 10, None, None, None, None)  # never shown
+    assert hwnd
+    try:
+        winwindow.HELD.clear()
+        winwindow.hold_ready(hwnd)
+        ask = lambda msg: u.SendMessageW(hwnd, msg, hwnd, 0x02010001)  # noqa: E731
+        free = ask(0x0021), ask(0x024B)
+        winwindow.HELD.set()
+        assert (ask(0x0021), ask(0x024B)) == (4, 3)  # MA_NOACTIVATEANDEAT, PA_NOACTIVATE
+        winwindow.HELD.clear()
+        assert (ask(0x0021), ask(0x024B)) == free and free[0] != 4
+    finally:
+        winwindow.HELD.clear()
+        u.DestroyWindow(hwnd)
+
+
 # -- in the real window loop --------------------------------------------------------------------------------------------
+@windows_only
+@pytest.mark.parametrize("mini", [False, True], ids=["full size", "mini mode"])
+def test_nothing_in_our_window_reacts_until_the_answer(monkeypatch, tmp_path, mini):
+    win = Windows(monkeypatch, ["canceled"])
+    ask, brought, got = win.verify, [], {}
+    monkeypatch.setattr(hello.Asker, "bring", lambda self: brought.append(1))
+
+    def slow(hwnd, message, cancel):
+        time.sleep(1.6)
+        return ask(hwnd, message, cancel)
+
+    monkeypatch.setattr(hello, "verify", slow)
+
+    def script(mirror):
+        focus()
+        wait_until(lambda: win.asked, what="the prompt")
+        winwindow.HELD.set()  # (the dialog is in front, our window on)
+        n, size = len(mirror.posted), pygame.display.get_surface().get_size()
+        w, h = size
+        for x in range(10, w, 25):  # the whole bar, and the picture
+            for y in (12, h // 2):
+                for t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                    pygame.event.post(pygame.event.Event(t, pos=(x, y), button=1, touch=False))
+        for key in (pygame.K_a, pygame.K_F10, pygame.K_F1, pygame.K_ESCAPE):
+            for t in (pygame.KEYDOWN, pygame.KEYUP):
+                pygame.event.post(pygame.event.Event(t, key=key, mod=0, unicode="", scancode=0))
+        focus()  # Alt + Tab to us
+        time.sleep(0.8)
+        got["same"] = pygame.display.get_surface().get_size() == size and len(win.asked) == 1
+        got["posted"] = [e for _t, e in mirror.posted[n:] if e[0] in ("key", "touch", "button", "type_text")]
+        got["brought"] = len(brought)
+        winwindow.HELD.clear()
+        wait_until(lambda: not win.answers, what="the answer")
+        time.sleep(0.4)
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}, "mini": mini, "tips_shown": True})
+    winwindow.HELD.clear()
+    assert got == {"same": True, "posted": [], "brought": 1}
+
+
 def focus():
     pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
 

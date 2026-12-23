@@ -139,6 +139,8 @@ def hover_rects(keys: Sequence[Optional[str]], hits_before: dict, hits_now: dict
 HELLO_PHONE_HITS = ("home", "switcher", "keypad", "photos", "screenshot", "record", "apps", "control_center",
                     "notification_center")
 # what counts as using PhonyScreen (Pause when idle, v0.7 R14)
+HELD_INPUT = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL, pygame.FINGERDOWN,
+              pygame.DROPBEGIN, pygame.DROPFILE, pygame.DROPCOMPLETE)  # (not the releases: nothing may stay held)
 IDLE_INPUT = (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
               pygame.MOUSEMOTION, pygame.MOUSEWHEEL, pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP,
               pygame.DROPFILE)
@@ -500,6 +502,7 @@ def main(
     set_always_on_top(on_top_now())
     with contextlib.suppress(Exception):  # drops from Explorer, although we run as admin
         winwindow.allow_drops(pygame.display.get_wm_info()["window"])
+        winwindow.hold_ready(pygame.display.get_wm_info()["window"])
     # files dragged over the window: "Drop to send to iPhone" (v0.7 R17; dropin.py). Not as admin: Explorer can't
     # reach an elevated window's OLE drop target, and registering one would take away the WM_DROPFILES drop
     drop_target = None
@@ -3237,6 +3240,8 @@ def main(
         for ev in events:
             if lab.REC is not None:
                 lab.record_event(ev, to_fb, win_size)
+            if ev.type in HELD_INPUT and winwindow.HELD.is_set():  # Windows Hello's dialog is in front: nothing here
+                continue  # reacts until its answer (our window is on only so that the front comes straight back to it)
             if vol_event(ev):
                 if not idle_timer.paused:
                     idle_timer.used(time.perf_counter())
@@ -3381,6 +3386,8 @@ def main(
                     mirror.pull_phone_clipboard()
             elif ev.type == getattr(pygame, "WINDOWFOCUSGAINED", -1):
                 focus["on"] = redraw = True
+                if winwindow.HELD.is_set():  # Alt + Tab or the taskbar, to us: Windows Hello's dialog is in front of us
+                    hello_asker.bring()
                 push_windows_clipboard()
             elif ev.type == pygame.DROPBEGIN:
                 drop_paths = []
