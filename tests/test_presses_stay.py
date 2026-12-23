@@ -87,8 +87,8 @@ def tips_hits(monkeypatch) -> dict:
     seen: dict = {}
     real = viewer.tips_card
 
-    def card(width, ui, hover=None):
-        surf, hits = real(width, ui, hover)
+    def card(width, ui, *a):
+        surf, hits = real(width, ui, *a)
         seen["hits"] = hits
         return surf, hits
 
@@ -140,8 +140,8 @@ def test_report_card_buttons_in_one_turn_all_act(monkeypatch, tmp_path):
     seen: dict = {}
     real = viewer.report_card
 
-    def card(width, ui, hover=None):
-        surf, hits = real(width, ui, hover)
+    def card(width, ui, *a):
+        surf, hits = real(width, ui, *a)
         seen["hits"] = hits
         return surf, hits
 

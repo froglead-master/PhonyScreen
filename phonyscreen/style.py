@@ -500,6 +500,12 @@ def _icon_warning(s, u):
     pygame.draw.circle(s, _CLEAR, (12 * u, 17.2 * u), 1.45 * u)
 
 
+def _icon_info(s, u):
+    pygame.draw.circle(s, _WHITE, (12 * u, 12 * u), 10 * u)
+    pygame.draw.circle(s, _CLEAR, (12 * u, 7.2 * u), 1.45 * u)
+    pygame.draw.rect(s, _CLEAR, pygame.Rect(10.8 * u, 10.2 * u, 2.4 * u, 7.8 * u), border_radius=int(1.2 * u))
+
+
 def _icon_minus(s, u):
     _stroke(s, [(6, 12), (18, 12)], 2.0, u)
 
@@ -872,7 +878,7 @@ _ICONS = {
     "volume_muted": _icon_volume_muted,
     "handset": _handset(-132), "handset_down": _handset(0), "person": _icon_person, "chevron_down": _icon_chevron_down,
     "settings": _icon_settings, "minimize": _icon_minimize, "close": _icon_close, "lock": _icon_lock,
-    "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "minus": _icon_minus, "plus": _icon_plus,
+    "phone": _icon_phone, "camera": _icon_camera, "mini": _icon_mini, "expand": _icon_expand, "warning": _icon_warning, "info": _icon_info, "minus": _icon_minus, "plus": _icon_plus,
     "backspace": _icon_backspace, "screenshot": _icon_screenshot, "record": _icon_record, "stop": _icon_stop,
     "more": _icon_more, "grip": _icon_grip, "check": _icon_check, "folder": _icon_folder, "coffee": _icon_coffee,
     "external": _icon_external,
