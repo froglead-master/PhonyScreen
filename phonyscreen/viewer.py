@@ -2241,6 +2241,7 @@ def main(
                                    windowcard.hit(before, mouse) if tips_held.key is None else None, pressed)
             top = max(px_ui(44), int(lay.screen.h * 0.065))
             if card.get_height() > lay.screen.h - px_ui(12):
+                tips_motion.leave(screen, now, ui)
                 return
             at = (lay.screen.centerx - card.get_width() // 2, lay.screen.y + min(top, (lay.screen.h - card.get_height()) // 2))
             tips_motion.draw(screen, card, at, now, ui)
