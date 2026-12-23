@@ -35,6 +35,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Switching windows no longer restarts the picture**: with nothing moving on the iPhone, going to another window, or coming back after copying something on the PC, could restart the picture a few seconds later, with iOS's "viewed remotely" banner on the iPhone
 - **Recordings start with the picture on screen**: when nothing moves, the iPhone now and then sends no new picture for a few seconds. A short recording made just then could end as "Recording failed". It now starts with the picture you see, the moment you press Record
 - **The setup asks less often about a file in use**: after "Try again", a file that another program held for just a moment more brought the same question straight back. The setup now waits a few seconds for it first, as it already did before asking the first time
+- **The iPhone's frame is drawn sharply at every Windows scale**: its corners now have the iPhone's own curve instead of quarter circles, its lines are equally wide all the way round, and the light dots along its edge on a light desktop are gone
 
 ## 0.8.3 (2026-12-22)
 
