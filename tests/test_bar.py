@@ -130,7 +130,7 @@ def test_every_width_shows_whole_buttons_or_moves_them_to_the_menu(ui, mini):
             assert list(rects)[-2:] == (["expand", "close"] if mini else ["minimize", "close"])
         if not mini:
             menu = {k for k, _l, _i in chrome.menu_items(chrome.BarState(), chrome.missing(lay))}
-            for name in ("rotate", "photos", "settings"):
+            for name in ("rotate", "volume", "photos", "settings"):
                 assert (name in chrome.bar_rects(lay, chrome.BarState())) != (name in menu)  # one place, always
             assert {"home", "switcher", "more"} <= set(chrome.bar_rects(lay, chrome.BarState()))
             seen.add(lay.buttons)
@@ -138,20 +138,17 @@ def test_every_width_shows_whole_buttons_or_moves_them_to_the_menu(ui, mini):
 
 
 @pytest.mark.parametrize("width, items, title", [
-    (409, "home switcher rotate photos settings more", True), (408, "home switcher rotate photos settings more", True),
-    (341, "home switcher rotate photos settings more", True), (340, "home switcher rotate settings more", True),
-    (313, "home switcher rotate settings more", True), (312, "home switcher rotate more", True),
-    (285, "home switcher rotate more", True), (284, "home switcher rotate more", False),
-    (241, "home switcher rotate more", False), (213, "home switcher rotate more", False),
+    (409, "home switcher rotate volume photos settings more", True),
+    (408, "home switcher rotate volume photos settings more", True),
+    (341, "home switcher rotate volume photos settings more", True), (340, "home switcher rotate volume settings more", True),
+    (313, "home switcher rotate volume settings more", True), (312, "home switcher rotate volume more", True),
+    (285, "home switcher rotate volume more", True), (284, "home switcher rotate volume more", False),
+    (241, "home switcher rotate volume more", False), (240, "home switcher rotate more", False), (213, "home switcher rotate more", False),
     (212, "home switcher more", False), (190, "home switcher more", False)])
 def test_the_owners_table(width, items, title):
     lay = chrome.compute((width - 24, 700), 12, 1.0)
     assert list(chrome.bar_rects(lay, chrome.BarState()))[1:-2] == items.split() and bool(lay.title) is title
     assert lay.button == (32 if width >= 409 else 28)
-    # Volume's place stays empty and moves the window until 10e
-    if "volume" in lay.buttons:
-        at = (lay.bar.x + 4 + (lay.title or lay.sign) + lay.button * lay.buttons.index("volume") + 5, lay.bar.centery)
-        assert chrome.bar_hit(lay, chrome.BarState(), at) == "drag"
 
 
 # -- taps stay where they were ------------------------------------------------------------------------------------
@@ -336,25 +333,28 @@ def test_a_shaky_click_presses_and_a_drag_never_does(monkeypatch, tmp_path, mini
             before = did["drags"]
             mirror.posted.clear()
             _press_move_release(send, at, (at[0] + 4, at[1]), (at[0] + 9, at[1]), at)  # (back over the button: still a drag)
-            did.setdefault("per", {})[name] = (did["drags"] - before, [e for _t, e in mirror.posted if e[0] != "focus_lost"])
+            did.setdefault("per", {})[name] = (did["drags"] - before, [e for _t, e in mirror.posted if e[0] != "focus_lost"],
+                                               last["st"].volume_open)
         st = last["st"]
         did["state"] = (st.menu_on, st.settings_on, st.photos_on, st.turn, st.mini, st.pressed)
 
     did = _bar_window(monkeypatch, tmp_path, play, mini)
     drags, home = did["after_shaky"]
     assert drags == 0 and home, did  # Home pressed
-    assert {n for n in did["per"]} >= ({"home", "rotate", "expand", "close"} if mini else
-                                       {"home", "switcher", "rotate", "photos", "settings", "more", "minimize", "close"})
-    for name, (drag, posted) in did["per"].items():
-        assert drag == 1 and not [e for e in posted if e[0] in ("button", "app_switcher", "touch")], (name, did)
+    assert {n for n in did["per"]} >= ({"home", "rotate", "volume", "expand", "close"} if mini else
+                                       {"home", "switcher", "rotate", "volume", "photos", "settings", "more", "minimize", "close"})
+    for name, (drag, posted, slider) in did["per"].items():
+        # Volume alone never moves the window: its slider opens and follows (owner 2026-12-23)
+        assert (drag, slider) == ((0, True) if name == "volume" else (1, False)), (name, did)
+        assert not [e for e in posted if e[0] in ("button", "app_switcher", "touch")], (name, did)
     assert did["minimized"] == 0 and did["state"] == (False, False, False, 0, mini, None) and not did["quit"]
 
 
 @windows_only
-def test_the_title_and_the_empty_place_move_the_window_at_once(monkeypatch, tmp_path):
+def test_the_title_and_the_empty_parts_move_the_window_at_once(monkeypatch, tmp_path):
     def play(last, send, did, mirror):
         lay = last["lay"]
-        for at in (last["rects"]["title"].center, (last["rects"]["rotate"].right + 5, lay.bar.centery)):
+        for at in (last["rects"]["title"].center, (last["rects"]["minimize"].left - 4, lay.bar.centery)):  # (the divider)
             _press_move_release(send, at)
 
     assert _bar_window(monkeypatch, tmp_path, play)["drags"] == 2

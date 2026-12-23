@@ -57,6 +57,9 @@ class FakeMirror:
     def set_sound(self, on):
         pass
 
+    def set_pc_level(self, level):
+        self.pc_level = level
+
     def set_tray_paused(self, on):
         self.tray_paused = on
         self.tray_calls.append(on)
