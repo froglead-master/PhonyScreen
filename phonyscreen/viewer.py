@@ -2557,12 +2557,12 @@ def main(
             draw_bezel(screen, y0, disp[0], disp[1], bz)
             pygame.display.flip()
 
-        def hello_ask() -> None:
+        def hello_ask(retry: bool = False) -> None:
             """Windows' Hello dialog for our window, or with no owner window after interrupted answers in a row
-            (``Gate.windowless``; the answer comes as HELLO_EVENT)."""
+            (``Gate.windowless``; the answer comes as HELLO_EVENT) and for the one ``retry`` we make by ourselves."""
             if hello_gate.can_ask() and not hello_asker.busy():  # (busy: a cancelled request still ending)
-                hello_gate.begin()
-                hello_asker.ask(hwnd, windowless=hello_gate.windowless())
+                hello_gate.begin(retry)
+                hello_asker.ask(hwnd, windowless=retry or hello_gate.windowless())
 
         def show_from_tray() -> None:
             nonlocal window_hidden, photos_on, keypad_on
@@ -3112,6 +3112,9 @@ def main(
                     said = hello_gate.result(res, time.monotonic())
                     if said:
                         toast = (said, now + 5.0)
+                    if hello_gate.take_retry(not window_hidden and winwindow.is_on_screen(hwnd)):
+                        logger.info("Windows Hello: its answer failed, asking once more")
+                        hello_ask(retry=True)
                     if hello_gate.confirming:  # "can't ask here": shown only if Windows' availability agrees
                         hello_availability("confirm")
                 elif kind == "confirm":
