@@ -17,7 +17,7 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later
 ## Versions ahead
 
 Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups. 0.9.0 split in two, with
-dates, on 2026-12-22 (owner).
+dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2026-12-23 (owner).
 
 | Version | What |
 | --- | --- |
@@ -25,9 +25,9 @@ dates, on 2026-12-22 (owner).
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
-| 0.9.0 (10 January 2027) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect" and the QR card; from 10h the Wi-Fi mirroring switch (#282). Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
-| 0.9.1 (24 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice, the other cards (passcode, tips, toasts, setup's buttons). The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways |
-| 0.10.0 (14 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
+| 0.9.0 (29 December 2026) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card and the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons); from 10h the Wi-Fi mirroring switch (#282). Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
+| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card, Windows' own notifications as a choice. The rest of 10h: sizes, a sharp frame, big files sent in pieces, files both ways |
+| 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
 **0.9.0 starts here** (written 2026-12-22, at the end of 0.8.3; nothing of 0.9.0 is started):
@@ -73,15 +73,18 @@ dates, on 2026-12-22 (owner).
        to it, the Snipping Tool's double update is sent once, private copies never go there.
   5. "Couldn't reconnect" (10c, item 4).
   6. The QR card (10c, item 5).
-  7. The Wi-Fi mirroring switch (10h, #282), findings first. If time runs short, this is the one that moves to 0.9.1: ask
-     the owner then.
-  8. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
+  7. The other cards (10c, item 6; from 0.9.1, owner 2026-12-23), in small PRs. **Suggested split, the owner to say:** (a) the
+     toasts and the recording sign's Stop button; (b) the passcode card and the tips; (c) setup's buttons.
+  8. The Wi-Fi mirroring switch (10h, #282), findings first.
+     **If 29 December gets tight** (owner 2026-12-23): this moves to 0.9.1 first, then setup's buttons. No test and no part of
+     the hand pass is ever skipped for the date; the owner hears early if it's coming.
+  9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) are redone once, right before the version bump, not after the Volume button: the new notification
      and call cards change them too.
-  9. **0.9.0's hand pass gets a real second call** (owner 2026-12-23, #338: so far only simulated): a second call during the
+  10. **0.9.0's hand pass gets a real second call** (owner 2026-12-23, #338: so far only simulated): a second call during the
      first, each with its own card, and ending one leaves the other. Without a third phone, a WhatsApp or FaceTime call
      from another device during a normal call may do.
-  10. **And Do Not Disturb on the installed build** (owner 2026-12-23, #344): turned on in Windows, one message shows no card
+  11. **And Do Not Disturb on the installed build** (owner 2026-12-23, #344): turned on in Windows, one message shows no card
       (only Windows' list) and one call shows its card. Until then only the build from source has asked Windows the new
       question. An installed app that couldn't ask it would only say so in the log ("Windows doesn't say whether Do Not
       Disturb is on"), and the cards would show again.
@@ -1915,7 +1918,7 @@ into 0.9.0.
 
 Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
 screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR. **Split (owner
-2026-12-22):** items 1, 4 and 5 in 0.9.0; 2, 3 and 6 in 0.9.1.
+2026-12-22, item 6 moved on 2026-12-23):** items 1, 4, 5 and 6 in 0.9.0; 2 and 3 in 0.9.1.
 
 Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
 2026-12-22); then, in round 2 (settled the same day), the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
@@ -2058,7 +2061,7 @@ reconnect" screen, and the setup window's buttons.
   - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title, with the whole line under it, also in the
     smallest mini mode; "çiçek.example" stays, with xn--iek-1lab.example under it; a code that already holds an xn-- name
     shows it as it is; plain names show one line.
-- [ ] **6. The rest, after those two (0.9.1):**
+- [ ] **6. The rest, after those two (0.9.0, from 0.9.1 on 2026-12-23, owner), in small PRs:**
   - **Passcode card:** the words wrap (in mini mode they ran out of the card), Number pad as wide as the card, bigger dots
     for the digits typed. **The card keeps its height** however many digits are typed (the words keep their place under
     the dots; the mockup was measured with 0-14 digits at every size).
@@ -2580,3 +2583,5 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-23: #347 tried by the owner: no restarts. Found on the way, older than it: the same text copied again after a
   picture isn't sent, so the picture is pasted. Its fix is one more small PR, after Windows Hello's.
 - 2026-12-23: the shared clipboard's one note (known issue #349) written, its PR after Windows Hello's (#348).
+- 2026-12-23: new dates (owner): 0.9.0 on 29 December, 0.9.1 on 12 January, 0.10.0 on 2 February. The other cards of 10c
+  move into 0.9.0, before the Wi-Fi switch.
