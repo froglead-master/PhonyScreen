@@ -2297,6 +2297,25 @@ switch in 0.9.0, the rest in 0.9.1.
     on: `launcher.py`, `pmd3 lockdown wifi-connections on`) can be switched off and on again cleanly with it, so the
     cable is the only way in while it's off. Findings before building.
   - Replaces the `--usb` launch option (the shortcut it was until now).
+  - **Findings (2026-12-23, from the code and what others published; nothing tried on the iPhone yet):**
+    - The iPhone's own Wi-Fi access is one value (`EnableWifiConnections`), read and written over the cable. Setup only
+      ever writes "on" (`remember_usb_phone`); "off" is the same request. Whether iOS takes it, closes the way in at once
+      and takes "on" again is what the iPhone check has to show.
+    - **It needs the cable, both ways.** Turned off over Wi-Fi it would cut the line it came on, unconfirmed; once off, only
+      the cable can turn it on again.
+    - **It looks like one value for the whole iPhone, not one per PC** (the request names no PC): off would also end Wi-Fi
+      syncing with iTunes, Apple Devices or a Mac.
+    - **It may not close every way in:** newer iOS versions have a second one over Wi-Fi (remote pairing), which PhonyScreen
+      doesn't use. So Settings must not promise "only the cable", just that PhonyScreen uses only the cable.
+    - **Trap in today's code:** config `wifi_enabled_for` makes setup's "on" happen once per iPhone. Unless it's forgotten when
+      the switch goes off, turning it on again would never reach the iPhone.
+    - **Half-way failures:** PhonyScreen's own switch is saved first and holds by itself, whatever the iPhone does. The
+      iPhone's part is only done once read back; until then it's kept as "still to do" and tried at the next cable
+      connection (cable pulled, locked, refused, PhonyScreen closed). Switched on while the iPhone's is still off, the
+      window has to say "plug it in once", not "didn't answer on Wi-Fi".
+    - **Size:** two PRs. (1) PhonyScreen's switch: medium (launcher, window, Settings, setup, the waiting screen, words), all
+      testable without the iPhone; it does everything #282 asks for except closing the access of an iPhone already set up.
+      (2) The iPhone's own access: small, but only after a 10-15 minute check with the cable.
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
