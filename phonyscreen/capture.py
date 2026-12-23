@@ -148,8 +148,11 @@ class Recorder:
     def seconds(self) -> float:
         return time.perf_counter() - self.t0
 
-    def start(self) -> None:
+    def start(self, first: Any = None) -> None:
+        """``first``: the picture on screen now (av.VideoFrame). The video starts with it, at this moment: a still iPhone
+        may send no new one for seconds, and a recording that never got one had nothing to save (roadmap 10i)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._latest = first
         self.t0 = time.perf_counter()
         self._started = True
         self._thread.start()
@@ -217,7 +220,8 @@ class Recorder:
                     if self._stop.is_set():
                         break
                 late = int((time.perf_counter() - due) * self.fps)
-                if late > 0:  # the encoder fell behind: skip ticks, keep the clock
+                if late > 0 and (vstream is not None or self._latest is None):  # (the first picture is never skipped)
+                    # the encoder fell behind: skip ticks, keep the clock
                     self.skipped += late
                     tick += late
                 frame = self._latest
