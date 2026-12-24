@@ -22,6 +22,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **A change in Settings no longer gets lost**: when the iPhone had a new address on the Wi-Fi, PhonyScreen could put back the settings from its start
 - **Setup's blue button is the one to press**: it was "Check again" on every step, although setup checks by itself every few seconds. Now it's the step's own button (Open Microsoft Store, for example), what setup is doing has a whole line, and Tab and Enter work
 - **A dropped picture never points to the Files app**: pictures and text go over as themselves and paste in a message, for example, not in Files. Dropped together with a document, the card now says so
+- **Sharper text at Actual, in mini mode and at every size in between**: letters came out jagged and unevenly thick there, because the picture was made smaller by leaving pixels out. Sizes don't change
 - **A deeper blue for blue buttons**, so their white words are easier to read
 - **A Stop button on the recording sign**, also in mini mode and for a finger: a recording could only be stopped from "⋯" or with a key
 - **Short messages are easier to read**: one bubble instead of one for every line, with a mark that says whether it worked, up longer the longer they are, and never behind a card
