@@ -182,6 +182,9 @@ class NotificationCenter:
         self._toaster_factory = toaster_factory
         self._toaster: Any = None
         self._listed: dict[str, str] = {}  # keys with a copy in Windows' list (-> app id), oldest first
+        self._banners: dict[str, int] = {}  # those shown as Windows' notifications (-> the Bluetooth connection they came over)
+        self._connection = 0  # counts the Bluetooth connections: an iPhone's numbers (uid) only hold for one
+        self._off_seen: tuple[float, bool] = (0.0, False)  # ``windows_off``, asked at most once a second
         self.icons = icons  # appicons.IconCache: the apps' icons on disk (polish pass, 2026-12-11)
         self.open_app = open_app  # a click opens the notification's app on the phone
         self.play_sound = play_sound or _system_sound
@@ -206,23 +209,64 @@ class NotificationCenter:
             self._toaster = self._toaster_factory()
         return self._toaster
 
-    def _list(self, it: Item) -> None:
-        if not self.settings.get("notify_list", True):
-            return
+    def as_windows(self) -> bool:
+        """Messages show as Windows' own notifications (setting ``notify_as``, 0.9.0); calls are cards either way."""
+        return self.settings.get("notify_as", "cards") == "windows"
+
+    def windows_off(self) -> bool:
+        """Messages are to show as Windows' notifications, but PhonyScreen's are turned off in Windows."""
+        if not self.as_windows():
+            return False
+        now = time.monotonic()
+        if not self._off_seen[0] or now - self._off_seen[0] > 1.0:
+            t = self.toaster()
+            self._off_seen = (now, t is not None and bool(t.turned_off()))
+        return self._off_seen[1]
+
+    def _banner(self, it: Item, quiet: "bool | str" = "") -> bool:
+        """Show a message as Windows' own notification; False if Windows has none here (then it's a card). Turned off in
+        Windows: nothing shows, and Settings says so (never a card unasked)."""
         t = self.toaster()
         if t is None or not getattr(t, "ok", False):
-            return
+            return False
+        self._off_seen = (0.0, False)  # (ask now: it may just have changed)
+        if self.windows_off():
+            logger.info("notifications: not shown: PhonyScreen's are turned off in Windows")
+            return True
+        if not self._list(it, banner=True):
+            return False
+        logger.info("notifications: %s as a Windows notification%s", ancs.CATEGORY_NAMES.get(it.category, str(it.category)),
+                    f" (Windows is busy: {quiet})" if quiet else "")
+        if not quiet:
+            self._sound(it)
+        return True
+
+    def _list(self, it: Item, banner: bool = False, update: bool = False) -> bool:
+        if not banner and not self.settings.get("notify_list", True):
+            return False
+        t = self.toaster()
+        if t is None or not getattr(t, "ok", False):
+            return False
         from phonyscreen import toasts
 
         icon = self.icons.path(it.app_id) if self.icons is not None and it.app_id else None
-        if t.add(it.key, toasts.note_xml(it.key, it.title, it.text or (cardlook.kind_words(it.category) if it.hidden else ""), it.app,
-                                         icon)):
-            self._listed.pop(it.key, None)
-            self._listed[it.key] = it.app_id
-            while len(self._listed) > MAX_LISTED:
-                self._listed.pop(next(iter(self._listed)))
+        xml = toasts.note_xml(it.key, it.title, it.text or (cardlook.kind_words(it.category) if it.hidden else ""), it.app, icon)
+        if not (t.add(it.key, xml, banner=True, update=update) if banner else t.add(it.key, xml)):
+            return False
+        self._listed.pop(it.key, None)
+        self._listed[it.key] = it.app_id
+        if banner:
+            self._banners[it.key] = self._connection
+        else:
+            self._banners.pop(it.key, None)
+        while len(self._listed) > MAX_LISTED:
+            oldest = next(iter(self._listed))
+            del self._listed[oldest]
+            self._banners.pop(oldest, None)
+        return True
 
     def _unlist(self, key: str) -> None:
+        self._banners.pop(key, None)
         if key in self._listed:
             del self._listed[key]
             if self._toaster is not None:
@@ -233,6 +277,8 @@ class NotificationCenter:
         """``quiet``: why Windows wouldn't show a notification now (``windows_busy``)."""
         if kind == "status":
             self.status = str(value)
+            if self.status != "connected":
+                self._connection += 1
             if self.status != "connected":  # Bluetooth is gone: a call's end wouldn't be told any more. One still on
                 for it in self.calls():  # when it's back is sent again
                     if not it.test:
@@ -276,7 +322,7 @@ class NotificationCenter:
             if str(n.uid) in self._listed:
                 title, text, hidden = self._title_text(n)
                 self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
-                                app_id=n.app_id, category=n.category, hidden=hidden))
+                                app_id=n.app_id, category=n.category, hidden=hidden), banner=str(n.uid) in self._banners, update=True)
             return
         why = ("off" if not self.settings.get("notify", True) else "already on the phone" if n.preexisting
                else "app switched off" if n.app_id and (self.apps.get(n.app_id) or {}).get("muted")
@@ -296,6 +342,8 @@ class NotificationCenter:
         it = Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
                   app_id=n.app_id, category=n.category, uid=n.uid, silent=n.silent, hidden=hidden,
                   expires=time.monotonic() + NOTE_SECONDS)
+        if self.as_windows() and self._banner(it, quiet):
+            return
         self._list(it)
         if quiet:  # Windows' Do Not Disturb: no card (calls still show); the list copy is there
             logger.info("notifications: %s held back: Windows is busy (%s)", cat, quiet)
@@ -356,9 +404,7 @@ class NotificationCenter:
     def _show(self, it: Item) -> None:
         self.items.pop(it.key, None)
         self.items[it.key] = it
-        if it.kind == "note" and not it.silent and self.settings.get("notify_sound", False):
-            with contextlib.suppress(Exception):
-                self.play_sound()
+        self._sound(it)
         if it.kind == "note":
             for other in self.items.values():  # the stack stays up as long as its newest note
                 if other.kind == "note" and other.stack == it.stack:
@@ -371,6 +417,11 @@ class NotificationCenter:
             for n in notes[MAX_IN_STACK:]:
                 self.items.pop(n.key, None)
         self.changed = True
+
+    def _sound(self, it: Item) -> None:
+        if it.kind == "note" and not it.silent and self.settings.get("notify_sound", False):
+            with contextlib.suppress(Exception):
+                self.play_sound()
 
     def _drop(self, key: str) -> None:
         if self.items.pop(key, None) is not None:
@@ -460,11 +511,17 @@ class NotificationCenter:
                 self._drop(key)
             self._unlist(key)
             return
+        if action == "dismissed":  # one of Windows' notifications, put away by hand: as a card's ×
+            came_over = self._banners.pop(key, None)
+            self._listed.pop(key, None)
+            if came_over == self._connection and self.settings.get("notify_clear_phone", False) and key.isdigit():
+                self.perform(int(key), False)  # (from an earlier connection: its number may be another message's by now)
+            return
         it = self.items.get(key)
         if action == "open":  # a card, or its copy in Windows' list (which Windows takes out itself)
             app_id = (it.app_id if it is not None else "") or self._listed.get(key, "")
             self.open_window()
-            if app_id and not (it is not None and (it.test or it.kind != "note")):
+            if app_id and not key.startswith("test-") and not (it is not None and (it.test or it.kind != "note")):
                 self.open_app(app_id)  # as a tap on the phone would (polish pass, 2026-12-11)
             if it is not None and it.kind == "note":
                 self._drop(key)
@@ -539,6 +596,8 @@ class NotificationCenter:
             self.icons.want(TEST_APP)
         if not self.settings.get("notify_text", True):
             it.text, it.hidden = "", True
+        if self.as_windows() and self._banner(it):
+            return
         self._list(it)
         self._show(it)
 
