@@ -17,7 +17,8 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later
 ## Versions ahead
 
 Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups. 0.9.0 split in two, with
-dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2026-12-23 (owner).
+dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2026-12-23 (owner). 0.9.0 comes earlier than
+planned (owner 2026-12-24).
 
 | Version | What |
 | --- | --- |
@@ -25,12 +26,12 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
-| 0.9.0 (29 December 2026) | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card and the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons); from 10h the Wi-Fi mirroring switch (#282). Moved here from 0.9.1 on 23 December, as far as they're merged by the evening of the 26th: 10h's sharp iPhone frame and sizes "Auto" and "Actual", 10c's Windows' own notifications as a choice. Also whether a recording of a still screen fails (10i, measured first), and the setup's quiet tries after "Try again" (10h, right after 0.8.3). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) |
-| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card. The rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways. The theme change's fade. And what of the sharp frame, the sizes and Windows' notifications wasn't merged by the evening of 26 December |
+| 0.9.0 | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card, the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons) and Windows' own notifications as a choice; from 10h the setup's quiet tries, "Use only the USB cable" (the first part of #282), the sharp iPhone frame and sharper sizes. Also a recording that starts with a still screen (10i) and dragged app icons (#371). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) (version bump 2026-12-24; tagged after the hand pass) |
+| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card. The rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways. The theme change's fade. The corners: their curve fine-tuned, and the same ones for the cards and Settings. Dragging the window's edges (Auto). A press that rests at the bottom is no Home swipe, and the app search's words stay in their box |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
-**0.9.0 starts here** (written 2026-12-22, at the end of 0.8.3; nothing of 0.9.0 is started):
+**How 0.9.0 was built** (the plan of 2026-12-22 and what became of it; all of it is merged):
 
 - **The order (owner 2026-12-22), one behaviour PR at a time;** each waits until the owner has tried it:
 
@@ -112,7 +113,7 @@ dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2
        too risky for the date, what can go in without it.
      - Windows' own notifications as a choice (10c, item 3): what's unknown is tried in Windows first.
      **Cutoff:** whatever of the three isn't merged by the evening of 26 December goes back to 0.9.1, Windows' notifications
-     first. 0.9.0 stays on 29 December.
+     first. **All three were merged on 24 December** (Actual and the sizes in between sharper; dragging the edges with Auto is 0.9.1).
   8. The QR card (10c, item 5): last of all, whatever happens with those three. Its try can come in between.
   9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) and the clip are redone once, in one docs PR, after the frame and the sizes are merged or moved back,
@@ -1958,7 +1959,7 @@ into 0.9.0.
     not while the iPhone is locked or its keypad or passcode card shows, right after either or after a pause until a new
     one came, or while its camera is on. While reconnecting or covered by Windows Hello no recording starts at all.
 
-## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish 💤
+## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish ⏳
 
 Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
 screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR. **Split (owner
@@ -2319,7 +2320,7 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
     44 ms (18 of them its picture), the later ones 4-19 ms. Not compared with 0.8.3's bar in the same session.
 - [x] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
-## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways 💤
+## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways ⏳
 
 Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
 then mockups where it shows, then one PR. **Split (owner 2026-12-22):** the setup's quiet tries and the Wi-Fi mirroring
@@ -2777,3 +2778,6 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-23: the shared clipboard's one note (known issue #349) written, its PR after Windows Hello's (#348).
 - 2026-12-23: new dates (owner): 0.9.0 on 29 December, 0.9.1 on 12 January, 0.10.0 on 2 February. The other cards of 10c
   move into 0.9.0, before the Wi-Fi switch.
+- 2026-12-24: 0.9.0's version bump. The frame, the scaling and Windows' notifications made it in; app icons dragged on the Home
+  Screen land where they're dropped (#371, found and tried by the owner the same day). The owner moved the release forward: it
+  follows the hand pass on the installed build.

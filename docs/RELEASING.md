@@ -78,26 +78,23 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.8.3** (10i: the call buttons, "Sound on
-this PC", the sideways "⋯" menu; "Every release" below as usual):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.9.0** (10g, 10e, most of 10c, the first half
+of 10h; "Every release" below as usual, worked in where it saves a step):
 
-- [ ] **The setup over 0.8.2:** with 0.8.2 open, run the new setup by hand. It closes PhonyScreen, installs and starts it
-  again; Settings › About says 0.8.3, and your settings are as they were. (The update from inside PhonyScreen can only be
-  tried once 0.8.3 is published: "After publishing" below.)
-- [ ] **The call buttons** (#326): Settings › About › Developer › Test call. Press Decline, slide to Answer, let go:
-  nothing happens; the same the other way round. Answer, then Hang Up: both work. Test notification, then Test call, and
-  a click at once where the message was: the call stays.
-- [ ] **A recording with the sound turned off halfway** (#327): with a song playing on the iPhone, record (Ctrl+9)
-  and scroll a little on the iPhone right away (a still screen fails for another reason: the last step here). After a
-  few seconds turn Settings › Sound › Sound on this PC off, record a few more, stop. The video has the song up to that
-  moment and is silent after it. As you turn it off, the PC goes silent and the iPhone plays the song itself.
-- [ ] **On after a start with it off** (#327): leave the switch off, quit from the tray menu, start PhonyScreen again,
-  turn it on: the song plays on the PC within a second, without reconnecting.
-- [ ] **The sideways menu at Small** (#328): Phone size Small, "⋯" › Rotate right, then "⋯" again: two columns, every
-  row whole, Rotate left among them; it turns the picture back. The same while recording.
-- [ ] **A recording of a still screen** (a check, not a pass condition; the fix is planned for 0.9.0): open a page that
-  doesn't move (Legal Notices), hands off, Ctrl+9, wait 3 s, Ctrl+9. "Recording failed" confirms the known issue drafted
-  in the version-bump PR; a video means the draft has to be corrected or dropped. Write down which.
+- [ ] **The setup over 0.8.3:** with 0.8.3 open, run the new setup by hand. It closes PhonyScreen, installs and starts it
+  again; Settings › About says 0.9.0, and your settings are as they were.
+- [ ] **Ten Windows Hello requests** (#341), the failures counted from the log; five more with the zip as administrator.
+  Two or more failures of the ten: the owner decides before the tag. After each yes PhonyScreen is in front.
+- [ ] **A real second call** (#338) during the first: each has its own card, and ending one leaves the other.
+- [ ] **Do Not Disturb** (#344) on in Windows: a message shows no card, a call does.
+- [ ] **Windows' notifications** (Settings › Notifications › Show messages as): a click opens the app on the iPhone, × puts
+  the message away; the same with the zip, as administrator.
+- [ ] **Use only the USB cable** (#282) with the real cable: without it "Plug in your iPhone", with it the picture, unplugged
+  it waits; off again, Wi-Fi is back.
+- [ ] **An app icon dragged** on the Home Screen (#371), over the cable too: it lands under the pointer.
+- [ ] **The iPhone's Wi-Fi off, then Open setup, then Wi-Fi on:** the old window goes and the picture comes back.
+- [ ] **A real folder dropped** from Explorer: the message says to drop files.
+- [ ] **The QR card:** Open link and Copy.
 
 ### Every release
 
