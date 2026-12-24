@@ -385,7 +385,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("seg", "size_mode", "Phone size",
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
-            Row("note", hint=("Sizes keep text crisp where they can." + ("" if info.get("actual_ok") else
+            Row("note", hint=("Text stays crisp at every size." + ("" if info.get("actual_ok") else
                               " Actual size needs a monitor that reports its size."))),
             Row("seg", "theme", "Theme", options=(("system", "Auto", True), ("dark", "Dark", True),
                                                   ("light", "Light", True))),

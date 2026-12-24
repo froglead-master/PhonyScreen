@@ -2399,10 +2399,13 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
   drawing, so mostly its end shows. Count from the first frame shown (`panel_fade.start` in the viewer gets the loop
   turn's time). It also makes `test_theme_choice_cross_fades_the_whole_panel` fail now and then (3 of 12 runs on main):
   that test shows whether it worked.
+- [ ] **The app search's words stay in their box (0.9.1)** (found 2026-12-24 while preparing the README's clip; in 0.8.3 too): on a
+  small phone, as in mini mode, "Open an app on the iPhone" and "Couldn't read the iPhone's apps" run past the box's right
+  edge (`appsearch.AppSearch.draw`: the typed text and the names are cut to the room, these two aren't).
 - [x] **App icons land where they're dropped** (known issue #371, found by the owner 2026-12-24; 0.8.3 too): a dragged Home
   Screen icon was placed half way to the top left corner. Our finger was number 0 in the touch report, like its empty places at
   (0, 0). Four versions of the report tried by the owner on the iPhone (docs/GESTURES.md §1); the smallest fix that works is
-  Xcode's: our finger is number 2. Dragged text: not tried yet.
+  Xcode's: our finger is number 2. A dragged word lands right too (the owner, the same day).
 - [ ] **A press that rests first is no Home swipe (0.9.1)** (owner 2026-12-24, found in the code; the rule itself, fed a press that rests 0.6 and 1 s, says so too; not tried on the iPhone): a left press in the bottom 5 %
   that rests like a long press before it moves up (an icon in the dock, say) shouldn't go Home or open the App Switcher.
   `touch.HomeSwipe` starts at the press and never asks whether it rested before its first move: dragged up 10 % of the screen
