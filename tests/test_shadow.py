@@ -53,8 +53,9 @@ def test_never_over_the_phone_or_the_pill_and_mostly_below():
 def test_a_hairline_over_the_jagged_edge():
     lay, pic, m = picture()
     f = lay.frame
-    edge = pic.get_at((f.x + m, f.centery + m))  # right on the window's left edge
-    assert edge[3] > 0 and edge[0] > 0  # light (premultiplied: colour > 0), over the dark frame
+    edge = pic.get_at((f.x + m - 1, f.centery + m))  # right outside the window's left edge (tests/test_phone_shape.py)
+    assert edge[3] > 0 and edge[0] > 0  # light (premultiplied: colour > 0), around the dark frame
+    assert alpha(pic, f.x + m, f.centery + m) == 0  # nothing over the frame itself: its band stays one colour
 
 
 def test_the_panel_gets_one_too_in_the_theme_colour():
@@ -63,7 +64,7 @@ def test_the_panel_gets_one_too_in_the_theme_colour():
     p = lay.panel
     assert alpha(dark, p.centerx + m, p.centery + m) == 0  # never over the panel
     assert alpha(dark, p.centerx + m, p.bottom + m + round(4 * UI)) > 0  # a shadow under it
-    d, li = dark.get_at((p.x + m, p.centery + m)), light.get_at((p.x + m, p.centery + m))
+    d, li = dark.get_at((p.right + m, p.centery + m)), light.get_at((p.right + m, p.centery + m))
     assert d[0] > 0 and li[0] == 0 and li[3] > 0  # light hairline on the dark panel, dark one on the light panel
 
 
@@ -147,8 +148,9 @@ def test_the_tray_animation_gets_the_window_with_its_shadow():
     assert (c[0], c[3]) == (200, 255)  # the phone's picture, untouched (the shadow is cut out there)
     below = framed.get_at((lay.frame.centerx + m, lay.frame.bottom + m + round(4 * UI)))
     assert 0 < below[3] < 255 and below[0] < 60  # the soft shadow under it
-    on_edge = framed.get_at((lay.frame.centerx + m, lay.frame.top + m))
-    assert on_edge[:3] != (200, 10, 10)  # the hairline over the edge
+    on_edge = framed.get_at((lay.frame.centerx + m, lay.frame.top + m - 1))
+    assert on_edge[3] > 0 and on_edge[:3] != (200, 10, 10)  # the hairline around it
+    assert framed.get_at((lay.frame.centerx + m, lay.frame.top + m))[:3] == (200, 10, 10)  # the window's own pixels as they are
     assert s.win.pic.get_size() == framed.get_size()  # the same picture the shadow window shows
     assert s.framed(pygame.Surface((10, 10), pygame.SRCALPHA)) is None  # not for another size
 
@@ -185,9 +187,9 @@ def test_the_shadow_fades_around_morphs_and_restores():
         s.update(chrome.compute(DISP, 14, 1.0, panel_open=True), 40.0, "dark")
         assert w._pending is not None  # waits for the fade
         pump(0.8)
-        assert not w.shown and w.alpha == 255 and w._pending is None  # hidden, the new picture in
+        assert not w.shown and w.alpha == 0 and w._pending is not None  # out of sight, the new picture still waiting
         s.show(fade=0.5)
-        assert w.shown
+        assert w.shown and w._pending is None
         pump(0.05)
         assert 0 < w.alpha < 255
         pump(0.8)
@@ -203,6 +205,45 @@ def test_the_shadow_fades_around_morphs_and_restores():
         s.show()  # the morph ended early: shown at once, the fade-out ended
         pump(0.15)
         assert w.shown and w.alpha == 255
+        s.close()
+    finally:
+        W.u.DestroyWindow(owner)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("busy", [0.0, 0.3])
+def test_the_shadow_is_there_after_a_resize_however_busy_the_window_was(busy):
+    """2026-12-23: with Settings opened for the first time the window's thread was busy as the fade ended. The fade's own
+    hide, sent through Windows' queue, was then taken after the show: no shadow (and no smooth edge) until the next change."""
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    from phonyscreen import minimize
+
+    W = minimize._W
+    u = ctypes.WinDLL("user32")
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
+    owner = W.u.CreateWindowExW(0, "STATIC", None, minimize.WS_POPUP, -3000, -3000, 200, 400, None, None, W.hinst, None)
+    try:
+        W.u.ShowWindow(owner, 4)
+        s = shadow.Shadow(owner)
+        s.update(chrome.compute(DISP, 14, 1.0), 40.0, "dark")
+        for after in ("a morph", "the tray", "a morph again"):
+            s.hide(fade=0.0 if after == "the tray" else 0.05)
+            s.update(chrome.compute(DISP, 14, 1.0, panel_open=after == "a morph"), 40.0, "dark")
+            time.sleep(0.1 + busy)  # nothing handles the window's messages meanwhile
+            s.show(fade=0.05)
+            for _ in range(30):
+                pygame.event.pump()
+                time.sleep(0.01)
+            assert s.win.shown and s.win.alpha == 255 and u.IsWindowVisible(s.win.hwnd), after
+        s.hide(fade=0.05)
+        time.sleep(0.15)
+        s.hide()  # into the tray right after: really hidden
+        assert not u.IsWindowVisible(s.win.hwnd)
+        s.show()
+        assert u.IsWindowVisible(s.win.hwnd) and s.win.alpha == 255
         s.close()
     finally:
         W.u.DestroyWindow(owner)
