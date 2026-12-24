@@ -2071,7 +2071,7 @@ reconnect" screen, and the setup window's buttons.
   - The rule was written as a prototype. It took no wrong number in the owner's 24 messages but missed four; the improved one
     gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
     tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
-- [ ] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
+- [x] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
   a card (2) stays in 0.9.1. One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
   - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
@@ -2095,8 +2095,13 @@ reconnect" screen, and the setup window's buttons.
     - How long a banner stays is Windows' own: ~6.5 s in one run, over 20 s in two others. Not looked into why.
     - A banner can't be seen by a program (no window or accessibility entry of it was found), so **by hand, still:** Windows' own copy
       button on an English and a Turkish code, ×, a click, and the same as administrator, installed and from the zip.
-  - **The setting:** "Cards top right / Cards bottom right / Windows' notifications" doesn't fit side by side in Settings. Two versions
-    drawn 2026-12-24 for the owner to pick from; nothing built.
+  - **By hand with the owner** (2026-12-24, made-up messages over the app's own code): Windows' Copy button came on an English
+    code, none on a Turkish one. × on the banner and in Win + N each told PhonyScreen "put away by hand"; a click opened the app
+    on the iPhone. × and a click arrive as administrator too. Still to do, in 0.9.0's hand pass: installed and from the zip.
+    Not looked at: whether a code copied by Windows' button stays out of the clipboard history.
+  - **The setting:** "Cards top right / Cards bottom right / Windows' notifications" doesn't fit side by side in Settings. Of two
+    versions the owner picked two rows (2026-12-24): "Show messages as" (Cards, the default / Windows' notifications), and the
+    cards' corner in the row below, for calls too. **Built** the same day (branch `windows-notifications`).
 - [x] **Round 2: the mockups for the rest of the scope above** (2026-12-22, against the same HIG pages; today's pieces
   drawn off screen by the app's own code, nothing tried by hand).
 - **Decided for all of round 2 (owner 2026-12-22):** the cards' look (dark, title 14, text 13, small lines 12; setup

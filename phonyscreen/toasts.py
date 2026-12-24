@@ -1,4 +1,5 @@
-"""A silent copy of each iPhone notification in Windows' notification list (v0.4).
+"""The iPhone's notifications in Windows' own: a silent copy of each in Windows' list (v0.4), or, since 0.9.0, the whole
+notification with its banner (Settings › Notifications › Show messages as: Windows' notifications, ``add(banner=True)``).
 
 What pops up is PhonyScreen's own card (``notify.py``, owner 2026-12-10: "more unique"); a card goes away
 after a few seconds, so each one also goes into Windows' list (Win+N) without a banner of its own
@@ -86,8 +87,20 @@ class Toaster:
         except Exception as e:  # noqa: BLE001
             logger.warning("toasts: Windows notifications unavailable: %s", e)
 
-    def add(self, tag: str, xml: str) -> bool:
-        """Into Windows' list only: no banner (the card is the banner), no sound."""
+    def turned_off(self) -> bool:
+        """The user (or an administrator) turned PhonyScreen's notifications off in Windows: none would show."""
+        if not self.ok:
+            return False
+        try:
+            return int(self._notifier.setting) != 0  # NotificationSetting: 0 = enabled
+        except Exception:  # noqa: BLE001 - not known: as if they're on
+            return False
+
+    def add(self, tag: str, xml: str, banner: bool = False, update: bool = False) -> bool:
+        """Into Windows' list only, no banner (the card is the banner), no sound. ``banner``: a notification of its own
+        (messages shown as Windows' notifications): Windows shows its banner, or not, as it does for any app (Do Not Disturb,
+        a full-screen app), and putting it away by hand comes back as "dismissed". ``update``: a new text for one that is
+        there already: no second banner."""
         if not self.ok:
             return False
         try:
@@ -98,7 +111,7 @@ class Toaster:
             doc.load_xml(xml)
             toast = ToastNotification(doc)
             toast.tag, toast.group = tag, GROUP
-            toast.suppress_popup = True
+            toast.suppress_popup = update or not banner
 
             def activated(_s: Any, args: Any) -> None:
                 try:
@@ -109,6 +122,13 @@ class Toaster:
                 self.on_action(key or tag, action or "open")
 
             toast.add_activated(activated)
+            if banner:
+                def dismissed(_s: Any, args: Any) -> None:
+                    with contextlib.suppress(Exception):
+                        if int(args.reason) == 0:  # by hand (1 = taken away by us, 2 = its time was over: it stays in the list)
+                            self.on_action(tag, "dismissed")
+
+                toast.add_dismissed(dismissed)
             toast.add_failed(lambda _s, a: logger.warning("toasts: Windows didn't take one (%s)", a.error_code))
             self.remove(tag)
             self._notifier.show(toast)
