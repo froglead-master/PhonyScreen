@@ -13,6 +13,22 @@ PhonyScreen injects touches into the phone's `mainTouchscreen` HID surface (Core
 `universalhidservice`, surface 257): 58-byte reports with up to five contacts, coordinates
 0..65535, plus a 48-bit timestamp. The phone treats them like its own digitizer.
 
+**A finger is never number 0 while another number is free** (2026-12-24, iPhone 17, iOS 27.3, #371). Each of the
+report's five places has a number (0..4) and a position; empty ones are all zeros. With our finger as number 0, a Home
+Screen icon followed the finger, but iOS made room for it half way to the top left corner. Taps, scrolling and long
+presses were right. The owner dragged the same icon with the report changed in one thing at a time:
+
+| Our finger | Empty places | The icon's place |
+|---|---|---|
+| 0 | 0, at (0, 0) (as until then) | half way |
+| 2, as Xcode sends it | 0, at (0, 0) | right |
+| 0 | 1 to 4, at (0, 0) | half way |
+| 0 | 0, at the finger's position | right |
+| a real finger | | right |
+
+So iOS mixes finger 0 with the empty places' (0, 0) in that drag; why only there isn't known. `touch.NUMBERS` gives a
+finger 2, 3, 4, 1 and only then 0. Nothing else in the report changed.
+
 ### Timing: iOS times touches by when they arrive
 - **The report timestamp is ignored for velocity.** Sending every sample with the same timestamp,
   or with timestamps spaced 0.75–2× the real spacing, gave the same momentum as correct ones
