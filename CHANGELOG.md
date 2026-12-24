@@ -13,6 +13,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Cards hold still under the pointer**: a new one waits below, and one that goes leaves its gap until you move away. They stay a little longer when their text is cut, and on a small screen calls always stay in sight. When you put a card away yourself, the others move up at once
 - **Swiping away the newest message of an open stack no longer hides the next one**
 - **The cards by keyboard**: Win + Shift + K goes to them. The arrows move between cards, Tab goes to the buttons, Enter does what a click does, Delete what the × does, and Esc goes back to where you were typing. Cards never take the keyboard by themselves
+- **Messages as Windows' notifications, if you like them better**: Settings › Notifications › Show messages as. PhonyScreen's cards stay the default, and calls are always cards. A message you clear on the iPhone leaves Windows' list too
 - **Do Not Disturb holds the cards back**: with Windows' Do Not Disturb on, messages showed as cards all the same. Now they only go into Windows' list; calls still show
 - **A second call no longer takes away the first one's card**: when it ended, the first call couldn't be hung up from the PC any more. Each call has its own card now
 - **A call's card goes when Bluetooth drops**: it stayed for good, its time running on, because the iPhone could no longer say that the call had ended. If the call is still on when Bluetooth is back, its card comes back
@@ -21,6 +22,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Use only the USB cable**: a switch in Settings › General. With it on, PhonyScreen doesn't connect over Wi-Fi. Without the cable the window says "Plug in your iPhone" and connects once you do. Notifications and calls still come over Bluetooth
 - **A change in Settings no longer gets lost**: when the iPhone had a new address on the Wi-Fi, PhonyScreen could put back the settings from its start
 - **Setup's blue button is the one to press**: it was "Check again" on every step, although setup checks by itself every few seconds. Now it's the step's own button (Open Microsoft Store, for example), what setup is doing has a whole line, and Tab and Enter work
+- **App icons land where you drop them**: dragged on the Home Screen, an icon followed the pointer, but the iPhone made room for it half way to the top left corner
 - **A dropped picture never points to the Files app**: pictures and text go over as themselves and paste in a message, for example, not in Files. Dropped together with a document, the card now says so
 - **Sharper text at Actual, in mini mode and at every size in between**: letters came out jagged and unevenly thick there, because the picture was made smaller by leaving pixels out. Sizes don't change
 - **A deeper blue for blue buttons**, so their white words are easier to read

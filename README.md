@@ -4,7 +4,7 @@
 [![Build](https://github.com/froglead-master/PhonyScreen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/froglead-master/PhonyScreen/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/froglead-master/PhonyScreen)](LICENSE)
 
-<p align="center"><img src="docs/img/demo.webp" width="300" alt="A short clip of the PhonyScreen window: scrolling the iPhone's Settings, then opening Calculator from the keyboard with Ctrl+Space and working out 12 × 12"></p>
+<p align="center"><img src="docs/img/demo.webp" width="300" alt="A short clip of the PhonyScreen window: working out 12 × 12 in the iPhone's Calculator, then turning PhonyScreen's volume down and up with the slider on the bar"></p>
 
 **Your iPhone in a window on your Windows PC: see it, tap it, type on it.**<br>
 No app on the iPhone, over USB or Wi-Fi; its notifications and calls come too, over Bluetooth. Free and open source.

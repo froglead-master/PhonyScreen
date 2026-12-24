@@ -44,7 +44,7 @@ def run_pump(pump, clock, until, events=(), dt=0.001):
     return out
 
 
-def ys(reports, ident=0):
+def ys(reports, ident=2):
     return [(ms, c[2] / 65535 * (SCR.h - 1), c[3]) for ms, rep in reports for c in rep if c[0] == ident]
 
 
@@ -109,12 +109,51 @@ def test_pump_tap_keeps_its_length_and_fingers_get_identities():
     ev = [(100.0, ("a", "down", 50, 50, 100.0)), (100.0, ("b", "down", 150, 150, 100.0)),
           (100.12, ("a", "up", 50, 50, 100.12)), (100.2, ("b", "up", 150, 150, 100.2))]
     out = run_pump(pump, clock, 100.4, ev)
-    a = ys(out, 0)
-    b = ys(out, 1)
+    a = ys(out, 2)
+    b = ys(out, 3)
     assert a[0][2] and not a[-1][2] and b[0][2] and not b[-1][2]
     assert abs((a[-1][0] - a[0][0]) - 120) <= 9
     assert abs((b[-1][0] - b[0][0]) - 200) <= 9
     assert all(len(rep) <= 2 for _, rep in out)  # both fingers in the same reports
+
+
+def test_number_0_is_the_last_one_a_finger_gets():
+    """iOS dropped a Home Screen icon dragged by finger 0 half way to the top left corner (2026-12-24, on the iPhone)."""
+    clock = Clock()
+    pump = make_pump(clock)
+    for i in range(6):  # (a sixth finger isn't sent: a report has five places)
+        pump.feed(i, "down", 10 * i, 50, 100.0)
+    clock.t += 0.05
+    assert [c[0] for c in pump.step()] == [2, 3, 4, 1, 0]
+    pump.feed(0, "up", 0, 50, clock.t)
+    clock.t += 0.05
+    assert (2, False) in [(c[0], c[3]) for c in pump.step()]  # lifted with the number it went down with
+    pump.feed("next", "down", 90, 50, clock.t)
+    clock.t += 0.05
+    assert sorted(c[0] for c in pump.step()) == [0, 1, 2, 3, 4]  # ... which is free again
+
+
+def test_only_the_fingers_number_changed_in_what_the_iphone_gets():
+    """Taps, scrolls, pinches and long presses are the same reports as before, but for the numbers."""
+    from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact, build_multitouch_report
+
+    def play(numbers, monkey):
+        monkey.setattr(tc, "NUMBERS", numbers)
+        clock = Clock()
+        pump = make_pump(clock)
+        ev = [(100.0, ("a", "down", 50, 50, 100.0)), (100.03, ("b", "down", 150, 150, 100.03)),
+              *[(100.05 + i * 0.008, ("a", "move", 50 + i, 50 + 3 * i, 100.05 + i * 0.008)) for i in range(20)],
+              (100.3, ("b", "up", 150, 150, 100.3)), (100.9, ("a", "up", 70, 110, 100.9))]
+        return [(ms, build_multitouch_report([TouchscreenContact(*c) for c in rep], 1)) for ms, rep in run_pump(pump, clock, 101.0, ev)]
+
+    with pytest.MonkeyPatch.context() as m:
+        before = play((0, 1, 2, 3, 4), m)
+    with pytest.MonkeyPatch.context() as m:
+        now = play(tc.NUMBERS, m)
+    assert len(before) == len(now) > 100
+    for (ms0, old), (ms1, new) in zip(before, now):
+        assert ms0 == ms1 and [i for i in range(58) if old[i] != new[i]] == [3 + 5 * k for k in range(old[1])]
+        assert all(new[3 + 5 * k] - old[3 + 5 * k] == 2 for k in range(old[1]))  # 0 -> 2, 1 -> 3, touching bits as they were
 
 
 # -- strokes (touchpad / wheel fingers) -------------------------------------------------------------------

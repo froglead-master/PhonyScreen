@@ -272,6 +272,7 @@ DEFAULT_SETTINGS = {
     # iPhone notifications and calls over Bluetooth (v0.4; notify.py, Settings > Notifications)
     "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
     "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
+    "notify_as": "cards",  # messages: PhonyScreen's cards, or "windows" = Windows' own notifications (0.9.0; calls stay cards)
     "notify_corner": "top",  # the cards: top right (owner 2026-12-10) or bottom right (v0.6 R16)
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
     "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
@@ -1116,7 +1117,7 @@ def main(
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
 
-    def make_toaster() -> Any:  # the silent copies in Windows' list (toasts.py)
+    def make_toaster() -> Any:  # the silent copies in Windows' list, or Windows' notifications (toasts.py)
         from phonyscreen import toasts
 
         return toasts.Toaster(lambda key, action: notify_post("toast", (key, action)))
@@ -1888,6 +1889,7 @@ def main(
                     "notify_status": notifymod.STATUS_TEXT.get(center.status, center.status),
                     "notify_state": center.status,
                     "notify_phone_link": phone_link_running(),
+                    "notify_as": settings["notify_as"], "notify_windows_off": center.windows_off(),
                     "cards_key": "" if getattr(tray, "cards_key_ok", None) is None else "ok" if tray.cards_key_ok else "taken",
                     "notify_apps": tuple(sorted(((aid, notifymod.app_label(aid, center.apps), bool(e.get("muted")))
                                                  for aid, e in center.apps.items()), key=lambda a: a[1].casefold())),
@@ -2142,7 +2144,7 @@ def main(
                         vol.from_settings(float(act[2]), now)
                         volume_changed()
                     if act[1] in ("shortcut_inputs", "shortcut_keys", "right_click", "photos_format", "notify_front",
-                                  "notify_corner", "idle_pause", "when_hidden", "hide_bar"):  # a click: saved now
+                                  "notify_as", "notify_corner", "idle_pause", "when_hidden", "hide_bar"):  # a click: saved now
                         update_config(settings=settings)
                     if act[1] == "notify_corner":
                         update_cards()  # the cards on screen move there
@@ -2189,6 +2191,9 @@ def main(
                 elif act[0] == "button" and act[1] == "notify_bluetooth":
                     with contextlib.suppress(Exception):
                         os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]
+                elif act[0] == "button" and act[1] == "notify_windows":  # where PhonyScreen's are turned on again
+                    with contextlib.suppress(Exception):
+                        os.startfile("ms-settings:notifications")  # type: ignore[attr-defined]
                 elif act[0] == "button" and act[1] == "notify_mobile_devices":  # where Phone Link's are turned off
                     with contextlib.suppress(Exception):
                         os.startfile("ms-settings:mobile-devices")  # type: ignore[attr-defined]

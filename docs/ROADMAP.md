@@ -2071,7 +2071,7 @@ reconnect" screen, and the setup window's buttons.
   - The rule was written as a prototype. It took no wrong number in the owner's 24 messages but missed four; the improved one
     gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
     tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
-- [ ] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
+- [x] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
   a card (2) stays in 0.9.1. One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
   - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
@@ -2095,8 +2095,13 @@ reconnect" screen, and the setup window's buttons.
     - How long a banner stays is Windows' own: ~6.5 s in one run, over 20 s in two others. Not looked into why.
     - A banner can't be seen by a program (no window or accessibility entry of it was found), so **by hand, still:** Windows' own copy
       button on an English and a Turkish code, ×, a click, and the same as administrator, installed and from the zip.
-  - **The setting:** "Cards top right / Cards bottom right / Windows' notifications" doesn't fit side by side in Settings. Two versions
-    drawn 2026-12-24 for the owner to pick from; nothing built.
+  - **By hand with the owner** (2026-12-24, made-up messages over the app's own code): Windows' Copy button came on an English
+    code, none on a Turkish one. × on the banner and in Win + N each told PhonyScreen "put away by hand"; a click opened the app
+    on the iPhone. × and a click arrive as administrator too. Still to do, in 0.9.0's hand pass: installed and from the zip.
+    Not looked at: whether a code copied by Windows' button stays out of the clipboard history.
+  - **The setting:** "Cards top right / Cards bottom right / Windows' notifications" doesn't fit side by side in Settings. Of two
+    versions the owner picked two rows (2026-12-24): "Show messages as" (Cards, the default / Windows' notifications), and the
+    cards' corner in the row below, for calls too. **Built** the same day (branch `windows-notifications`).
 - [x] **Round 2: the mockups for the rest of the scope above** (2026-12-22, against the same HIG pages; today's pieces
   drawn off screen by the app's own code, nothing tried by hand).
 - **Decided for all of round 2 (owner 2026-12-22):** the cards' look (dark, title 14, text 13, small lines 12; setup
@@ -2397,6 +2402,10 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
 - [ ] **The app search's words stay in their box (0.9.1)** (found 2026-12-24 while preparing the README's clip; in 0.8.3 too): on a
   small phone, as in mini mode, "Open an app on the iPhone" and "Couldn't read the iPhone's apps" run past the box's right
   edge (`appsearch.AppSearch.draw`: the typed text and the names are cut to the room, these two aren't).
+- [x] **App icons land where they're dropped** (known issue #371, found by the owner 2026-12-24; 0.8.3 too): a dragged Home
+  Screen icon was placed half way to the top left corner. Our finger was number 0 in the touch report, like its empty places at
+  (0, 0). Four versions of the report tried by the owner on the iPhone (docs/GESTURES.md §1); the smallest fix that works is
+  Xcode's: our finger is number 2. A dragged word lands right too (the owner, the same day).
 - [ ] **A press that rests first is no Home swipe (0.9.1)** (owner 2026-12-24, found in the code; the rule itself, fed a press that rests 0.6 and 1 s, says so too; not tried on the iPhone): a left press in the bottom 5 %
   that rests like a long press before it moves up (an icon in the dock, say) shouldn't go Home or open the App Switcher.
   `touch.HomeSwipe` starts at the press and never asks whether it rested before its first move: dragged up 10 % of the screen

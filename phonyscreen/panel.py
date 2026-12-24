@@ -28,6 +28,7 @@ BUTTON_ICONS = {"open_captures": "folder", "support": "coffee"}  # a button's pi
 # buttons that open a page in the browser: a small arrow at their right end (UX review 2026-12-15)
 OPENS_BROWSER = {"setup_guide", "known_issues", "support", "release_notes"}
 OLD_PAGES = {"Touch": "Input", "Shortcuts": "Input", "Window": "General", "Connection": "About"}
+NOTIFY_WINDOWS_OFF = "Windows has PhonyScreen's notifications turned off, so messages don't show."
 # Settings > Notifications: what to do for each state of the Bluetooth link (ancs statuses)
 NOTIFY_HINTS = {"not paired": "Pair the iPhone: Add device › Bluetooth.",
                 "no notifications shared": "On the iPhone: Bluetooth on, and Settings › Bluetooth › (i) › "
@@ -384,7 +385,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         return [
             Row("seg", "size_mode", "Phone size",
                 options=tuple((k, label, k != "actual" or bool(info.get("actual_ok"))) for k, label in SIZE_OPTIONS)),
-            Row("note", hint=("Sizes keep text crisp where they can." + ("" if info.get("actual_ok") else
+            Row("note", hint=("Text stays crisp at every size." + ("" if info.get("actual_ok") else
                               " Actual size needs a monitor that reports its size."))),
             Row("seg", "theme", "Theme", options=(("system", "Auto", True), ("dark", "Dark", True),
                                                   ("light", "Light", True))),
@@ -482,13 +483,19 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
         if info.get("notify_phone_link"):
             rows.append(Row("note", hint="Phone Link runs too. If its notifications are on, each shows twice."))
             rows.append(Row("button", "notify_mobile_devices", "Open Mobile devices", "Turn off Phone Link's there."))
+        as_windows = info.get("notify_as") == "windows"
         rows += [Row("toggle", "notify", "iPhone notifications"),
                  Row("toggle", "notify_calls", "Calls", "Answer and decline here."),
                  Row("toggle", "notify_sound", "Sound"),
-                 Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up."),
+                 *([] if as_windows else [Row("toggle", "notify_list", "Keep them in Windows' list", "Win+N, without a second pop-up.")]),
                  Row("seg", "notify_front", "While PhonyScreen is in front",
                      options=(("show", "Show", True), ("hide", "Hide", True))),
-                 Row("seg", "notify_corner", "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
+                 Row("seg", "notify_as", "Show messages as",  # 0.9.0 (owner 2026-12-24: two rows, cards stay the default)
+                     options=(("cards", "Cards", True), ("windows", "Windows' notifications", True))),
+                 *([] if not as_windows else [Row("note", hint=NOTIFY_WINDOWS_OFF),
+                                              Row("button", "notify_windows", "Open Windows' settings")]
+                   if info.get("notify_windows_off") else [Row("note", hint="As Windows shows any app's. Calls stay cards.")]),
+                 Row("seg", "notify_corner", "Cards for calls" if as_windows else "Cards", options=(("top", "Top right", True), ("bottom", "Bottom right", True))),
                  *([Row("note", hint=CARDS_KEY_HINTS[info["cards_key"]])] if info.get("cards_key") else []),
                  Row("toggle", "notify_clear_phone", "Dismissing here clears it on the iPhone")]
         # (Show message text: on Privacy since v0.7)
@@ -527,7 +534,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
             rows += [Row("info", label=k, value=v) for k, v in connection]
         rows.append(Row("fold", "developer", "Developer"))
         if "developer" in (info.get("open_folds") or ()):
-            rows += [Row("button", "notify_test", "Test notification", "Shows a card; nothing reaches the phone.",
+            rows += [Row("button", "notify_test", "Test notification", "A made-up message; nothing reaches the phone.",
                          inside="developer"),
                      Row("button", "notify_test_call", "Test call", "Answer, then Hang Up; nothing reaches the phone.",
                          inside="developer"),
