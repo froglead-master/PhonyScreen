@@ -143,12 +143,21 @@ def paste_where(right_click_holds: bool = True) -> str:
 PASTE_WHERE = paste_where()
 
 
+def _not_for_files(kinds: set[str]) -> str:
+    """The dropped things that go over as themselves, not as files: "Pictures paste", "Text pastes"."""
+    names = [n for k, n in (("picture", "pictures"), ("text", "text")) if k in kinds]
+    return " and ".join(names).capitalize() + (" pastes" if names == ["text"] else " paste")
+
+
 def card(drops: list[Dropped]) -> tuple[str, list[str]]:
     """After a drop (v0.7 R17): the card's kind ("files": Open Files and how to paste there; "paste": Paste) and its
     lines (a file's first line is ``PASTE_WHERE``: the viewer words it for its right-click setting)."""
-    if {d.kind for d in drops} <= {"text", "picture"}:
-        return "paste", ["Paste it where you want it."]
+    kinds = {d.kind for d in drops}
+    if kinds <= {"text", "picture"}:
+        return "paste", ["Paste it where you want it, such as in a message."]
     lines = [PASTE_WHERE]
+    if kinds & {"text", "picture"}:  # (Files has no Paste for those: owner 2026-12-23)
+        lines.append(f"{_not_for_files(kinds)} elsewhere, such as in a message.")
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]
@@ -161,6 +170,8 @@ def done_message(drops: list[Dropped]) -> str:
     # short: a note wider than the phone's picture wraps (the owner's first drop: "Ctrl+V" alone on a line)
     if kinds <= {"text", "picture"}:
         return "On the iPhone's clipboard: Ctrl+V pastes it"
+    if kinds & {"text", "picture"}:
+        return f"On the iPhone's clipboard: files paste in Files, {_not_for_files(kinds).lower()} elsewhere"
     unknown = [d for d in drops if d.kind == "file" and d.uti == OTHER]
     if unknown:
         ext = os.path.splitext(unknown[0].name)[1]

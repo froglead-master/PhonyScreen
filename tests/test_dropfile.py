@@ -159,3 +159,21 @@ def test_drop_on_the_window_reaches_the_mirror(monkeypatch, tmp_path):
     _, state, _ = run_window(monkeypatch, tmp_path, script)
     assert not state["errors"]
     assert len(got) == 1 and [(d.kind, d.uti) for d in got[0]] == [("file", "com.adobe.pdf"), ("picture", "public.png")]
+
+
+def test_pictures_and_text_are_never_sent_to_files():
+    """They go over as themselves: Files has no Paste for them (owner 2026-12-23: PNGs that the steps sent to Files)."""
+    from phonyscreen import dropin
+
+    pic = dropfile.Dropped("picture", "p.png", "public.png", b"\x89PNG")
+    txt = dropfile.Dropped("text", "n.txt", text="hi")
+    pdf = dropfile.Dropped("file", "a.pdf", "com.adobe.pdf", b"%PDF")
+    for drops in ([pic], [pic] * 9, [txt], [pic, txt]):
+        kind, lines = dropfile.card(drops)
+        assert kind == "paste" and "Files" not in " ".join(lines) + dropfile.done_message(drops)
+    for paths in (["a.png"], ["a.png", "b.jpg"], ["n.txt"]):
+        assert "Files" not in dropin.describe(paths).sub
+    for drops, what in (([pdf, pic], "Pictures paste"), ([pdf, txt], "Text pastes"), ([pdf, pic, txt], "Pictures and text paste")):
+        kind, lines = dropfile.card(drops)
+        assert kind == "files" and lines == [dropfile.PASTE_WHERE, f"{what} elsewhere, such as in a message."]
+        assert dropfile.done_message(drops) == f"On the iPhone's clipboard: files paste in Files, {what.lower()} elsewhere"
