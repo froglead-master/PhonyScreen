@@ -2361,6 +2361,9 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
       one already (`refit_to_monitor`); at a screen edge the opposite corner holds still and `fit_on_monitor` moves the window
       in; without a connection sizes already work (`last_shape`). Two monitors and a touchscreen can only be tried by hand.
     - **Proposal:** the area filter at every size in 0.9.0 (one line and its tests). Dragging with Auto in 0.9.1.
+  - **Decided (owner 2026-12-24):** the area filter in 0.9.0, a PR of its own; dragging the edges with Auto in 0.9.1. Small, Medium, Large and
+    Actual stay, no saved size changes by itself. **Built 2026-12-24** (branch `better-scaling`, `mirror.LeanDecoder._replan`,
+    `tests/test_scaling.py`).
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.0, from 0.9.1 on 2026-12-23, owner)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
 - [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
