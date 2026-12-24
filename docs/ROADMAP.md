@@ -2363,7 +2363,10 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     - **Proposal:** the area filter at every size in 0.9.0 (one line and its tests). Dragging with Auto in 0.9.1.
   - **Decided (owner 2026-12-24):** the area filter in 0.9.0, a PR of its own; dragging the edges with Auto in 0.9.1. Small, Medium, Large and
     Actual stay, no saved size changes by itself. **Built 2026-12-24** (branch `better-scaling`, `mirror.LeanDecoder._replan`,
-    `tests/test_scaling.py`).
+    `tests/test_scaling.py`). Measured on the owner's laptop with a made-up scrolling picture through the real decoder and window
+    (60 a second, a minute each, no iPhone): Actual 60.0 a second before and after, 32 and 34 pictures later than 34 ms, the
+    processor at 14.9 and 15.6 %, 3.1 and 4.0 ms to scale a picture. Large is unchanged (60.0 and 59.9). In an earlier round, with
+    other work on the PC, one run of each way had a single hitch (1.4 s before, 0.8 s after); on the quiet PC neither had.
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.0, from 0.9.1 on 2026-12-23, owner)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
   - **Built 2026-12-23** (branch `sharp-frame`), the owner's go-ahead on the drawings the same day: Apple's continuous corners
