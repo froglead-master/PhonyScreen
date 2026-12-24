@@ -70,8 +70,8 @@ owner and to every Claude Code session. How releases are built and signed is in 
   `%TEMP%`, never in the repo.
 - **No personal details**: no Windows user names, home folders, e-mail addresses, phone numbers or private paths in
   files, tests or commit messages. Use generic paths (`C:\Users\me\…`, `%USERPROFILE%`).
-- **Screenshots** in `docs/img/` show only neutral screens (Settings, Files with test content), never messages,
-  photos or notifications.
+- **Screenshots** in `docs/img/` show only neutral screens (Settings, Files with test content), never real messages,
+  photos or notifications (made-up ones drawn by the app's own code are fine).
 - **No secrets**, ever: see RELEASING.md for the signing key.
 
 ## Releases

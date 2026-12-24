@@ -44,7 +44,7 @@ Just trying it? The zip on the [releases page](https://github.com/froglead-maste
 
 ## Using it
 
-<p align="center"><img src="docs/img/window.png" width="300" alt="The PhonyScreen window: the bar with Home, App Switcher, photos, settings, more, minimize and close above an iPhone showing Calculator with 12 × 12 = 144"></p>
+<p align="center"><img src="docs/img/window.png" width="300" alt="The PhonyScreen window: the bar with the iPhone's model and Wi-Fi, Home, App Switcher, Rotate, volume, photos, settings, more, minimize and close above an iPhone showing Calculator with 12 × 12 = 144"></p>
 
 Click and drag on the phone as on its own screen. Swipe up from the frame below the screen for Home. **Ctrl+1** Home · **Ctrl+2** App Switcher · **Ctrl+Space** open an app.
 

@@ -30,7 +30,7 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 - **couldn't connect**: the window says why in a sentence and what to do (unlock the iPhone, join the same Wi-Fi, plug in the cable...), and counts down to the next try. **Try again** tries at once, **Open setup** opens the setup checklist (then connects), **Get help** opens the guide at that step. When PhonyScreen's own files are damaged (a setup stopped halfway, say), it says so and **Open download page** opens [froglead.com/phonyscreen](https://www.froglead.com/phonyscreen), where the setup is.
 - **light or dark**: PhonyScreen follows Windows' light / dark app mode; pick one yourself in Settings › General › Theme
 
-<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open, in three groups: Open an app, Control Center, Notification Center; Screenshot, Record screen, Rotate left, Rotate right, Mini mode; Gestures and keys, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
+<p align="center"><img src="img/window-menu.png" width="250" alt="The more menu open, in two groups: Open an app, Control Center, Notification Center; Screenshot, Record screen, Mini mode, each with its key"> <img src="img/window-settings.png" width="609" alt="The settings panel beside the phone"></p>
 
 ## Phone content
 
@@ -41,6 +41,8 @@ Everything you can do in the PhonyScreen window, by topic. The [README](../READM
 - **drop a file on the window** and it goes on the iPhone's clipboard as what it is: a PDF or other document (up to 100 MB) is pasted in the iPhone's **Files** app (in a folder, right-click an empty spot and choose **Paste**) and shared from there, a picture pastes in a message or another app that takes pictures (not in Files), a small .txt arrives as text. A file type the iPhone doesn't know arrives as "content": rename it there with its ending. The iPhone names a pasted document after its type ("PDF document"): the file's name can't be sent along. While you drag files over the window it says "Drop to send to iPhone" and what happens to them. After the drop a card shows: **Open Files** opens the Files app on the iPhone, then right-click an empty spot in a folder there and choose **Paste** (a picture or text gets a **Paste** button instead, which puts it where the iPhone's cursor is). The drag hint needs the installed copy: a copy run from the zip (with administrator rights) still takes the drop, without the hint
 
 ## Notifications and calls
+
+<p align="center"><img src="img/cards.png" width="330" alt="Three cards with made-up names: a call with Decline and Answer, a reminder, and a message"></p>
 
 - **notifications**: the iPhone's notifications show as cards in the top-right corner of the screen (or bottom right: Settings › Notifications › Cards), also while PhonyScreen is hidden in the tray, and each one also goes quietly into Windows' notification list. They come over Bluetooth, so the PC must be paired with the iPhone and **Share System Notifications** on (iPhone: Settings › Bluetooth › (i) next to the PC); the setup checklist's last step and the [setup guide](SETUP.md#notifications-and-calls) walk through it. Settings › Notifications turns single apps off
 - **no notifications?** If Settings › Notifications doesn't say "Connected" after a few minutes, turn Bluetooth off and on in the iPhone's Settings app, not in Control Center
