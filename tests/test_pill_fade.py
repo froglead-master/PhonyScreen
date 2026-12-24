@@ -172,7 +172,7 @@ def test_zones():
     mini = chrome.compute((W // 2, H // 2), bz, 1.0, mini=True)
     assert pillfade.near_zone(mini).contains(mini.bar)
     # the window's shape without the pill: just the phone
-    assert len(chrome.shape_rects(lay, 40.0)) == 2 and len(chrome.shape_rects(lay, 40.0, bar=False)) == 1
+    assert len(chrome.shape_rects(lay)) == 1 and chrome.shape_rects(lay, bar=False) == []  # (the phone: phoneshape.py)
 
 
 def test_setting_on_the_general_page():

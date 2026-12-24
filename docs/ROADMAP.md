@@ -2366,6 +2366,13 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     `tests/test_scaling.py`).
 - [ ] **The iPhone's frame drawn sharply at every Windows scale (100-200 %) (0.9.0, from 0.9.1 on 2026-12-23, owner)**: the bezel, its corners and the
   hairline edge (`shadow.py`), checked at each scale in both themes.
+  - **Built 2026-12-23** (branch `sharp-frame`), the owner's go-ahead on the drawings the same day: Apple's continuous corners
+    (`phoneshape.py`: one function for the window's shape, the frame, the screen's opening, the hairline, the shadow and the
+    animations), lines a whole number of pixels wide at every scale, a smooth edge in place of Windows' steps with their light
+    dots, Settings' and Photos' edge drawn the same way (their corners stay quarter circles). Compared with a real App Switcher
+    card on 2026-12-24 (docs/FINDINGS.md #12): 62 pt holds, our curve within half a pixel of the card on average.
+- [ ] **The same corners for the cards and Settings (0.9.1)** (owner 2026-12-23): the notification and call cards, the cards over
+  the picture, Settings and Photos. The bar stays as it is.
 - [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
   redraws all of Settings in the new theme (80-160 ms), and the fade's 0.22 s (`uianim.THEME_FADE`) count from before that
   drawing, so mostly its end shows. Count from the first frame shown (`panel_fade.start` in the viewer gets the loop

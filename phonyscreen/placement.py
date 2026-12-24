@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import pygame
 
-from phonyscreen import chrome, models, winwindow
+from phonyscreen import chrome, models, phoneshape, winwindow
 
 
 def screen_radius(w: int, h: int) -> float:
@@ -42,12 +42,22 @@ def pointer_in_window(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
         return None
 
 
+def whole_pixels(lay: chrome.Layout) -> list[tuple[int, int, int, int]]:
+    """The phone's and the panel's pixels in the window, as rectangles: only those wholly inside their curves. The shadow
+    window draws the ones the curves cut through (shadow._edge)."""
+    f, p = lay.frame, lay.panel
+    out = [(x + f.x, y + f.y, w, h) for x, y, w, h in phoneshape.spans(*lay.disp, screen_radius(*lay.disp), lay.bz)]
+    if p is not None:
+        out += [(x + p.x, y + p.y, w, h) for x, y, w, h in phoneshape.round_spans(p.w, p.h, chrome.px(44, lay.ui) / 2)]
+    return out
+
+
 def apply_window_shape(lay: "chrome.Layout", bar: bool = True) -> None:
     """Window shape: the rounded phone (screen plus frame), the pill bar (unless it has faded away) and the open
     settings panel."""
     with contextlib.suppress(Exception):
         hwnd = pygame.display.get_wm_info()["window"]
-        winwindow.set_shape(hwnd, chrome.shape_rects(lay, screen_radius(*lay.disp), bar))
+        winwindow.set_shape(hwnd, chrome.shape_rects(lay, bar), whole_pixels(lay))
 
 
 def set_always_on_top(on: bool) -> None:
