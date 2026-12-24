@@ -382,8 +382,10 @@ class LeanDecoder:
         resizing the window never restarts the stream (each restart shows iOS's "viewed remotely" banner)."""
         srv = self._server
         self._planned_for = srv.target_height
-        self.out_w, self.out_h, self.view_w, self.view_h, sharp = srv.plan_scale(self.width, self.height)
-        self._interp = "AREA" if sharp and self.out_w < self.width else "FAST_BILINEAR"
+        self.out_w, self.out_h, self.view_w, self.view_h, _exact = srv.plan_scale(self.width, self.height)
+        # The area filter counts every pixel of the iPhone's; FAST_BILINEAR skips some, so at sizes that aren't an exact
+        # 1/2, 1/3 or 1/4 text came out jagged (0.9.0; ~1.5 ms more a picture at Actual, docs/ROADMAP.md 10h)
+        self._interp = "AREA" if self.out_w < self.width else "FAST_BILINEAR"
         srv.frame_geometry = (self.width, self.height) + vs.content_size(self.width, self.height, srv._display_size)
 
     def feed(self, annexb: bytes) -> None:

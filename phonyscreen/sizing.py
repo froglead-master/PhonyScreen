@@ -101,7 +101,7 @@ def target_height(mode: str, fraction: float, content_h: int, avail: int, actual
 def plan(w: int, h: int, cw: int, ch: int, target_h: int) -> tuple[int, int, int, int, bool]:
     """Decoder output for a frame w x h whose visible part is cw x ch, scaled so the visible part
     is about ``target_h`` tall: (out_w, out_h, view_w, view_h, sharp). Sharp = an exact 1/k of the
-    phone's pixels (scaled with an area filter, so text stays crisp)."""
+    phone's pixels (every size is scaled with the area filter, mirror.LeanDecoder._replan)."""
     s = min(1.0, target_h / max(1, ch))
     k = max(1, round(1 / s))
     if abs(ch / k - target_h) <= 1.0:
