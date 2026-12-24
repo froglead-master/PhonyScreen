@@ -22,6 +22,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Use only the USB cable**: a switch in Settings › General. With it on, PhonyScreen doesn't connect over Wi-Fi. Without the cable the window says "Plug in your iPhone" and connects once you do. Notifications and calls still come over Bluetooth
 - **A change in Settings no longer gets lost**: when the iPhone had a new address on the Wi-Fi, PhonyScreen could put back the settings from its start
 - **Setup's blue button is the one to press**: it was "Check again" on every step, although setup checks by itself every few seconds. Now it's the step's own button (Open Microsoft Store, for example), what setup is doing has a whole line, and Tab and Enter work
+- **App icons land where you drop them**: dragged on the Home Screen, an icon followed the pointer, but the iPhone made room for it half way to the top left corner
 - **A dropped picture never points to the Files app**: pictures and text go over as themselves and paste in a message, for example, not in Files. Dropped together with a document, the card now says so
 - **Sharper text at Actual, in mini mode and at every size in between**: letters came out jagged and unevenly thick there, because the picture was made smaller by leaving pixels out. Sizes don't change
 - **A deeper blue for blue buttons**, so their white words are easier to read

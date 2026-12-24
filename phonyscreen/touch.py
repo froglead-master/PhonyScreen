@@ -30,6 +30,9 @@ TREMOR = 40  # rest jitter in 1/65535 of the screen (~0.5 pt): measured to stop 
 MAX_CATCH_UP = 0.25  # after a stall, play a finger at most this much faster until it's back on time
 MAX_LAG = 0.15  # ... and never let it fall further behind than this (older samples are skipped)
 SLOP_PT = 10.0  # iOS starts scrolling only after a finger moved ~10 pt (measured: content = finger - 10 pt)
+# A finger's number in the report: the first free one of these. 0 last: iOS dropped a Home Screen icon dragged by finger 0
+# half way between it and the report's empty places at (0, 0) (docs/GESTURES.md §1). Xcode's single finger is 2 too.
+NUMBERS = (2, 3, 4, 1, 0)
 EDGE_MARGIN_PT = 28.0  # scroll / wheel fingers stay this far from the screen edges (Home, Back, Control Center)
 
 Event = tuple
@@ -73,7 +76,7 @@ class TouchPump:
                 if f is not None:  # lifted but not played out yet: let it finish under another key
                     self.fingers[(key, "old", id(f))] = self.fingers.pop(key)
                 used = {g.ident for g in self.fingers.values()}
-                free = [i for i in range(5) if i not in used]
+                free = [i for i in NUMBERS if i not in used]
                 if free:
                     self.fingers[key] = _Finger(free[0], t, x, y)
                     self._wake()
