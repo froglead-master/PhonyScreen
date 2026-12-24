@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import threading
 import time
+import unicodedata
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
@@ -21,6 +23,7 @@ log = logging.getLogger("phonyscreen.qrscan")
 
 INTERVAL = 0.5  # seconds between scans while the picture changes
 KEEP = 0.8  # once newer pictures no longer show the code, its chip stays this long (a scroll, a refocus)
+FOREIGN = "Foreign letters"
 SHRINK = 2  # scan at half size: a phone-sized picture still has codes of 100+ px
 
 
@@ -39,24 +42,98 @@ class Found:
         return label_of(self.text)
 
 
-def link_of(text: str) -> Optional[str]:
-    """The text as a web link to open, or None (only http / https: never a file, a script or an app link)."""
-    t = text.strip()
+ASCII_HOST = re.compile(r"[A-Za-z0-9._-]+")  # (not re.I: that takes "\u017f" for an s and the Kelvin sign for a k)
+
+
+def _address(host: str) -> bool:
+    """An IP address in its usual form."""
+    import ipaddress
+
     try:
-        u = urlsplit(t)
+        ipaddress.ip_address(host)  # (four numbers without leading zeros, or IPv6)
+        return True
+    except ValueError:
+        return False
+
+
+def _plain_numbers(host: str) -> bool:
+    """False for an address in numbers that isn't written as everyone does (192.168.1.1): one long number, hex, fewer parts."""
+    last = host.rstrip(".").rsplit(".", 1)[-1]
+    return not (last.isdigit() or last.lower().startswith("0x")) or _address(host)
+
+
+def _host_of(text: str) -> Optional[tuple[str, str]]:
+    """Where a web link goes, as a browser reads it: (the host in ASCII, as it's looked up; the host as written, tidied up).
+    None if it isn't one, or isn't plainly written: then it's only offered to copy."""
+    t = text.strip()
+    if any(ord(c) < 0x21 or 0x7F <= ord(c) < 0xA0 for c in t):
+        return None
+    # Only a plainly written site
+    authority = re.match(r"https?://([^/?#]*)", t, re.I)
+    if authority is None or not authority.group(1) or "\\" in authority.group(1):
+        return None
+    try:
+        host = urlsplit(t).hostname or ""
+        urlsplit(t).port  # (a port that isn't one raises here)
     except ValueError:
         return None
-    if u.scheme.lower() in ("http", "https") and u.netloc and not any(c in t for c in "\r\n\t "):
-        return t
-    return None
+    if ":" in host:  # an IPv6 address
+        return None if "." in host or "%" in host or not _address(host) else (f"[{host}]", f"[{host}]")
+    if ASCII_HOST.fullmatch(host):
+        return (host.lower(), host.lower()) if _plain_numbers(host) else None
+    if not host or "%" in host or host.isascii():
+        return None
+    import idna
+
+    try:
+        tidy = idna.uts46_remap(host, std3_rules=True)  # (as browsers do: full-width dots, invisible characters)
+        if not tidy or not all(tidy.rstrip(".").split(".")) or not _plain_numbers(tidy):
+            return None
+        try:
+            return idna.encode(tidy).decode("ascii"), tidy
+        except idna.IDNAError:  # (an emoji, say: browsers open those)
+            return ".".join(p if p.isascii() else "xn--" + p.encode("punycode").decode("ascii") for p in tidy.split(".")), tidy
+    except (idna.IDNAError, UnicodeError):
+        return None
+
+
+def link_of(text: str) -> Optional[str]:
+    """The text as a web link to open, or None (only http / https: never a file, a script or an app link). It goes to exactly
+    the site that ``site_of`` names: the host is written out the way it's looked up."""
+    host = _host_of(text)
+    if host is None:
+        return None
+    t = text.strip()
+    scheme, rest = t.split("://", 1)
+    authority = re.match(r"[^/?#]*", rest).group(0)  # type: ignore[union-attr]
+    user, at, place = authority.rpartition("@")
+    port = re.search(r":\d*$", place) if not place.endswith("]") else None
+    return f"{scheme}://{user}{at}{host[0]}{port.group(0) if port else ''}{rest[len(authority):]}"
+
+
+def _latin(name: str) -> bool:
+    """Every letter from the Latin alphabet (ç and ş too), and only plain digits."""
+    return all(c.isascii() or unicodedata.category(c).startswith("M")
+               or (c.isalpha() and unicodedata.name(c, "").startswith("LATIN ")) for c in name)
+
+
+def site_of(text: str) -> tuple[str, str]:
+    """What the card says about a link's site: (title, the small line under it). A name that isn't plain ASCII also shows its
+    xn-- form, the one that's really looked up. With letters that aren't Latin that form is the title: under a perfect
+    "apple.com" in Cyrillic letters a small line is easy to miss (owner 2026-12-22)."""
+    host = _host_of(text)
+    if host is None:
+        return "", ""
+    plain, name = (h[4:] if h.startswith("www.") and h.count(".") > 1 else h for h in host)
+    if plain == name:
+        return plain, ""
+    return (name, plain) if _latin(name) else (plain, f"{FOREIGN}, looks like {name}")
 
 
 def label_of(text: str, limit: int = 34) -> str:
     """What the chip says: a link's site (where it really goes), a Wi-Fi network's name, or the text."""
-    link = link_of(text)
-    if link:
-        host = urlsplit(link).hostname or link
-        return host[4:] if host.startswith("www.") else host
+    if link_of(text):
+        return site_of(text)[0]
     t = " ".join(text.split())
     if t.upper().startswith("WIFI:"):
         for part in t[5:].split(";"):

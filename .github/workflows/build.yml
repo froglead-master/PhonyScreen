@@ -44,7 +44,8 @@ jobs:
         # a hung test fails the build instead of blocking it for hours (a window-loop test also ends itself after
         # 60 s: tests/windowloop.py). It took ~16 min on the runners until 2026-12-13: with no sound device there,
         # each pygame.init() waited 8 s for one (tests/conftest.py now picks SDL's dummy sound driver).
-        timeout-minutes: 15
+        # 25 since 2026-12-24: 2,136 tests take 14-15 min there, and 15 stopped a run in which all had passed.
+        timeout-minutes: 25
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)
@@ -219,7 +220,7 @@ jobs:
         run: python -m pyflakes phonyscreen phonyscreen.py tests tools
 
       - name: Tests
-        timeout-minutes: 15  # (see the x64 job)
+        timeout-minutes: 25  # (see the x64 job)
         run: python -m pytest -q -v --durations=15
 
       - name: Build (PyInstaller, one folder)

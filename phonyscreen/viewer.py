@@ -65,7 +65,7 @@ from phonyscreen.placement import (  # moved out of this file; still importable 
     saved_position, screen_radius, set_always_on_top, start_window_drag, whole_pixels,
     window_position)
 from phonyscreen import panel as setpanel
-from phonyscreen import appsearch, dragout, photopanel, photos, qrscan
+from phonyscreen import appsearch, dragout, photopanel, photos, qrcard, qrscan
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 
@@ -81,6 +81,7 @@ HELLO_EVENT = pygame.USEREVENT + 4  # Windows Hello answered (hello.py): event.k
 DROP_EVENT = pygame.USEREVENT + 5  # files dragged over the window (dropin.py): event.kind = enter / leave / drop
 DROP_CARD_SECONDS = 90.0  # the card after a drop goes away by itself after this long
 REPORT_CARD_SECONDS = 600.0  # the card after Report an issue: time to fill in the form and come back to it
+QR_COPIED = 2.0  # s: the QR card's Copy reads "Copied"
 RETRY_FEEDBACK = 2.0  # s: "Couldn't reconnect"'s Try again reads "Searching…" this long after a click (#240)
 
 
@@ -325,6 +326,8 @@ def frame_is_black(data: bytes) -> bool:
 
 
 PASSCODE_IDLE = 8.0  # seconds after which iOS has probably left the passcode screen
+QR_GUARD = 0.5  # seconds a QR card takes no press after it changed to another code under the pointer
+QR_HELD_MOST = 10.0  # seconds at most a held button keeps the QR card as it was
 PASS_CARD_SECONDS = 60.0  # the passcode card goes away by itself after this long without a digit
 
 
@@ -821,7 +824,11 @@ def main(
     photo_cache: dict[str, Any] = {}
     qr = qrscan.QrScanner()
     qr_hits: dict[str, pygame.Rect] = {}  # the chip's parts in window pixels, as last drawn
-    qr_dismissed: Optional[str] = None  # the code whose chip was closed: not shown again until it goes away
+    # the code on the card as last drawn; no press counts before "guard" (another code's card was there); when it was pressed
+    qr_drawn: dict[str, Any] = {"found": None, "guard": 0.0, "held_t": 0.0}
+    qr_dismissed: Optional[str] = None  # the code whose card was closed: not shown again until it goes away
+    qr_held, qr_motion = windowcard.Held(), windowcard.Motion(enabled=minimize.animations_enabled)
+    qr_copied: dict[str, Any] = {"text": None, "until": 0.0}  # "Copied" on its button
     qr_seen_version = -1
     apps_on = False  # the app search box over the phone (v0.3)
     app_list: Optional[appsearch.AppList] = None
@@ -1517,9 +1524,10 @@ def main(
                         and not getattr(prepare, "waiting_cable", False))  # (none on that card: it may wait for hours)
         recording = box.get("mirror") is not None and box["mirror"].recorder is not None
         busy = busy or recording or toast is not None or time.perf_counter() < flash_until
-        busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion))
+        busy = busy or any(f.moving(time.perf_counter()) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion, qr_motion))
         busy = busy or hello_state["retry_until"] is not None or (  # (it asks once the window has been in front a moment)
             hello_gate.should_auto() and not window_hidden and focus["on"])
+        busy = busy or time.perf_counter() < qr_copied["until"]
         busy = busy or vol.held or vol.until is not None  # (the hold's 0.35 s, and the pill that goes by itself)
         busy = busy or upd.phase in ("checking", "downloading", "installing")
         busy = busy or apps_on  # the caret blinks
@@ -1956,15 +1964,28 @@ def main(
             close_apps()
             return lay.screen.collidepoint(pos)
 
-        def qr_press(pos: tuple[int, int]) -> bool:
-            """A click on the QR chip: open the link, copy the text, or close the chip. True if it was the chip's."""
-            nonlocal qr_dismissed, toast
-            found = qr.found
-            if found is None or not qr_hits or found.text == qr_dismissed:
+        def qr_press(pos: tuple[int, int], finger: Any = None) -> bool:
+            """A press on the QR code's card: held until it's let go (``qr_release``). True if it was the card's: its free
+            part does nothing, and nothing of it reaches the iPhone."""
+            found = qr_drawn["found"]
+            if found is None or not qr_hits:
                 return False
-            hit = next((k for k, r in qr_hits.items() if r.collidepoint(pos)), None)
-            if hit is None:
-                return False
+            key = windowcard.hit(qr_hits, pos, round(windowcard.TOUCH * ui) if finger is not None else 0)
+            if key is not None and now < qr_drawn["guard"]:  # this code has only just taken another one's place: the
+                logger.info("QR code: a click just as the code changed, not used")  # click was meant for that one
+            elif key is not None:
+                qr_held.press(key, pos, finger, about=found)
+                qr_drawn["held_t"] = now
+            return key is not None or card_at.get("qr", pygame.Rect(0, 0, 0, 0)).collidepoint(pos)
+
+        def qr_release(pos: tuple[int, int]) -> None:
+            """Let go on the same button: the link of the code it was pressed on opens, its text is copied, its card goes,
+            whatever has been read since (``qr_shown``)."""
+            nonlocal qr_dismissed
+            found = qr_held.about
+            hit = qr_held.release(qr_hits, pos, ui, about=found)
+            if hit is None or found is None:
+                return
             if hit == "open" and found.link:
                 import webbrowser
 
@@ -1975,57 +1996,44 @@ def main(
 
                 if winclip.set_text(found.text, hwnd):
                     copies.came_from_us(winclip.sequence_number())  # from the phone: don't send it back
-                    toast = shortmsg.up(shortmsg.ok("Copied"))
+                    qr_copied.update(text=found.text, until=now + QR_COPIED)
             elif hit == "close":
                 qr_dismissed = found.text
-            return True
 
-        def draw_qr_chip() -> None:
-            """Under the code (over it near the bottom): its site or text, Open (links only), Copy, ×."""
+        def qr_shown() -> Optional[qrscan.Found]:
+            """The code the card is about: while one of its buttons is held, the one it was pressed on, where it was then.
+            The code is read again all the time; a card that moved or went meanwhile lost the click (owner 2026-12-23)."""
+            if qr_held.key is not None:
+                if now - qr_drawn["held_t"] < QR_HELD_MOST:
+                    return qr_held.about
+                qr_held.press(None, (-1, -1))  # its release never came
+            return qr.found
+
+        def draw_qr_card() -> None:
+            """Under the code, or over it where there's no room: where it goes or what it says, Open link, Copy, ×."""
+            before = dict(qr_hits)  # (as last drawn: what a held button is under)
             qr_hits.clear()
-            found = qr.found
+            found = qr_shown()
             if found is None or found.text == qr_dismissed or not got_picture or keypad_on or idle:
+                qr_drawn["found"] = None
+                qr_motion.leave(screen, now, ui)
                 return
-            box_ = qrscan.to_window(found.corners, found.size, rot_shown, lay.screen)
-            fs = max(12, round(13 * ui))
-            pad, h = px_ui(10), px_ui(34)
-            label = style.text(found.label, fs, style.ON_DARK, "semibold")
-            parts: list[tuple[str, pygame.Surface]] = []
-            if found.link:
-                parts.append(("open", style.text("Open link", fs, style.ON_ACCENT, "semibold")))
-            parts.append(("copy", style.text("Copy", fs, style.ON_DARK, "semibold")))
-            parts.append(("close", style.icon("close", px_ui(14), style.ON_DARK)))
-            bw = [img.get_width() + 2 * pad for _, img in parts]
-            w = pad + px_ui(22) + label.get_width() + pad + sum(bw) + px_ui(4) * len(parts)
-            w = min(w, lay.screen.w - px_ui(16))
-            x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
-            y = box_.bottom + px_ui(10)
-            if y + h > lay.screen.bottom - px_ui(40):
-                y = max(lay.screen.y + px_ui(8), box_.top - h - px_ui(10))
-            room = w - (pad + px_ui(22)) - pad - sum(bw) - px_ui(4) * len(parts)
-            if room < px_ui(48):  # a small window: the buttons only (the site shows again when there's room)
-                w = sum(bw) + px_ui(4) * (len(parts) + 1)
-                x = max(lay.screen.x + px_ui(8), min(box_.centerx - w // 2, lay.screen.right - px_ui(8) - w))
-            chip = pygame.Rect(x, y, w, h)
-            card_at["qr"] = chip
-            screen.blit(style.round_rect(w, h, h / 2, (24, 24, 27, 238)), chip.topleft)
-            if room >= px_ui(48):
-                style.blit_center(screen, style.icon("qr", px_ui(16), style.ON_DARK), (x + pad + px_ui(8), chip.centery))
-                if label.get_width() > room:
-                    label = label.subsurface(pygame.Rect(0, 0, room, label.get_height()))
-                screen.blit(label, (x + pad + px_ui(22), chip.centery - label.get_height() // 2))
-            bx = chip.right - px_ui(4) - sum(bw) - px_ui(4) * (len(parts) - 1)
-            mouse = pygame.mouse.get_pos()
-            for (key, img), wpart in zip(parts, bw):
-                r = pygame.Rect(bx, chip.y + px_ui(4), wpart if key != "close" else h - px_ui(8), h - px_ui(8))
-                hover = r.collidepoint(mouse)
-                if key == "open":
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, style.BLUE_HOVER if hover else style.BLUE), r.topleft)
-                elif hover:
-                    screen.blit(style.round_rect(r.w, r.h, r.h / 2, (255, 255, 255, 40)), r.topleft)
-                style.blit_center(screen, img, r.center)
-                qr_hits[key] = r
-                bx += r.w + px_ui(4)
+            was = qr_drawn["found"]
+            if was is not None and was.text != found.text:
+                qr_drawn["guard"] = now + QR_GUARD
+            qr_drawn["found"] = found
+            mouse, look = pygame.mouse.get_pos(), qrcard.look_of(found)
+            copied = qr_copied["text"] == found.text and now < qr_copied["until"]
+            pressed = qr_held.shown(before, mouse, ui)
+            args = (look, lay.screen.w, lay.screen.h, ui)
+            surf, places = qrcard.card(*args, None, pressed, copied)
+            at = qrcard.place(qrscan.to_window(found.corners, found.size, rot_shown, lay.screen), lay.screen, surf.get_size(), ui)
+            qr_hits.update({k: r.move(at) for k, r in places.items()})
+            hover = windowcard.hit(qr_hits, mouse)
+            if hover is not None and pressed is None:
+                surf = qrcard.card(*args, hover, None, copied)[0]
+            card_at["qr"] = surf.get_rect(topleft=at)
+            qr_motion.draw(screen, surf, at, now, ui)
 
         def open_photos() -> None:
             """The Photos panel opened: list the camera roll (again after a while: new photos)."""
@@ -2233,7 +2241,7 @@ def main(
         def card_press(pos: tuple[int, int], finger: Any = None) -> bool:
             """A left click or a finger on one of the cards over the phone (the order the window checks them in)."""
             return (recording_press(pos, finger) or tips_press(pos, finger) or support_press(pos) or drop_card_press(pos) or report_card_press(pos)
-                    or old_copy_press(pos) or qr_press(pos))
+                    or old_copy_press(pos) or qr_press(pos, finger))
 
         def tips_press(pos: tuple[int, int], finger: Any = None) -> bool:
             """The tips card: a button is held until it's let go (``tips_release``)."""
@@ -3264,7 +3272,7 @@ def main(
                     idle_timer.used(time.perf_counter())
                 continue
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (held_card := next(
-                    (let_go for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release))
+                    (let_go for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release), (qr_held, qr_release))
                      if h.key is not None and h.finger is None), None)) is not None:
                 held_card(ev.pos)
                 redraw = True
@@ -3679,7 +3687,7 @@ def main(
                         steam_about.tap(now)  # (a touchscreen has no hover: one loop of steam)
                     redraw = True
                     continue
-                held_card = next(((h, let_go) for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release))
+                held_card = next(((h, let_go) for h, let_go in ((tips_held, tips_release), (pass_held, pass_card_release), (qr_held, qr_release))
                                   if h.finger is not None and h.finger == ev.finger_id), None)
                 if held_card is not None:
                     if ev.type == pygame.FINGERUP:
@@ -4037,6 +4045,8 @@ def main(
                     os.startfile(photo_saver.folder)  # noqa: S606 - our own folder
         if toast is not None and now > toast[1]:
             toast, redraw = None, True
+        if qr_copied["until"] and now >= qr_copied["until"]:
+            qr_copied["until"], redraw = 0.0, True
         if drop_state["card"] is not None and now > drop_state["card"]["until"]:
             redraw = True  # (draw_drop_card puts it away)
         if report_state["card"] is not None and time.perf_counter() > report_state["card"]["until"]:
@@ -4187,7 +4197,7 @@ def main(
             moved = draw_thumb_fades(now)  # thumbnails fading in: only their tiles (a fade playing draws them itself)
             if moved:
                 pygame.display.update(moved)
-        if not (redraw or status or reconnecting or any(f.moving(now) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion)) or (idle, camera_on, protected) != box.get("_idle_drawn")):
+        if not (redraw or status or reconnecting or any(f.moving(now) for f in (fail_fade, rec_motion, msg_motion, tips_motion, pass_motion, qr_motion)) or (idle, camera_on, protected) != box.get("_idle_drawn")):
             continue
         box["_idle_drawn"] = (idle, camera_on, protected)
         if mirror is not None:
@@ -4447,7 +4457,7 @@ def main(
             if app_list is not None and want:
                 app_list.want_icons(want)
         else:
-            draw_qr_chip()
+            draw_qr_card()
         # the "⋯" menu and tooltips go over the notes: the Recording badge hid "Stop recording"
         if menu_on:
             chrome.draw_menu(screen, lay, bar, menu_hover)
