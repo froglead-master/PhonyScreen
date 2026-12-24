@@ -2087,6 +2087,16 @@ reconnect" screen, and the setup window's buttons.
     buttons of its own, but no ready-made copy one: PhonyScreen does the copying, so it's private and works in Turkish.
   - **To try in Windows first:** one or two copy buttons on an English code; several at once; being told apart, closed by
     hand or timed out ("Dismissing here clears it on the iPhone").
+  - **Tried 2026-12-23 and 24** (from a script, made-up messages under a test name, not as administrator; the owner's Windows 11):
+    - Windows shows one banner at a time, the others wait their turn. One removed while it waits never shows.
+    - Removing one (as when the iPhone clears it) takes it off the screen and out of Windows' list; after a run the list was empty.
+    - Told apart: time over (the banner goes, it stays in the list) gives its own event, hiding one ourselves another, and our
+      own removal gives none. So "Dismissing here" can leave out what only timed out. × by hand: still to be seen.
+    - How long a banner stays is Windows' own: ~6.5 s in one run, over 20 s in two others. Not looked into why.
+    - A banner can't be seen by a program (no window or accessibility entry of it was found), so **by hand, still:** Windows' own copy
+      button on an English and a Turkish code, ×, a click, and the same as administrator, installed and from the zip.
+  - **The setting:** "Cards top right / Cards bottom right / Windows' notifications" doesn't fit side by side in Settings. Two versions
+    drawn 2026-12-24 for the owner to pick from; nothing built.
 - [x] **Round 2: the mockups for the rest of the scope above** (2026-12-22, against the same HIG pages; today's pieces
   drawn off screen by the app's own code, nothing tried by hand).
 - **Decided for all of round 2 (owner 2026-12-22):** the cards' look (dark, title 14, text 13, small lines 12; setup
@@ -2368,6 +2378,11 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
   drawing, so mostly its end shows. Count from the first frame shown (`panel_fade.start` in the viewer gets the loop
   turn's time). It also makes `test_theme_choice_cross_fades_the_whole_panel` fail now and then (3 of 12 runs on main):
   that test shows whether it worked.
+- [ ] **A press that rests first is no Home swipe (0.9.1)** (owner 2026-12-24, found in the code; the rule itself, fed a press that rests 0.6 and 1 s, says so too; not tried on the iPhone): a left press in the bottom 5 %
+  that rests like a long press before it moves up (an icon in the dock, say) shouldn't go Home or open the App Switcher.
+  `touch.HomeSwipe` starts at the press and never asks whether it rested before its first move: dragged up 10 % of the screen
+  and slowed before the lift it counts as App Switcher, let go within 1.5 s as Home. A test of a press, a rest, then the drag;
+  the swipe up and hold (`held_before_lift`) must stay as it is.
 - [ ] **Big files over Wi-Fi, option 2 (0.9.1)** (known issue #305; from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
   file in small pieces between video packets, its upload rate capped so the picture keeps its share (44 MB at ~3 MB/s
   = 15 s); a deeper patch into pymobiledevice3's connection writer. After option 1 (0.8.2) a 44 MB send still left
