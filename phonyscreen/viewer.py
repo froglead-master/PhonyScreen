@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, failcard, instances, introcards, pillcatch, shortmsg, steam, uianim, windowcard
+from phonyscreen import damaged, failcard, instances, introcards, phoneshape, pillcatch, shortmsg, steam, uianim, windowcard
 from phonyscreen.introcards import passcode_card, tips_card
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
@@ -62,7 +62,8 @@ from phonyscreen.overlays import (  # moved out of this file; still importable f
     support_card)
 from phonyscreen.placement import (  # moved out of this file; still importable from here
     CORNERS, apply_window_shape, corner_position, nearest_corner, pointer_in_window,
-    saved_position, screen_radius, set_always_on_top, start_window_drag, window_position)
+    saved_position, screen_radius, set_always_on_top, start_window_drag, whole_pixels,
+    window_position)
 from phonyscreen import panel as setpanel
 from phonyscreen import appsearch, dragout, photopanel, photos, qrscan
 from phonyscreen import gesturelab as lab
@@ -278,19 +279,22 @@ DEFAULT_SETTINGS = {
 }
 
 
-def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int) -> None:
+def draw_bezel(screen: pygame.Surface, y0: int, w: int, h: int, b: int, ui: float = 1.0) -> None:
     """The phone frame, drawn over the picture's square corners; the window shape is its outline.
     No home bar of our own on it: iOS shows its own at the bottom of the screen."""
 
     def build(s: pygame.Surface) -> None:
-        ow, oh, r = w + 2 * b, h + 2 * b, screen_radius(w, h)
-        s.fill((0, 0, 0, 255))  # outside the curve: the window shape cuts it away; dark at its jagged edge
-        s.blit(style.round_rect(ow, oh, r + b, BEZEL_COLOR), (0, 0))
-        s.blit(style.round_rect(ow, oh, r + b, BEZEL_BAND, 1.5), (0, 0))
-        # cut the screen out: subtracting an opaque shape leaves alpha 0 there (soft at the curve)
-        s.blit(style.round_rect(w, h, r, (0, 0, 0)), (b, b), special_flags=pygame.BLEND_RGBA_SUB)
+        r, k = screen_radius(w, h), shadowmod.band(ui)
+        s.fill(BEZEL_BAND)  # also outside the curve: the window's shape cuts that away, and the shadow window draws the
+        # pixels the curve cuts through in the same colour (shadow.py), as does the window's picture in an animation
+        frame = phoneshape.mask(w, h, r, b - k).copy()  # the frame inside its metal band, a whole number of pixels wide
+        frame.fill(BEZEL_COLOR, special_flags=pygame.BLEND_RGB_MIN)
+        s.blit(frame, (k, k))
+        opening = phoneshape.mask(w, h, r).copy()
+        opening.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MIN)
+        s.blit(opening, (b, b), special_flags=pygame.BLEND_RGBA_SUB)  # the screen cut out (soft at the curve)
 
-    screen.blit(cached_overlay(("bezel", w, h, b, round(screen_radius(w, h), 1)), w + 2 * b, h + 2 * b, build), (0, y0))
+    screen.blit(cached_overlay(("bezel", w, h, b, round(screen_radius(w, h), 1), ui), w + 2 * b, h + 2 * b, build), (0, y0))
 
 
 def running_as_admin() -> bool:
@@ -1380,12 +1384,20 @@ def main(
         relayout()  # (the same phone, but the bar may need to give a few px here, or not any more)
         fit_on_monitor()
 
-    def shaped_snapshot() -> pygame.Surface:
-        """The window as it looks now, cut to its shape (for the minimize animation)."""
+    def shaped_snapshot(whole: bool = False) -> pygame.Surface:
+        """The window as it looks now, cut to its shape (for the animations). ``whole``: only the pixels the window
+        itself has, for a picture that gets the shadow window's over it: that one draws the smooth edge."""
         surf = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
         surf.blit(screen, (0, 0))
         mask = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-        for x, y, w, h, d in chrome.shape_rects(lay, screen_radius(*disp), pill_fader.in_shape):
+        if whole:
+            for x, y, w, h in whole_pixels(lay):
+                mask.fill((255, 255, 255, 255), (x, y, w, h))
+        else:
+            mask.blit(phoneshape.mask(*disp, screen_radius(*disp), bz), lay.frame.topleft)
+        if lay.panel is not None and not whole:
+            mask.blit(style.round_rect(lay.panel.w, lay.panel.h, chrome.px(44, lay.ui) / 2, (255, 255, 255)), lay.panel.topleft)
+        for x, y, w, h, d in chrome.shape_rects(lay, pill_fader.in_shape):
             mask.blit(style.round_rect(w, h, d / 2, (255, 255, 255)), (x, y))
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         return surf
@@ -2627,7 +2639,7 @@ def main(
             (owner 2026-12-14: out of the tray, the shadow came a moment after the window: a hitch at the end).
             Without a shadow, the window alone."""
             wr = winwindow.window_rect(hwnd)
-            framed = win_shadow.framed(shaped_snapshot()) if wr is not None else None
+            framed = win_shadow.framed(shaped_snapshot(whole=True)) if wr is not None else None
             if framed is None:
                 return wr, shaped_snapshot
             pic, m = framed
@@ -2679,7 +2691,7 @@ def main(
             view_ = screen.subsurface(pygame.Rect(bz, bz, disp[0], y0 + disp[1]))
             view_.fill((0, 0, 0), pygame.Rect(0, y0, disp[0], disp[1]))
             draw_hello(view_, y0, disp[0], disp[1], hello_gate.asking, hello_gate.note, ui)
-            draw_bezel(screen, y0, disp[0], disp[1], bz)
+            draw_bezel(screen, y0, disp[0], disp[1], bz, ui)
             pygame.display.flip()
 
         def hello_ask(why: str, retry: bool = False) -> None:
@@ -4340,7 +4352,7 @@ def main(
             failcard.draw_leaving(view, fail_fade.value(now), ui)
         if keypad_on and picture is not None and not hello_cover:
             draw_keypad(view, y0, disp[0], disp[1])
-        draw_bezel(screen, y0, disp[0], disp[1], bz)  # also rounds off the corners of what's under it
+        draw_bezel(screen, y0, disp[0], disp[1], bz, ui)  # also rounds off the corners of what's under it
         if lay.disp != disp or lay.bz != bz:
             relayout()
         bar.levels, bar.press_level = bar_levels(now)
