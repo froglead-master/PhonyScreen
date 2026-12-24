@@ -93,6 +93,19 @@ def test_a_run_refuses_to_start(monkeypatch):
 
 
 @windows
+def test_a_system_process_is_in_session_0_without_administrator_rights():
+    """2026-12-24: Windows didn't say it for the Tunnel service, which then counted as a running PhonyScreen."""
+    pids = [pid for pid, _up, exe in running.processes() if exe.lower() in ("services.exe", "lsass.exe")]
+    assert pids and {running.session_of(pid) for pid in pids} == {0}
+    assert running.session_of(0xFFFFFFF0) is None  # (no such process)
+
+
+def test_a_phonyscreen_windows_says_nothing_about_counts(pc):
+    pc.procs, pc.sessions = pc.procs + [(30, 7, "PhonyScreen.exe")], {30: None}
+    assert running.running()
+
+
+@windows
 def test_the_real_questions_get_answers():
     import os
 

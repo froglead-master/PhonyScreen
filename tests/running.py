@@ -34,6 +34,10 @@ class _Entry(ctypes.Structure):  # PROCESSENTRY32W
                 ("exe", wt.WCHAR * 260)]
 
 
+class _Process(ctypes.Structure):  # WTS_PROCESS_INFOW
+    _fields_ = [("session", wt.DWORD), ("pid", wt.DWORD), ("exe", wt.LPWSTR), ("user", ctypes.c_void_p)]
+
+
 def _k32() -> ctypes.WinDLL:
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.OpenMutexW.argtypes, k.OpenMutexW.restype = [wt.DWORD, wt.BOOL, wt.LPCWSTR], wt.HANDLE
@@ -41,7 +45,6 @@ def _k32() -> ctypes.WinDLL:
     k.CreateToolhelp32Snapshot.argtypes, k.CreateToolhelp32Snapshot.restype = [wt.DWORD, wt.DWORD], wt.HANDLE
     k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(_Entry)]
     k.OpenProcess.argtypes, k.OpenProcess.restype = [wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE
-    k.ProcessIdToSessionId.argtypes = [wt.DWORD, ctypes.POINTER(wt.DWORD)]
     return k
 
 
@@ -99,8 +102,20 @@ def command_line(pid: int) -> Optional[str]:
 
 
 def session_of(pid: int) -> Optional[int]:
-    s = wt.DWORD(0)
-    return s.value if _k32().ProcessIdToSessionId(pid, ctypes.byref(s)) else None
+    """The Windows session a process runs in (0: services); None = Windows doesn't say. Asked of the whole list:
+    ProcessIdToSessionId fails for the system's processes without administrator rights, so the running Tunnel service
+    counted as a PhonyScreen and stopped the test that had started it (2026-12-24)."""
+    w = ctypes.WinDLL("wtsapi32")
+    w.WTSEnumerateProcessesW.argtypes = [wt.HANDLE, wt.DWORD, wt.DWORD, ctypes.POINTER(ctypes.POINTER(_Process)),
+                                         ctypes.POINTER(wt.DWORD)]
+    w.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+    rows, count = ctypes.POINTER(_Process)(), wt.DWORD(0)
+    if not w.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(rows), ctypes.byref(count)):
+        return None
+    try:
+        return next((rows[i].session for i in range(count.value) if rows[i].pid == pid), None)
+    finally:
+        w.WTSFreeMemory(rows)
 
 
 def _own(procs: list[tuple[int, int, str]]) -> set[int]:

@@ -2384,6 +2384,9 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     animations), lines a whole number of pixels wide at every scale, a smooth edge in place of Windows' steps with their light
     dots, Settings' and Photos' edge drawn the same way (their corners stay quarter circles). Compared with a real App Switcher
     card on 2026-12-24 (docs/FINDINGS.md #12): 62 pt holds, our curve within half a pixel of the card on average.
+- [ ] **The corners' curve, fine-tuned (0.9.1)** (owner 2026-12-24): `phoneshape.py`'s easing from 1.6 to 1.8 radii and the arc
+  from 34 to 37 degrees, as measured twice on an App Switcher card (docs/FINDINGS.md #12: 0.39 -> 0.11 px off at the
+  iPhone's own resolution). The 62 pt radius stays.
 - [ ] **The same corners for the cards and Settings (0.9.1)** (owner 2026-12-23): the notification and call cards, the cards over
   the picture, Settings and Photos. The bar stays as it is.
 - [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
