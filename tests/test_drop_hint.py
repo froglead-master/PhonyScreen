@@ -30,8 +30,8 @@ def test_the_hint_says_what_a_drop_does(tmp_path):
     assert h.ok and h.title == "Drop to send to iPhone"
     sub = h.sub.replace(" ", " ")
     assert "names it by its type" in sub and "not “Quarterly report fina…”" in sub  # up front: the iPhone names it
-    assert dropin.describe([write(tmp_path, "a.png"), write(tmp_path, "b.jpg")]).sub == "Then paste them in any app"
-    assert dropin.describe([write(tmp_path, "a.webp")]).sub == "Then paste it in any app"
+    assert dropin.describe([write(tmp_path, "a.png"), write(tmp_path, "b.jpg")]).sub == "Then paste them, such as in a message"
+    assert dropin.describe([write(tmp_path, "a.webp")]).sub == "Then paste it, such as in a message"
     assert dropin.describe([write(tmp_path, "n.txt")]).sub == "Its text, ready to paste"
     assert dropin.describe([pdf, write(tmp_path, "z.zip")]).sub == "The iPhone names each file by its type"
     folder = dropin.describe([str(tmp_path)])
