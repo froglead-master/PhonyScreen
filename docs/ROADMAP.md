@@ -2140,7 +2140,7 @@ reconnect" screen, and the setup window's buttons.
     - **Windows Hello:** seven requests in three starts, four of them failed by Windows (`0x80098044`). PhonyScreen itself asked
       once per start and at most once more. The log doesn't say what a request was for; nothing changed yet.
     **To do:** the owner's second try.
-- [ ] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
+- [x] **5. The QR card (0.9.0): second, its own PR.** Today the site a link opens is left out when there's no room, which on the
   owner's laptop is always so at Medium; a long one is cut at its end, the part that tells a fake; on the smallest phone
   and in mini mode the bar runs past the screen (`draw_qr_chip`).
   - **The new one:** the site on its own line, always; a long one wraps (two lines, up to four on a narrow phone), and
@@ -2153,6 +2153,10 @@ reconnect" screen, and the setup window's buttons.
   - **Test:** a Cyrillic "apple.com" -> xn--80ak6aa92e.com as the title, with the whole line under it, also in the
     smallest mini mode; "çiçek.example" stays, with xn--iek-1lab.example under it; a code that already holds an xn-- name
     shows it as it is; plain names show one line.
+  - **Built 2026-12-23** (`qrcard.py`, `qrscan.site_of`, branch `qr-card`): as designed. Not discussed before: lines break after
+    dots and hyphens; Small (under 240 px at 100 %) has a third line for the site, so usual ones are whole there; a script
+    Segoe UI doesn't have says only "Foreign letters"; fewer lines where the card would be taller than a phone on its side.
+  - What the card names and what opens come from the same place (`link_of`, `site_of`).
 - [ ] **6. The rest, after those two (0.9.0, from 0.9.1 on 2026-12-23, owner), in small PRs:**
   - **Passcode card:** the words wrap (in mini mode they ran out of the card), Number pad as wide as the card, bigger dots
     for the digits typed. **The card keeps its height** however many digits are typed (the words keep their place under

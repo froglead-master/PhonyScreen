@@ -257,7 +257,7 @@ def test_older_copy_card_keeps_every_press(monkeypatch, tmp_path, how):
     assert got["phone"] == [] and got["still"]
 
 
-# --- the QR chip ------------------------------------------------------------------------------------------------------
+# --- the QR card ------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("how", ["finger_close", "right", "close_twice_held_up"])
 def test_qr_chip_keeps_every_press(monkeypatch, tmp_path, how):
@@ -268,7 +268,7 @@ def test_qr_chip_keeps_every_press(monkeypatch, tmp_path, how):
         scanner.found = qrscan.Found("just some text", ((100, 900), (300, 900), (300, 1100), (100, 1100)), (W, H))
         pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
         chip = wait_shown("qr")
-        close = (chip.right - chip.h // 2, chip.centery)
+        close = (chip.right - 22, chip.top + 22)  # × in the card's top corner
         mirror.posted.clear()
         if how == "finger_close":
             post(finger(close))

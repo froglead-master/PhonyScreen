@@ -41,7 +41,7 @@ class Held:
         self.at = (-1, -1)
         self.about: Any = None
 
-    def press(self, key: str, at: tuple[int, int], finger: Any = None, about: Any = None) -> None:
+    def press(self, key: Optional[str], at: tuple[int, int], finger: Any = None, about: Any = None) -> None:
         self.key, self.at, self.finger, self.about = key, at, finger, about
 
     def _under(self, hits: Mapping[str, pygame.Rect], pos: tuple[int, int], ui: float) -> Optional[str]:
