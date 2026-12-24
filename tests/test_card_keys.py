@@ -10,6 +10,7 @@ import pytest
 
 from phonyscreen import cardlook, cardwin, notify, panel, style
 from tests.test_new_cards import SCALES, center, note, ring, talk
+from tests.windowloop import mouse_goes_through
 
 GUARD = cardwin.CALL_GUARD
 UP, DOWN, TAB, ENTER, DELETE, ESC = (cardwin.VK_UP, cardwin.VK_DOWN, cardwin.VK_TAB, cardwin.VK_RETURN, cardwin.VK_DELETE,
@@ -297,6 +298,7 @@ class Window:
         self.c, self.desk, self.got, self.area_h = c, desk, [], None
         self.win = cardwin.CardWindow(self.event)
         assert self.win.start()
+        mouse_goes_through(self.win.hwnd)
         u = ctypes.WinDLL("user32")
         u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
         self.win._send = self.send = u.SendMessageW

@@ -11,6 +11,7 @@ import pygame
 import pytest
 
 from phonyscreen import ancs, cardlook, cardwin, notify, style
+from tests.windowloop import mouse_goes_through
 
 GUARD = cardwin.CALL_GUARD
 SCALES = (1.0, 1.25, 1.5, 2.0)
@@ -567,6 +568,7 @@ class Real:
         self.c, self.ui, self.got, self.took = c, ui, [], False
         self.win = cardwin.CardWindow(self.event)
         assert self.win.start()
+        mouse_goes_through(self.win.hwnd)
         self.u = ctypes.WinDLL("user32")
         self.u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
         self.u.GetForegroundWindow.restype = ctypes.c_void_p

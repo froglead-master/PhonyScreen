@@ -23,6 +23,17 @@ LOOP_DEADLINE = 60.0  # s: the longest window test takes a few seconds locally
 KILL_GRACE = 30.0
 
 
+def mouse_goes_through(hwnd: int) -> None:
+    """The real mouse never reaches this test window: it may be over it, and on the cards it holds them still (a run failed for
+    it, 2026-12-24). What a test sends to the window itself still arrives."""
+    import ctypes
+
+    u = ctypes.WinDLL("user32")
+    u.GetWindowLongPtrW.argtypes, u.GetWindowLongPtrW.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    u.SetWindowLongPtrW(hwnd, -20, u.GetWindowLongPtrW(hwnd, -20) | 0x20)  # GWL_EXSTYLE, WS_EX_TRANSPARENT
+
+
 def post_quit() -> bool:
     try:
         pygame.event.post(pygame.event.Event(pygame.QUIT))

@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+## 0.9.0 (2026-12-25)
+
 - **A new bar above the iPhone**: it shows the iPhone's model and whether it's connected over Wi-Fi or USB, has bigger buttons (easier to hit with a finger) and Rotate, and gets quieter while you work in another window. On a smaller phone, Photos, Settings and then Rotate move into "⋯".
 - **Move the window by any button on the bar**: press a button and drag, and the window moves; the button then doesn't act. In mini mode there was hardly any other place to drag it by
 - **A Volume button on the bar**, at full size and in mini mode: click it to mute, hold it, scroll over it or tap it for a slider. It's PhonyScreen's own volume, never the iPhone's, and its icon shows the level. On a small phone it's a row with a slider in "⋯". F11 and F12 now show the same slider
