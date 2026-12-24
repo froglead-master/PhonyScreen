@@ -9,6 +9,7 @@ import pygame
 import pytest
 
 from phonyscreen import ancs, cardlook, cardwin, launcher, notify, panel, style, toasts
+from tests.windowloop import mouse_goes_through
 
 TURKISH = "Örnek Kişi Çığ İçş"  # a made-up name with the letters fonts and rules get wrong: ç ş ğ ı İ ö
 
@@ -798,6 +799,7 @@ def test_card_window_clicks_in_the_bottom_corner(pg):
     got = []
     win = cardwin.CardWindow(lambda kind, target: got.append((kind, target)))
     assert win.start()
+    mouse_goes_through(win.hwnd)
     try:
         card = pygame.Surface((200, 80), pygame.SRCALPHA)
         card.fill((40, 40, 44, 255))

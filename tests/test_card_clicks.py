@@ -11,6 +11,7 @@ import pygame
 import pytest
 
 from phonyscreen import cardwin, notify
+from tests.windowloop import mouse_goes_through
 
 GUARD = cardwin.CALL_GUARD
 CALLS = ("answer:call", "decline:call", "hangup:call")
@@ -136,6 +137,7 @@ class Cards:
         # ("press" and "over" are the new cards' (0.9.0): what's held down, the pointer on them)
         self.win = cardwin.CardWindow(lambda kind, target: kind in ("press", "over") or self.got.append((kind, target)))
         assert self.win.start()
+        mouse_goes_through(self.win.hwnd)
         self.win._tracking = True  # (else Windows says at once that the real pointer isn't on the cards)
         self.u = ctypes.WinDLL("user32")
         self.u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
