@@ -60,9 +60,23 @@ OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this o
                      short="Close the other PhonyScreen.")
 DAMAGED = Problem(damaged.TEXT, "damaged-files", download=True,
                   short="PhonyScreen's files are damaged. Run the setup again.")  # (v0.8.1)
-def pairing_not_saved(number: int) -> Problem:
-    """The iPhone trusts this PC, but Apple's service couldn't save it (0.9.1, known issue #383)."""
-    return Problem(f"Your iPhone trusts this PC, but Apple's service couldn't save the pairing (error {number}). Setup shows what to do.",
+# Apple's own service, on the way back from setup (0.9.2); SERVICE is PhonyScreen's
+APPLES = Problem("Apple's service on this PC isn't answering. Setup shows what to do.", "apple-devices-app",
+                 setup=True, short="Apple's service isn't answering.")
+
+
+class Said(Exception):
+    """A failure whose words are known already."""
+
+    def __init__(self, problem: Problem) -> None:
+        super().__init__(problem.text)
+        self.problem = problem
+
+
+def pairing_not_saved(number: Optional[int]) -> Problem:
+    """The iPhone trusts this PC, but Apple's service couldn't save it (0.9.1, known issue #383). None: it said yes and kept the old one."""
+    code = f" (error {number})" if number is not None else ""
+    return Problem(f"Your iPhone trusts this PC, but Apple's service couldn't save the pairing{code}. Setup shows what to do.",
                    "the-pairing-couldnt-be-saved", setup=True, hold=True, short="The pairing couldn't be saved. Open setup.")
 
 
@@ -114,6 +128,8 @@ def explain(e: Optional[BaseException]) -> Problem:
         return UNKNOWN
     chain = _chain(e)
     for x in chain:
+        if isinstance(x, Said):
+            return x.problem
         number = refused_save(str(x))
         if number is not None:
             return pairing_not_saved(number)

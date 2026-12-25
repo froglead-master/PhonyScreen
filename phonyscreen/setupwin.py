@@ -19,7 +19,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import pygame
 
@@ -134,6 +134,7 @@ class SetupFlow:
     status: str = ""
     error: Optional[str] = None
     finished: bool = False
+    not_saved: Any = None  # pairing.Failed: Apple's service couldn't save the new pairing (for "Couldn't connect" after setup)
     _poke: threading.Event = field(default_factory=threading.Event)
     _skip: threading.Event = field(default_factory=threading.Event)
     _again: bool = False  # Check again was pressed; the check that waits for it takes it
@@ -186,6 +187,11 @@ class SetupFlow:
     def stop(self) -> None:
         self._stop.set()
         self._poke.set()
+
+    def join(self, seconds: float) -> None:
+        """Until the check under way has ended, at most ``seconds``."""
+        if self._thread is not None:
+            self._thread.join(seconds)
 
     def _run(self) -> None:
         for step in self.steps:
@@ -403,6 +409,7 @@ class SetupWindow:
         self.hwnd: Optional[int] = None
         self._art: dict[tuple[str, float], pygame.Surface] = {}
         self._hello_busy = False  # Windows Hello's dialog is up (the Windows Hello step)
+        self.closed_by_x = False  # the window's own x, not Alt+F4, the installer or Windows shutting down (all of them: QUIT)
 
     def p(self, v: float) -> int:
         return max(1, round(v * self.ui))
@@ -482,6 +489,7 @@ class SetupWindow:
     def _act(self, hit: Optional[str]) -> Optional[bool]:
         """Does what button ``hit`` does; not None: the window is done (``run``'s answer)."""
         if hit == "close":
+            self.closed_by_x = True
             return False
         if hit == "start":
             return True

@@ -210,11 +210,12 @@ MODIFIER_KEYS = {pygame.K_LCTRL, pygame.K_RCTRL, pygame.K_LALT, pygame.K_RALT, p
 
 
 def setup_command() -> list[str]:
-    """This PhonyScreen with ``setup``: its setup window, then the connection (launcher.cmd_setup)."""
+    """This PhonyScreen with ``setup``: its setup window, then the connection, also when it's closed with its x (``--back``:
+    launcher.cmd_setup)."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "setup"]
+        return [sys.executable, "setup", "--back"]
     return [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "phonyscreen.py"),
-            "setup"]
+            "setup", "--back"]
 
 
 # Mute is a toggle, and the phone can't be asked whether it is muted, so PhonyScreen must always
@@ -3125,7 +3126,7 @@ def main(
                 pygame.event.post(pygame.event.Event(pygame.QUIT))
 
         def restart_args() -> list[str]:
-            return [a for a in sys.argv[1:] if a != "setup"]
+            return [a for a in sys.argv[1:] if a not in ("setup", "--back")]
 
         def bar_shown() -> chrome.BarState:
             """The bar as last drawn: the keypad may have taken App Switcher's place since (a press counts for the

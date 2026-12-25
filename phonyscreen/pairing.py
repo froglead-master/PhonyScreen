@@ -177,6 +177,17 @@ def ready(udid: str) -> None:
     _run(_with(udid, ask))
 
 
+def can_connect(udid: str) -> None:
+    """The tunnel over the cable can start without the iPhone asking for Trust: it takes our pairing, and Apple's service has one (the
+    Tunnel service's helper may see only that one). Else ``Failed``. Never pairs."""
+    async def ask(phone: Any) -> None:
+        says, _record = await _stored(udid)
+        if says != "has":  # (not known counts as no: the helper would ask the iPhone)
+            raise Failed("unpaired" if says == "none" else "service", says)
+
+    _run(_with(udid, ask))
+
+
 def trust(udid: str, waiting: Callable[[], None], stopped: Callable[[], bool] = lambda: False) -> None:
     """The iPhone trusts this PC and Apple's service has the pairing. Asks the iPhone if it doesn't: ``waiting`` is called as the
     question goes out, and then it waits as long as the user needs."""

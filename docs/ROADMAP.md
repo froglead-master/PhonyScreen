@@ -2500,8 +2500,10 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.
-- [ ] **Setup goes back to PhonyScreen when it's closed (0.9.2),** if it was opened from the "Couldn't connect" card. Today
-  PhonyScreen ends with it.
+- [x] **Setup goes back to PhonyScreen when it's closed (0.9.2),** if it was opened from the "Couldn't connect" card. Until 0.9.1
+  PhonyScreen ended with it. Only setup's own × goes back (owner 2026-12-25): Alt+F4, an installation and Windows shutting down end it, and
+  so does the × in the very first setup. Afterwards PhonyScreen never makes the iPhone ask for Trust: "Couldn't connect" says what's
+  missing, with Open setup.
 - [ ] **Apps that are also on the PC notify twice (0.9.2),** WhatsApp for example. Findings first: could PhonyScreen notice that
   and offer once to turn its own notifications for that app off? It never hides a message by itself.
 - [ ] **A silent setup never waits for an answer (0.9.2)** (owner 2026-12-25): since 0.8.2 the setup asks "Try again" / "Cancel" when
