@@ -17,8 +17,8 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💤 later
 ## Versions ahead
 
 Planned 2026-12-18 (owner). A minor version ships a milestone; a patch carries its follow-ups. 0.9.0 split in two, with
-dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2026-12-23 (owner). 0.9.0 comes earlier than
-planned (owner 2026-12-24).
+dates, on 2026-12-22 (owner); new dates, and the other cards back in 0.9.0, on 2026-12-23 (owner). 0.9.0 came earlier than
+planned (owner 2026-12-24). A small 0.9.1 in between, and what was 0.9.1 is 0.9.2 since 2026-12-25 (owner).
 
 | Version | What |
 | --- | --- |
@@ -26,8 +26,9 @@ planned (owner 2026-12-24).
 | 0.8.1 | 10d: steadier motion (the picture buffer), the mouse wheel, Settings no longer costing frames, a clear message when PhonyScreen's own files are damaged (released 2026-12-20) |
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
-| 0.9.0 | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card, the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons) and Windows' own notifications as a choice; from 10h the setup's quiet tries, "Use only the USB cable" (the first part of #282), the sharp iPhone frame and sharper sizes. Also a recording that starts with a still screen (10i) and dragged app icons (#371). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) (version bump 2026-12-24; tagged after the hand pass) |
-| 0.9.1 (12 January 2027) | The rest of 10c: copying from a card. The rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways. The theme change's fade. The corners: their curve fine-tuned, and the same ones for the cards and Settings. Dragging the window's edges (Auto). A press that rests at the bottom is no Home swipe, and the app search's words stay in their box |
+| 0.9.0 | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card, the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons) and Windows' own notifications as a choice; from 10h the setup's quiet tries, "Use only the USB cable" (the first part of #282), the sharp iPhone frame and sharper sizes. Also a recording that starts with a still screen (10i) and dragged app icons (#371). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) (released 2026-12-25) |
+| 0.9.1 (28 or 29 December 2026) | Setup shows the real error, and nothing else (10j) |
+| 0.9.2 (12 January 2027) | In this order: the rest of 10j ("Fix it" for a pairing that can't be saved, the shortcuts after a second start, calls as Windows' notifications, back to PhonyScreen from setup, apps that notify twice); the rest of 10c: copying from a card; the rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways, the theme change's fade, the corners (their curve fine-tuned, and the same ones for the cards and Settings), dragging the window's edges (Auto), a press that rests at the bottom is no Home swipe, and the app search's words stay in their box. If it gets tight, files both ways and dragging the edges move first |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -113,7 +114,7 @@ planned (owner 2026-12-24).
        too risky for the date, what can go in without it.
      - Windows' own notifications as a choice (10c, item 3): what's unknown is tried in Windows first.
      **Cutoff:** whatever of the three isn't merged by the evening of 26 December goes back to 0.9.1, Windows' notifications
-     first. **All three were merged on 24 December** (Actual and the sizes in between sharper; dragging the edges with Auto is 0.9.1).
+     first. **All three were merged on 24 December** (Actual and the sizes in between sharper; dragging the edges with Auto is 0.9.2).
   8. The QR card (10c, item 5): last of all, whatever happens with those three. Its try can come in between.
   9. **The release: new pictures first** (owner 2026-12-23). The guide's and the README's pictures (`docs/img/`: they still
      show 0.8.3's bar) and the clip are redone once, in one docs PR, after the frame and the sizes are merged or moved back,
@@ -137,7 +138,7 @@ planned (owner 2026-12-24).
 - **Run the whole suite in one go before a PR** (~7 minutes). In parts it missed a clash between two test files that CI
   then found (#328: `test_pill_catch.py` looks through memory for the window's only `BarState`), and parts can fail for
   their order alone (a test before `test_no_sound_device.py` that leaves pygame's sound on).
-- **Phone checks:** the scripts are outside the repo, in the folder `phonyscreen-tests` beside it (its README says how; most
+- **Phone checks:** the scripts are outside the repo, in a folder `phonyscreen-tests` (its README says how; most
   have `--dry`, a made-up iPhone). A made-up iPhone isn't the real one: it "found" a failing recording that the owner's
   iPhone didn't show.
 
@@ -1959,11 +1960,11 @@ into 0.9.0.
     not while the iPhone is locked or its keypad or passcode card shows, right after either or after a pause until a new
     one came, or while its camera is on. While reconnecting or covered by Windows Hello no recording starts at all.
 
-## 10c. 0.9.0 and 0.9.1: notifications and cards, Apple HIG check and polish ⏳
+## 10c. 0.9.0 and 0.9.2: notifications and cards, Apple HIG check and polish ⏳
 
 Added 2026-12-18 (owner). Nothing is built before 0.8.3 is out; then it runs like 10b: one branch and PR per item, a
 screenshot or frame strip before any visible change, phone-check numbers in each behaviour PR. **Split (owner
-2026-12-22, item 6 moved on 2026-12-23):** items 1, 3, 4, 5 and 6 in 0.9.0 (3 since 2026-12-23); 2 in 0.9.1.
+2026-12-22, item 6 moved on 2026-12-23):** items 1, 3, 4, 5 and 6 in 0.9.0 (3 since 2026-12-23); 2 in 0.9.2.
 
 Scope: the notification and call cards (`cardwin.py`, `notify.py`, the Windows copies in `toasts.py`; round 1, settled
 2026-12-22); then, in round 2 (settled the same day), the toasts in the window, the QR chip, the passcode card, the tips card, the "Couldn't
@@ -2049,7 +2050,7 @@ reconnect" screen, and the setup window's buttons.
       owner with ×, a swipe and Delete: good.
     - Found on the way, in 0.8.3 too: swiping away the newest message of an open stack hid the next one, which takes over the
       stack's card. And that card slid out in its place; now the next one's own card moves up.
-- [ ] **2. Copying from a card (0.9.1):** medium, after 1, on its own.
+- [ ] **2. Copying from a card (0.9.2):** medium, after 1, on its own.
   - **A login code** gets a button ("Copy 482 913", copied without the space; "Copy code" while message text is off: the
     code is found first and kept in memory only while the card is up). Such a message gets a card of its own, outside its
     app's stack, and stays 30 s.
@@ -2073,7 +2074,7 @@ reconnect" screen, and the setup window's buttons.
     gives the wanted answer on all 73 examples (those four, the owner's traps and more of our own); they become its
     tests. Before it ships: the owner's try on real messages (nothing of them kept or logged).
 - [x] **3. Windows' own notifications as a choice, messages only (0.9.0, from 0.9.1 on 2026-12-23, owner):** medium with unknowns, after 1; copying from
-  a card (2) stays in 0.9.1. One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
+  a card (2) is in 0.9.2. One setting in place of today's Cards row, "Show messages as": Cards top right (default) / Cards bottom right /
   Windows' notifications. Calls stay cards.
   - **What changes:** no stacks (Windows lists them all under PhonyScreen; a heading per iPhone app is possible); no silent
     copies, as the notification itself goes to the list ("Keep them in Windows' list" is hidden); Windows decides how
@@ -2320,11 +2321,11 @@ buttons, the iPhone's name with its iOS version below, then Home, Screenshot and
     44 ms (18 of them its picture), the later ones 4-19 ms. Not compared with 0.8.3's bar in the same session.
 - [x] **One PR** for the build: motion on `uianim`, interruptible, Animation effects off = at once, phone-check numbers.
 
-## 10h. 0.9.0 and 0.9.1: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways ⏳
+## 10h. 0.9.0 and 0.9.2: a Wi-Fi mirroring switch, sizes, a sharp frame, files both ways ⏳
 
 Added 2026-12-21 (owner, from a friend's feedback). Nothing is built before 0.8.2 ships. Each item: findings first,
 then mockups where it shows, then one PR. **Split (owner 2026-12-22):** the setup's quiet tries and the Wi-Fi mirroring
-switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the sizes are in 0.9.0 too, up to the cutoff.
+switch in 0.9.0, the rest in 0.9.2. **Since 2026-12-23** the sharp frame and the sizes are in 0.9.0 too, up to the cutoff.
 
 - [x] **The setup tries quietly after "Try again" too (0.9.0, the first PR after 0.8.3;** owner 2026-12-22, who looks at
   it before it merges**).** Before its "file in use" question the setup tries five times, a second apart; after "Try
@@ -2380,8 +2381,8 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
       changes once on letting go, so the picture's frame rate isn't touched. Two monitors: the names are worked out again on each
       one already (`refit_to_monitor`); at a screen edge the opposite corner holds still and `fit_on_monitor` moves the window
       in; without a connection sizes already work (`last_shape`). Two monitors and a touchscreen can only be tried by hand.
-    - **Proposal:** the area filter at every size in 0.9.0 (one line and its tests). Dragging with Auto in 0.9.1.
-  - **Decided (owner 2026-12-24):** the area filter in 0.9.0, a PR of its own; dragging the edges with Auto in 0.9.1. Small, Medium, Large and
+    - **Proposal:** the area filter at every size in 0.9.0 (one line and its tests). Dragging with Auto in 0.9.2.
+  - **Decided (owner 2026-12-24):** the area filter in 0.9.0, a PR of its own; dragging the edges with Auto in 0.9.2. Small, Medium, Large and
     Actual stay, no saved size changes by itself. **Built 2026-12-24** (branch `better-scaling`, `mirror.LeanDecoder._replan`,
     `tests/test_scaling.py`). Measured on the owner's laptop with a made-up scrolling picture through the real decoder and window
     (60 a second, a minute each, no iPhone): Actual 60.0 a second before and after, 32 and 34 pictures later than 34 ms, the
@@ -2394,34 +2395,34 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     animations), lines a whole number of pixels wide at every scale, a smooth edge in place of Windows' steps with their light
     dots, Settings' and Photos' edge drawn the same way (their corners stay quarter circles). Compared with a real App Switcher
     card on 2026-12-24 (docs/FINDINGS.md #12): 62 pt holds, our curve within half a pixel of the card on average.
-- [ ] **The corners' curve, fine-tuned (0.9.1)** (owner 2026-12-24): `phoneshape.py`'s easing from 1.6 to 1.8 radii and the arc
+- [ ] **The corners' curve, fine-tuned (0.9.2)** (owner 2026-12-24): `phoneshape.py`'s easing from 1.6 to 1.8 radii and the arc
   from 34 to 37 degrees, as measured twice on an App Switcher card (docs/FINDINGS.md #12: 0.39 -> 0.11 px off at the
   iPhone's own resolution). The 62 pt radius stays.
-- [ ] **The same corners for the cards and Settings (0.9.1)** (owner 2026-12-23): the notification and call cards, the cards over
+- [ ] **The same corners for the cards and Settings (0.9.2)** (owner 2026-12-23): the notification and call cards, the cards over
   the picture, Settings and Photos. The bar stays as it is.
-- [ ] **The theme change's fade shows from its start (0.9.1)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
+- [ ] **The theme change's fade shows from its start (0.9.2)** (owner 2026-12-23; in 0.8.3 too): the first change after a start
   redraws all of Settings in the new theme (80-160 ms), and the fade's 0.22 s (`uianim.THEME_FADE`) count from before that
   drawing, so mostly its end shows. Count from the first frame shown (`panel_fade.start` in the viewer gets the loop
   turn's time). It also makes `test_theme_choice_cross_fades_the_whole_panel` fail now and then (3 of 12 runs on main):
   that test shows whether it worked.
-- [ ] **The app search's words stay in their box (0.9.1)** (found 2026-12-24 while preparing the README's clip; in 0.8.3 too): on a
+- [ ] **The app search's words stay in their box (0.9.2)** (found 2026-12-24 while preparing the README's clip; in 0.8.3 too): on a
   small phone, as in mini mode, "Open an app on the iPhone" and "Couldn't read the iPhone's apps" run past the box's right
   edge (`appsearch.AppSearch.draw`: the typed text and the names are cut to the room, these two aren't).
 - [x] **App icons land where they're dropped** (known issue #371, found by the owner 2026-12-24; 0.8.3 too): a dragged Home
   Screen icon was placed half way to the top left corner. Our finger was number 0 in the touch report, like its empty places at
   (0, 0). Four versions of the report tried by the owner on the iPhone (docs/GESTURES.md §1); the smallest fix that works is
   Xcode's: our finger is number 2. A dragged word lands right too (the owner, the same day).
-- [ ] **A press that rests first is no Home swipe (0.9.1)** (owner 2026-12-24, found in the code; the rule itself, fed a press that rests 0.6 and 1 s, says so too; not tried on the iPhone): a left press in the bottom 5 %
+- [ ] **A press that rests first is no Home swipe (0.9.2)** (owner 2026-12-24, found in the code; the rule itself, fed a press that rests 0.6 and 1 s, says so too; not tried on the iPhone): a left press in the bottom 5 %
   that rests like a long press before it moves up (an icon in the dock, say) shouldn't go Home or open the App Switcher.
   `touch.HomeSwipe` starts at the press and never asks whether it rested before its first move: dragged up 10 % of the screen
   and slowed before the lift it counts as App Switcher, let go within 1.5 s as Home. A test of a press, a rest, then the drag;
   the swipe up and hold (`held_before_lift`) must stay as it is.
-- [ ] **Big files over Wi-Fi, option 2 (0.9.1)** (known issue #305; from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
+- [ ] **Big files over Wi-Fi, option 2 (0.9.2)** (known issue #305; from 10f, owner 2026-12-21: still needed after option 1, not option 3): the
   file in small pieces between video packets, its upload rate capped so the picture keeps its share (44 MB at ~3 MB/s
   = 15 s); a deeper patch into pymobiledevice3's connection writer. After option 1 (0.8.2) a 44 MB send still left
   the picture at 0 frames a second for a few seconds and restarted the stream 1-4 times (each restart can show the
   iPhone's "viewed remotely" banner). Measure the same sends before and after.
-- [ ] **Files both ways by drag and drop (0.9.1)** (feasibility first, findings before anything is built):
+- [ ] **Files both ways by drag and drop (0.9.2)** (feasibility first, findings before anything is built):
   - (a) Can PhonyScreen learn which file is being dragged inside the iPhone's picture, without an iPhone app?
   - (b) If not: what a Files panel like the Photos panel could reach (today AFC reaches the camera roll's `/DCIM`;
     app folders and iCloud Drive are to be checked).
@@ -2442,7 +2443,7 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     first cable connection, also with the switch on: that belongs to part 2.
   - **Decided (owner 2026-12-23):** two PRs. Only the first, PhonyScreen's own switch, in 0.9.0, after the other cards.
     Settings and the guide say only that PhonyScreen uses the cable, nothing about the iPhone's own Wi-Fi access. The second
-    waits for the owner's decision in 0.9.1. #282 is answered by the owner alone.
+    waits for the owner's decision in 0.9.2. #282 is answered by the owner alone.
   - **Findings (2026-12-23, from the code and what others published; nothing tried on the iPhone yet):**
     - The iPhone's own Wi-Fi access is one value (`EnableWifiConnections`), read and written over the cable. Setup only
       ever writes "on" (`remember_usb_phone`); "off" is the same request. Whether iOS takes it, closes the way in at once
@@ -2462,6 +2463,35 @@ switch in 0.9.0, the rest in 0.9.1. **Since 2026-12-23** the sharp frame and the
     - **Size:** two PRs. (1) PhonyScreen's switch: medium (launcher, window, Settings, setup, the waiting screen, words), all
       testable without the iPhone; it does everything #282 asks for except closing the access of an iPhone already set up.
       (2) The iPhone's own access: small, but only after a 10-15 minute check with the cable.
+
+## 10j. 0.9.1 and 0.9.2: setup's errors, and what 0.9.0 left ⏳
+
+Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its own; the others are 0.9.2, in this order.
+
+- [ ] **Setup shows the real error (0.9.1).** The iPhone can trust the PC while Apple's service can't save the new pairing (its
+  answer is 183: the older pairing file is still there). Setup then waited at "Trust this computer" for good, and every try
+  asked the iPhone for a new pairing. The other steps hide errors in the same way, and Wi-Fi access was ticked even when turning
+  it on had failed.
+  - Every step says what's really wrong, what to do next and the error code, and the log has a line. Nothing from a pairing
+    file or the iPhone's number gets into the log.
+  - While the pairing can't be saved, setup stops asking the iPhone. It goes on with Check again, or when the iPhone is
+    plugged in again.
+  - Wi-Fi access gets its tick only when it's on.
+  - Pictures of every message first; every error tested with simulated answers. The guide's steps are online before the
+    release that links to them, and say so as long as nobody has confirmed them on an affected PC.
+- [ ] **"Fix it" for a pairing that can't be saved (0.9.2),** once the steps are confirmed on an affected PC: PhonyScreen asks, then
+  renames the one old file as a backup (administrator rights once) and pairs again. Nothing is deleted, and if the new
+  pairing doesn't come, the old file goes back. Deleting and saving again through Apple's service doesn't help when the
+  service may not replace the file (tried with made-up files: the same 183).
+- [ ] **The shortcuts work after a second start (0.9.2)** (known issue #381): a new copy asks Windows for Win + Shift + I and
+  Win + Shift + K while the old one still has them, and doesn't ask again.
+- [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
+  Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
+  Not Disturb, and as administrator.
+- [ ] **Setup goes back to PhonyScreen when it's closed (0.9.2),** if it was opened from the "Couldn't connect" card. Today
+  PhonyScreen ends with it.
+- [ ] **Apps that are also on the PC notify twice (0.9.2),** WhatsApp for example. Findings first: could PhonyScreen notice that
+  and offer once to turn its own notifications for that app off? It never hides a message by itself.
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
@@ -2781,3 +2811,4 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
 - 2026-12-24: 0.9.0's version bump. The frame, the scaling and Windows' notifications made it in; app icons dragged on the Home
   Screen land where they're dropped (#371, found and tried by the owner the same day). The owner moved the release forward: it
   follows the hand pass on the installed build.
+- 2026-12-25: 0.9.0 released. A small 0.9.1 with setup's errors alone, everything else planned for it is 0.9.2 (owner): 10j.
