@@ -512,8 +512,7 @@ def page_rows(page: str, info: dict[str, Any]) -> list[Row]:
                 Row("button", "known_issues", "Known issues", "What we already know about."),
                 Row("button", "report", "Report an issue", "Saves a log for GitHub's form. Nothing is sent for you.")]
     if page == "About":  # also the connection's details (Connection until v0.7) and, folded, Developer
-        rows = [Row("info", label="Version", value=f"PhonyScreen {info.get('version', '')}"),
-                Row("note", hint=f"This is {TEST_BUILD}, not a release.")]
+        rows = [Row("info", label="Version", value=f"{TEST_BUILD} ({info.get('version', '')})")]
         if info.get("can_install_app"):  # a zip copy (v0.4)
             rows.append(Row("button", "install_app", "Install PhonyScreen", info.get("install_app_status", "")))
         rows.append(Row("button", "check_updates", "Check for updates", info.get("update_status", "")))
