@@ -31,6 +31,7 @@ class FakeIPhone:
         self.developer_mode = False
         self.errors = {}  # request or key -> lockdown's error
         self.wifi = False
+        self.written = []  # whose pairing Apple's service was told to save or delete
         self.asked = []  # every Pair that reached the iPhone
         self.requests = []
         self.dead = False  # the service takes connections and says nothing
@@ -105,6 +106,8 @@ class FakeIPhone:
                                     "Properties": {"SerialNumber": UDID, "ConnectionType": "USB"}}] if self.plugged else []}
         if kind == "ReadPairRecord":
             return {"PairRecordData": self.stored} if self.stored else result(2)
+        if kind in ("SavePairRecord", "DeletePairRecord"):
+            self.written.append((kind, msg["PairRecordID"]))
         if kind == "SavePairRecord":
             if self.save_answer == 0 and self.saves:
                 self.stored = msg["PairRecordData"]

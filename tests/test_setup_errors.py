@@ -266,6 +266,43 @@ def test_a_trust_that_is_gone_later_is_asked_for_again_by_words_of_its_own(phone
         assert problem(launcher.setup_checks({})[key]).title == "Don't Trust was tapped", key
 
 
+def test_trying_another_iphone_up_to_trust_changes_nothing_of_the_first(phone, monkeypatch, tmp_path):
+    """The hand pass's optional step (owner, 2026-12-25): setup with an iPhone that has never trusted this PC, Don't Trust, Trust, then
+    closed. PhonyScreen's settings and the first iPhone's pairing files stay as they are, byte for byte."""
+    from phonyscreen import config
+
+    first = "00000000-THEFIRSTIPHONE01"
+    monkeypatch.undo()
+    monkeypatch.setattr(pairing, "STORED_WAIT", 0.01)
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "PhonyScreen" / "config.json")
+    (tmp_path / "two").mkdir()
+    phone = fakeiphone.install(monkeypatch, tmp_path / "two")
+    config.save_config({"udid": first, "wifi_ip": "192.168.1.20", "wifi_enabled_for": first, "settings": {"hello": True, "theme": "dark"}})
+    (phone.own_folder / f"{first}.plist").write_bytes(b"the first iPhone's own copy")
+    (tmp_path / "two" / "apples" / f"{first}.plist").write_bytes(b"the first iPhone's pairing")
+
+    def files():
+        return {str(f.relative_to(tmp_path)): f.read_bytes() for f in tmp_path.rglob("*") if f.is_file()}
+
+    before = files()
+    cfg = config.load_config()
+    checks = launcher.setup_checks(cfg)
+    assert checks["apple"]()[0] and checks["phone"]() == (True, "Test iPhone · iOS 27.3")
+    phone.trust_answer = "UserDeniedPairing"
+    assert problem(checks["trust"]).title == "Don't Trust was tapped"
+    phone.trust_answer = ""
+    phone.plug(2)
+    assert checks["trust"]() == (True, "Trusted")
+    with pytest.raises(sp.StepProblem):  # (setup goes on to Developer Mode at once: that saves nothing either)
+        checks["devmode"]()
+    after = files()
+    assert {k: v for k, v in after.items() if k in before} == before
+    assert [k for k in after if k not in before] == [os.path.join("two", "own", f"{UDID}.plist")]
+    assert phone.written == [("SavePairRecord", UDID)]  # and Apple's service was only told about the new one
+    assert cfg["udid"] == first
+    phone.close()
+
+
 # -- the window -------------------------------------------------------------------------------------------------------------
 def flow_until(flow, cond, secs=5.0):
     end = time.time() + secs
