@@ -43,7 +43,7 @@ from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, logwords,
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
-from phonyscreen import damaged, failcard, instances, introcards, phoneshape, pillcatch, shortmsg, steam, uianim, windowcard
+from phonyscreen import damaged, failcard, instances, introcards, phoneshape, pillcatch, secondstart, shortmsg, steam, uianim, windowcard
 from phonyscreen.introcards import passcode_card, tips_card
 from phonyscreen import report as problem_report
 from phonyscreen import volume as volumemod
@@ -1050,6 +1050,7 @@ def main(
         threading.Thread(target=autostart_check, daemon=True, name="autostart-check").start()
     if getattr(sys, "frozen", False):
         threading.Thread(target=old_copies_check, daemon=True, name="old-copies").start()
+    opened_t = time.perf_counter()
     tray = None  # the tray icon and the Win + Shift + I hotkey (tray.py)
     quit_for = ""  # why the window closes, when it isn't the user quitting ("setup"): no Lock then
     session_watch = None  # Windows locking (session.py): "Lock the iPhone when Windows locks"
@@ -1108,6 +1109,7 @@ def main(
                     pygame.event.post(pygame.event.Event(TRAY_EVENT, action=action))
 
             tray = traymod.Tray(tray_event, lambda: (not window_hidden and winwindow.is_on_screen(hwnd), mini))
+            tray.door = secondstart.Door(tray_event)  # a second start asks here, and shows this window
             if not tray.start():
                 logger.info("no tray icon: the close button quits")
 
@@ -1586,6 +1588,17 @@ def main(
                 model=models.model_name(getattr(getattr(m, "_rsd", None), "product_type", None)) if m is not None else "",
                 mode={"usb": "USB", "wifi": "Wi-Fi"}.get(str(mode), "") if mode else "",
                 battery=getattr(m, "battery", None) if m is not None else None)
+
+        def second_start_state() -> int:
+            """For a second start: is this window worth showing, or does whoever started PhonyScreen again need a new one?"""
+            if getattr(prepare, "waiting_cable", False):  # "Plug in your iPhone": nothing is wrong
+                return secondstart.FINE
+            if "error" in box and "reconnecting" not in box:
+                return secondstart.STUCK
+            if mirror is not None and not mirror.status and "reconnecting" not in box:
+                return secondstart.FINE
+            since = box.get("reconnect_since", opened_t)
+            return secondstart.STUCK if time.perf_counter() - since > secondstart.STUCK_AFTER else secondstart.FINE
 
         def link_state() -> None:
             """The bar's title: the model (never the iPhone's own name: it shows in screen shares) and the connection."""
@@ -3357,7 +3370,10 @@ def main(
                 redraw = True
             elif ev.type == TRAY_EVENT:
                 action = getattr(ev, "action", "")
-                if action == "quit":
+                if action == "asked":  # PhonyScreen was started again: how are we? (secondstart.py)
+                    tray.door.tell(second_start_state(), not window_hidden and winwindow.is_on_screen(hwnd))
+                    continue
+                if action in ("quit", "close"):
                     running = False
                 elif action == "mini":
                     set_mini(not mini)
@@ -4513,6 +4529,8 @@ def main(
                 upd_result_at = time.perf_counter() + 2.0
             updater.mark_started()
 
+    if getattr(tray, "door", None) is not None:
+        tray.door.leaving = True
     m_last = box.get("mirror")
     if m_last is not None and m_last.recorder is not None:
         rec, m_last.recorder = m_last.recorder, None

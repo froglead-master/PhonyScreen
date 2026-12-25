@@ -28,7 +28,7 @@ planned (owner 2026-12-24). A small 0.9.1 in between, and what was 0.9.1 is 0.9.
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
 | 0.9.0 | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card, the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons) and Windows' own notifications as a choice; from 10h the setup's quiet tries, "Use only the USB cable" (the first part of #282), the sharp iPhone frame and sharper sizes. Also a recording that starts with a still screen (10i) and dragged app icons (#371). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) (released 2026-12-25) |
 | 0.9.1 (28 or 29 December 2026) | Setup shows the real error, and nothing else (10j) (version bump 2026-12-25; tagged after the hand pass) |
-| 0.9.2 (12 January 2027) | In this order: the rest of 10j ("Fix it" for a pairing that can't be saved, the shortcuts after a second start, calls as Windows' notifications, back to PhonyScreen from setup, apps that notify twice); the rest of 10c: copying from a card; the rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways, the theme change's fade, the corners (their curve fine-tuned, and the same ones for the cards and Settings), dragging the window's edges (Auto), a press that rests at the bottom is no Home swipe, and the app search's words stay in their box. If it gets tight, files both ways and dragging the edges move first |
+| 0.9.2 (12 January 2027) | In this order (owner 2026-12-25): the shortcuts after a second start, a second start that shows the open window, calls as Windows' notifications, "Fix it" for a pairing that can't be saved (once an affected user has answered), then the rest of 10j (back to PhonyScreen from setup, apps that notify twice); the rest of 10c: copying from a card; the rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways, the theme change's fade, the corners (their curve fine-tuned, and the same ones for the cards and Settings), dragging the window's edges (Auto), a press that rests at the bottom is no Home swipe, and the app search's words stay in their box. If 12 January gets tight, files both ways and dragging the window's edges move to a later version first |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
 
@@ -2490,6 +2490,13 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   another copy open (4 of 4 in the owner's log, 3 of 3 tried; 76 of 76 other starts got them), the same copy hidden in the tray
   included. Now it asks again every 0.5 s until it has them (5 of 5 real starts, within 0.5 s of the old one's end), and every
   30 s if another program keeps one.
+- [ ] **A second start shows the open window (0.9.2)** (owner 2026-12-25): today it closes the open copy and connects again (~10 s, the
+  iPhone locked on the way). The new start asks the open copy first; the same copy and version, if it's fine, comes to the front
+  as after a click on the tray icon, Windows Hello included. The new one takes over, as today, when the open one is another
+  version or copy, hangs (no answer in 3 s), has had no connection for 30 s, or anything is unclear; also after setup and for
+  "Run as administrator" over an ordinary copy. Starts by the updater never ask. A start with Windows does nothing while a copy
+  is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built in two parts: the question
+  and the way to the front first, tried by the owner, then the rest.
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.

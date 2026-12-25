@@ -1320,6 +1320,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen.devdrive import main as devdrive_main
 
         return devdrive_main(argv[1:])
+    from phonyscreen import secondstart
+
+    if secondstart.asks(argv):  # before anything heavy is loaded, and before Windows' administrator question
+        from phonyscreen import logsetup as _ls
+
+        _ls.setup(verbose=False, role="launcher")
+        way = secondstart.show_open_copy()
+        logger.info("second start: %s", f"showed the open PhonyScreen ({way.why})" if way.shown else f"a new window ({way.why})")
+        if way.shown:
+            return 0
     from phonyscreen import lockdowntls
 
     lockdowntls.install()  # over the network, only the paired iPhone (its certificate) is talked to
