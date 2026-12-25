@@ -40,6 +40,10 @@ MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x4, 0x8, 0x4000
 HOTKEY_ID = 1
 HOTKEY_TEXT = "Win + Shift + I"
 CARDS_KEY_ID, CARDS_KEY_TEXT = 2, "Win + Shift + K"  # the keyboard goes to the notification cards (0.9.0)
+KEYS_TIMER = 8
+KEYS_AGAIN = 0.5  # s between tries for a shortcut that's taken: mostly by an earlier PhonyScreen that is just closing (#381)
+KEYS_CLOSING = 45.0  # s: it's gone by then (launcher._take_over gives it two tries), so another program has the shortcut
+KEYS_LATER = 30.0  # s between tries after that: that program may be closed too
 MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1000
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 CMD_SHOW, CMD_MINI, CMD_QUIT, CMD_SETTINGS, CMD_UPDATE = 1, 2, 3, 4, 5
@@ -99,6 +103,7 @@ def _dlls() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
     user32.SetTimer.restype = ctypes.c_size_t
     user32.SetTimer.argtypes = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p]
     user32.KillTimer.argtypes = [wt.HWND, ctypes.c_size_t]
+    user32.UnregisterClassW.argtypes = [wt.LPCWSTR, wt.HINSTANCE]
     user32.CreateIconFromResourceEx.restype = wt.HICON
     user32.CreateIconFromResourceEx.argtypes = [ctypes.c_void_p, wt.DWORD, wt.BOOL, wt.DWORD, ctypes.c_int,
                                                ctypes.c_int, wt.UINT]
@@ -237,8 +242,9 @@ class Tray:
         self.on_event = on_event
         self.state = state
         self.ok = False  # the icon is there
-        self.hotkey_ok = False
-        self.cards_key_ok = False
+        self.hotkey_ok: Optional[bool] = None  # None: not known yet, False: another program has it
+        self.cards_key_ok: Optional[bool] = None
+        self._keys_t0: Optional[float] = None  # when a shortcut was first found taken
         self.hwnd: Optional[int] = None
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="tray")
@@ -344,6 +350,33 @@ class Tray:
         nid.szTip = self._tip
         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
 
+    def _take_keys(self, user32: ctypes.WinDLL) -> None:
+        """Ask Windows for the shortcuts we don't have yet, and again by a timer while one is taken. An earlier PhonyScreen still
+        has both when a new start's window opens, and closes ~2 s later: asked only once, they were lost for good (#381)."""
+        now = time.monotonic()
+        first = self._keys_t0 is None
+        if first:
+            self._keys_t0 = now
+        late = now - self._keys_t0 >= KEYS_CLOSING
+        for kid, letter, text, name in ((HOTKEY_ID, "I", HOTKEY_TEXT, "hotkey_ok"), (CARDS_KEY_ID, "K", CARDS_KEY_TEXT, "cards_key_ok")):
+            was = getattr(self, name)
+            if was:
+                continue
+            if user32.RegisterHotKey(self.hwnd, kid, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, ord(letter)):
+                setattr(self, name, True)
+                logger.info("shortcut %s: ours%s", text, "" if first else f" after {now - self._keys_t0:.1f} s")
+                continue
+            error = ctypes.get_last_error()
+            if first:
+                logger.info("shortcut %s: taken (%d), trying again: an earlier PhonyScreen may still be closing", text, error)
+            if late and was is None:
+                setattr(self, name, False)  # (Settings › Notifications says so for the cards' one)
+                logger.warning("shortcut %s: another program has it (%d)", text, error)
+        if self.hotkey_ok and self.cards_key_ok:
+            user32.KillTimer(self.hwnd, KEYS_TIMER)
+        else:
+            user32.SetTimer(self.hwnd, KEYS_TIMER, int((KEYS_LATER if late else KEYS_AGAIN) * 1000), None)
+
     def _start_pulse(self, user32: ctypes.WinDLL) -> None:
         if not self._frames:
             for k in pulse_scales()[:-1]:
@@ -422,6 +455,9 @@ class Tray:
                 if msg == WM_TIMER and wparam == PULSE_TIMER:
                     self._pulse_frame(user32, shell32)
                     return 0
+                if msg == WM_TIMER and wparam == KEYS_TIMER:
+                    self._take_keys(user32)
+                    return 0
                 if msg == WM_HOTKEY and wparam == HOTKEY_ID:
                     self.on_event("toggle")
                     return 0
@@ -439,6 +475,7 @@ class Tray:
                     if self.cards_key_ok:
                         user32.UnregisterHotKey(hwnd, CARDS_KEY_ID)
                     user32.KillTimer(hwnd, PULSE_TIMER)
+                    user32.KillTimer(hwnd, KEYS_TIMER)
                     for h in {self._icon, *self._frames, *self._icons.values()}:
                         if h:
                             user32.DestroyIcon(h)
@@ -466,16 +503,7 @@ class Tray:
             self.ok = self._add_icon(user32, shell32)
             if not self.ok:
                 logger.info("tray icon couldn't be added (%d)", ctypes.get_last_error())
-            self.hotkey_ok = bool(user32.RegisterHotKey(self.hwnd, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
-                                                        ord("I")))
-            if self.hotkey_ok:
-                logger.info("show / hide hotkey: %s", HOTKEY_TEXT)
-            else:
-                logger.warning("the %s hotkey is taken by another program (%d)", HOTKEY_TEXT, ctypes.get_last_error())
-            self.cards_key_ok = bool(user32.RegisterHotKey(self.hwnd, CARDS_KEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
-                                                           ord("K")))
-            if not self.cards_key_ok:  # (Settings › Notifications says so)
-                logger.warning("the %s hotkey is taken by another program (%d)", CARDS_KEY_TEXT, ctypes.get_last_error())
+            self._take_keys(user32)
         except Exception as e:
             logger.info("tray off: %s", e)
             self._ready.set()
@@ -485,3 +513,4 @@ class Tray:
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+        user32.UnregisterClassW("PhonyScreenTray", hinst)  # it calls this tray's procedure: another one in this process needs its own
