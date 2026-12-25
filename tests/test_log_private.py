@@ -182,6 +182,27 @@ def test_photos_are_never_counted_by_hidden_or_deleted():
     assert photosdb.summary(None) == "read" and list(inspect.signature(photosdb.summary).parameters) == ["db"]
 
 
+def test_a_photos_name_is_only_logged_when_something_failed(monkeypatch, caplog):
+    """SECURITY.md and the guide promise it: a conversion that went well doesn't name the photo, in new and in older lines."""
+    from types import SimpleNamespace
+
+    from phonyscreen import heif, photos
+
+    monkeypatch.setattr(heif, "to_jpeg", lambda data: b"jpeg")
+    chunks = [b"heic", b""]
+    monkeypatch.setattr(photos, "PhoneFile", lambda *a: SimpleNamespace(read=lambda n: chunks.pop(0), close=lambda: None))
+    made = photos.Converted(None, SimpleNamespace(name="IMG_0001.HEIC", path="/DCIM/100APPLE/IMG_0001.HEIC", size=4, ext="heic"))
+    with caplog.at_level(logging.DEBUG, logger="phonyscreen"):
+        assert made._make() == b"jpeg"
+    said = [r.getMessage() for r in caplog.records]
+    assert len(said) == 1 and re.fullmatch(r"photos: one -> JPEG in \d+\.\d\d s", said[0])
+    for name in ("IMG_0001.HEIC", "Jane -> JPEG in 2.HEIC", "IMG_0001 (2).HEIF"):
+        old = f"2026-12-20 10:00:01,123 [77] INFO phonyscreen.photos: photos: {name} -> JPEG in 0.42 s\n"
+        assert logwords.old_lines(old) == logwords.old_lines(logwords.old_lines(old)) == old.replace(name, "one")
+    failed = "photos: saving IMG_0001.HEIC failed: TimeoutError\nphotos: no thumbnail for IMG_0002.JPG: gone\n"
+    assert logwords.old_lines(failed) == failed
+
+
 def test_an_earlier_copy_is_removed_without_its_folder(tmp_path, caplog, monkeypatch):
     folder = tmp_path / "Jane Doe"
     folder.mkdir()

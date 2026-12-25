@@ -724,7 +724,7 @@ class Converted:
                 raw.close()
             t0 = time.perf_counter()
             self.data = heif.to_jpeg(b"".join(parts))
-            log.info("photos: %s -> JPEG in %.2f s", self.item.name, time.perf_counter() - t0)
+            log.info("photos: one -> JPEG in %.2f s", time.perf_counter() - t0)  # (a file name only when something failed)
         return self.data
 
     def size(self) -> Optional[int]:

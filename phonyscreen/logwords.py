@@ -98,6 +98,7 @@ _OPENING = re.compile(rf"(apps: opening ){_REST}", re.DOTALL)
 _NOT_OPENED = re.compile(rf"(apps: (?:couldn't open|no icon for) )(\S+?): {_REST}", re.DOTALL)
 _FROM_NOTE = re.compile(rf"(notifications: the app didn't open \(){_REST}", re.DOTALL)
 _PHOTO_COUNTS = re.compile(r"photos: \d+ hidden, \d+ recently deleted(?:, (\d+ pages read))?, \d+ assets in ")
+_JPEG = re.compile(r"(?<![.\w])(photos: ).+( -> JPEG in \d)")  # every conversion, by file name
 _AT = r"(?=[A-Za-z]:[\\/]|\\\\|%USERPROFILE%[\\/])"
 _PLACES = [re.compile(p, re.MULTILINE) for p in (
     rf"(screenshot saved: ){_AT}(.+)( \(\d+ KB\)(?:, copied)?\r?)$",
@@ -133,11 +134,12 @@ def app_ids(log: str) -> set[str]:
 
 
 def old_lines(text: str) -> str:
-    """Older log lines without the app, the folder and the photo counts they held."""
+    """Older log lines without the app, the folder, the photo counts and the converted photo's name they held."""
     text = _OPENING.sub(lambda m: m.group(1) + APP + _tail(m.group(2)), text)
     text = _NOT_OPENED.sub(lambda m: f"{m.group(1)}{APP}: {_class(m.group(3))}{_tail(m.group(3))}", text)
     text = _FROM_NOTE.sub(lambda m: f"{m.group(1)}{_class(m.group(2))}){_tail(m.group(2))}", text)
     text = _PHOTO_COUNTS.sub(lambda m: "photos: " + (m.group(1) or "read") + " in ", text)
+    text = _JPEG.sub(r"\1one\2", text)
     for pat in _PLACES:
         text = pat.sub(_place, text)
     return text
