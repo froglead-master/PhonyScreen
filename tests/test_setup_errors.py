@@ -439,6 +439,12 @@ def flow_until(flow, cond, secs=5.0):
     return False
 
 
+def at(flow, key):
+    """Between two steps there's none for a moment (seen on a busy PC, 2026-12-25)."""
+    cur = flow.current
+    return cur is not None and cur.key == key
+
+
 def flow_for(checks, step):
     keys = [s.key for s in setupwin.default_steps()]
     return setupwin.SetupFlow({**{k: (lambda: (True, "ok")) for k in keys[:keys.index(step)]}, **checks}, poll=0.02)
@@ -462,7 +468,7 @@ def test_the_flow_shows_the_problem_keeps_checking_and_logs_it_once(caplog):
         assert step.key == "trust" and step.problem == p and step.state == "now" and flow.status == p.status and not flow.error
         assert setupwin.guide_url(step).endswith("#the-pairing-couldnt-be-saved")
         state["p"] = None
-        assert flow_until(flow, lambda: flow.current.key == "devmode")
+        assert flow_until(flow, lambda: at(flow, "devmode"))
         assert step.state == "done" and step.problem is None
     flow.stop()
     assert sum("error 183" in r.getMessage() for r in caplog.records) == 1
@@ -474,10 +480,10 @@ def test_go_on_with_the_cable_gets_no_tick():
 
     flow = flow_for({"wifi": wifi, "notify": lambda: (False, "")}, "wifi")
     flow.start()
-    assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+    assert flow_until(flow, lambda: (cur := flow.current) is not None and cur.problem is not None)
     step = flow.current
     flow.skip()
-    assert flow_until(flow, lambda: flow.current.key == "notify")
+    assert flow_until(flow, lambda: at(flow, "notify"))
     assert (step.state, step.detail) == ("skipped", "Cable only for now")
     flow.stop()
 
@@ -488,7 +494,7 @@ def test_a_problem_without_that_button_cant_be_skipped():
 
     flow = flow_for({"trust": trust}, "trust")
     flow.start()
-    assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+    assert flow_until(flow, lambda: (cur := flow.current) is not None and cur.problem is not None)
     flow.skip()
     time.sleep(0.15)
     assert flow.current.key == "trust" and flow.current.state == "now"
@@ -577,7 +583,7 @@ def test_nothing_private_reaches_the_log(phone, caplog):
         check = launcher.setup_checks({})["trust"]
         flow = flow_for({"trust": check}, "trust")
         flow.start()
-        assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+        assert flow_until(flow, lambda: (cur := flow.current) is not None and cur.problem is not None)
         flow.stop()
     text = "\n".join(r.getMessage() for r in caplog.records)
     assert "error 183" in text and UDID not in text and "BEGIN" not in text
