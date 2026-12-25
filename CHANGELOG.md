@@ -4,6 +4,9 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Starting PhonyScreen again shows its open window**: if it's already open, behind another window or hidden in the tray, the Start menu, the taskbar and the desktop icon now bring that window to the front, with Windows Hello as usual. Until now a second start closed the open one, locked the iPhone and connected again. If the open one hangs or has had no connection for half a minute, or if it's another version, the new one still takes its place
+- **Start when you log in** leaves a PhonyScreen alone that you've opened yourself in the meantime
+- **A PhonyScreen that runs as administrator closes properly** when another one takes its place. It was ended by force after 10 seconds
 - **Win + Shift + I and Win + Shift + K work after a second start**: if you started PhonyScreen while it was still open, for example from the Start menu while it was in the tray, the new window closed the old one, but both shortcuts did nothing until the next start ([#381](https://github.com/froglead-master/PhonyScreen/issues/381)). The new one now takes them over as soon as the old one is gone. The same goes for another program that uses one of them: PhonyScreen gets it once that program lets go
 
 ## 0.9.1 (2026-12-28)

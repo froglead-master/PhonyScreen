@@ -3,6 +3,7 @@ window opens, and closes about 2 s later. Windows' real shortcuts, with Ctrl and
 
 import ctypes
 import logging
+import os
 import sys
 import threading
 import time
@@ -10,7 +11,7 @@ from ctypes import wintypes as wt
 
 import pytest
 
-from phonyscreen import tray
+from phonyscreen import secondstart, tray
 from tests.windowloop import wait_until
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -61,6 +62,7 @@ def start(monkeypatch, caplog):
     monkeypatch.setattr(tray, "MOD_SHIFT", MODS)
     monkeypatch.setattr(tray, "KEYS_AGAIN", 0.05)
     monkeypatch.setattr(tray.Tray, "_add_icon", lambda self, *a: True)  # no icon next to the clock
+    monkeypatch.setattr(secondstart, "TRAY_CLASS", f"PhonyScreenTrayTest{os.getpid()}")
     made = []
 
     def make():
