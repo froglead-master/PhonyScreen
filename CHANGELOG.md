@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+## 0.9.1 (2026-12-28)
+
 - **Setup says what's really wrong**: most errors looked like waiting. If your iPhone trusts the PC but Apple's service can't save the pairing, setup stayed at "Trust this computer" for good and the iPhone asked again and again ([#383](https://github.com/froglead-master/PhonyScreen/issues/383)). Now every step says what happened and what to do, with the error's number or name, and setup no longer keeps asking the iPhone
 - **Wi-Fi access is ticked only when it's on**: it was ticked even when the iPhone hadn't taken it. You can check again, or go on with the cable for now
 - **"Couldn't connect" names that problem too**, and doesn't try again by itself then, because each try could make the iPhone ask
