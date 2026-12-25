@@ -2490,13 +2490,13 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   another copy open (4 of 4 in the owner's log, 3 of 3 tried; 76 of 76 other starts got them), the same copy hidden in the tray
   included. Now it asks again every 0.5 s until it has them (5 of 5 real starts, within 0.5 s of the old one's end), and every
   30 s if another program keeps one.
-- [ ] **A second start shows the open window (0.9.2)** (owner 2026-12-25): today it closes the open copy and connects again (~10 s, the
+- [x] **A second start shows the open window (0.9.2)** (owner 2026-12-25): until 0.9.1 it closes the open copy and connects again (~10 s, the
   iPhone locked on the way). The new start asks the open copy first; the same copy and version, if it's fine, comes to the front
   as after a click on the tray icon, Windows Hello included. The new one takes over, as today, when the open one is another
   version or copy, hangs (no answer in 3 s), has had no connection for 30 s, or anything is unclear; also after setup and for
   "Run as administrator" over an ordinary copy. Starts by the updater never ask. A start with Windows does nothing while a copy
-  is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built in two parts: the question
-  and the way to the front first, tried by the owner, then the rest.
+  is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built 2026-12-25 in two parts: the
+  question and the way to the front first, tried by the owner from the Start menu and with an administrator window, then the rest.
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.

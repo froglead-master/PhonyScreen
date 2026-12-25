@@ -34,6 +34,7 @@ NOT_A_VIEWER = ("pmd3", "pymobiledevice3", "setup", "selftest", "devdrive", "ana
                 "pytest", "pyflakes",
                 "--install-setup")  # v0.4: an update's elevated step (updater.elevated_setup_main)
 CLOSE_WAIT = 10.0  # seconds an earlier instance gets to close by itself
+HUNG_WAIT = 3.0  # ... when its window didn't answer the question before (secondstart.py)
 
 
 # -- finding them ---------------------------------------------------------------------------------
@@ -330,22 +331,32 @@ def _close_handle(handle: int) -> None:
 
 
 def end_process(pid: int, graceful: float = 0.0) -> str:
-    """Ask the process's windows to close (WM_CLOSE: PhonyScreen quits as if its close button was
-    clicked), wait up to ``graceful`` seconds, then terminate it. Returns what happened."""
+    """Ask PhonyScreen to close (``secondstart.close``, which also reaches a copy running as administrator; WM_CLOSE to one that
+    doesn't know it: it quits as from its tray menu), wait up to ``graceful`` seconds, then terminate it. Returns what happened."""
     import ctypes
 
+    from phonyscreen import secondstart
+
+    asked = graceful > 0 and sys.platform == "win32" and secondstart.close(pid)
     handle = _open(pid)
     if handle is None:
-        return "gone" if pid not in all_pids() else "access denied"
+        end = time.monotonic() + (graceful if asked else 0.0)  # (asked, but Windows doesn't let us wait for it)
+        while pid in all_pids():
+            if time.monotonic() >= end:
+                return "access denied"
+            time.sleep(0.2)
+        return "closed" if asked else "gone"
     try:
         if graceful > 0:
             wins = _windows_of(pid)
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            for hwnd in wins:
+            for hwnd in () if asked else wins:
                 user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
             # No window: e.g. the venv's python.exe launcher, which exits once its child has closed
             if _wait(handle, graceful if wins else min(graceful, 2.0)):
                 return "closed"
+            if graceful < CLOSE_WAIT and secondstart.is_leaving(pid) and _wait(handle, CLOSE_WAIT - graceful):
+                return "closed"  # (its window woke up after all: it's letting go of the iPhone)
         if _wait(handle, 0):
             return "closed"
         if _terminate(handle):
@@ -397,6 +408,8 @@ def take_over(say: Callable[[str], None] = lambda m: None, setup_too: bool = Fal
     setup checklist too ("close": the setup and the uninstaller)."""
     if sys.platform != "win32":
         return 0
+    from phonyscreen import secondstart
+
     t0 = time.perf_counter()
     procs = list_processes()
     viewers, helpers = classify(procs, os.getpid(), all_pids(), markers(), viewer_window_pids(), setup_too)
@@ -410,7 +423,7 @@ def take_over(say: Callable[[str], None] = lambda m: None, setup_too: bool = Fal
     viewers.sort(key=lambda p: p["pid"] in parents)
     n = 0
     for p in viewers:
-        what = end_process(p["pid"], graceful=CLOSE_WAIT)
+        what = end_process(p["pid"], graceful=HUNG_WAIT if secondstart.hung else CLOSE_WAIT)
         logger.info("earlier PhonyScreen (pid %d): %s  [%s]", p["pid"], what, p["cmd"][:200])
         n += what in ("closed", "ended")
     for p in helpers:

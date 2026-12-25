@@ -9,12 +9,13 @@ import time
 
 import pytest
 
-from phonyscreen import instances, launcher, secondstart, tray
+from phonyscreen import instances, launcher, secondstart, tray, updater
 from phonyscreen.secondstart import ADMIN, ASK, CLOSE, FINE, SHOW, STUCK, WAIT, Answer, Way
-from tests import test_tray
+from tests import test_tray, test_updater
 from tests.test_overlays import run_window
 from tests.windowloop import wait_until
 
+secondstart.TRAY_CLASS = CLASS = f"PhonyScreenTrayTest{os.getpid()}"  # (the suite's parts run side by side; real ones too)
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 fake_tray = test_tray.fake_tray  # the fixture
 
@@ -44,7 +45,7 @@ class OpenCopy:
 @pytest.fixture
 def copy(monkeypatch):
     monkeypatch.setattr(tray.Tray, "_add_icon", lambda self, *a: True)  # no icon next to the clock
-    monkeypatch.setattr(tray, "MOD_SHIFT", 0x7)  # nobody's real shortcuts
+    monkeypatch.setattr(tray.Tray, "_take_keys", lambda self, u: None)  # nor shortcuts
     monkeypatch.setattr(secondstart, "PATIENCE", 0.6)
     made = []
 
@@ -63,7 +64,7 @@ def ask():
 
 def test_a_start_from_another_program_shows_the_open_window(copy):
     c = copy()
-    out = subprocess.run([sys.executable, "-c", "from phonyscreen import secondstart as s; w = s.show_open_copy(); print(w.shown, w.why)"],
+    out = subprocess.run([sys.executable, "-c", f"from phonyscreen import secondstart as s; s.TRAY_CLASS = {CLASS!r}; w = s.show_open_copy(); print(w.shown, w.why)"],
                          capture_output=True, text=True, timeout=30, cwd=os.path.dirname(os.path.dirname(__file__)))
     assert out.stdout.startswith("True"), out
     assert c.events[0] == "asked" and c.events.count("show") == 1 and "close" not in c.events
@@ -79,6 +80,14 @@ def test_anything_else_lets_the_new_one_take_over(copy, how, why):
     assert not way.shown and why in way.why
     assert time.monotonic() - t < 1.6  # (a hanging window costs its patience once)
     assert ("show" in c.events) == ("comes" in how)  # (only a window that said it's fine is told to come)
+
+
+def test_a_window_on_its_way_out_of_the_tray_is_waited_for(copy):
+    c = copy()
+    real = c.loop
+    c.loop = lambda action: threading.Timer(0.3, real, [action]).start() if action == "show" else real(action)  # the animation
+    way = ask()
+    assert way.shown and c.events.count("asked") > 2  # ("not yet" was asked again, not believed for a second)
 
 
 def test_one_that_is_closing_says_so_at_once(copy):
@@ -164,22 +173,203 @@ def test_the_window_itself_answers(monkeypatch, tmp_path, request):
     assert got == {"fine": (FINE, True), "hidden": (FINE, False), "shown": (FINE, True), "just lost": (FINE, True), "lost for long": (STUCK, True)}
 
 
-def test_only_a_plain_packaged_start_asks(monkeypatch):
-    monkeypatch.delenv("PHONYSCREEN_ASK_FROM_SOURCE", raising=False)
-    assert not secondstart.asks([])
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert secondstart.asks([])
-    assert not any(secondstart.asks(a) for a in (["setup"], ["--usb"], ["-v"], ["--wifi", "10.0.0.2"]))
-
-
-def test_the_start_ends_once_the_window_is_shown(monkeypatch, caplog):
+@pytest.fixture
+def packaged(monkeypatch):
+    """launcher.main as the packaged exe runs it, up to where it would go on with a window of its own (``Opens``)."""
     from phonyscreen import logsetup
 
-    caplog.set_level(logging.INFO)
+    def opens():
+        raise Opens
+
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["PhonyScreen.exe"])
     monkeypatch.setattr(logsetup, "setup", lambda **k: None)
-    monkeypatch.setattr(launcher, "is_admin", lambda: pytest.fail("went on after the window was shown"))
+    monkeypatch.setattr(launcher, "is_admin", opens)
+    monkeypatch.setattr(secondstart, "hung", False)
+    for var in (secondstart.BY_UPDATER, updater.MARKER_ENV, "PHONYSCREEN_ASK_FROM_SOURCE"):
+        monkeypatch.delenv(var, raising=False)
+
+
+class Opens(Exception):
+    """This start goes on: a window of its own."""
+
+
+def goes_on(argv):
+    try:
+        assert launcher.main(argv) == 0
+        return False
+    except Opens:
+        return True
+
+
+def test_only_a_plain_packaged_start_asks(packaged, monkeypatch, tmp_path):
+    assert secondstart.why_not([]) == secondstart.why_not(["--login"]) == ""
+    for argv in (["setup"], ["--usb"], ["-v"], ["--wifi", "10.0.0.2"], ["--login", "--usb"]):
+        assert secondstart.why_not(argv)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "PhonyScreen.exe"))
+    secondstart.mark_installed()  # what the setup does just before it starts PhonyScreen
+    assert "just installed" in secondstart.why_not([])
+    os.utime(tmp_path / secondstart.JUST_INSTALLED, (time.time() - secondstart.JUST - 1,) * 2)
+    assert secondstart.why_not([]) == ""
+    monkeypatch.setattr(sys, "frozen", False)
+    assert secondstart.why_not([]) == "started from source"
+
+
+def test_the_start_ends_once_the_window_is_shown(copy, packaged, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     monkeypatch.setattr(instances, "take_over", lambda *a, **k: pytest.fail("closed the open copy"))
-    monkeypatch.setattr(secondstart, "show_open_copy", lambda: Way(True, "in front"))
-    assert launcher.main([]) == 0
-    assert "second start: showed the open PhonyScreen (in front)" in caplog.text
+    c = copy()
+    assert not goes_on([])
+    assert c.shown and "second start: no new window (" in caplog.text
+    c.state = STUCK
+    c.door._told = None
+    assert goes_on([])
+    assert "second start: a new window (the open one has no connection)" in caplog.text
+
+
+def test_a_question_that_fails_never_leaves_you_without_a_window(packaged, monkeypatch):
+    monkeypatch.setattr(secondstart, "tray_windows", lambda: 1 / 0)
+    assert goes_on([])
+
+
+@pytest.mark.parametrize("state", [FINE, STUCK])
+def test_a_start_with_windows_leaves_an_open_window_alone(copy, packaged, state):
+    c = copy(state=state)
+    assert not goes_on(["--login"])
+    assert not c.shown and "show" not in c.events and "close" not in c.events
+
+
+def test_a_start_with_windows_opens_one_when_none_is_open_or_it_hangs(copy, packaged, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["PhonyScreen.exe", "--login"])
+    assert goes_on(["--login"])
+    assert sys.argv == ["PhonyScreen.exe"]  # (an update's restart mustn't be a start with Windows)
+    copy(hangs=True)
+    assert goes_on(["--login"])
+
+
+# -- updates: the helper waits for the new version's own window, or puts the old one back ----------------
+def update(tmp_path, monkeypatch):
+    """A zip copy's update while a window of the same version is open. Each start decides as the real exe does."""
+    install, app = test_updater.fake_install(tmp_path)
+    started = []
+
+    def start(exe, args, env):
+        with monkeypatch.context() as m:
+            for var in (secondstart.BY_UPDATER, updater.MARKER_ENV):
+                m.delenv(var, raising=False)
+                if var in env:
+                    m.setenv(var, env[var])
+            opened = goes_on(list(args))
+        started.append((exe.read_text(), opened))
+        if opened and updater.MARKER_ENV in env:
+            open(env[updater.MARKER_ENV], "w").close()
+        return test_updater.FakeProc(None if opened else 0)
+
+    return updater.apply_update(install, app, "0.2.0", "0.1.0", 0, [], start=start, start_timeout=1.0), started
+
+
+def test_an_update_is_not_rolled_back_by_an_open_window(copy, packaged, monkeypatch, tmp_path):
+    c = copy()
+    assert update(tmp_path, monkeypatch) == ("done", [("new", True)])
+    assert c.events == []  # the open one wasn't even asked
+
+
+def test_it_would_be_if_the_updaters_start_asked(copy, packaged, monkeypatch, tmp_path):
+    copy()  # (the danger is real: this is what the test above guards against)
+    monkeypatch.setattr(secondstart, "why_not", lambda argv: "")
+    assert update(tmp_path, monkeypatch)[0] == "rolled_back"
+
+
+def test_the_old_version_put_back_opens_its_window_too(copy, packaged, monkeypatch, tmp_path):
+    install, app = test_updater.fake_install(tmp_path)
+    seen = []
+
+    def start(exe, args, env):
+        seen.append((exe.read_text(), env.get(secondstart.BY_UPDATER)))
+        return test_updater.FakeProc(3 if exe.read_text() == "new" else None)
+
+    assert updater.apply_update(install, app, "0.2.0", "0.1.0", 0, [], start=start, start_timeout=1.0) == "rolled_back"
+    assert seen == [("new", "1"), ("old", "1")]
+
+
+# -- closing the open copy ---------------------------------------------------------------------------------
+PROGRAM = """
+import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+from phonyscreen import secondstart, tray
+tray.Tray._add_icon = lambda self, *a: True
+tray.Tray._take_keys = lambda self, u: None
+secondstart.TRAY_CLASS = sys.argv[4]
+end = threading.Event()
+t = tray.Tray(lambda a: None, lambda: (True, False))
+t.door = secondstart.Door(lambda a: end.set() if a == "close" and sys.argv[2] == "fine" else None)
+t.start()
+print("up", flush=True)
+end.wait(40)
+t.door.leaving = True
+time.sleep(float(sys.argv[3]))
+t.stop()
+"""
+
+
+def program(how, letting_go=0.0):
+    p = subprocess.Popen([sys.executable, "-c", PROGRAM, os.path.dirname(os.path.dirname(os.path.abspath(__file__))), how, str(letting_go), CLASS],
+                         stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "up"
+    return p
+
+
+def pid_of_tray():
+    import ctypes
+
+    pid = secondstart.wt.DWORD()
+    secondstart._user32().GetWindowThreadProcessId(secondstart.tray_windows()[0], ctypes.byref(pid))
+    return pid.value  # (the venv's python.exe starts another one)
+
+
+@pytest.mark.parametrize("letting_go, graceful", [(0.0, 10.0), (2.0, 1.0)])  # (slower than its time, but on its way: waited for)
+def test_a_copy_is_asked_to_close(monkeypatch, letting_go, graceful):
+    monkeypatch.setattr(instances, "_windows_of", lambda pid: [])  # WM_CLOSE reaches nothing, as with an administrator's window
+    p = program("fine", letting_go)
+    try:
+        assert instances.end_process(pid_of_tray(), graceful=graceful) == "closed"
+        assert p.wait(10) == 0  # by itself, not ended
+    finally:
+        p.kill()
+
+
+def test_a_hanging_copy_is_ended_after_its_shorter_time():
+    p = program("hangs")
+    try:
+        t = time.monotonic()
+        assert instances.end_process(pid_of_tray(), graceful=1.0) == "ended"
+        assert time.monotonic() - t < 3
+    finally:
+        p.kill()
+
+
+@pytest.mark.parametrize("hung, seconds", [(True, 3.0), (False, 10.0)])
+def test_the_new_start_waits_less_for_one_that_hangs(monkeypatch, hung, seconds):
+    waits = []
+    monkeypatch.setattr(secondstart, "hung", hung)
+    monkeypatch.setattr(instances, "list_processes", lambda: [{"pid": 4242, "ppid": 1, "name": "PhonyScreen.exe", "cmd": "phonyscreen.py"}])
+    monkeypatch.setattr(instances, "viewer_window_pids", lambda: frozenset({4242}))
+    monkeypatch.setattr(instances, "end_process", lambda pid, graceful=0.0: waits.append(graceful) or "ended")
+    assert instances.take_over() == 1 and waits == [seconds]
+
+
+def test_asking_notes_whether_it_hangs(copy, monkeypatch):
+    monkeypatch.setattr(secondstart, "hung", False)
+    c = copy(hangs=True)
+    assert not ask().shown and secondstart.hung
+    c.hangs = False
+    assert ask().shown and not secondstart.hung
+
+
+def test_no_new_text_is_logged_about_anybody(copy, packaged, caplog):
+    """Which way and why, and nothing else: no folder, name or number of a program."""
+    caplog.set_level(logging.INFO)
+    copy()
+    goes_on([])
+    lines = [r.getMessage() for r in caplog.records if "second start" in r.getMessage()]
+    assert lines and all("\\" not in ln and str(os.getpid()) not in ln and (os.environ.get("USERNAME") or "?") not in ln for ln in lines)

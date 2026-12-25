@@ -36,8 +36,13 @@ WAIT, FINE, STUCK, LEAVING = 1, 2, 3, 4  # the open copy's state. WAIT: its wind
 KNOWN = 0x51  # in every answer's top byte: a window that doesn't know the question says 0
 SHOWN, ADMIN = 1, 2  # flags: its window is on screen; it runs as administrator
 FRESH = 1.0  # s an answer of the window counts: older, it's asked again (it may hang by now)
+NOT_YET = 0.2  # ... when it said that it isn't on screen: it may be on its way (the animation out of the tray)
 STUCK_AFTER = 30.0  # s without a connection: whoever starts PhonyScreen again wants it to work again
 PATIENCE = 3.0  # s for the window's answer, and again for it to be on screen
+LOGIN = "--login"  # the start with Windows (autostart.py): an open copy is left as it is
+BY_UPDATER = "PHONYSCREEN_STARTED_BY_UPDATER"  # set by the update helper (updater.py)
+JUST_INSTALLED, JUST = "just-installed", 120.0  # left next to the exe by every setup, and the s in which a start counts as its own
+hung = False  # the open copy's window didn't answer: closing it by asking gets less time (instances.take_over)
 
 
 def copy_id() -> int:
@@ -121,7 +126,7 @@ class Door:
     def answer(self, what: int) -> int:
         with self._lock:
             told = self._told
-            if told is not None and time.monotonic() - told[0] > FRESH:
+            if told is not None and time.monotonic() - told[0] > (NOT_YET if what == ASK and not told[2] else FRESH):
                 told = None
             if what in (SHOW, CLOSE):
                 self._told, self._asked_t = None, 0.0  # what follows is asked anew
@@ -154,10 +159,11 @@ def tray_windows() -> list[int]:
 
 
 def send(hwnd: int, what: int, seconds: float = 1.0) -> Optional[int]:
-    """The answer's number; None: no answer in time."""
+    """The answer's number; None: no answer in time. 0: it doesn't know the question, or Windows keeps it out (a copy up to 0.9.1
+    running as administrator)."""
     u, res = _user32(), ctypes.c_size_t()
     if not u.SendMessageTimeoutW(hwnd, u.RegisterWindowMessageW(MESSAGE), what, 0, 0x2, int(seconds * 1000), ctypes.byref(res)):  # SMTO_ABORTIFHUNG
-        return None
+        return 0 if ctypes.get_last_error() == 5 else None  # ERROR_ACCESS_DENIED
     return int(res.value)
 
 
@@ -183,8 +189,11 @@ class Way(NamedTuple):
     why: str  # for the log
 
 
-def show_open_copy(patience: float = PATIENCE) -> Way:
-    """Ask the open copy to show itself. ``shown`` only when all of it is certain."""
+def show_open_copy(patience: float = PATIENCE, login: bool = False) -> Way:
+    """Ask the open copy to show itself. ``shown`` only when all of it is certain. ``login``: started with Windows, so an open copy
+    of ours stays as it is, not even shown."""
+    global hung
+    hung = False
     windows = tray_windows()
     if not windows:
         return Way(False, "none is open")
@@ -193,11 +202,14 @@ def show_open_copy(patience: float = PATIENCE) -> Way:
     hwnd = windows[0]
     a, why = _ask(hwnd, patience, lambda a: True)
     if a is None or a.state == WAIT:
+        hung = "doesn't answer" in why
         return Way(False, why)
     if a.version != version_number():
         return Way(False, f"the open one is another version ({a.version_text})")
     if a.copy != copy_id():
         return Way(False, "the open one runs from another folder")
+    if login and a.state in (FINE, STUCK):
+        return Way(True, "started with Windows: the open one stays as it is")
     if a.state != FINE:
         return Way(False, {STUCK: "the open one has no connection", LEAVING: "the open one is closing"}.get(a.state, "its answer isn't clear"))
     if is_admin() and not a.admin:
@@ -223,13 +235,59 @@ def show_open_copy(patience: float = PATIENCE) -> Way:
 
 def ask_to_close(hwnd: int) -> bool:
     """Ask one open copy to close, as its Quit does. False: it doesn't know the question, or doesn't answer."""
-    n = send(hwnd, CLOSE)
-    return n is not None and Answer.unpack(n) is not None
+    return Answer.unpack(send(hwnd, CLOSE) or 0) is not None
 
 
-def asks(argv: list[str]) -> bool:
-    """Does this start ask at all? Only the packaged PhonyScreen started without anything else. From source a new start takes over:
-    its code may have changed. (PHONYSCREEN_ASK_FROM_SOURCE: for tries.)"""
-    if sys.platform != "win32" or argv:
-        return False
-    return bool(getattr(sys, "frozen", False)) or os.environ.get("PHONYSCREEN_ASK_FROM_SOURCE") == "1"
+def _window_of(pid: int) -> Optional[int]:
+    u, owner = _user32(), wt.DWORD()
+    for hwnd in tray_windows():
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid:
+            return hwnd
+    return None
+
+
+def close(pid: int) -> bool:
+    """Ask that copy to close (instances.end_process). WM_CLOSE doesn't reach one running as administrator: until 0.9.1 it was ended
+    by force after 10 s."""
+    hwnd = _window_of(pid)
+    return hwnd is not None and ask_to_close(hwnd)
+
+
+def is_leaving(pid: int) -> bool:
+    """That copy's window has ended and it's on its way out (it lets go of the iPhone: a few seconds)."""
+    hwnd = _window_of(pid)
+    a = Answer.unpack(send(hwnd, ASK) or 0) if hwnd is not None else None
+    return a is not None and a.state == LEAVING
+
+
+# -- which starts ask ---------------------------------------------------------------------------------
+def just_installed_file(folder: Optional[Path] = None) -> Path:
+    return (folder or Path(sys.executable).resolve().parent) / JUST_INSTALLED
+
+
+def mark_installed(folder: Optional[Path] = None) -> None:
+    """The setup is about to start PhonyScreen (it runs ``tunnel-service install`` just before; the uninstaller removes the file)."""
+    try:
+        just_installed_file(folder).write_text("", encoding="utf-8")
+    except OSError as e:
+        logger.info("second start: couldn't leave the setup's mark (%s)", type(e).__name__)
+
+
+def why_not(argv: list[str]) -> str:
+    """Why this start doesn't ask, or "". Only the packaged PhonyScreen started without anything else does. From source a new start
+    takes over: its code may have changed (PHONYSCREEN_ASK_FROM_SOURCE: for tries). A start by the updater never asks: the update
+    helper waits for the new version's own window and would put the old version back."""
+    by_updater = os.environ.pop(BY_UPDATER, "")  # (nothing this process starts inherits it)
+    if sys.platform != "win32" or argv not in ([], [LOGIN]):
+        return "started with something to do"
+    if by_updater or os.environ.get("PHONYSCREEN_UPDATE_MARKER"):  # (updater.MARKER_ENV: also set by helpers up to 0.9.1)
+        return "started by the updater"
+    if not getattr(sys, "frozen", False):
+        return "" if os.environ.get("PHONYSCREEN_ASK_FROM_SOURCE") == "1" else "started from source"
+    try:
+        if -5.0 <= time.time() - just_installed_file().stat().st_mtime <= JUST:
+            return "just installed or updated"
+    except OSError:
+        pass
+    return ""
