@@ -145,15 +145,51 @@ def test_dont_trust_locked_and_anything_else(phone):
     assert p.title == "Couldn't pair with your iPhone" and p.code == "SomethingNew" and p.hold
 
 
-def test_a_connection_that_breaks_while_waiting_is_tried_again(phone):
+def test_a_connection_that_breaks_while_waiting_is_tried_again(phone, monkeypatch):
+    """GitHub's run, 2026-12-25: three tries without a pause were used up within 0.3 s, and it said "Couldn't pair"."""
+    monkeypatch.setattr(pairing, "BREAK_WAIT", 0.05)
+    phone.trust_answer, phone.cuts = "", 2 * 4  # (pymobiledevice3 asks each one twice: four connections broken in a row)
+    said = []
+    assert launcher.setup_checks({}, status=said.append)["trust"]() == (True, "Trusted")
+    assert set(said) == {"Waiting for Trust on the iPhone."} and phone.cuts == 0
+
+
+def test_a_short_break_is_waited_out(phone, monkeypatch):
+    """However fast the tries: with the pause between them they last longer than a break of a few seconds."""
+    assert (pairing.BREAKS - 1) * pairing.BREAK_WAIT >= 8.0
+    monkeypatch.setattr(pairing, "BREAK_WAIT", 0.3)
+    phone.hang_up, phone.trust_answer = {"Pair"}, ""
+    threading.Timer(0.8, phone.hang_up.clear).start()
+    assert launcher.setup_checks({})["trust"]() == (True, "Trusted")
+
+
+def test_breaks_far_apart_never_add_up(phone, monkeypatch):
+    """A long wait: the connection holds for a while each time, breaks, and the user still hasn't tapped."""
+    monkeypatch.setattr(pairing, "BREAK_WAIT", 0.02)
+    monkeypatch.setattr(pairing, "BREAK_LASTED", 0.2)
+    phone.trust_answer, phone.cuts, phone.cut_after = "", 2 * 7, 0.15  # seven, more than BREAKS
+    assert pairing.BREAKS < 7 and launcher.setup_checks({})["trust"]() == (True, "Trusted")
+
+
+def test_a_connection_that_always_breaks_is_an_error_after_a_while(phone, monkeypatch):
+    monkeypatch.setattr(pairing, "BREAK_WAIT", 0.1)
     phone.hang_up = {"Pair"}
-    got = []
-    th = threading.Thread(target=lambda: got.append(launcher.setup_checks({})["trust"]()), daemon=True)
+    t0 = time.monotonic()
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == "Couldn't pair with your iPhone" and p.code == "ConnectionTerminatedError" and p.hold
+    assert time.monotonic() - t0 >= (pairing.BREAKS - 1) * 0.1
+
+
+def test_the_window_closed_during_the_pause(phone, monkeypatch):
+    monkeypatch.setattr(pairing, "BREAK_WAIT", 30.0)
+    phone.hang_up, stop, got = {"Pair"}, threading.Event(), []
+    th = threading.Thread(target=lambda: got.append(launcher.setup_checks({}, stopped=stop.is_set)["trust"]()), daemon=True)
     th.start()
-    time.sleep(0.3)
-    phone.hang_up, phone.trust_answer = set(), ""
-    th.join(10)
-    assert got == [(True, "Trusted")]
+    time.sleep(1.0)
+    assert not got
+    stop.set()
+    th.join(3)
+    assert got == [(False, "")]
 
 
 def test_the_cable_pulled_while_waiting_is_no_error(phone):

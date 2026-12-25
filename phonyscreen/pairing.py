@@ -34,6 +34,9 @@ STORED_SECONDS = 10.0
 STORED_TRIES, STORED_WAIT = 6, 1.0  # Apple's service may give a new record back only seconds after it took it
 BROKEN = {"ConnectionTerminatedError", "StreamClosedError", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError",
           "IncompleteReadError"}
+BREAKS, BREAK_WAIT = 5, 2.0  # a connection broken this often in a row is an error; the pause before the next (three without a
+# pause were used up within 0.3 s, and a slow tapper saw an error: GitHub's test run, 2026-12-25)
+BREAK_LASTED = 10.0  # one that held this long before it broke starts the count again: a long wait may see many
 CABLE_EVERY = 2.0  # how often the wait for Trust looks whether the iPhone is still on the cable
 CABLE_SECONDS, CABLE_MISSES = 5.0, 3  # ... and when Apple's service itself has gone quiet
 
@@ -181,14 +184,24 @@ def trust(udid: str, waiting: Callable[[], None], stopped: Callable[[], bool] = 
 
 
 async def _trust(udid: str, waiting: Callable[[], None], stopped: Callable[[], bool]) -> None:
-    for left in (2, 1, 0):  # a connection that broke while the user was still tapping is no error of theirs: once more
+    breaks = 0  # in a row, each soon after the connection was made
+    while True:  # a connection that breaks while the user is still tapping is no error of theirs: once more, after a moment
+        began = time.monotonic()
         try:
             await _ask_for_trust(udid, waiting, stopped)
             return
         except Failed as f:
-            if not (left and f.kind == "other" and f.code in BROKEN):
+            if f.kind != "other" or f.code not in BROKEN:
+                raise
+            breaks = 1 if time.monotonic() - began >= BREAK_LASTED else breaks + 1
+            if breaks >= BREAKS:
                 raise
             logger.info("setup: the connection broke while waiting for Trust (%s): once more", f.code)
+        again = time.monotonic() + BREAK_WAIT
+        while time.monotonic() < again:
+            if stopped():
+                raise Stopped
+            await asyncio.sleep(min(0.1, BREAK_WAIT))
 
 
 async def _ask_for_trust(udid: str, waiting: Callable[[], None], stopped: Callable[[], bool]) -> None:

@@ -6,6 +6,7 @@ import plistlib
 import socket
 import struct
 import threading
+import time
 
 UDID = "00000000-MADEUPIPHONE0001"
 
@@ -25,6 +26,9 @@ class FakeIPhone:
         self.locked = False
         self.silent = set()  # requests it never answers
         self.hang_up = set()  # requests it ends the connection at
+        self.cuts = 0  # ends the connection at this many Pairs, then no more (pymobiledevice3 tries each one twice)
+        self.cut_after = 0.0  # ... each this long after it came
+        self.connections = 0  # to the iPhone
         self.stored = None  # Apple's service: the pairing it has (a plist's bytes)
         self.save_answer = 0  # what it answers to SavePairRecord; 0 = saved
         self.saves = True  # False: says "saved" and keeps the old one
@@ -123,6 +127,7 @@ class FakeIPhone:
 
     # -- the iPhone --
     def _lockdown(self, s):
+        self.connections += 1
         here = {}  # paired over this very connection: the other side uses that pairing from now on
         while True:
             msg = plistlib.loads(self._exactly(s, struct.unpack(">I", self._exactly(s, 4))[0]))
@@ -130,6 +135,10 @@ class FakeIPhone:
             self.requests.append((what, msg.get("Key")))
             if {what, msg.get("Key")} & self.silent:
                 self._exactly(s, 1)  # (until the other side gives up)
+            if what == "Pair" and self.cuts:
+                time.sleep(self.cut_after)
+                self.cuts -= 1
+                raise OSError
             if {what, msg.get("Key")} & self.hang_up:
                 raise OSError
             raw = plistlib.dumps({"Request": what, **self._answer(what, msg, here)})
