@@ -1597,7 +1597,12 @@ def main(
                 return secondstart.STUCK
             if mirror is not None and not mirror.status and "reconnecting" not in box:
                 return secondstart.FINE
-            since = box.get("reconnect_since", opened_t)
+            if "reconnecting" in box:
+                since = box.get("reconnect_since", opened_t)
+            elif mirror is not None:  # connected, no picture yet: "Starting video..." begins after a pause too, hours after the start
+                since = getattr(mirror, "status_since", opened_t)
+            else:
+                since = max(opened_t, getattr(prepare, "waited_until", 0.0))
             return secondstart.STUCK if time.perf_counter() - since > secondstart.STUCK_AFTER else secondstart.FINE
 
         def link_state() -> None:

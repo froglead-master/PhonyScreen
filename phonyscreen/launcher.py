@@ -636,6 +636,7 @@ class Tunnels:
         if usb_only(cfg):
             self._cable.set()
         self.waiting_cable = False  # it's on and no iPhone is on the cable: the window says so
+        self.waited_until = 0.0  # (perf_counter) until when it said so: connecting begins there
 
     def stop(self) -> None:
         """The window has closed: a search under way ends now, and opens nothing any more. Until 0.9.0 it went on for up to
@@ -844,7 +845,7 @@ class Tunnels:
                 self._still_wanted()
                 devs = usb_phones()
                 if devs:
-                    self.waiting_cable = False
+                    self.waited_until, self.waiting_cable = time.perf_counter(), False
                     return self._open_usb(devs[0])
                 if not self.waiting_cable and time.time() >= shown_from:
                     self.waiting_cable = True
@@ -853,7 +854,8 @@ class Tunnels:
                 self._wake.clear()
             return None
         finally:
-            self.waiting_cable = False
+            if self.waiting_cable:  # (the switch was turned off, or the window closed)
+                self.waited_until, self.waiting_cable = time.perf_counter(), False
 
     def _open_any(self) -> tuple[str, int]:
         cfg = self.cfg
