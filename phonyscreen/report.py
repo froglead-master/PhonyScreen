@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import quote, urlencode
 
-from phonyscreen import __version__, logwords
+from phonyscreen import TEST_BUILD, __version__, logwords
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +222,7 @@ def system_facts() -> dict[str, str]:
     import sysconfig
 
     python = sysconfig.get_platform().replace("win-", "").replace("amd64", "x64")  # the build's own, not the PC's
-    return {"version": __version__, "build": f"{kind}, {python} build on an {install.arch()} PC",
+    return {"version": f"{__version__} ({TEST_BUILD})", "build": f"{kind}, {python} build on an {install.arch()} PC",
             "windows": windows_name()}
 
 
