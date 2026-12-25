@@ -78,23 +78,19 @@ an old picture back from the tray).
 
 ### New in this release
 
-Rewritten in every version-bump PR: what just shipped, checked first. For **0.9.0** (10g, 10e, most of 10c, the first half
-of 10h; "Every release" below as usual, worked in where it saves a step):
+Rewritten in every version-bump PR: what just shipped, checked first. For **0.9.1** (10j's first item, setup's errors):
 
-- [ ] **The setup over 0.8.3:** with 0.8.3 open, run the new setup by hand. It closes PhonyScreen, installs and starts it
-  again; Settings › About says 0.9.0, and your settings are as they were.
-- [ ] **Ten Windows Hello requests** (#341), the failures counted from the log; five more with the zip as administrator.
-  Two or more failures of the ten: the owner decides before the tag. After each yes PhonyScreen is in front.
-- [ ] **A real second call** (#338) during the first: each has its own card, and ending one leaves the other.
-- [ ] **Do Not Disturb** (#344) on in Windows: a message shows no card, a call does.
-- [ ] **Windows' notifications** (Settings › Notifications › Show messages as): a click opens the app on the iPhone, × puts
-  the message away; the same with the zip, as administrator.
-- [ ] **Use only the USB cable** (#282) with the real cable: without it "Plug in your iPhone", with it the picture, unplugged
-  it waits; off again, Wi-Fi is back.
-- [ ] **An app icon dragged** on the Home Screen (#371), over the cable too: it lands under the pointer.
-- [ ] **The iPhone's Wi-Fi off, then Open setup, then Wi-Fi on:** the old window goes and the picture comes back.
-- [ ] **A real folder dropped** from Explorer: the message says to drop files.
-- [ ] **The QR card:** Open link and Copy.
+- [ ] **The setup over 0.9.0:** with 0.9.0 open, run the new setup by hand. It closes PhonyScreen, installs and starts it
+  again; Settings › About says 0.9.1, and your settings are as they were.
+- [ ] **One normal setup** with your own iPhone: every step ticks, Wi-Fi access too, up to "All set", and the iPhone doesn't ask
+  for Trust. Then the picture.
+- [ ] **Setup without the cable:** it waits at "iPhone connected" and goes on once the iPhone is plugged in.
+- [ ] **Setup with the iPhone locked:** it goes on, or says that it's locked and goes on once it's unlocked.
+- [ ] **A normal start** over Wi-Fi, then over the cable: the picture comes as before.
+- [ ] **The cable out and the iPhone's Wi-Fi off:** "Couldn't connect" with its countdown; Open setup opens it.
+- [ ] **Report an issue:** the log has setup's lines and not the iPhone's ID.
+- [ ] **Optional, another iPhone** that has never trusted this PC, with your own unplugged, only up to the Trust step: a minute
+  before the tap, then Don't Trust, plugged in again, Trust; close setup and unplug it before PhonyScreen starts again.
 
 ### Every release
 

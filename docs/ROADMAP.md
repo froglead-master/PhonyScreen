@@ -27,7 +27,7 @@ planned (owner 2026-12-24). A small 0.9.1 in between, and what was 0.9.1 is 0.9.
 | 0.8.2 | 10f: the setup checks for files in use and closes only PhonyScreen, presses on PhonyScreen's own UI stay with it, big files over Wi-Fi, the tunnel helper's step logging, the flaky tests (released 2026-12-22) |
 | 0.8.3 | 10i: clicks that answered or declined a call by accident, "Sound on this PC" starting and stopping the sound at once, the "⋯" menu cut off on a sideways phone; more than 60 fps and another picture size looked into (not possible with what we know) (released 2026-12-22) |
 | 0.9.0 | 10g, the bar redesigned (Rotate and volume on it); 10e, its volume button; from 10c the new notification and call cards, "Couldn't reconnect", the QR card, the other cards (passcode, tips, toasts with the recording's Stop button, setup's buttons) and Windows' own notifications as a choice; from 10h the setup's quiet tries, "Use only the USB cable" (the first part of #282), the sharp iPhone frame and sharper sizes. Also a recording that starts with a still screen (10i) and dragged app icons (#371). Alongside it, with no app version: 11 public page (14, the froglead.com download page, is live) (released 2026-12-25) |
-| 0.9.1 (28 or 29 December 2026) | Setup shows the real error, and nothing else (10j) |
+| 0.9.1 (28 or 29 December 2026) | Setup shows the real error, and nothing else (10j) (version bump 2026-12-25; tagged after the hand pass) |
 | 0.9.2 (12 January 2027) | In this order: the rest of 10j ("Fix it" for a pairing that can't be saved, the shortcuts after a second start, calls as Windows' notifications, back to PhonyScreen from setup, apps that notify twice); the rest of 10c: copying from a card; the rest of 10h: the second part of the Wi-Fi switch, big files sent in pieces, files both ways, the theme change's fade, the corners (their curve fine-tuned, and the same ones for the cards and Settings), dragging the window's edges (Auto), a press that rests at the bottom is no Home swipe, and the app search's words stay in their box. If it gets tight, files both ways and dragging the edges move first |
 | 0.10.0 (2 February 2027) | 12, accessibility and languages (an older note had it as 0.8.0) |
 | none yet | 13, agent mode: a decision after 0.10; 16, a final optimization pass |
@@ -2468,7 +2468,7 @@ switch in 0.9.0, the rest in 0.9.2. **Since 2026-12-23** the sharp frame and the
 
 Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its own; the others are 0.9.2, in this order.
 
-- [ ] **Setup shows the real error (0.9.1).** The iPhone can trust the PC while Apple's service can't save the new pairing (its
+- [x] **Setup shows the real error (0.9.1).** The iPhone can trust the PC while Apple's service can't save the new pairing (its
   answer is 183: the older pairing file is still there). Setup then waited at "Trust this computer" for good, and every try
   asked the iPhone for a new pairing. The other steps hide errors in the same way, and Wi-Fi access was ticked even when turning
   it on had failed.
@@ -2479,6 +2479,8 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   - Wi-Fi access gets its tick only when it's on.
   - Pictures of every message first; every error tested with simulated answers. The guide's steps are online before the
     release that links to them, and say so as long as nobody has confirmed them on an affected PC.
+  - Built 2026-12-25 (#384): setup asks the iPhone directly instead of through a helper program. A slow tap is never an error, and
+    when Apple's service fails, no step blames the iPhone.
 - [ ] **"Fix it" for a pairing that can't be saved (0.9.2),** once the steps are confirmed on an affected PC: PhonyScreen asks, then
   renames the one old file as a backup (administrator rights once) and pairs again. Nothing is deleted, and if the new
   pairing doesn't come, the old file goes back. Deleting and saving again through Apple's service doesn't help when the
@@ -2812,3 +2814,4 @@ connection (USB or Wi-Fi) and a log (Settings › Help › Report an issue), the
   Screen land where they're dropped (#371, found and tried by the owner the same day). The owner moved the release forward: it
   follows the hand pass on the installed build.
 - 2026-12-25: 0.9.0 released. A small 0.9.1 with setup's errors alone, everything else planned for it is 0.9.2 (owner): 10j.
+- 2026-12-25: 0.9.1's version bump. Setup's errors are in, tried by the owner before two corrections from their review.
