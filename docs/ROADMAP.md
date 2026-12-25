@@ -2494,6 +2494,10 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   PhonyScreen ends with it.
 - [ ] **Apps that are also on the PC notify twice (0.9.2),** WhatsApp for example. Findings first: could PhonyScreen notice that
   and offer once to turn its own notifications for that app off? It never hides a message by itself.
+- [ ] **A silent setup never waits for an answer (0.9.2)** (owner 2026-12-25): since 0.8.2 the setup asks "Try again" / "Cancel" when
+  another program uses one of PhonyScreen's files, also in a silent install, where nobody may see it: `winget upgrade` would
+  wait. A silent install that doesn't come from PhonyScreen's own updater (no `/LAUNCH=1`) ends after its quiet tries
+  instead, with an error code and nothing changed. The updater and a setup run by hand keep the question.
 
 ## 11. Public page (no app version, alongside 0.9.0) ⏳
 
