@@ -9,7 +9,7 @@ import time
 import pygame
 import pytest
 
-from phonyscreen import launcher, setupwin, style
+from phonyscreen import launcher, pairing, setupwin, style
 
 
 def _fake_pmd3(monkeypatch, code):
@@ -47,16 +47,17 @@ def test_a_hung_mount_times_out(monkeypatch):
     assert time.monotonic() - t0 < 10
 
 
-class _Res:
-    def __init__(self, rc, out=""):
-        self.returncode, self.stdout, self.stderr = rc, out, ""
-
-
 @pytest.fixture
 def image_check(monkeypatch):
-    state = {"usb": [], "info": _Res(0), "mount": ("ok", "")}
+    state = {"usb": [], "info": None, "mount": ("ok", "")}
     monkeypatch.setattr(launcher, "usb_devices", lambda: state["usb"])
-    monkeypatch.setattr(launcher, "run_pmd3", lambda *a, **k: state["info"])
+
+    def ready(udid):
+        if state["info"] is not None:
+            raise state["info"]
+
+    monkeypatch.setattr(pairing, "cable", lambda: {"U": 1} if state["usb"] else {})
+    monkeypatch.setattr(pairing, "ready", ready)
     monkeypatch.setattr(launcher, "mount_watched", lambda still: state["mount"])
     said = []
     check = launcher.setup_checks({}, status=said.append)["image"]
@@ -68,10 +69,10 @@ def test_the_image_step_waits_for_the_restart(image_check):
     ok, detail = check()  # restarting: off the cable
     assert not ok and "Restarting?" in detail and not said
     state["usb"] = [{"ConnectionType": "USB"}]
-    state["info"] = _Res(1, "PasswordRequiredError")  # back, not unlocked since the restart
+    state["info"] = pairing.Failed("locked", "PasswordProtected")  # back, not unlocked since the restart
     ok, detail = check()
     assert not ok and "unlock" in detail.lower() and not said
-    state["info"] = _Res(0)
+    state["info"] = None
     state["mount"] = ("gone", "")  # restarted while mounting (Developer Mode ticked off before the restart)
     ok, detail = check()
     assert not ok and "restarting" in detail and said

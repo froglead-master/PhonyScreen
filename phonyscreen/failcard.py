@@ -57,7 +57,7 @@ def note(problem: connectproblem.Problem, retry_in: Optional[float]) -> str:
     """One line whose height never changes: when the next try comes, or that it's under way."""
     if problem.calm:  # it waits for the cable, however long
         return "It connects by itself."
-    if problem.download:  # no try follows (v0.8.1)
+    if problem.download or problem.hold:  # no try follows by itself (v0.8.1, 0.9.1)
         return ""
     return f"Trying again in {max(1, math.ceil(retry_in))} s" if retry_in is not None else "Trying again…"
 

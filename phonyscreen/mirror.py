@@ -2043,8 +2043,8 @@ def reconnect_stuck(box: dict[str, Any], now: float) -> bool:
     window shows why (``stuck_problem``) and the "Couldn't connect" buttons over the blurred picture (#240), also
     while the first try still runs (a Wi-Fi search lasts a minute). ``now`` is ``time.perf_counter()``. Tries go on
     behind it; a connection back ends it (``run_backend`` drops "reconnecting" and "error"). At once when
-    PhonyScreen's own files are damaged (v0.8.1): no try follows."""
-    if "reconnecting" in box and "error" in box and connectproblem.explain(box["error"]).download:
+    PhonyScreen's own files are damaged (v0.8.1) or the pairing couldn't be saved (0.9.1): no try follows by itself."""
+    if "reconnecting" in box and "error" in box and (why := connectproblem.explain(box["error"])) and (why.download or why.hold):
         return True
     since = box.get("reconnect_since")
     return "reconnecting" in box and since is not None and now - since >= RECONNECT_STUCK_AFTER
@@ -2190,6 +2190,11 @@ def run_backend(
                     while not box.get("quit"):
                         await asyncio.sleep(0.1)
                     return
+                if connectproblem.explain(e).hold:  # each try can make the iPhone ask again: only on a click (0.9.1)
+                    logger.info("no more tries by themselves: Try again or Open setup")
+                    while not box.get("quit") and not box.pop("retry_now", False):
+                        await asyncio.sleep(0.1)
+                    continue
                 await pause(delay)
                 continue
             failures = 0

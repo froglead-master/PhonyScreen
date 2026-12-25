@@ -19,6 +19,10 @@ os.environ.setdefault("PHONYSCREEN_NO_DROP_TARGET", "1")
 os.environ.setdefault("PHONYSCREEN_NO_STANDBY", "1")  # (no tunnel helper started ahead of time; test_standby.py)
 os.environ.setdefault("PHONYSCREEN_NO_HELLO_CHECK", "1")  # (no WinRT call per window; test_hello.py asks once)  # (tests post DROP_EVENT; dropin.py has its own tests)
 
+# Apple's service on this PC, and with it an iPhone on the cable: a port nobody listens on instead (0.9.1). Setup's questions have a
+# made-up service of their own (tests/fakeiphone.py).
+os.environ["USBMUXD_SOCKET_ADDRESS"] = "127.0.0.1:9"
+
 import pytest  # noqa: E402
 
 

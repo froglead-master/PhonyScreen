@@ -7,6 +7,7 @@ the section of docs/SETUP.md about that step. Never an exception's name or text:
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Optional
 
@@ -23,6 +24,7 @@ class Problem:
     download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
     short: str = ""  # the same for a narrow phone (mini mode): what to do, in a few words (0.9.0)
     calm: bool = False  # nothing went wrong: a plug instead of the orange mark, no blue button, "It connects by itself."
+    hold: bool = False  # no tries by themselves: each one can make the iPhone ask again (0.9.1; Try again still tries)
 
 
 NOT_ON_USB = Problem("Your iPhone isn't connected. Plug it in with the USB cable and unlock it.", "iphone-connected",
@@ -58,6 +60,21 @@ OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this o
                      short="Close the other PhonyScreen.")
 DAMAGED = Problem(damaged.TEXT, "damaged-files", download=True,
                   short="PhonyScreen's files are damaged. Run the setup again.")  # (v0.8.1)
+def pairing_not_saved(number: int) -> Problem:
+    """The iPhone trusts this PC, but Apple's service couldn't save it (0.9.1, known issue #383)."""
+    return Problem(f"Your iPhone trusts this PC, but Apple's service couldn't save the pairing (error {number}). Setup shows what to do.",
+                   "the-pairing-couldnt-be-saved", setup=True, hold=True, short="The pairing couldn't be saved. Open setup.")
+
+
+_REFUSED = re.compile(r"rejected the SavePairRecord request.*?'?Number'?\W+(\d+)", re.DOTALL)
+
+
+def refused_save(text: str) -> Optional[int]:
+    """The number Apple's service refused a new pairing with, from pymobiledevice3's message (also in a helper's output)."""
+    m = _REFUSED.search(text)
+    return int(m[1]) if m else None
+
+
 UNKNOWN = Problem("Something went wrong while connecting. Try again, or open the guide.",
                   short="Something went wrong.")
 
@@ -96,6 +113,10 @@ def explain(e: Optional[BaseException]) -> Problem:
     if e is None:
         return UNKNOWN
     chain = _chain(e)
+    for x in chain:
+        number = refused_save(str(x))
+        if number is not None:
+            return pairing_not_saved(number)
     for x in chain:
         for cls in type(x).__mro__:
             if cls.__name__ in _BY_CLASS:

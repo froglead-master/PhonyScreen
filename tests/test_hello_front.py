@@ -23,6 +23,20 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only"
 DIALOG = (4242, 99)
 
 
+@pytest.fixture(autouse=True)
+def every_watcher_ends_with_its_test(monkeypatch):
+    """A watcher still in the middle of a look used the next test's made-up windows, and that one failed on a busy PC
+    (2026-12-25: ``test_never_after_the_answer``, always once a look takes 60 ms). ``monkeypatch`` undoes only after this."""
+    watchers, look = [], hello.DialogWatch._look
+    monkeypatch.setattr(hello.DialogWatch, "_look", lambda self: (watchers.append((self, threading.current_thread())), look(self))[1])
+    yield
+    for w, _th in watchers:
+        w.over.set()
+    for _w, th in watchers:
+        th.join(5)
+        assert not th.is_alive()
+
+
 class Desktop:
     """Which window is in front, made up: Windows' dialog opens ``behind`` ours, and comes forward after ``tries``."""
 

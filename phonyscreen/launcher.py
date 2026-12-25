@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from phonyscreen import __version__, damaged
+from phonyscreen import __version__, connectproblem, damaged
 from phonyscreen.config import load_config, save_config, update_config
 
 logger = logging.getLogger("phonyscreen.launcher")
@@ -289,19 +289,28 @@ def keep_phone(cfg: dict) -> None:
     update_config(**{k: cfg[k] for k in ("udid", "wifi_ip", "wifi_enabled_for") if k in cfg})
 
 
-def remember_usb_phone(cfg: dict, device: dict) -> None:
+def remember_usb_phone(cfg: dict, device: dict) -> Optional[int]:
     """Over USB: remember which phone this is and allow Wi-Fi connections (once), so later
-    Wi-Fi sessions can find and verify it without any setup."""
+    Wi-Fi sessions can find and verify it without any setup. Returns the number Apple's service refused to save the
+    pairing with, if that's why it didn't work (0.9.1)."""
     udid = device.get("UniqueDeviceID") or device.get("Identifier")
-    changed = False
+    changed, refused = False, None
     if udid and cfg.get("udid") != udid:
         cfg["udid"], changed = udid, True
     if not cfg.get("wifi_enabled_for") == udid:
-        res = run_pmd3("lockdown", "wifi-connections", "on", timeout=30)
-        if res.returncode == 0:
-            cfg["wifi_enabled_for"], changed = udid, True
+        try:
+            res = run_pmd3("lockdown", "wifi-connections", "on", timeout=30)
+        except subprocess.TimeoutExpired:  # (it asks again the next time)
+            logger.info("Wi-Fi access: no answer from the iPhone within 30 s")
+        else:
+            if res.returncode == 0:
+                cfg["wifi_enabled_for"], changed = udid, True
+            else:
+                refused = connectproblem.refused_save((res.stderr or "") + (res.stdout or ""))
+                logger.info("Wi-Fi access: not turned on%s", f" (the pairing couldn't be saved: {refused})" if refused else "")
     if changed:
         keep_phone(cfg)
+    return refused
 
 
 def create_shortcuts() -> None:
@@ -921,7 +930,9 @@ class Tunnels:
             self._wake.clear()
 
     def _open_usb(self, device: dict) -> tuple[str, int]:
-        remember_usb_phone(self.cfg, device)
+        refused = remember_usb_phone(self.cfg, device)
+        if refused:  # the tunnel would only make the iPhone ask once more
+            raise RuntimeError(f"usbmuxd rejected the SavePairRecord request: Number {refused}")
         udid = device.get("UniqueDeviceID") or device.get("Identifier")
         self._before_tunnel()
         self._still_wanted()
@@ -956,82 +967,186 @@ class Tunnels:
 
 
 # -- commands -----------------------------------------------------------------
-def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None) -> dict[str, Callable[[], tuple[bool, str]]]:
-    """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail).
-    ``status`` shows what a long check is doing (the window's status line)."""
+def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, asked: Callable[[], bool] = lambda: False,
+                 stopped: Callable[[], bool] = lambda: False) -> dict[str, Callable[[], tuple[bool, str]]]:
+    """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail), or raises
+    ``setupproblem.StepProblem`` with what's wrong (0.9.1; until then most errors looked like waiting).
+    ``status`` shows what a long check is doing (the window's status line), ``asked`` says whether Check again was
+    pressed, ``stopped`` whether the window closed."""
+    from phonyscreen import pairing, setupproblem
+    from phonyscreen.setupproblem import StepProblem
     from phonyscreen.setupwin import SetupError
 
     state: dict = {}
+    waiting_for_trust = "Waiting for Trust on the iPhone."
 
-    def pmd3(*args: str, timeout: float = 40) -> Optional[subprocess.CompletedProcess[str]]:
+    def files_damaged() -> SetupError:
+        return SetupError(f"{damaged.TEXT} Download it from {damaged.DOWNLOAD_URL.removeprefix('https://')}")
+
+    def ask(what: Callable, *args: object) -> Any:
+        """One of pairing.py's questions; a part of PhonyScreen that's missing isn't the iPhone's fault."""
         try:
-            res = run_pmd3(*args, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return None
-        error = res.stderr or ""
-        if res.returncode != 0 and damaged.in_output(error) and damaged.confirms(_error_line(error)):  # not "Apple Devices isn't installed"
-            raise SetupError(f"{damaged.TEXT} Download it from {damaged.DOWNLOAD_URL.removeprefix('https://')}")
-        return res
+            return what(*args)
+        except (pairing.Failed, pairing.Stopped):
+            raise
+        except Exception as e:  # noqa: BLE001 - an import error, or one nobody thought of: it gets a name too
+            if damaged.is_damage(e) and damaged.confirms(e):
+                raise files_damaged() from e
+            raise pairing.failed(e) from e
+
+    def here() -> Optional[str]:
+        """The iPhone setup is about, if it's on the cable."""
+        on = ask(pairing.cable)
+        udid = (state.get("device") or {}).get("UniqueDeviceID")
+        return (udid if udid in on else None) if udid else next(iter(on), None)
+
+    def not_apples(f: pairing.Failed) -> None:
+        """Apple's service is what failed: setup says so, on whichever step it happens, and never blames the iPhone."""
+        if f.kind in pairing.OURS:
+            raise StepProblem(setupproblem.apple(f)) from f
 
     def apple() -> tuple[bool, str]:
-        res = pmd3("usbmux", "list", timeout=30)
-        ok = res is not None and res.returncode == 0
-        return ok, "Installed" if ok else "Apple Devices isn't installed or running yet."
+        try:
+            ask(pairing.cable)
+        except pairing.Failed as f:
+            if f.kind == "apple":  # (the first step: not installed yet)
+                return False, "Apple Devices isn't installed or running yet."
+            raise StepProblem(setupproblem.apple(f)) from f
+        return True, "Installed"
 
     def phone() -> tuple[bool, str]:
-        devs = usb_devices()
-        if not devs:
-            return False, "No iPhone on the USB cable yet."
-        d = devs[0]
-        ver = str(d.get("ProductVersion", "0"))
-        if int(ver.split(".")[0] or 0) < 27:
+        try:
+            udid = here()
+            if udid is None:
+                return False, "No iPhone on the USB cable yet."
+            d = ask(pairing.details, udid)
+            ver = str(d.get("ProductVersion") or "")
+            if not ver[:1].isdigit():
+                raise pairing.Failed("other", "no iOS version")
+        except pairing.Failed as f:
+            not_apples(f)
+            if f.kind == "gone":
+                return False, "No iPhone on the USB cable yet."
+            raise StepProblem(setupproblem.phone(f)) from f
+        if int(ver.split(".")[0]) < 27:
             raise SetupError(f"This iPhone has iOS {ver}. PhonyScreen needs iOS 27 or later: update the iPhone "
                              "in Settings › General › Software Update, then start setup again.")
-        state["device"] = d
+        state["device"] = {**d, "UniqueDeviceID": udid}
         return True, f"{d.get('DeviceName') or 'iPhone'} · iOS {ver}"
 
     def trust() -> tuple[bool, str]:
-        res = pmd3("lockdown", "info", timeout=40)  # asks the phone to trust this PC if it doesn't yet
-        ok = res is not None and res.returncode == 0
-        return ok, "Trusted" if ok else "Waiting for Trust on the iPhone."
+        udid = plugged = None
+        try:
+            held = state.get("held")  # (it stays while Apple's service fails: the iPhone isn't asked again because of that)
+            if held is not None:
+                plugged = ask(pairing.cable).get(held["udid"])
+                if plugged == held["plugged"] and not asked():
+                    raise StepProblem(held["problem"])  # (nothing asks the iPhone again until then)
+                state.pop("held")
+            udid = here()
+            if udid is None:
+                return False, "Plug the iPhone in and unlock it."
+            plugged = ask(pairing.cable).get(udid)
+            ask(pairing.trust, udid, lambda: status(waiting_for_trust), stopped)
+        except pairing.Stopped:
+            return False, ""
+        except pairing.Failed as f:
+            not_apples(f)
+            if f.kind == "gone":
+                return False, "Plug the iPhone in and unlock it."
+            problem = setupproblem.pairing(f)
+            if problem.hold:
+                state["held"] = {"problem": problem, "udid": udid, "plugged": plugged}
+            raise StepProblem(problem) from f
+        return True, "Trusted"
 
     def devmode() -> tuple[bool, str]:
-        if not state.get("revealed"):
-            pmd3("amfi", "reveal-developer-mode")  # makes the switch appear in Settings
+        waiting = "Waiting for Developer Mode (the iPhone restarts once)."
+        try:
+            udid = here()
+            if udid is None:
+                return False, waiting
+            on = ask(pairing.developer_mode, udid, not state.get("revealed"))  # (makes the switch appear in Settings)
             state["revealed"] = True
-        res = pmd3("amfi", "developer-mode-status", timeout=30)
-        on = res is not None and res.returncode == 0 and "true" in res.stdout.lower()
-        return on, "On" if on else "Waiting for Developer Mode (the iPhone restarts once)."
+        except pairing.Failed as f:
+            not_apples(f)
+            if f.kind == "unpaired":
+                trusted, detail = trust()
+                return False, waiting if trusted else detail
+            if f.kind == "gone":
+                return False, waiting
+            if f.kind == "locked":  # after the restart it needs one unlock first
+                return False, "Unlock the iPhone. Just restarted? Then tap Turn On."
+            if state.get("revealed"):  # the switch shows already: the restart cuts a question short now and then
+                logger.info("setup: Developer Mode: no answer this time (%s)", f.code)
+                return False, waiting
+            raise StepProblem(setupproblem.developer_mode(f)) from f
+        return on, "On" if on else waiting
 
     def image() -> tuple[bool, str]:
         # Right after Developer Mode the iPhone restarts: off the cable for a while, then it needs one
         # unlock before the PC may talk to it (Trust stays). Wait for both, then mount, watched.
-        if not usb_devices():
-            return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
-        res = pmd3("lockdown", "info", timeout=30)
-        if res is None or res.returncode != 0:
-            logger.info("setup: disk image waits for the iPhone: %s",
-                        _error_line(res.stdout + res.stderr) if res is not None else "no answer")
-            return False, "Unlock the iPhone. Just restarted? It needs one unlock first."
+        try:
+            udid = here()
+            if udid is None:
+                return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
+            ask(pairing.ready, udid)
+        except pairing.Failed as f:
+            logger.info("setup: disk image waits: %s (%s)", f.kind, f.code)
+            not_apples(f)
+            if f.kind == "unpaired":
+                trusted, detail = trust()
+                return False, "Checking the iPhone…" if trusted else detail
+            if f.kind == "gone":
+                return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
+            if f.kind == "locked":
+                return False, "Unlock the iPhone. Just restarted? It needs one unlock first."
+            raise StepProblem(setupproblem.phone(f)) from f
         status("Adding the developer disk image to the iPhone…")
         outcome, out = mount_watched(lambda: bool(usb_devices()))
         if outcome == "ok":
             return True, "Mounted"
-        logger.info("setup: disk image %s: %s", outcome, _error_line(out))
+        logger.info("setup: disk image %s: %s", outcome, setupproblem.image_code(out))
+        try:
+            ask(pairing.cable)  # ("left the cable" and a failed mount look the same when Apple's service fails)
+        except pairing.Failed as f:
+            not_apples(f)
         if outcome == "gone":
             return False, "The iPhone left the cable (restarting?). Unlock it once it's back."
         if outcome == "timeout":
             return False, "That took too long. Trying again…"
-        if "developer mode" in out.lower():
+        if damaged.in_output(out) and damaged.confirms(_error_line(out)):
+            raise files_damaged()
+        if "developer mode" in out.lower() or "DeveloperModeIsNotEnabled" in out:
             return False, "Developer Mode isn't on yet: unlock the iPhone and tap Turn On."
-        return False, f"Not yet: {_error_line(out)}"
+        raise StepProblem(setupproblem.image(out))
 
     def wifi() -> tuple[bool, str]:
-        d = state.get("device") or (usb_devices() or [None])[0]
-        if d is None:
-            return False, "Connect the iPhone with the cable again."
-        remember_usb_phone(cfg, d)
-        return True, "PhonyScreen uses only the cable" if usb_only(cfg) else "On"
+        only_cable = usb_only(cfg)  # Settings › General: then it's no error here if the iPhone doesn't take it
+        try:
+            udid = here()
+            if udid is None:
+                return False, "Connect the iPhone with the cable again."
+            changed = {} if cfg.get("udid") == udid else {"udid": udid}
+            try:
+                ask(pairing.wifi_on, udid)
+                changed["wifi_enabled_for"] = udid
+            finally:  # (which iPhone it is counts either way)
+                if any(cfg.get(k) != v for k, v in changed.items()):
+                    cfg.update(changed)
+                    keep_phone(cfg)
+        except pairing.Failed as f:
+            not_apples(f)
+            if only_cable:
+                logger.info("setup: Wi-Fi access not turned on (%s): only the cable is used", f.code)
+            elif f.kind == "unpaired":
+                trusted, detail = trust()
+                return False, "Checking the iPhone…" if trusted else detail
+            elif f.kind == "gone":
+                return False, "Connect the iPhone with the cable again."
+            else:
+                raise StepProblem(setupproblem.wifi(f)) from f
+        return True, "PhonyScreen uses only the cable" if only_cable else "On"
 
     def notify() -> tuple[bool, str]:  # v0.4: paired over Bluetooth and sharing notifications (optional step)
         if sys.platform != "win32":
@@ -1092,7 +1207,7 @@ def cmd_setup() -> int:
 
     cfg = load_config()
     flow = SetupFlow({}, warnings=setup_warnings(), notes=setup_notes(), cable_only=usb_only(cfg))
-    flow.checks = setup_checks(cfg, status=flow.set_status)
+    flow.checks = setup_checks(cfg, status=flow.set_status, asked=flow.take_again, stopped=flow.stopped)
     if not SetupWindow(flow, intro=not cfg.get("udid")).run():  # "Before you start" on a first setup
         logger.info("setup closed before it was finished")
         return 1
