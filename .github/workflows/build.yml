@@ -176,6 +176,11 @@ jobs:
           if ((Get-FileHash old-newest.exe -Algorithm SHA256).Hash -ne $env:NEWEST_SETUP_SHA256) { throw "not $env:NEWEST_RELEASE's published setup" }
           ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup.exe -Part from-newest -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
 
+      - name: "Test build: second start, a zip copy's update, the way back"
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./tools/ci_test_build.ps1 -Setup .\PhonyScreen-Setup.exe -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
+
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs
         if: always()
@@ -350,6 +355,11 @@ jobs:
           curl.exe -sSfL -o old-newest.exe https://github.com/froglead-master/PhonyScreen/releases/download/v$env:NEWEST_RELEASE/PhonyScreen-Setup-arm64.exe
           if ((Get-FileHash old-newest.exe -Algorithm SHA256).Hash -ne $env:NEWEST_SETUP_ARM64_SHA256) { throw "not $env:NEWEST_RELEASE's published setup" }
           ./tools/ci_setup_smoke.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Part from-newest -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
+
+      - name: "Test build: second start, a zip copy's update, the way back"
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./tools/ci_test_build.ps1 -Setup .\PhonyScreen-Setup-arm64.exe -Old .\old-newest.exe -OldVersion $env:NEWEST_RELEASE
 
       # what each setup did (files in use, programs closed), also when a part failed
       - name: Keep the setup logs
