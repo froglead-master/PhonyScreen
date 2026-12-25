@@ -17,7 +17,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from phonyscreen import config, connectproblem, discovery, failcard, launcher, mirror, panel, setupwin, style, tray, tunnelsteps, viewer  # noqa: E402
+from phonyscreen import config, connectproblem, discovery, failcard, launcher, pairing, mirror, panel, setupwin, style, tray, tunnelsteps, viewer  # noqa: E402
 from tests.test_failcard import SCALES, screens  # noqa: E402
 from tests.test_lab_smoke import FakeMirror, H, PAD_W, W  # noqa: E402
 from tests.windowloop import deadline, find_live, post_quit, wait_until  # noqa: E402
@@ -554,6 +554,16 @@ def test_the_setup_says_that_the_switch_is_on(monkeypatch, network):
     monkeypatch.setattr(launcher, "usb_devices", lambda *a: [dict(PHONE, ProductVersion="27.3", DeviceName="Test")])
     ran = []
     monkeypatch.setattr(launcher, "run_pmd3", lambda *a, **k: ran.append(a) or subprocess.CompletedProcess(a, 0, "true", ""))
+    monkeypatch.setattr(pairing, "cable", lambda: {PHONE["UniqueDeviceID"]: 1})
+    monkeypatch.setattr(pairing, "details", lambda udid: dict(PHONE, ProductVersion="27.3", DeviceName="Test"))
+    monkeypatch.setattr(pairing, "trust", lambda udid, waiting, stopped: None)
+    monkeypatch.setattr(pairing, "developer_mode", lambda udid, reveal: True)
+    monkeypatch.setattr(pairing, "ready", lambda udid: None)
+
+    def not_taken(udid):  # with the switch on it's no error here
+        raise pairing.Failed("other", "SetProhibited")
+
+    monkeypatch.setattr(pairing, "wifi_on", not_taken)
     monkeypatch.setattr(launcher, "mount_watched", lambda gone: ("ok", ""))
     monkeypatch.setattr(launcher, "keep_phone", lambda cfg: None)
     checks = launcher.setup_checks({**SAVED, "settings": {"usb_only": True}})

@@ -266,15 +266,23 @@ def test_the_wifi_search_ends_at_once_but_a_wifi_failure_is_still_wifi(monkeypat
 def test_setup_says_so_instead_of_asking_for_apple_devices(monkeypatch, installed):
     from phonyscreen.setupwin import SetupError
 
-    def run(*args, timeout=0):
-        return subprocess.CompletedProcess(args, 1, "", "Traceback (most recent call last):\n" + NO_METADATA)
+    from phonyscreen import pairing
+    from phonyscreen.setupproblem import StepProblem
 
-    monkeypatch.setattr(launcher, "run_pmd3", run)
-    assert launcher.setup_checks({})["apple"]()[0] is False  # every file there: an ordinary "not yet"
+    def missing(*a):
+        raise ModuleNotFoundError("No module named 'pymobiledevice3.usbmux'")
+
+    monkeypatch.setattr(pairing, "cable", missing)
+    e = raised(launcher.setup_checks({})["apple"])  # every file there: an error like any other, by its name
+    assert isinstance(e, StepProblem) and e.problem.code == "ModuleNotFoundError"
     (installed / PART).unlink()
     e = raised(launcher.setup_checks({})["apple"])
     assert isinstance(e, SetupError) and damaged.TEXT in str(e) and "www.froglead.com/phonyscreen" in str(e)
-    monkeypatch.setattr(launcher, "run_pmd3", lambda *a, timeout=0: subprocess.CompletedProcess(a, 1, "", "no usbmuxd"))
+
+    def no_service(*a):
+        raise pairing.Failed("apple", "ConnectionFailedToUsbmuxdError")
+
+    monkeypatch.setattr(pairing, "cable", no_service)
     assert launcher.setup_checks({})["apple"]()[0] is False
 
 

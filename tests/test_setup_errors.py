@@ -1,0 +1,483 @@
+"""Setup says which error it was (0.9.1, roadmap 10j, known issue #383): every one brought about with a made-up iPhone and a made-up
+Apple service (tests/fakeiphone.py), through pymobiledevice3's real pairing. The owner's own iPhone and Lockdown folder stay out of it."""
+
+import asyncio
+import logging
+import os
+import plistlib
+import threading
+import time
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+import pytest  # noqa: E402
+
+from phonyscreen import connectproblem as cp, launcher, pairing, setupproblem as sp, setupwin  # noqa: E402
+from tests import fakeiphone  # noqa: E402
+from tests.fakeiphone import UDID  # noqa: E402
+
+
+@pytest.fixture
+def phone(monkeypatch, tmp_path):
+    monkeypatch.setattr(pairing, "STORED_WAIT", 0.01)
+    monkeypatch.setattr(pairing, "CABLE_EVERY", 0.1)
+    monkeypatch.setattr(launcher, "keep_phone", lambda cfg: None)
+    monkeypatch.setattr(launcher, "usb_devices", lambda: [{"UniqueDeviceID": UDID}])
+    p = fakeiphone.install(monkeypatch, tmp_path)
+    yield p
+    p.close()
+
+
+def problem(check):
+    with pytest.raises(sp.StepProblem) as e:
+        check()
+    return e.value.problem
+
+
+def trusted(phone):
+    """A pairing both sides know."""
+    pairing_ok = fakeiphone.old_pairing(b"good certificate")
+    phone.stored, phone.trusts = pairing_ok, b"good certificate"
+
+
+# -- Trust ------------------------------------------------------------------------------------------------------------
+def test_a_trusted_iphone_is_only_asked_not_changed(phone):
+    trusted(phone)
+    before = phone.stored
+    assert launcher.setup_checks({})["trust"]() == (True, "Trusted")
+    assert phone.stored == before and phone.asked == [] and not list(phone.own_folder.iterdir())
+
+
+def test_a_new_pairing_is_saved(phone):
+    phone.trust_answer = ""
+    said = []
+    assert launcher.setup_checks({}, status=said.append)["trust"]() == (True, "Trusted")
+    assert said == ["Waiting for Trust on the iPhone."] and len(phone.asked) == 1
+    assert plistlib.loads(phone.stored)["HostCertificate"] == phone.trusts
+
+
+def test_a_slow_tap_is_waiting_never_an_error(phone, monkeypatch):
+    """The owner, 2026-12-25: whoever is slow to tap Trust or type the passcode must keep seeing "Waiting for Trust". Here the
+    iPhone's own answers may take 0.5 s, and the tap takes six times that."""
+    monkeypatch.setattr(pairing, "ANSWER_SECONDS", 0.5)
+    said, got = [], []
+    th = threading.Thread(target=lambda: got.append(launcher.setup_checks({}, status=said.append)["trust"]()), daemon=True)
+    th.start()
+    time.sleep(3.0)
+    assert not got and th.is_alive() and said == ["Waiting for Trust on the iPhone."]
+    assert len(phone.asked) >= 2 and len(set(phone.asked)) == 1  # the same question all the time, not a new one
+    phone.trust_answer = ""
+    th.join(5)
+    assert got == [(True, "Trusted")]
+
+
+def test_an_iphone_that_goes_quiet_after_the_question_is_still_waiting_for_the_user(phone, monkeypatch):
+    monkeypatch.setattr(pairing, "ANSWER_SECONDS", 0.5)
+    phone.silent = {"Pair"}  # (says nothing at all while the passcode is typed)
+    got, stop = [], threading.Event()
+    check = launcher.setup_checks({}, stopped=stop.is_set)["trust"]
+    th = threading.Thread(target=lambda: got.append(check()), daemon=True)
+    th.start()
+    time.sleep(2.0)
+    assert not got and th.is_alive()
+    stop.set()  # and the window's end ends the wait
+    th.join(3)
+    assert got == [(False, "")]
+
+
+def test_an_iphone_that_never_answers_is_said_so(phone, monkeypatch):
+    monkeypatch.setattr(pairing, "ANSWER_SECONDS", 0.4)
+    for quiet in ({"QueryType"}, {"DevicePublicKey"}):  # before it was asked for Trust
+        phone.silent = quiet
+        p = problem(launcher.setup_checks({})["trust"])
+        assert p.title == "Your iPhone isn't answering" and not p.hold and p.code.startswith("No answer within") and phone.asked == []
+
+
+@pytest.mark.parametrize("number", [183, 5, 1])
+def test_a_pairing_that_cant_be_saved_has_its_number_and_asks_only_once(phone, number):
+    phone.stored, phone.trust_answer, phone.save_answer = fakeiphone.old_pairing(), "", number
+    pressed = []
+    check = launcher.setup_checks({}, asked=lambda: bool(pressed and pressed.pop()))["trust"]
+    p = problem(check)
+    assert p.title == "The pairing couldn't be saved" and p.code == f"Apple's service: error {number}" and p.detail == f"Couldn't be saved ({number})"
+    assert (p.buttons[-1] == ("guide", "Show me how")) == (number == 183) and "couldn't save it" not in p.what
+    assert p.status == "Checks again when you plug the iPhone in."
+    for _ in range(5):  # setup goes on checking by itself: the iPhone isn't asked again
+        assert problem(check) == p
+    assert len(phone.asked) == 1
+    pressed.append(True)  # Check again
+    assert problem(check) == p and len(phone.asked) == 2
+    phone.plug(0)
+    assert check() == (False, "Plug the iPhone in and unlock it.")
+    phone.plug(2)  # plugged in again
+    assert problem(check) == p and len(phone.asked) == 3
+    phone.save_answer = 0
+    phone.plug(3)
+    assert check() == (True, "Trusted")
+
+
+def test_after_the_older_file_is_moved_the_iphone_isnt_asked_again(phone):
+    """The guide's steps for 183: with the old file gone, the copy the iPhone already trusts goes to Apple's service."""
+    phone.stored, phone.trust_answer, phone.save_answer = fakeiphone.old_pairing(), "", 183
+    problem(launcher.setup_checks({})["trust"])
+    phone.stored, phone.save_answer = None, 0
+    assert launcher.setup_checks({})["trust"]() == (True, "Trusted")
+    assert len(phone.asked) == 1 and plistlib.loads(phone.stored)["HostCertificate"] == phone.trusts
+
+
+def test_a_service_that_says_saved_but_keeps_the_old_one_is_noticed(phone):
+    phone.stored, phone.trust_answer, phone.saves = fakeiphone.old_pairing(), "", False
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == "The pairing couldn't be saved" and p.hold and "still there" in p.code
+
+
+def test_dont_trust_locked_and_anything_else(phone):
+    phone.trust_answer = "UserDeniedPairing"
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == p.detail == "Don't Trust was tapped" and p.hold and p.code == "iPhone: UserDeniedPairing"
+    phone.trust_answer = "PasswordProtected"
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == "Your iPhone is locked" and not p.hold
+    phone.trust_answer = "SomethingNew"
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == "Couldn't pair with your iPhone" and p.code == "SomethingNew" and p.hold
+
+
+def test_a_connection_that_breaks_while_waiting_is_tried_again(phone):
+    phone.hang_up = {"Pair"}
+    got = []
+    th = threading.Thread(target=lambda: got.append(launcher.setup_checks({})["trust"]()), daemon=True)
+    th.start()
+    time.sleep(0.3)
+    phone.hang_up, phone.trust_answer = set(), ""
+    th.join(10)
+    assert got == [(True, "Trusted")]
+
+
+def test_the_cable_pulled_while_waiting_is_no_error(phone):
+    got = []
+    th = threading.Thread(target=lambda: got.append(launcher.setup_checks({})["trust"]()), daemon=True)
+    th.start()
+    while not phone.asked:
+        time.sleep(0.02)
+    phone.pull()
+    th.join(8)
+    assert got == [(False, "Plug the iPhone in and unlock it.")]
+
+
+# -- the other steps -----------------------------------------------------------------------------------------------------
+def test_apple_devices_missing_or_not_answering(phone, monkeypatch):
+    check = launcher.setup_checks({})["apple"]
+    assert check() == (True, "Installed")
+    monkeypatch.setattr(pairing.cable, "__defaults__", (0.4,))
+    phone.dead = True
+    p = problem(check)
+    assert p.title == "Apple's service isn't answering" and p.buttons == (sp.AGAIN,)  # (it's installed: no Microsoft Store)
+    phone.close()
+    monkeypatch.setattr(pairing.cable, "__defaults__", (10.0,))  # (Windows takes 2 s to say that nobody is there)
+    assert check() == (False, "Apple Devices isn't installed or running yet.")
+
+
+def test_the_iphone_step(phone, monkeypatch):
+    monkeypatch.setattr(pairing, "ANSWER_SECONDS", 0.4)
+    check = launcher.setup_checks({})["phone"]
+    assert check() == (True, "Test iPhone · iOS 27.3")
+    phone.silent = {"QueryType"}
+    assert problem(check).title == "Your iPhone isn't answering"
+    phone.silent, phone.values = set(), {**phone.values, "ProductVersion": None}
+    phone.values.pop("ProductVersion")
+    assert problem(check).code == "no iOS version"  # (said "This iPhone has iOS 0" or an exception's text before)
+    phone.values["ProductVersion"] = "26.1"
+    with pytest.raises(setupwin.SetupError, match="iOS 26.1"):
+        check()
+    phone.plug(0)
+    assert launcher.setup_checks({})["phone"]() == (False, "No iPhone on the USB cable yet.")
+
+
+def test_developer_mode(phone, monkeypatch):
+    trusted(phone)
+    revealed = []
+
+    class Amfi:
+        def __init__(self, phone):
+            pass
+
+        async def reveal_developer_mode_option_in_ui(self):
+            revealed.append(1)
+            if len(revealed) < 3:
+                raise RuntimeError(f"the device {UDID} said no")
+
+    from pymobiledevice3.services import amfi
+
+    monkeypatch.setattr(amfi, "AmfiService", Amfi)
+    check = launcher.setup_checks({})["devmode"]
+    for n in (1, 2):  # not shown yet: asked again each time (one failure was forgotten for good before)
+        p = problem(check)
+        assert p.title == "Developer Mode isn't showing yet" and p.code == "RuntimeError" and len(revealed) == n
+    waiting = (False, "Waiting for Developer Mode (the iPhone restarts once).")
+    assert check() == waiting and check() == waiting and len(revealed) == 3
+    phone.plug(0)
+    assert check() == waiting  # it restarts
+    phone.plug(2)
+    phone.locked = True
+    assert "Unlock the iPhone" in check()[1]
+    phone.locked, phone.developer_mode = False, True
+    assert check() == (True, "On")
+
+
+def test_the_disk_image(phone, monkeypatch):
+    trusted(phone)
+    out = {"v": ("failed", "")}
+    monkeypatch.setattr(launcher, "mount_watched", lambda still: out["v"])
+    check = launcher.setup_checks({})["image"]
+    for text, title, code in (
+            ("requests.exceptions.ConnectionError: HTTPSConnectionPool(host='raw.githubusercontent.com', port=443): Max retries exceeded",
+             "The download didn't work", "ConnectionError"),
+            ("... ERROR The device failed to mount the Personalized image: {'Error': 'InternalError'}",
+             "The iPhone didn't take the image", "MountImage: InternalError"),
+            (f"... ERROR something about {UDID} at 192.168.1.20", "The image couldn't be added", "Unknown error")):
+        out["v"] = ("failed", text)
+        p = problem(check)
+        assert (p.title, p.code) == (title, code)
+    out["v"] = ("ok", "")
+    assert check() == (True, "Mounted")
+
+
+def test_wifi_access_is_ticked_only_when_its_on(phone, monkeypatch):
+    trusted(phone)
+    cfg = {}
+    check = launcher.setup_checks(cfg)["wifi"]
+    phone.errors = {"SetValue": "SetProhibited"}
+    p = problem(check)
+    assert p.title == "Wi-Fi access couldn't be turned on" and p.code == "SetProhibited" and p.buttons[0] == ("skip", "Go on with the cable")
+    assert cfg == {"udid": UDID}  # which iPhone it is, but not that its Wi-Fi access is on
+    phone.errors = {}
+    monkeypatch.setattr(pairing, "WIFI_SECONDS", 0.4)
+    phone.silent = {"SetValue"}  # no answer in time counts as not turned on
+    p = problem(check)
+    assert "didn't answer" in p.what and p.code.startswith("No answer within") and "wifi_enabled_for" not in cfg
+    phone.silent = set()
+    assert check() == (True, "On") and phone.wifi is True and cfg == {"udid": UDID, "wifi_enabled_for": UDID}
+
+
+def test_a_trust_that_is_gone_later_is_asked_for_again_by_words_of_its_own(phone):
+    phone.trust_answer = "UserDeniedPairing"
+    for key in ("devmode", "image", "wifi"):
+        assert problem(launcher.setup_checks({})[key]).title == "Don't Trust was tapped", key
+
+
+# -- the window -------------------------------------------------------------------------------------------------------------
+def flow_until(flow, cond, secs=5.0):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def flow_for(checks, step):
+    keys = [s.key for s in setupwin.default_steps()]
+    return setupwin.SetupFlow({**{k: (lambda: (True, "ok")) for k in keys[:keys.index(step)]}, **checks}, poll=0.02)
+
+
+def test_the_flow_shows_the_problem_keeps_checking_and_logs_it_once(caplog):
+    p = sp.pairing(pairing.Failed("save", "error 183", 183))
+    state = {"p": p, "n": 0}
+
+    def trust():
+        state["n"] += 1
+        if state["p"]:
+            raise sp.StepProblem(state["p"])
+        return True, "Trusted"
+
+    flow = flow_for({"trust": trust, "devmode": lambda: (False, "")}, "trust")
+    with caplog.at_level(logging.INFO, logger="phonyscreen.setupwin"):
+        flow.start()
+        assert flow_until(flow, lambda: state["n"] > 5)
+        step = flow.current
+        assert step.key == "trust" and step.problem == p and step.state == "now" and flow.status == p.status and not flow.error
+        assert setupwin.guide_url(step).endswith("#the-pairing-couldnt-be-saved")
+        state["p"] = None
+        assert flow_until(flow, lambda: flow.current.key == "devmode")
+        assert step.state == "done" and step.problem is None
+    flow.stop()
+    assert sum("error 183" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_go_on_with_the_cable_gets_no_tick():
+    def wifi():
+        raise sp.StepProblem(sp.wifi(pairing.Failed("other", "SetProhibited")))
+
+    flow = flow_for({"wifi": wifi, "notify": lambda: (False, "")}, "wifi")
+    flow.start()
+    assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+    step = flow.current
+    flow.skip()
+    assert flow_until(flow, lambda: flow.current.key == "notify")
+    assert (step.state, step.detail) == ("skipped", "Cable only for now")
+    flow.stop()
+
+
+def test_a_problem_without_that_button_cant_be_skipped():
+    def trust():
+        raise sp.StepProblem(sp.pairing(pairing.Failed("denied", "x")))
+
+    flow = flow_for({"trust": trust}, "trust")
+    flow.start()
+    assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+    flow.skip()
+    time.sleep(0.15)
+    assert flow.current.key == "trust" and flow.current.state == "now"
+    flow.stop()
+
+
+F = pairing.Failed
+EVERY = {
+    "183": ("trust", sp.pairing(F("save", "error 183", 183))), "5": ("trust", sp.pairing(F("save", "error 5", 5))),
+    "kept": ("trust", sp.pairing(F("kept", "the older pairing is still there"))), "denied": ("trust", sp.pairing(F("denied", "UserDeniedPairing"))),
+    "locked": ("trust", sp.pairing(F("locked", "PasswordProtected"))), "silent": ("trust", sp.pairing(F("silent", "No answer within 40 seconds"))),
+    "other": ("trust", sp.pairing(F("other", "FatalPairingError"))), "apple": ("apple", sp.apple(F("silent", "No answer within 30 seconds"))),
+    "phone": ("phone", sp.phone(F("other", "ConnectionTerminatedError"))), "devmode": ("devmode", sp.developer_mode(F("other", "AmfiError"))),
+    "download": ("image", sp.image("requests.exceptions.ConnectionError: HTTPSConnectionPool")),
+    "refused": ("image", sp.image("The device failed to mount: {'Error': 'InternalError'}")), "image": ("image", sp.image("")),
+    "wifi": ("wifi", sp.wifi(F("other", "SetProhibited"))), "wifi-silent": ("wifi", sp.wifi(F("silent", "No answer within 30 seconds"))),
+}
+
+
+@pytest.fixture
+def pg():
+    import pygame
+
+    from phonyscreen import style
+
+    pygame.init()
+    pygame.display.set_mode((100, 100))
+    style.reset()
+    yield pygame
+    pygame.quit()
+    style.reset()
+
+
+@pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 2.0])
+def test_every_message_fits_and_its_buttons_work(pg, ui):
+    from phonyscreen import style
+
+    for name, (key, p) in EVERY.items():
+        flow = setupwin.SetupFlow({})
+        for st in flow.steps:
+            if st.key == key:
+                st.state, st.problem, st.detail = "now", p, p.detail
+                break
+            st.state = "done"
+        flow.status = p.status
+        win = setupwin.SetupWindow(flow)
+        win.ui = ui
+        ends = []
+        draw_problem = win._problem
+        win._problem = lambda *a: ends.append(draw_problem(*a)) or ends[-1]
+        s = pg.Surface((round(setupwin.W * ui), round(setupwin.H * ui)))
+        win.draw(s, 0)
+        assert ends[0] <= s.get_height() - win.p(setupwin.FOOTER_H), (name, ui)
+        assert [k for k in win.order if k != "guide" or p.buttons[-1][0] == "guide"] == [k for k, _l in p.buttons], name
+        assert win.order.count("guide") == 1 and win.primary == p.buttons[-1][0], name
+        r = win.hits[win.primary]
+        assert tuple(s.get_at((r.x + round(6 * ui), r.centery)))[:3] == style.BLUE, name
+        fs = max(12, round(13 * ui))  # the line above the buttons is never cut
+        assert style.ellipsize(p.status, fs, s.get_width() - win.p(setupwin.LEFT_W + 64)) == p.status, name
+        assert style.ellipsize(p.detail, max(10, round(11 * ui)), win.p(setupwin.LEFT_W) - win.p(24) - win.p(48)) == p.detail, name
+
+
+def test_all_set_says_when_its_the_cable_only(pg):
+    flow = setupwin.SetupFlow({})
+    for st in flow.steps:
+        st.state = "skipped" if st.key == "wifi" else "done"
+    flow.finished = True
+    said = []
+    win = setupwin.SetupWindow(flow)
+    win._text_block = lambda s, heading, body, *a: said.extend(body)
+    win.draw(pg.Surface((setupwin.W, setupwin.H)), 0)
+    assert setupwin.CABLE_READY_FOR_NOW in said and not any("Wi-Fi by itself" in t for t in said)
+
+
+# -- nothing private in the log or on the page -------------------------------------------------------------------------------
+def test_a_code_never_holds_the_errors_text():
+    for e in (RuntimeError(f"Device not found: {UDID} at 192.168.1.20"), OSError(5, "C:\\Users\\someone"), ValueError("secret")):
+        f = pairing.failed(e)
+        assert f.code == type(e).__name__ and UDID not in str(f) and "192" not in str(f)
+    assert pairing.failed(asyncio.TimeoutError(), 30).kind == "silent"
+
+
+def test_nothing_private_reaches_the_log(phone, caplog):
+    phone.stored, phone.trust_answer, phone.save_answer = fakeiphone.old_pairing(), "", 183
+    with caplog.at_level(logging.DEBUG, logger="phonyscreen"):
+        check = launcher.setup_checks({})["trust"]
+        flow = flow_for({"trust": check}, "trust")
+        flow.start()
+        assert flow_until(flow, lambda: flow.current is not None and flow.current.problem is not None)
+        flow.stop()
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "error 183" in text and UDID not in text and "BEGIN" not in text
+
+
+# -- the "Couldn't connect" card ------------------------------------------------------------------------------------------------
+REFUSED = "the USB tunnel failed (usbmuxd rejected the SavePairRecord request: {'MessageType': 'Result', 'Number': %d}); is the phone unlocked and trusted?"
+
+
+@pytest.mark.parametrize("number", [183, 5])
+def test_the_card_names_the_number_and_offers_setup(number):
+    p = cp.explain(RuntimeError(REFUSED % number))
+    assert f"(error {number})" in p.text and p.setup and p.hold and p.guide == "the-pairing-couldnt-be-saved"
+    from phonyscreen import failcard
+
+    assert failcard.note(p, 8.0) == failcard.note(p, None) == ""  # no "Trying again in 8 s"
+    assert cp.explain(RuntimeError(REFUSED.replace("SavePairRecord", "Connect") % number)) is cp.USB_TUNNEL
+
+
+def test_a_pairing_that_cant_be_saved_isnt_tried_again_by_itself(monkeypatch):
+    from phonyscreen import mirror
+
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
+    tries, box = [], {}
+
+    class Link:
+        def open(self, set_status):
+            tries.append(1)
+            raise RuntimeError(REFUSED % 183)
+
+        def close(self):
+            pass
+
+    th = threading.Thread(target=lambda: mirror.run_backend(box, 800, threading.Event(), None, prepare=Link()), daemon=True)
+    th.start()
+    assert flow_until(None, lambda: "error" in box)
+    time.sleep(0.6)
+    assert len(tries) == 1 and "retry_at" not in box
+    assert mirror.reconnect_stuck({"reconnecting": True, "error": box["error"]}, 0.0)  # and the card shows at once
+    box["retry_now"] = True  # Try again
+    assert flow_until(None, lambda: len(tries) == 2)
+    time.sleep(0.3)
+    assert len(tries) == 2
+    box["quit"] = True
+    th.join(5)
+    assert not th.is_alive()
+
+
+def test_a_start_doesnt_ask_twice_when_the_pairing_cant_be_saved(monkeypatch):
+    """Turning on Wi-Fi access is the first question at a new iPhone's first cable connection: refused there, no tunnel follows."""
+    import subprocess
+
+    monkeypatch.setattr(launcher, "run_pmd3", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", REFUSED % 183))
+    monkeypatch.setattr(launcher, "keep_phone", lambda cfg: None)
+    monkeypatch.setattr(launcher, "start_usb_tunnel", lambda *a, **k: pytest.fail("a tunnel after a refused pairing"))
+    t = launcher.Tunnels({}, True, None)
+    with pytest.raises(RuntimeError) as e:
+        t._open_usb({"UniqueDeviceID": UDID})
+    assert cp.explain(e.value).hold
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("x", 30)
+
+    monkeypatch.setattr(launcher, "run_pmd3", slow)
+    cfg = {}
+    assert launcher.remember_usb_phone(cfg, {"UniqueDeviceID": UDID}) is None and "wifi_enabled_for" not in cfg

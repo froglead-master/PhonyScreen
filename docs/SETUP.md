@@ -66,6 +66,46 @@ The iPhone asks whether to trust this computer. Tap **Trust** and enter the iPho
 - **You tapped Don't Trust:** the question comes back the next time you plug in. If it doesn't, reset
   the choice in **Settings › General › Transfer or Reset iPhone › Reset › Reset Location & Privacy**
   (this also resets location permissions of apps), then plug in again.
+- **You tapped Trust, and nothing happens or the iPhone asks again and again:** the pairing may not have been saved. See
+  [the next section](#the-pairing-couldnt-be-saved).
+
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
+## The pairing couldn't be saved
+
+Your iPhone trusts this PC, but Apple's service on Windows couldn't save the new pairing. PhonyScreen 0.9.0 and earlier just
+stay at "Trust this computer"; from 0.9.1 on, setup says so and shows the error's number.
+
+### Error 183: an older pairing is in the way
+
+Windows still has an older pairing file for this iPhone, and Apple's service can't replace it.
+
+**Is it this one?** Paste `C:\ProgramData\Apple\Lockdown` into File Explorer's address bar. If two files there have the same long
+name, one ending in `.plist` with an older date and one ending in `.plist.tmp` from just now, it is.
+
+These steps should help. Nobody has confirmed them on an affected PC yet, so please tell us in
+[#383](https://github.com/froglead-master/PhonyScreen/issues/383) whether they worked:
+
+1. Close setup and unplug the iPhone.
+2. In that folder, move the file with the long name that ends in `.plist` to your Documents folder. Windows asks for
+   administrator rights. Leave everything else where it is, `SystemConfiguration.plist` too.
+3. Restart the PC.
+4. Plug in the iPhone, start setup again and tap Trust if it asks.
+
+If it doesn't help, you can move the file back. Once setup is through, you can delete the one in Documents.
+
+**Please don't post these files or send them to anyone:** they hold the keys to your iPhone.
+
+### Another number, such as 5
+
+5 is Windows' number for "access denied". We don't know the cause of every number, and nobody has confirmed these steps
+either:
+
+1. Restart the PC, start setup again and tap Trust if it asks.
+2. Still the same? Install Apple Devices again from the Microsoft Store (or iTunes, if you use that), then restart the PC.
+3. If two files with the same long name are in the folder above, the steps for 183 are worth a try too.
+
+Tell us the number if it stays: Settings › Help › **Report an issue** in PhonyScreen, or [a new issue](#still-stuck).
 
 Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 

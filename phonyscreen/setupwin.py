@@ -8,7 +8,8 @@ the launcher, so neither is a step; the All set page says what a zip copy does (
 
 The flow (``SetupFlow``) runs the checks on a thread of its own; the checks are passed in, so the
 flow can be tested without a phone (launcher.py passes the real ones). A check returns
-``(done, detail)``; raising ``SetupError`` stops setup with that message (e.g. iOS too old).
+``(done, detail)``; raising ``SetupError`` stops setup with that message (e.g. iOS too old), raising
+``setupproblem.StepProblem`` shows what's wrong and what to do, and the step goes on checking (0.9.1).
 """
 
 from __future__ import annotations
@@ -23,10 +24,13 @@ from typing import Callable, Optional
 import pygame
 
 from phonyscreen import minimize, style, uianim, winwindow
+from phonyscreen.setupproblem import CABLE_FOR_NOW, Problem, StepProblem
 
 logger = logging.getLogger(__name__)
 
 CABLE_NOTE = "PhonyScreen uses only the USB cable: that's on in Settings › General."
+CABLE_READY_FOR_NOW = ("PhonyScreen is ready. Start it and plug the iPhone in: Wi-Fi access isn't on yet. PhonyScreen asks the iPhone "
+                       "again each time it's plugged in.")
 CABLE_READY = ("PhonyScreen is ready. From now on, start it and plug the iPhone in: it uses only the USB cable (Settings › "
                "General).")
 POLL = 3.0  # seconds between checks while a step waits for the user
@@ -59,6 +63,7 @@ class Step:
     optional: bool = False  # a Skip button; setup finishes without it
     state: str = "todo"  # todo, now, done, skipped, fail
     detail: str = ""  # under the title in the list
+    problem: Optional[Problem] = None  # what's wrong right now (setupproblem.py)
     warning: str = ""  # from the flow's ``warnings`` when the step comes up (e.g. Phone Link runs)
 
 
@@ -127,6 +132,7 @@ class SetupFlow:
     finished: bool = False
     _poke: threading.Event = field(default_factory=threading.Event)
     _skip: threading.Event = field(default_factory=threading.Event)
+    _again: bool = False  # Check again was pressed; the check that waits for it takes it
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: Optional[threading.Thread] = None
     poll: float = POLL
@@ -148,16 +154,28 @@ class SetupFlow:
         self._thread.start()
 
     def set_status(self, text: str) -> None:
-        """A check says what it's doing (the window's status line)."""
+        """A check says what it's doing (the window's status line): the step's own page again, if a problem showed."""
+        cur = self.current
+        if cur is not None and cur.problem is not None:
+            cur.problem, cur.detail = None, ""
         self.status = text
 
     def check_again(self) -> None:
+        self._again = True
         self._poke.set()
 
+    def take_again(self) -> bool:
+        """Was Check again pressed since the last check? (Once.)"""
+        again, self._again = self._again, False
+        return again
+
+    def stopped(self) -> bool:
+        return self._stop.is_set()
+
     def skip(self) -> None:
-        """Leave the current step out, if it's optional."""
+        """Leave the current step out, if it's optional, or if its problem offers that (go on with the cable)."""
         cur = self.current
-        if cur is not None and cur.optional and not self.error:
+        if cur is not None and (cur.optional or can_skip(cur.problem)) and not self.error:
             self._skip.set()
             self._poke.set()
 
@@ -178,39 +196,62 @@ class SetupFlow:
             check = self.checks.get(step.key)
             while not self._stop.is_set():
                 if self._skip.is_set():
-                    step.state, step.detail = "skipped", "Skipped"
+                    step.state, step.detail = "skipped", CABLE_FOR_NOW if step.key == "wifi" else "Skipped"
+                    step.problem = None
                     logger.info("setup: %s skipped", step.key)
                     break
-                self.status = "Checking…"
+                if step.problem is None:  # (a problem stays as it is while setup checks by itself)
+                    self.status = "Checking…"
                 try:
                     ok, detail = check() if check else (True, "")
                 except SetupError as e:
-                    step.state, step.detail, self.error = "fail", "Can't continue", str(e)
+                    step.state, step.detail, self.error, step.problem = "fail", "Can't continue", str(e), None
                     self.status = ""
                     logger.warning("setup stopped at %s: %s", step.key, e)
                     return
+                except StepProblem as e:
+                    if self._stop.is_set():
+                        return
+                    if step.problem != e.problem:
+                        logger.warning("setup: %s: %s (%s)", step.key, e.problem.title, e.problem.code)
+                    step.detail, self.status, step.problem = e.problem.detail, e.problem.status, e.problem
+                    self._wait(step)
+                    continue
                 except Exception as e:  # a check that broke: say so, keep trying
-                    ok, detail = False, ""
+                    ok, detail, step.problem = False, "", None
                     self.status = f"Couldn't check: {e}"
                     logger.warning("setup check %s failed: %s", step.key, e)
                 if ok:
-                    step.state, step.detail = "done", detail
+                    step.state, step.detail, step.problem = "done", detail, None
                     logger.info("setup: %s done%s", step.key, f" ({detail})" if detail else "")
                     break
+                if step.problem is not None:  # it's gone, the step still waits
+                    step.problem, step.detail = None, ""
                 if not self.status.startswith("Couldn't"):
                     self.status = detail or "Waiting for you. This step ticks off by itself."
-                self._poke.wait(self.poll)
-                self._poke.clear()
-                if self._skip.is_set():
-                    continue
+                self._wait(step)
             if self._stop.is_set():
                 return
         self.status = ""
         self.finished = True
 
+    def _wait(self, step: Step) -> None:
+        """Until the next check: ``poll``, or Check again (then the step's own page shows while it checks)."""
+        self._again = False  # (one pressed during the last check isn't meant for the next)
+        self._poke.wait(self.poll)
+        self._poke.clear()
+        if self._again and step.problem is not None:
+            step.problem, step.detail = None, ""
+
+
+def can_skip(problem: Optional[Problem]) -> bool:
+    return problem is not None and any(key == "skip" for key, _label in problem.buttons)
+
 
 def guide_url(step: Optional[Step]) -> str:
-    return f"{GUIDE_URL}#{step.guide}" if step is not None and step.guide else GUIDE_URL
+    """The guide at the step's section, or at its problem's own one."""
+    section = "" if step is None else (step.problem.guide if step.problem is not None else "") or step.guide
+    return f"{GUIDE_URL}#{section}" if section else GUIDE_URL
 
 
 # -- pictures of the iPhone ------------------------------------------------------------------------
@@ -519,7 +560,9 @@ class SetupWindow:
         p, ui = self.p, self.ui
         w, h = s.get_size()
         self.hits, self.order, self.primary = {}, [], None
-        page = "intro" if self.intro else self.flow.current.key if self.flow.current else ""
+        cur = self.flow.current
+        problem = cur.problem if cur is not None else None  # (once: the flow's thread may change it while this draws)
+        page = "intro" if self.intro else f"{cur.key} {problem.title if problem else ''}" if cur else ""
         if page != self._page:  # another step: no ring and nothing held, or a second Enter on Skip skipped this one too
             self._page, self.focus, self.held = page, None, None
         s.fill(style.PANEL)
@@ -544,6 +587,8 @@ class SetupWindow:
             if st.state == "done":
                 style.blit_center(s, style.circle(d, style.GREEN), c)
                 style.blit_center(s, style.icon("check", p(14), style.ON_ACCENT), c)
+            elif st is cur and problem is not None:
+                style.blit_center(s, style.icon("warning", d, style.WARN), c)
             elif st.state == "now":
                 style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), c)
             elif st.state == "fail":
@@ -569,14 +614,14 @@ class SetupWindow:
             self.hits[name] = r
         # the current step
         x0, cw = left.right + p(32), w - left.right - p(64)
-        cur = self.flow.current
         ty = p(70)
         if self.intro:
             self._text_block(s, "Before you start", INTRO, INTRO_NOTE, x0, ty, cw)
             self._footer(s, x0, [("begin", "Start setup")], frame)
             return
         if self.flow.finished:
-            body = [CABLE_READY if self.flow.cable_only else
+            no_wifi = any(st.key == "wifi" and st.state == "skipped" for st in self.flow.steps)
+            body = [CABLE_READY if self.flow.cable_only else CABLE_READY_FOR_NOW if no_wifi else
                     "PhonyScreen is ready. From now on, just start it: it finds your iPhone over USB or Wi-Fi by itself.",
                     "Keep the iPhone unlocked the first time so the picture can start."]
             if any(st.state == "skipped" and st.key == "notify" for st in self.flow.steps):
@@ -593,6 +638,10 @@ class SetupWindow:
         n = self.flow.steps.index(cur) + 1
         where = f"Step {n} of {len(self.flow.steps)}" + (" · optional" if cur.optional else "")
         s.blit(style.text(where, small + 1, style.MUTED), (x0, ty - p(26)))
+        if problem is not None and not self.flow.error:
+            self._problem(s, problem, x0, ty, cw)
+            self._footer(s, x0, list(problem.buttons), frame, True, problem.status, problem.buttons[-1][0] != "guide", busy=False)
+            return
         if self.flow.error:
             self._text_block(s, cur.heading, [self.flow.error], "", x0, ty, cw)
         elif cur.art:  # pictures of what to tap at the right, the text beside them
@@ -614,7 +663,7 @@ class SetupWindow:
         self._footer(s, x0, buttons + ([cur.action] if cur.action else []), frame, bool(cur.action), self.flow.status)
 
     def _footer(self, s: pygame.Surface, x0: int, buttons: list[tuple[str, str]], frame: int, primary: bool = True,
-                status: str = "", guide: bool = True) -> None:
+                status: str = "", guide: bool = True, busy: bool = True) -> None:
         """The line under the page: what setup is doing, across the whole width; the guide at the left; the buttons at the
         right, the step's own one last and blue (``primary``; owner 2026-12-22: "Check again" was, although setup checks
         by itself every ``POLL`` s)."""
@@ -625,10 +674,12 @@ class SetupWindow:
         pygame.draw.line(s, style.NAV_LINE, (x0, h - p(FOOTER_H)), (right, h - p(FOOTER_H)))
         if status:
             d = p(14)
-            line = style.text(style.ellipsize(status, fs, right - x0 - d - p(8)), fs, style.DONE_TEXT)
+            left = d + p(8) if busy else 0  # (no spinner while it waits for the user to do something)
+            line = style.text(style.ellipsize(status, fs, right - x0 - left), fs, style.DONE_TEXT)
             sy = h - p(FOOTER_H) + p(19)
-            style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), (x0 + d // 2, sy))
-            s.blit(line, (x0 + d + p(8), sy - line.get_height() // 2))
+            if busy:
+                style.blit_center(s, style.spinner(d, frame // 2 % 12, style.ACCENT), (x0 + d // 2, sy))
+            s.blit(line, (x0 + left, sy - line.get_height() // 2))
         if guide:
             img = style.text("Open the guide", fs, style.LINK)
             r = pygame.Rect(x0 - p(10), y, img.get_width() + p(20), p(36))
@@ -664,6 +715,32 @@ class SetupWindow:
             s.blit(style.round_rect(ring.w, ring.h, p(14), FOCUS, p(2)), ring.topleft)
         self.hits[key] = r
         self.order.append(key)
+
+    def _problem(self, s: pygame.Surface, problem: Problem, x: int, y: int, w: int) -> int:
+        """What's wrong with the step: what happened, what to do, the code small. Returns where it ends."""
+        p, ui = self.p, self.ui
+        big, fs, small = max(18, round(24 * ui)), max(12, round(14 * ui)), max(11, round(12 * ui))
+        style.blit_center(s, style.icon("warning", p(24), style.WARN), (x + p(12), y + p(17)))
+        for line in style.wrap(problem.title, big, w - p(36), "semibold"):
+            s.blit(style.text(line, big, style.TEXT, "semibold"), (x + p(36), y))
+            y += big + p(8)
+        y += p(16)
+        for line in style.wrap(problem.what, fs, w):
+            s.blit(style.text(line, fs, style.BODY), (x, y))
+            y += fs + p(8)
+        y += p(14)
+        s.blit(style.text("What to do", fs, style.TEXT, "semibold"), (x, y))
+        y += fs + p(12)
+        for n, todo in enumerate(problem.todo, 1):
+            s.blit(style.text(f"{n}.", fs, style.BODY), (x, y))
+            for line in style.wrap(todo, fs, w - p(22)):
+                s.blit(style.text(line, fs, style.BODY), (x + p(22), y))
+                y += fs + p(8)
+            y += p(6)
+        for line in style.wrap(problem.code, small, w):
+            s.blit(style.text(line, small, style.MUTED), (x, y + p(8)))
+            y += small + p(6)
+        return y + p(2)
 
     def _text_block(self, s: pygame.Surface, heading: str, body: list[str], note: str, x: int, y: int, w: int,
                     warnings: Optional[list[str]] = None) -> None:
