@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import quote, urlencode
 
-from phonyscreen import __version__
+from phonyscreen import __version__, logwords
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +131,11 @@ class Scrubber:
         self._names = [(_word(v), label) for v, label in names
                        if v and len(v.strip()) >= MIN_NAME and v.strip().lower() not in COMMON_NAMES]
         self._phones: list[re.Pattern] = []
+        self._apps: list[re.Pattern] = []
+
+    def know_apps(self, ids: Iterable[str]) -> None:
+        """Apps' IDs from older lines (logwords.app_ids), to replace wherever they stand."""
+        self._apps = [_word(i) for i in sorted(ids, key=len, reverse=True) if "." in i]
 
     def know_phones(self, names: Iterable[str]) -> None:
         """iPhones' names to replace wherever they stand (setup's own lines are cleaned without knowing them)."""
@@ -158,8 +163,11 @@ class Scrubber:
         text = _SETUP_NAME.sub(_hide_setup_name, text)  # first: the user's name in it would be replaced otherwise, the rest not
         for pat, rep in self._paths:
             text = pat.sub(rep, text)
+        text = logwords.paths(logwords.old_lines(text))
         for pat in self._phones:
             text = pat.sub("<iphone-name>", text)
+        for pat in self._apps:
+            text = pat.sub(logwords.APP, text)
         for pat, rep in self._exact:
             text = pat.sub(rep, text)
         text = _UDID.sub("<udid>", text)
@@ -323,7 +331,9 @@ def make_report(log_path: Path, connection: Iterable[tuple[str, str]] = (), sett
         path = folder / f"PhonyScreen report {stamp} ({n}).zip"
         n += 1
     logs = [log_path.with_name(log_path.name + ".1"), log_path]
-    scrub.know_phones(phone_names(tail_text(logs, sys.maxsize)))  # (from all of it: setup may have run long before the end)
+    whole = tail_text(logs, sys.maxsize)  # (all of it: setup may have run long before the end)
+    scrub.know_phones(phone_names(whole))
+    scrub.know_apps(logwords.app_ids(whole))
     log = tail_text(logs, LOG_BYTES)
     crash = tail_text([log_path.with_name("crash.log")], CRASH_BYTES)
     about = about_text(system_facts(), connection, settings)

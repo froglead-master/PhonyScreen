@@ -23,6 +23,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from phonyscreen import logwords
+
 logger = logging.getLogger(__name__)
 
 RATE = 48000
@@ -87,7 +89,7 @@ def save_screenshot(av_frame: Any, visible: tuple[int, int], rotation: int,
         n += 1
     path.write_bytes(png)
     copied = bool(to_clipboard and to_clipboard(png))
-    logger.info("screenshot saved: %s (%d KB)%s", path, len(png) // 1024, ", copied" if copied else "")
+    logger.info("screenshot saved in %s (%d KB)%s", logwords.folder(path), len(png) // 1024, ", copied" if copied else "")
     return path, copied
 
 
@@ -156,7 +158,7 @@ class Recorder:
         self.t0 = time.perf_counter()
         self._started = True
         self._thread.start()
-        logger.info("recording to %s", self.path)
+        logger.info("recording to %s", logwords.folder(self.path))
 
     def add_frame(self, frame: Any) -> None:
         """A decoded frame (full resolution, YUV). Called from the decoder thread: only kept."""
@@ -178,8 +180,8 @@ class Recorder:
         if self.error or not self.frames:
             logger.warning("recording failed: %s", self.error or "no pictures")
             return None
-        logger.info("recording saved: %s (%.1f s, %dx%d at %d fps: %d frames, %d new pictures, %d skipped)",
-                    self.path, self.seconds, *(self.size or (0, 0)), self.fps, self.frames, self.fresh, self.skipped)
+        logger.info("recording saved in %s (%.1f s, %dx%d at %d fps: %d frames, %d new pictures, %d skipped)",
+                    logwords.folder(self.path), self.seconds, *(self.size or (0, 0)), self.fps, self.frames, self.fresh, self.skipped)
         return self.path
 
     # -- recorder thread -------------------------------------------------------------------------

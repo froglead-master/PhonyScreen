@@ -424,7 +424,7 @@ def test_the_iphones_name_leaves_the_whole_report(tmp_path, monkeypatch, name) -
         return
     for n, text in texts.items():
         assert name.strip() not in text and "Jane" not in text, n
-        assert "<iphone-name>" in text or "<udid>" in text or "%USERPROFILE%" in text, n
+        assert "<iphone-name>" in text or "<udid>" in text or "<folder>" in text, n
 
 
 def test_the_name_in_another_spelling() -> None:

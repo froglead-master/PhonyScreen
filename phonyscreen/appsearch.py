@@ -23,7 +23,7 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import style
+from phonyscreen import logwords, style
 from phonyscreen.keep import keep
 
 log = logging.getLogger("phonyscreen.appsearch")
@@ -164,7 +164,7 @@ class AppList:
                     try:
                         png = await asyncio.wait_for(sb.get_icon_pngdata(bundle), OP_TIMEOUT)
                     except Exception as e:  # noqa: BLE001 - no icon: a letter tile instead
-                        log.debug("apps: no icon for %s: %s", bundle, e)
+                        log.debug("apps: no icon for one: %s", logwords.error(e))
                         png = b""
                     with self._lock:
                         self.icons[bundle] = png
@@ -174,13 +174,13 @@ class AppList:
 
     def launch(self, app: App) -> concurrent.futures.Future:
         """Open ``app`` on the phone (a running copy is brought forward, not restarted)."""
-        log.info("apps: opening %s", app.bundle)
         return open_on_phone(self.provider, app.bundle)
 
 
 def open_on_phone(provider: Provider, bundle: str) -> concurrent.futures.Future:
     """Open the app ``bundle`` on the phone over the mirror's connection (CoreDevice's launcher; a running
-    copy is brought forward, not restarted). Also used by a click on a notification (notify.py)."""
+    copy is brought forward, not restarted). Also used by a click on a notification (notify.py). The log says that one was
+    opened, how long it took and why it failed, never which (0.9.1: it goes into reports for public issues)."""
     from pymobiledevice3.remote.core_device.app_service import AppServiceService
 
     got = provider()
@@ -191,8 +191,14 @@ def open_on_phone(provider: Provider, bundle: str) -> concurrent.futures.Future:
     loop, rsd = got
 
     async def go() -> None:
-        async with AppServiceService(rsd) as svc:
-            await asyncio.wait_for(svc.launch_application(bundle, kill_existing=False), OP_TIMEOUT)
+        t0 = time.perf_counter()
+        try:
+            async with AppServiceService(rsd) as svc:
+                await asyncio.wait_for(svc.launch_application(bundle, kill_existing=False), OP_TIMEOUT)
+        except Exception as e:
+            log.warning("apps: one couldn't be opened after %.2f s: %s", time.perf_counter() - t0, logwords.error(e))
+            raise
+        log.info("apps: opened one in %.2f s", time.perf_counter() - t0)
 
     return keep(asyncio.run_coroutine_threadsafe(go(), loop))  # callers only add a callback
 

@@ -24,11 +24,16 @@ rule for its own program. The installed copy also adds the **PhonyScreen Tunnel*
 LocalSystem, started on demand): it only starts the two pymobiledevice3 tunnel helpers with fixed
 arguments, for signed-in users of this PC, and stops 15 seconds after the last one.
 
-**Report an issue** (Settings › Help) saves the end of the log to Downloads with the Windows user name, the PC's
-name, the iPhone's name (since 0.9.1) and ID, and IP / MAC addresses replaced, and sends nothing: you attach it to an issue yourself.
+**Report an issue** (Settings › Help) saves the end of the log to Downloads with the Windows user name (its short form in
+paths too), the PC's name, the iPhone's name and ID, and IP / MAC addresses replaced, and sends nothing: you attach it to an
+issue yourself. Since 0.9.1 it also takes out what older log lines can hold: the apps opened on the iPhone, folders you chose
+and how many photos are hidden or deleted.
 
-**Not logged**: what you type, clipboard contents, notification text, photos. The log holds sizes, kinds
-and timings.
+**Not logged**: what you type, clipboard contents, notification text, photos. Since 0.9.1 also not the iPhone's name, which app
+was opened, the folders you chose or how many photos are hidden or deleted. The log holds sizes, kinds and timings.
+
+**What a report can still hold**: when you used PhonyScreen, that calls were answered or declined and when, the kinds of
+notifications ("social", "health"), never who or what; and a photo's file name (`IMG_0001.JPG`) when saving or showing it failed.
 
 ## How it protects you
 

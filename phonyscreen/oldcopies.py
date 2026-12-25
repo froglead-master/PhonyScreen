@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 from typing import Iterable, Optional
 
+from phonyscreen import logwords
+
 log = logging.getLogger("phonyscreen.oldcopies")
 
 EXE = "PhonyScreen.exe"
@@ -184,9 +186,9 @@ def remove(folder: Path, here: Optional[Path]) -> Optional[str]:
     else:  # pragma: no cover - the app ships Python 3.13
         shutil.rmtree(folder, onerror=lambda f, p, e: onexc(f, p, e[1]))
     if failed or folder.exists():
-        log.warning("old copies: %d file(s) in %s couldn't be removed", len(failed), folder)
+        log.warning("old copies: %d file(s) couldn't be removed (%s)", len(failed), logwords.folder(folder))
         return "some files are in use (is that copy still running?)"
-    log.info("old copies: removed %s", folder)
+    log.info("old copies: removed one (%s)", logwords.folder(folder))
     return None
 
 

@@ -243,3 +243,7 @@ without your Windows user name, your PC's name, your iPhone's name and ID or you
 on the card opens the [bug report form](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub: attach the zip there. No GitHub account? The card's
 email line writes to support@froglead.com instead. If PhonyScreen doesn't start at all, the log is at
 `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen` line).
+
+A report also leaves out which apps you opened, the folders you chose and how many photos are hidden. It can still hold when you
+used PhonyScreen, that calls were answered or declined and when, the kinds of notifications ("social", "health"), and a photo's
+file name (`IMG_0001.JPG`) when saving or showing it failed. It's a zip with text files: have a look before you share it.

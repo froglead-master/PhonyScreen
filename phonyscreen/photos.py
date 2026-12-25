@@ -33,6 +33,7 @@ import threading
 import time
 from typing import Any, Callable, Iterable, Optional
 
+from phonyscreen import logwords
 from phonyscreen.keep import keep
 
 log = logging.getLogger("phonyscreen.photos")
@@ -264,8 +265,8 @@ class Library:
         finally:
             with contextlib.suppress(Exception):
                 await afc.fclose(h)
-        log.info("photos: %s, %d assets in %.1f s", photosdb.summary(hidden, trashed, db), len(assets),
-                 time.perf_counter() - t0)
+        # (never how many: the log goes into reports. Hidden and deleted ones are told by the difference to the list too)
+        log.info("photos: %s in %.1f s", photosdb.summary(db), time.perf_counter() - t0)
         return photosdb.flagged_stems(hidden, trashed), {photosdb.stem_key(a) for a in assets}
 
     async def _flags_or_none(self) -> Optional[tuple[set[str], set[str]]]:
@@ -812,5 +813,5 @@ class Saver:
                     reader.close()
             self.done += 1
         self.finished = True
-        log.info("photos: saved %d of %d to %s (%d failed)", len(self.saved), len(self.items), self.folder,
+        log.info("photos: saved %d of %d in %s (%d failed)", len(self.saved), len(self.items), logwords.folder(self.folder),
                  len(self.failed))

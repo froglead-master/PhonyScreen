@@ -22,7 +22,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
 
-from phonyscreen import __version__, config
+from phonyscreen import __version__, config, logwords
 
 FORMAT = "%(asctime)s [%(process)d] %(levelname)s %(name)s: %(message)s"
 MAX_BYTES = 4_000_000
@@ -85,6 +85,13 @@ def _is_admin() -> bool:
     return False
 
 
+class FileFormatter(logging.Formatter):
+    """The log file's lines, without the folders in them (logwords.py): the file goes into reports for public issues."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return logwords.paths(super().format(record))
+
+
 def setup(verbose: bool = False, role: str = "") -> Path:
     """Log to the file (and to the console, if there is one). Safe to call again: a second call
     only raises the level for ``-v``."""
@@ -102,7 +109,7 @@ def setup(verbose: bool = False, role: str = "") -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = SharedRotatingFileHandler(path, maxBytes=MAX_BYTES, backupCount=1, encoding="utf-8",
                                             delay=False)
-        handler.setFormatter(fmt)
+        handler.setFormatter(FileFormatter(FORMAT))
         root.addHandler(handler)
     except Exception as e:  # never stop the app over its log; say so on the console
         print(f"[PhonyScreen] can't write the log file {path}: {e}", file=sys.stderr)
