@@ -21,6 +21,8 @@ from tests.fakeiphone import UDID  # noqa: E402
 def phone(monkeypatch, tmp_path):
     monkeypatch.setattr(pairing, "STORED_WAIT", 0.01)
     monkeypatch.setattr(pairing, "CABLE_EVERY", 0.1)
+    monkeypatch.setattr(pairing, "PROBE_SECONDS", 0.6)
+    monkeypatch.setattr(pairing, "STORED_SECONDS", 0.6)
     monkeypatch.setattr(launcher, "keep_phone", lambda cfg: None)
     monkeypatch.setattr(launcher, "usb_devices", lambda: [{"UniqueDeviceID": UDID}])
     p = fakeiphone.install(monkeypatch, tmp_path)
@@ -165,6 +167,31 @@ def test_the_cable_pulled_while_waiting_is_no_error(phone):
     assert got == [(False, "Plug the iPhone in and unlock it.")]
 
 
+def test_a_service_that_gives_no_pairing_or_nonsense_gets_nothing_written(phone, quick):
+    phone.trust_answer = ""
+    assert launcher.setup_checks({})["trust"]()[0]
+    phone.written, phone.read_answer = [], "quiet"
+    assert problem(launcher.setup_checks({})["trust"]).title == APPLES  # it lists the iPhone, but keeps quiet about its pairing
+    phone.read_answer, phone.stored = None, b"not a plist"
+    p = problem(launcher.setup_checks({})["trust"])
+    assert p.title == "Couldn't pair with your iPhone" and p.code == "InvalidFileException"
+    assert phone.written == [] and len(phone.asked) == 1
+
+
+def test_what_the_service_says_about_a_pairing(phone, quick):
+    says = lambda: asyncio.run(pairing._stored(UDID))[0]  # noqa: E731
+    assert says() == "none"
+    phone.stored = fakeiphone.old_pairing()
+    assert says() == "has"
+    for n in (0, 1, 5, 22):
+        phone.read_answer = n
+        assert says() == f"error {n}"
+    phone.read_answer = "quiet"
+    assert says() == "TimeoutError"
+    phone.read_answer, phone.resets = None, True
+    assert says() == "ConnectionResetError"
+
+
 # -- the other steps -----------------------------------------------------------------------------------------------------
 def test_apple_devices_missing_or_not_answering(phone, monkeypatch):
     check = launcher.setup_checks({})["apple"]
@@ -264,6 +291,105 @@ def test_a_trust_that_is_gone_later_is_asked_for_again_by_words_of_its_own(phone
     phone.trust_answer = "UserDeniedPairing"
     for key in ("devmode", "image", "wifi"):
         assert problem(launcher.setup_checks({})[key]).title == "Don't Trust was tapped", key
+
+
+# -- Apple's service fails, not the iPhone (the owner's review of #384) ------------------------------------------------------------
+APPLES = "Apple's service isn't answering"
+STEPS = ("phone", "trust", "devmode", "image", "wifi")
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    """Apple's service has 0.6 s, the iPhone 1.5 s: a silent service shows first as an iPhone that doesn't answer."""
+    monkeypatch.setattr(pairing.cable, "__defaults__", (0.6,))
+    monkeypatch.setattr(pairing, "ANSWER_SECONDS", 1.5)
+    monkeypatch.setattr(pairing, "CABLE_SECONDS", 0.3)
+
+
+@pytest.mark.parametrize("how", ["resets", "dead"])
+def test_a_failing_service_is_never_the_iphones_fault(phone, quick, how):
+    """trust() used ``udid`` before it had one (an UnboundLocalError on the page), and the other steps blamed the iPhone."""
+    trusted(phone)
+    setattr(phone, how, True)
+    for key in ("apple", *STEPS):
+        p = problem(launcher.setup_checks({})[key])
+        assert p.title == APPLES and "iPhone" not in p.what and not p.hold, key
+        assert p.code == ("ConnectionResetError" if how == "resets" else "No answer within 1 seconds"), key
+
+
+@pytest.mark.parametrize("how", ["resets", "dead"])
+def test_the_service_fails_only_after_the_iphone_was_found(phone, quick, monkeypatch, how):
+    """The list of iPhones still came, then nothing: the same words, although the question was for the iPhone."""
+    trusted(phone)
+    real = pairing._open
+
+    async def opened(udid):
+        setattr(phone, how, True)
+        return await real(udid)
+
+    monkeypatch.setattr(pairing, "_open", opened)
+    for key in STEPS:
+        setattr(phone, how, False)
+        assert problem(launcher.setup_checks({})[key]).title == APPLES, key
+
+
+def test_a_failing_service_while_183_shows(phone, quick):
+    phone.stored, phone.trust_answer, phone.save_answer = fakeiphone.old_pairing(), "", 183
+    check = launcher.setup_checks({})["trust"]
+    held = problem(check)
+    phone.resets = True
+    assert problem(check).title == APPLES and problem(check).code == "ConnectionResetError"
+    phone.resets = False
+    assert problem(check) == held and len(phone.asked) == 1  # back: 183 again, and the iPhone wasn't asked for it
+
+
+def test_a_service_that_goes_quiet_while_the_iphone_asks(phone, quick):
+    got = []
+
+    def run():
+        with pytest.raises(sp.StepProblem) as e:
+            launcher.setup_checks({})["trust"]()
+        got.append(e.value.problem.title)
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    while not phone.asked:
+        time.sleep(0.02)
+    phone.silent, phone.dead = {"Pair"}, True
+    th.join(10)
+    assert got == [APPLES]
+
+
+def test_a_mount_that_fails_with_the_service(phone, quick, monkeypatch):
+    trusted(phone)
+
+    def mount(still):
+        phone.resets = True
+        return outcome, ""
+
+    monkeypatch.setattr(launcher, "mount_watched", mount)
+    for outcome in ("gone", "failed", "timeout"):
+        phone.resets = False
+        assert problem(launcher.setup_checks({})["image"]).title == APPLES, outcome
+
+
+@pytest.mark.parametrize("answer", [5, 22, "a file"])
+def test_our_copy_is_written_only_when_the_service_has_none(phone, quick, caplog, tmp_path, answer):
+    """The iPhone takes our own copy, and Apple's service refuses (or has a file after all): nothing is written, the log says so."""
+    phone.trust_answer = ""
+    assert launcher.setup_checks({})["trust"]()[0]  # a pairing of our own ...
+    phone.stored, phone.written = None, []  # ... that Apple's service doesn't give back
+    if answer == "a file":
+        (tmp_path / "apples" / f"{UDID}.plist").write_bytes(b"there after all")
+    else:
+        phone.read_answer = answer
+    with caplog.at_level(logging.INFO, logger="phonyscreen.pairing"):
+        done = launcher.setup_checks({})["trust"]()
+    assert done == (True, "Trusted") and phone.written == [] and len(phone.asked) == 1
+    said = [r.getMessage() for r in caplog.records]
+    assert any("nothing written" in m for m in said) and not any(UDID in m for m in said)
+    if isinstance(answer, int):
+        assert any(f"error {answer}" in m for m in said)
 
 
 def test_trying_another_iphone_up_to_trust_changes_nothing_of_the_first(phone, monkeypatch, tmp_path):

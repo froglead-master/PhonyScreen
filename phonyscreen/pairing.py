@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+import plistlib
 import re
 import time
 from typing import Any, Awaitable, Callable, Optional
@@ -27,14 +29,17 @@ logger = logging.getLogger(__name__)
 ANSWER_SECONDS = 40.0  # a question the iPhone answers by itself, without the user
 APPLE_SECONDS = 30.0  # Apple's service
 WIFI_SECONDS = 30.0
+PROBE_SECONDS = 10.0  # Apple's service again, after something else went wrong
+STORED_SECONDS = 10.0
 STORED_TRIES, STORED_WAIT = 6, 1.0  # Apple's service may give a new record back only seconds after it took it
 BROKEN = {"ConnectionTerminatedError", "StreamClosedError", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError",
           "IncompleteReadError"}
 CABLE_EVERY = 2.0  # how often the wait for Trust looks whether the iPhone is still on the cable
+CABLE_SECONDS, CABLE_MISSES = 5.0, 3  # ... and when Apple's service itself has gone quiet
 
 
 class Failed(Exception):
-    """``kind``: apple (no service), silent, gone (off the cable), locked, denied, unpaired, save (Apple's service refused the
+    """``kind``: apple (its service isn't there), service (it's there and fails: never the iPhone's fault), silent, gone (off the cable), locked, denied, unpaired, save (Apple's service refused the
     pairing: ``number``), kept (it said yes and kept the old one), other."""
 
     def __init__(self, kind: str, code: str = "", number: Optional[int] = None) -> None:
@@ -82,10 +87,16 @@ def _run(job: Awaitable[Any]) -> Any:
 
 
 # -- Apple's service ------------------------------------------------------------------------------------------------
+OURS = ("apple", "service")  # kinds that are about Apple's service on this PC, not about the iPhone
+
+
 async def _cable(seconds: float) -> dict[str, int]:
     from pymobiledevice3 import usbmux
 
-    return {d.serial: d.devid for d in await _within(usbmux.list_devices(), seconds) if d.is_usb}
+    try:
+        return {d.serial: d.devid for d in await _within(usbmux.list_devices(), seconds) if d.is_usb}
+    except Failed as f:  # only Apple's service was asked: whatever went wrong is about it
+        raise f if f.kind == "apple" else Failed("service", f.code) from f
 
 
 def cable(seconds: float = APPLE_SECONDS) -> dict[str, int]:
@@ -93,13 +104,31 @@ def cable(seconds: float = APPLE_SECONDS) -> dict[str, int]:
     return _run(_cable(seconds))
 
 
-async def _stored(udid: str) -> Optional[dict[str, Any]]:
-    """The pairing Apple's service has for this iPhone; None when it has none (or doesn't say)."""
-    from pymobiledevice3 import pair_records
+NO_RECORD = 2  # what usbmuxd answers when it has no pairing for an iPhone ("no such file")
 
-    with contextlib.suppress(Exception):
-        return await asyncio.wait_for(pair_records.get_usbmux_pairing_record(udid), 10.0)
-    return None
+
+async def _stored(udid: str) -> tuple[str, Optional[dict[str, Any]]]:
+    """The pairing Apple's service has for this iPhone: ("has", the record), ("none", None) only when it clearly says so, else
+    (why it isn't known, None): it didn't answer, refused, or its answer can't be read."""
+    from pymobiledevice3 import usbmux
+
+    async def ask() -> dict[str, Any]:
+        async with await usbmux.create_mux() as mux:
+            if not isinstance(mux, usbmux.PlistMuxConnection):
+                return {}
+            await mux._send({"MessageType": "ReadPairRecord", "PairRecordID": udid})  # (get_pair_record makes one error of all)
+            return await mux._receive(mux._tag - 1)
+
+    try:
+        answer = await asyncio.wait_for(ask(), STORED_SECONDS)
+        if answer.get("PairRecordData") is not None:
+            return "has", plistlib.loads(answer["PairRecordData"])
+    except ImportError:
+        raise
+    except Exception as e:  # noqa: BLE001 - not knowing is an answer of its own here
+        return type(e).__name__, None
+    number = answer.get("Number")
+    return ("none" if number == NO_RECORD else f"error {number}" if isinstance(number, int) else "no clear answer"), None
 
 
 # -- the iPhone -------------------------------------------------------------------------------------------------------
@@ -111,14 +140,22 @@ async def _open(udid: str) -> Any:
 
 
 async def _with(udid: str, ask: Callable[[Any], Awaitable[Any]], paired: bool = True) -> Any:
-    phone = await _open(udid)
+    phone = None
     try:
+        phone = await _open(udid)
         if paired and not phone.paired:
             raise Failed("unpaired", "NotPaired")
         return await ask(phone)
+    except Failed as f:
+        if f.kind in ("silent", "other"):  # the way to the iPhone goes through Apple's service: is that what fails? (then it says so)
+            await _cable(PROBE_SECONDS)
+            if f.kind == "silent" and (await _stored(udid))[0] == "TimeoutError":  # (its first question goes there: the pairing)
+                raise Failed("service", f.code) from f
+        raise
     finally:
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(phone.close(), 5.0)
+        if phone is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(phone.close(), 5.0)
 
 
 def details(udid: str) -> dict[str, Any]:
@@ -149,7 +186,7 @@ async def _trust(udid: str, waiting: Callable[[], None], stopped: Callable[[], b
             await _ask_for_trust(udid, waiting, stopped)
             return
         except Failed as f:
-            if not (left and f.code in BROKEN):
+            if not (left and f.kind == "other" and f.code in BROKEN):
                 raise
             logger.info("setup: the connection broke while waiting for Trust (%s): once more", f.code)
 
@@ -164,17 +201,22 @@ async def _ask_for_trust(udid: str, waiting: Callable[[], None], stopped: Callab
         waiting()
         plugged = (await _cable(APPLE_SECONDS)).get(udid)
         pairing = asyncio.ensure_future(phone.pair())
-        look = time.monotonic() + CABLE_EVERY
+        look, misses = time.monotonic() + CABLE_EVERY, 0
         try:
             while not pairing.done():
                 await asyncio.wait({pairing}, timeout=0.2)
                 if stopped():
                     raise Stopped
                 if not pairing.done() and time.monotonic() >= look:
+                    try:
+                        gone, misses = (await _cable(CABLE_SECONDS)).get(udid) != plugged, 0
+                    except Failed:  # Apple's service is busy for a moment: the wait goes on. Failing for good, the iPhone's answer
+                        gone, misses = False, misses + 1  # can't come through it any more
+                        if misses >= CABLE_MISSES:
+                            raise
+                    if gone:
+                        raise _Unplugged
                     look = time.monotonic() + CABLE_EVERY
-                    with contextlib.suppress(Failed):  # (Apple's service busy for a moment: the wait goes on)
-                        if (await _cable(5.0)).get(udid) != plugged:
-                            raise _Unplugged
         except _Unplugged:
             raise Failed("gone", "unplugged") from None
         finally:
@@ -185,7 +227,7 @@ async def _ask_for_trust(udid: str, waiting: Callable[[], None], stopped: Callab
         e = pairing.exception()
         if e is not None:
             f = failed(e)
-            if f.kind == "other" and (await _cable(APPLE_SECONDS)).get(udid) != plugged:  # the connection broke with the cable
+            if f.kind == "other" and (await _cable(PROBE_SECONDS)).get(udid) != plugged:  # the connection broke with the cable
                 f = Failed("gone", "unplugged")
             raise f from e
         if not await _within(phone.validate_pairing(), ANSWER_SECONDS):
@@ -203,27 +245,40 @@ async def _check_stored(udid: str, phone: Any) -> None:
     """Apple's service said it saved the new pairing: does it really have that one? (The HostID says nothing: pymobiledevice3 uses
     the old one again.)"""
     ours = (phone.pair_record or {}).get("HostCertificate")
-    stored = None
+    says, stored = "", None
     for n in range(STORED_TRIES):
         if n:
             await asyncio.sleep(STORED_WAIT)
-        stored = await _stored(udid)
+        says, stored = await _stored(udid)
         if stored is not None and stored.get("HostCertificate") == ours:
             return
     if stored is not None:
         raise Failed("kept", "the older pairing is still there")
-    logger.info("setup: Apple's service doesn't give the new pairing back")  # (our own copy works: no reason to stop here)
+    logger.info("setup: Apple's service doesn't give the new pairing back (%s)", says)  # (our own copy works: no reason to stop here)
 
 
 async def _hand_over(udid: str, phone: Any) -> None:
     """The iPhone takes our own copy of the pairing and Apple's service has none (the older file was moved away, #383): it gets
-    ours, or the Tunnel service, which only sees Apple's, would ask the iPhone once more. Where it has one, nothing is written."""
+    ours, or the Tunnel service, which only sees Apple's, would ask the iPhone once more. Only when it clearly says that it has
+    none: where it has one, doesn't answer or refuses, nothing is written."""
     from pymobiledevice3 import pair_records
 
-    if await _stored(udid) is not None or pair_records.get_itunes_pairing_record(udid) is not None or phone.pair_record is None:
+    says, _record = await _stored(udid)
+    if says == "has" or phone.pair_record is None:
+        return
+    if says != "none":
+        logger.info("setup: Apple's service doesn't say whether it has the pairing (%s): nothing written", says)
+        return
+    if os.path.lexists(pair_records.device_file_path(pair_records.OSUTILS.pair_record_path, udid, ".plist")):
+        logger.info("setup: Apple's service says it has no pairing, but there is a file: nothing written")
         return
     logger.info("setup: Apple's service gets the pairing the iPhone already trusts")
-    await _within(phone.save_pair_record(), ANSWER_SECONDS)
+    try:
+        await _within(phone.save_pair_record(), APPLE_SECONDS)
+    except Failed as f:  # (a file of our own that can't be written stays what it is)
+        if f.kind == "silent" or f.kind == "other" and f.code in BROKEN:
+            raise Failed("service", f.code) from f
+        raise
 
 
 def developer_mode(udid: str, reveal: bool) -> bool:

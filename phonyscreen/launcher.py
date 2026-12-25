@@ -1000,11 +1000,16 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
         udid = (state.get("device") or {}).get("UniqueDeviceID")
         return (udid if udid in on else None) if udid else next(iter(on), None)
 
+    def not_apples(f: pairing.Failed) -> None:
+        """Apple's service is what failed: setup says so, on whichever step it happens, and never blames the iPhone."""
+        if f.kind in pairing.OURS:
+            raise StepProblem(setupproblem.apple(f)) from f
+
     def apple() -> tuple[bool, str]:
         try:
             ask(pairing.cable)
         except pairing.Failed as f:
-            if f.kind == "apple":
+            if f.kind == "apple":  # (the first step: not installed yet)
                 return False, "Apple Devices isn't installed or running yet."
             raise StepProblem(setupproblem.apple(f)) from f
         return True, "Installed"
@@ -1019,7 +1024,8 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
             if not ver[:1].isdigit():
                 raise pairing.Failed("other", "no iOS version")
         except pairing.Failed as f:
-            if f.kind in ("gone", "apple"):
+            not_apples(f)
+            if f.kind == "gone":
                 return False, "No iPhone on the USB cable yet."
             raise StepProblem(setupproblem.phone(f)) from f
         if int(ver.split(".")[0]) < 27:
@@ -1029,9 +1035,9 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
         return True, f"{d.get('DeviceName') or 'iPhone'} · iOS {ver}"
 
     def trust() -> tuple[bool, str]:
+        udid = plugged = None
         try:
-            held = state.get("held")
-            plugged = None
+            held = state.get("held")  # (it stays while Apple's service fails: the iPhone isn't asked again because of that)
             if held is not None:
                 plugged = ask(pairing.cable).get(held["udid"])
                 if plugged == held["plugged"] and not asked():
@@ -1045,7 +1051,8 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
         except pairing.Stopped:
             return False, ""
         except pairing.Failed as f:
-            if f.kind in ("gone", "apple"):
+            not_apples(f)
+            if f.kind == "gone":
                 return False, "Plug the iPhone in and unlock it."
             problem = setupproblem.pairing(f)
             if problem.hold:
@@ -1062,10 +1069,11 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
             on = ask(pairing.developer_mode, udid, not state.get("revealed"))  # (makes the switch appear in Settings)
             state["revealed"] = True
         except pairing.Failed as f:
+            not_apples(f)
             if f.kind == "unpaired":
                 trusted, detail = trust()
                 return False, waiting if trusted else detail
-            if f.kind in ("gone", "apple"):
+            if f.kind == "gone":
                 return False, waiting
             if f.kind == "locked":  # after the restart it needs one unlock first
                 return False, "Unlock the iPhone. Just restarted? Then tap Turn On."
@@ -1084,11 +1092,12 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
                 return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
             ask(pairing.ready, udid)
         except pairing.Failed as f:
-            logger.info("setup: disk image waits for the iPhone: %s (%s)", f.kind, f.code)
+            logger.info("setup: disk image waits: %s (%s)", f.kind, f.code)
+            not_apples(f)
             if f.kind == "unpaired":
                 trusted, detail = trust()
                 return False, "Checking the iPhone…" if trusted else detail
-            if f.kind in ("gone", "apple"):
+            if f.kind == "gone":
                 return False, "Waiting for the iPhone on the cable. Restarting? Unlock it once it's back."
             if f.kind == "locked":
                 return False, "Unlock the iPhone. Just restarted? It needs one unlock first."
@@ -1098,6 +1107,10 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
         if outcome == "ok":
             return True, "Mounted"
         logger.info("setup: disk image %s: %s", outcome, setupproblem.image_code(out))
+        try:
+            ask(pairing.cable)  # ("left the cable" and a failed mount look the same when Apple's service fails)
+        except pairing.Failed as f:
+            not_apples(f)
         if outcome == "gone":
             return False, "The iPhone left the cable (restarting?). Unlock it once it's back."
         if outcome == "timeout":
@@ -1123,12 +1136,13 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
                     cfg.update(changed)
                     keep_phone(cfg)
         except pairing.Failed as f:
+            not_apples(f)
             if only_cable:
                 logger.info("setup: Wi-Fi access not turned on (%s): only the cable is used", f.code)
             elif f.kind == "unpaired":
                 trusted, detail = trust()
                 return False, "Checking the iPhone…" if trusted else detail
-            elif f.kind in ("gone", "apple"):
+            elif f.kind == "gone":
                 return False, "Connect the iPhone with the cable again."
             else:
                 raise StepProblem(setupproblem.wifi(f)) from f

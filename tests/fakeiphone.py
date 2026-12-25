@@ -35,6 +35,8 @@ class FakeIPhone:
         self.asked = []  # every Pair that reached the iPhone
         self.requests = []
         self.dead = False  # the service takes connections and says nothing
+        self.resets = False  # the service cuts every connection (ConnectionResetError on the other side)
+        self.read_answer = None  # what it answers to ReadPairRecord instead: a number, or "quiet"
         self._socks = []
         self._server = socket.create_server(("127.0.0.1", 0))
         self.address = "127.0.0.1:%d" % self._server.getsockname()[1]
@@ -84,7 +86,10 @@ class FakeIPhone:
             while True:
                 size, version, kind, tag = struct.unpack("<4I", self._exactly(s, 16))
                 msg = plistlib.loads(self._exactly(s, size - 16))
-                if self.dead:
+                if self.resets:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+                    return
+                if self.dead or (msg["MessageType"] == "ReadPairRecord" and self.read_answer == "quiet"):
                     continue
                 out = self._apple(msg)
                 raw = plistlib.dumps(out)
@@ -104,6 +109,8 @@ class FakeIPhone:
         if kind == "ListDevices":
             return {"DeviceList": [{"MessageType": "Attached", "DeviceID": self.plugged,
                                     "Properties": {"SerialNumber": UDID, "ConnectionType": "USB"}}] if self.plugged else []}
+        if kind == "ReadPairRecord" and self.read_answer is not None:
+            return result(self.read_answer)
         if kind == "ReadPairRecord":
             return {"PairRecordData": self.stored} if self.stored else result(2)
         if kind in ("SavePairRecord", "DeletePairRecord"):
