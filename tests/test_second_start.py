@@ -173,6 +173,53 @@ def test_the_window_itself_answers(monkeypatch, tmp_path, request):
     assert got == {"fine": (FINE, True), "hidden": (FINE, False), "shown": (FINE, True), "just lost": (FINE, True), "lost for long": (STUCK, True)}
 
 
+def test_the_question_never_gets_past_windows_hello(monkeypatch, tmp_path, request):
+    """Shown by a second start: the iPhone stays covered after a No, and Windows is asked again after it slept."""
+    import pygame
+
+    from phonyscreen import hello, viewer
+    from tests.test_hello import _pixel, _red_frame
+
+    calls, asked, got = request.getfixturevalue("fake_tray"), [], {}
+    monkeypatch.setenv("PHONYSCREEN_NO_HELLO_CHECK", "1")
+    answers = ["canceled", "verified", "canceled"]
+    monkeypatch.setattr(hello, "verify", lambda hwnd, message, cancel: (asked.append(1), answers.pop(0))[1])
+
+    def script(mirror):
+        door = test_tray.FakeTray.instances[0].door
+
+        def second_start():
+            door._told, door._asked_t, n = None, 0.0, len(calls)
+            door.answer(ASK)
+            wait_until(lambda: door._told, what="the window's answer")
+            assert Answer.unpack(door.answer(SHOW)).state == FINE
+            return n
+
+        def look():
+            time.sleep(0.4)
+            pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+            time.sleep(0.2)
+            return _pixel()[0] > 150  # the picture's red
+
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+        _red_frame(mirror)
+        wait_until(lambda: len(asked) == 1, what="Windows Hello at the start")
+        got["after a No"] = look()
+        second_start()
+        got["shown again after a No"] = look()
+        test_tray.FakeTray.instances[0].on_event("hide")
+        wait_until(lambda: calls and calls[-1] == "hide", what="hidden")
+        pygame.event.post(pygame.event.Event(viewer.SESSION_EVENT, change="suspend"))
+        n = second_start()
+        wait_until(lambda: len(calls) > n and calls[-1] == "show", what="shown")
+        pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSGAINED))
+        wait_until(lambda: len(asked) == 2, what="Windows Hello again")
+        got["after a yes"] = look()
+
+    run_window(monkeypatch, tmp_path, script, cfg={"settings": {"hello": True}})
+    assert got == {"after a No": False, "shown again after a No": False, "after a yes": True}
+
+
 @pytest.fixture
 def packaged(monkeypatch):
     """launcher.main as the packaged exe runs it, up to where it would go on with a window of its own (``Opens``)."""
