@@ -625,6 +625,36 @@ def test_nothing_private_reaches_the_log(phone, caplog):
     assert "error 183" in text and UDID not in text and "BEGIN" not in text
 
 
+
+def test_the_iphones_name_shows_in_the_window_and_never_in_the_log(phone, caplog, monkeypatch):
+    """The log goes into reports for public issues (0.9.1). Made-up names; the one over Bluetooth can be another."""
+    from phonyscreen import ancs
+
+    phone.values["DeviceName"] = "Jane's iPhone (2) \u00b7 iOS 5"
+    asked = []
+    monkeypatch.setattr(ancs, "probe", lambda name="", *a: (asked.append(name), ("ready", "Bluetooth Jane"))[1])
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    real = launcher.setup_checks({})
+    trusted(phone)
+    keys = [s.key for s in setupwin.default_steps()]
+    checks = {k: (lambda: (True, "ok")) for k in keys} | {k: real[k] for k in ("phone", "trust", "notify")}
+    with caplog.at_level(logging.DEBUG, logger="phonyscreen"):
+        flow = setupwin.SetupFlow(checks, poll=0.02)
+        flow.start()
+        assert flow_until(flow, lambda: all(s.state == "done" for s in flow.steps))
+        flow.stop()
+    shown = {s.key: s.detail for s in flow.steps}
+    assert shown["phone"] == "Jane's iPhone (2) \u00b7 iOS 5 \u00b7 iOS 27.3" and shown["notify"] == "Bluetooth Jane" and asked == [phone.values["DeviceName"]]
+    said = [r.getMessage() for r in caplog.records]
+    assert "setup: the iPhone has iOS 27.3" in said and "setup: phone done" in said and "setup: notify done" in said and "setup: trust done (Trusted)" in said
+    assert not any("Jane" in line for line in said)
+
+
+def test_a_step_is_logged_in_words_only_when_they_hold_no_name():
+    """A new step has to be looked at before its words go into the log."""
+    assert {s.key for s in setupwin.default_steps()} - setupwin.LOGS_DETAIL == {"phone", "notify"}
+
+
 # -- the "Couldn't connect" card ------------------------------------------------------------------------------------------------
 REFUSED = "the USB tunnel failed (usbmuxd rejected the SavePairRecord request: {'MessageType': 'Result', 'Number': %d}); is the phone unlocked and trusted?"
 

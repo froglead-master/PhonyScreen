@@ -297,5 +297,5 @@ def flagged_stems(hidden: set[str], trashed: set[str]) -> set[str]:
     return {stem_key(p) for p in hidden | trashed}
 
 
-def summary(hidden: set[str], trashed: set[str], db: Optional[Database]) -> str:
-    return f"{len(hidden)} hidden, {len(trashed)} recently deleted" + (f", {db.fetched} pages read" if db else "")
+def summary(db: Optional[Database]) -> str:
+    return f"{db.fetched} pages read" if db else "read"

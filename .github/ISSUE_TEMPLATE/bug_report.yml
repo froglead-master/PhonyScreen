@@ -68,7 +68,9 @@ body:
       description: |
         In recent versions: Settings › Help › **Report an issue** saves `PhonyScreen report ….zip` in your Downloads folder, with your user name, PC name, iPhone ID and network addresses taken out. Drop that zip here.
 
-        Older versions, or if PhonyScreen doesn't start: drop `%APPDATA%\PhonyScreen\phonyscreen.log` here (paste that into the Explorer address bar), and `crash.log` from the same folder if there is one. That file holds your Windows user name and your iPhone's ID (UDID): replace them before you attach it if you'd rather not share them here, where everyone can read it.
+        Made with a version before 0.9.1? It can still hold your iPhone's name, the apps you opened on it and folder names: look for `setup: phone done`, `setup: notify done`, `apps:` and `saved` in its log first, or update PhonyScreen and make a new one. [What a report can still hold](https://github.com/froglead-master/PhonyScreen/blob/main/docs/SETUP.md#still-stuck).
+
+        Older versions, or if PhonyScreen doesn't start: drop `%APPDATA%\PhonyScreen\phonyscreen.log` here (paste that into the Explorer address bar), and `crash.log` from the same folder if there is one. That file holds your Windows user name, your iPhone's ID (UDID) and, from versions before 0.9.1, its name, the apps you opened on it and folder names: replace them before you attach it if you'd rather not share them here, where everyone can read it.
 
         The log never holds what you type, your clipboard, notification text or photos.
   - type: textarea

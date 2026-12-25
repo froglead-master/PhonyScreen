@@ -39,7 +39,7 @@ import pygame
 
 from pymobiledevice3.remote.core_device import vnc_server as vs
 
-from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, minimize, models, sizing, style, winwindow
+from phonyscreen import capture, chrome, clipnote, dropfile, logsetup, logwords, minimize, models, sizing, style, winwindow
 from phonyscreen import taskbar, updatecard, updater
 from phonyscreen import __version__
 from phonyscreen import connectproblem, idlepause, inputdevices, pillfade, shortcuts, starttime, support, tileanim
@@ -960,7 +960,7 @@ def main(
             if any(os.path.normcase(t) != exe for t in targets):
                 from phonyscreen import launcher
 
-                logger.info("old copies: the shortcuts started %s; pointing them here", ", ".join(targets))
+                logger.info("old copies: the shortcuts started another copy (%s); pointing them here", ", ".join(sorted({logwords.folder(t) for t in targets})))
                 launcher.create_shortcuts()
             from phonyscreen import install
 
@@ -977,7 +977,7 @@ def main(
             found = oldcopies.candidates(here, dirs[1:], targets, cfg_.get("kept_copies") or [], __version__, versions,
                                          admin=_launcher.is_admin())
             if found:
-                logger.info("old copies: an earlier copy is in %s", found[0])
+                logger.info("old copies: there's an earlier copy (%s)", logwords.folder(found[0]))
                 box["old_copy"] = found[0]
                 pygame.event.post(pygame.event.Event(NEWFRAME))
         except Exception as e:  # noqa: BLE001 - only a convenience
@@ -997,7 +997,7 @@ def main(
                     break
                 time.sleep(5.0)
             if why is not None:
-                logger.warning("install: couldn't remove the zip copy in %s: %s", folder, why)
+                logger.warning("install: couldn't remove the zip copy (%s): %s", logwords.folder(folder), why)
         update_config(remove_after_install=None)
         with contextlib.suppress(Exception):
             pygame.event.post(pygame.event.Event(NEWFRAME))
@@ -1153,7 +1153,6 @@ def main(
         def done(f: Any) -> None:
             e = f.exception()
             if e is not None:
-                logger.info("notifications: the app didn't open (%s)", describe(e) or type(e).__name__)
                 box["toast"] = shortmsg.problem("Couldn't open it on the iPhone")
                 with contextlib.suppress(Exception):
                     pygame.event.post(pygame.event.Event(NEWFRAME))
@@ -1947,7 +1946,6 @@ def main(
             def done(f: Any) -> None:
                 e = f.exception()
                 if e is not None:
-                    logger.warning("apps: couldn't open %s: %s", app.bundle, describe(e) or type(e).__name__)
                     box["toast"] = shortmsg.problem(f"Couldn't open {app.name}")
                     with contextlib.suppress(Exception):
                         pygame.event.post(pygame.event.Event(NEWFRAME))
@@ -2342,7 +2340,6 @@ def main(
 
                 def done(f: Any) -> None:
                     if f.exception() is not None:
-                        logger.info("file drop: Files didn't open (%s)", describe(f.exception()) or "?")
                         box["toast"] = shortmsg.problem("Couldn't open Files on the iPhone")
                         with contextlib.suppress(Exception):
                             pygame.event.post(pygame.event.Event(NEWFRAME))
@@ -2429,7 +2426,7 @@ def main(
                 with contextlib.suppress(Exception):
                     kept = list(load_config().get("kept_copies") or [])
                     update_config(kept_copies=(kept + [str(folder)])[-20:])
-                logger.info("old copies: kept %s", folder)
+                logger.info("old copies: kept (%s)", logwords.folder(folder))
             elif hit == "remove":
                 def work() -> None:
                     from phonyscreen import oldcopies

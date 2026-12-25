@@ -239,7 +239,11 @@ Still the same? In PhonyScreen, Settings › Help › **Report an issue** saves 
 Check the [known issues](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+issue%22) first: yours may be there already.
 
 In PhonyScreen, open Settings › Help and click **Report an issue**. It saves the log to your Downloads folder,
-without your Windows user name, your PC's name, your iPhone's ID or your network addresses. Then **Open the form**
+without your Windows user name, your PC's name, your iPhone's name and ID or your network addresses. Then **Open the form**
 on the card opens the [bug report form](https://github.com/froglead-master/PhonyScreen/issues/new?template=bug_report.yml) on GitHub: attach the zip there. No GitHub account? The card's
 email line writes to support@froglead.com instead. If PhonyScreen doesn't start at all, the log is at
 `%APPDATA%\PhonyScreen\phonyscreen.log` (each start begins with a `==== PhonyScreen` line).
+
+A report also leaves out which apps you opened, the folders you chose and how many photos are hidden. It can still hold when you
+used PhonyScreen, that calls were answered or declined and when, the kinds of notifications ("social", "health"), and a photo's
+file name (`IMG_0001.JPG`) when saving or showing it failed. It's a zip with text files: have a look before you share it.

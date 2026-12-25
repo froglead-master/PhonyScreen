@@ -7,6 +7,8 @@ import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from phonyscreen import panel, report
 
 HOME = r"C:\Users\jdoe"
@@ -376,3 +378,71 @@ def test_the_failure_card_moves_up_for_the_report_card() -> None:
     assert both > 40
     pygame.quit()
     style.reset()
+
+
+# --- the iPhone's name (0.9.1): setup logged it up to 0.9.0, and reports are for public issues. All names here are made up.
+
+NAMES = ["Jane's iPhone", "Jane\u2019s iPhone", "Work (Jane)", "Jane :) (2)", "Jane \u00b7 iOS 5", "Jane \u00b7 iOS 26.1) done (x",
+         "\U0001f4f1 \u00d6mer \u00c7\u0131nar", "Zoe\u0308 Example", "\u05de\u05e8\u05d9\u05dd", "J", "phone", "iPhone", "jdoe", "jdoe's iPhone",
+         r"\d+ .* [Jane] $1 \1", r"C:\Users\jdoe\Jane", "Jane 192.168.1.5 jane@example.com", " Jane  Example ", "Jane\nExample",
+         "2026 Jane", "%s Jane {0}", "<iphone-name> Jane", UDID]
+
+
+def old_log(name: str, bluetooth: str = "") -> str:
+    """What setup wrote up to 0.9.0, between ordinary lines."""
+    at = "2026-12-20 10:00:0{},123 [77] INFO phonyscreen.{}\n"
+    return (at.format(1, "setupwin: setup: apple done (Installed)") + at.format(2, f"setupwin: setup: phone done ({name} \u00b7 iOS 27.3)")
+            + at.format(3, "setupwin: setup: trust done (Trusted)") + at.format(4, f"setupwin: setup: notify done ({bluetooth or name})")
+            + at.format(5, "launcher: Tunnel up."))
+
+
+CLEAN = old_log("<iphone-name>")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_iphones_name_leaves_older_setup_lines(name) -> None:
+    """Whatever is in it, and also when nobody told the scrubber the name; the lines around it stay as they are."""
+    assert scrubber()(old_log(name)) == CLEAN
+    assert scrubber()(old_log(name).replace("\n", "\r\n")) == CLEAN.replace("\n", "\r\n")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_iphones_name_leaves_the_whole_report(tmp_path, monkeypatch, name) -> None:
+    """Also far from setup's line, in the older file, in crash.log and in about.txt; no iPhone saved (setup never finished)."""
+    log = tmp_path / "phonyscreen.log"
+    log.with_name("phonyscreen.log.1").write_text(old_log(name, "Bluetooth Jane (3)"), encoding="utf-8", newline="")
+    line = "2026-12-21 09:00:00,000 [78] WARNING phonyscreen.viewer: connection problem ({}): x\n"
+    log.write_text(line.format(name) + line.format("Bluetooth Jane (3)"), encoding="utf-8", newline="")
+    log.with_name("crash.log").write_text(f"error: {name}!\n", encoding="utf-8", newline="")
+    monkeypatch.setattr(report, "LOG_BYTES", log.stat().st_size + 1)  # setup's lines are no longer in what's sent
+    monkeypatch.setenv("USERNAME", "somebody")
+    path = report.make_report(log, [("Status", f"Connected to {name}")], cfg={}, folder=tmp_path / "out")
+    with zipfile.ZipFile(path) as z:
+        texts = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+    assert "setup:" not in texts["phonyscreen.log"] and "Bluetooth Jane" not in texts["phonyscreen.log"]
+    if name in ("J", "phone", "iPhone"):  # too short, or a word of the log's own: replacing them would garble it
+        return
+    for n, text in texts.items():
+        assert name.strip() not in text and "Jane" not in text, n
+        assert "<iphone-name>" in text or "<udid>" in text or "<folder>" in text, n
+
+
+def test_the_name_in_another_spelling() -> None:
+    """iOS writes a curly apostrophe; accents come as one character or two."""
+    s = scrubber()
+    s.know_phones(["Jane\u2019s iPhone", "Zo\u00eb Example"])
+    assert s("Jane's iPhone, JANE\u2019S IPHONE, Zoe\u0308 Example") == "<iphone-name>, <iphone-name>, <iphone-name>"
+    assert s("Janet's iPhone 17, phonyscreen") == "Janet's iPhone 17, phonyscreen"
+
+
+def test_a_setup_line_cut_short_is_cleaned() -> None:
+    """PhonyScreen ended while it wrote, or the name ends the log."""
+    for end in ("", ")", " \u00b7 iOS 27.3)", " \u00b7 iOS 27.3)\n"):
+        out = scrubber()("2026-12-20 10:00:02,123 [77] INFO phonyscreen.setupwin: setup: phone done (Jane (2) Example" + end)
+        assert "Jane" not in out and "Example" not in out and "<iphone-name>" in out
+    new = "2026-12-28 10:00:02,123 [77] INFO phonyscreen.setupwin: setup: phone done\n"
+    assert scrubber()(new) == new and report.phone_names(new) == set()
+
+
+def test_the_name_is_found_in_both_lines() -> None:
+    assert report.phone_names(old_log("Jane (2)", "Jane \u00b7 BT")) == {"Jane (2)", "Jane \u00b7 BT"}

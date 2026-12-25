@@ -28,6 +28,10 @@ from phonyscreen.setupproblem import CABLE_FOR_NOW, Problem, StepProblem
 
 logger = logging.getLogger(__name__)
 
+# the steps whose words may go into the log. The iPhone's and the Bluetooth step show its name ("Jane's iPhone"), which stays in the
+# window (0.9.1: reports for public issues held it); a new step isn't logged in words until someone has looked at them
+LOGS_DETAIL = frozenset(("apple", "trust", "devmode", "image", "wifi", "hello"))
+
 CABLE_NOTE = "PhonyScreen uses only the USB cable: that's on in Settings › General."
 CABLE_READY_FOR_NOW = ("PhonyScreen is ready. Start it and plug the iPhone in: Wi-Fi access isn't on yet. PhonyScreen asks the iPhone "
                        "again each time it's plugged in.")
@@ -223,7 +227,7 @@ class SetupFlow:
                     logger.warning("setup check %s failed: %s", step.key, e)
                 if ok:
                     step.state, step.detail, step.problem = "done", detail, None
-                    logger.info("setup: %s done%s", step.key, f" ({detail})" if detail else "")
+                    logger.info("setup: %s done%s", step.key, f" ({detail})" if detail and step.key in LOGS_DETAIL else "")
                     break
                 if step.problem is not None:  # it's gone, the step still waits
                     step.problem, step.detail = None, ""
