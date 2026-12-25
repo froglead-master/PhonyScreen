@@ -6,18 +6,21 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 
 from phonyscreen import instances, launcher, secondstart, tray, updater
+from phonyscreen.mirror import LeanMirror
 from phonyscreen.secondstart import ADMIN, ASK, CLOSE, FINE, SHOW, STUCK, WAIT, Answer, Way
-from tests import test_tray, test_updater
+from tests import test_lab_smoke, test_tray, test_updater
 from tests.test_overlays import run_window
 from tests.windowloop import wait_until
 
 secondstart.TRAY_CLASS = CLASS = f"PhonyScreenTrayTest{os.getpid()}"  # (the suite's parts run side by side; real ones too)
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 fake_tray = test_tray.fake_tray  # the fixture
+RealTray = tray.Tray
 
 
 class OpenCopy:
@@ -171,6 +174,92 @@ def test_the_window_itself_answers(monkeypatch, tmp_path, request):
 
     run_window(monkeypatch, tmp_path, script)
     assert got == {"fine": (FINE, True), "hidden": (FINE, False), "shown": (FINE, True), "just lost": (FINE, True), "lost for long": (STUCK, True)}
+
+
+class Paused(test_lab_smoke.FakeMirror):
+    """Connected while it was paused in the tray: no picture of this connection yet, and the video starts once the window shows
+    (``LeanMirror._apply_pause``), but none comes in this test."""
+
+    status = LeanMirror.status  # the real one: it notes since when
+
+    def __init__(self):
+        super().__init__()
+        self.slot, self.status, self.tray_paused, self.audible_t = None, "", True, -1e9
+
+    def set_tray_paused(self, on):
+        self.tray_paused = on
+        if not on and self.slot is None:
+            self.status = "Starting video..."
+
+
+def test_two_quick_starts_after_a_long_pause_in_the_tray(monkeypatch, tmp_path, request):
+    """Owner 2026-12-25: hours in the tray, connected while paused, never a picture. The first start shows the window and the video
+    starts; the second one, a moment later, counted its "Starting video..." from when the window had opened, and took over."""
+    import pygame
+
+    from phonyscreen import viewer
+
+    calls, ways, got = request.getfixturevalue("fake_tray"), [], {}
+    monkeypatch.setattr(secondstart, "STUCK_AFTER", 1.5)  # (30 s in the app)
+
+    def script(m):
+        t = test_tray.FakeTray.instances[0]
+        new = Paused()
+        new.box = m.box
+        t.on_event("hide")
+        wait_until(lambda: calls == ["hide"], what="hidden")
+        m.box["mirror"] = new
+        pygame.event.post(pygame.event.Event(viewer.NEWFRAME))
+        real = RealTray(lambda action: None, lambda: (False, False))  # a real tray window, so that the starts are real too
+        real.door = t.door
+        assert real.start()
+        try:
+            time.sleep(secondstart.STUCK_AFTER + 0.7)  # longer in the tray than what counts as stuck
+            assert new.tray_paused and new.status == ""
+            for _ in range(2):
+                ways.append(secondstart.show_open_copy())
+            got["status"] = new.status
+            time.sleep(secondstart.STUCK_AFTER + 0.3)  # still no picture: now it is stuck
+            ways.append(secondstart.show_open_copy())
+        finally:
+            real.stop()
+
+    monkeypatch.setattr(RealTray, "_add_icon", lambda self, *a: True)
+    monkeypatch.setattr(RealTray, "_take_keys", lambda self, u: None)
+    run_window(monkeypatch, tmp_path, script, cfg={"tips_shown": True, "tray_hint_shown": True, "settings": {"when_hidden": "pause"}})
+    assert got["status"] == "Starting video..." and calls[:2] == ["hide", "show"]
+    assert [w.shown for w in ways] == [True, True, False], ways
+    assert ways[2].why == "the open one has no connection"
+
+
+def test_waiting_for_the_cable_isnt_time_without_a_connection(monkeypatch, tmp_path, request):
+    """"Plug in your iPhone" may show for hours; connecting begins once it's plugged in."""
+    from phonyscreen import viewer
+
+    request.getfixturevalue("fake_tray")
+    monkeypatch.setattr(secondstart, "STUCK_AFTER", 1.0)
+    prepare, got = types.SimpleNamespace(waiting_cable=True, waited_until=0.0), {}
+    real_main = viewer.main
+    monkeypatch.setattr(viewer, "main", lambda argv: real_main(argv, prepare=prepare))
+
+    def script(m):
+        door = test_tray.FakeTray.instances[0].door
+
+        def state():
+            door._told = None
+            test_tray.FakeTray.instances[0].on_event("asked")
+            return wait_until(lambda: door._told, what="the window's answer")[1]
+
+        m.box["mirror"] = None
+        time.sleep(1.3)
+        got["waiting"] = state()
+        prepare.waiting_cable, prepare.waited_until = False, time.perf_counter()  # (launcher.Tunnels._wait_for_cable)
+        got["plugged in"] = state()
+        prepare.waited_until -= 1.5
+        got["still nothing"] = state()
+
+    run_window(monkeypatch, tmp_path, script, cfg={"tips_shown": True})
+    assert got == {"waiting": FINE, "plugged in": FINE, "still nothing": STUCK}
 
 
 def test_the_question_never_gets_past_windows_hello(monkeypatch, tmp_path, request):
