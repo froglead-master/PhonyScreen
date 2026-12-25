@@ -25,7 +25,7 @@ LocalSystem, started on demand): it only starts the two pymobiledevice3 tunnel h
 arguments, for signed-in users of this PC, and stops 15 seconds after the last one.
 
 **Report an issue** (Settings › Help) saves the end of the log to Downloads with the Windows user name, the PC's
-name, the iPhone's ID and IP / MAC addresses replaced, and sends nothing: you attach it to an issue yourself.
+name, the iPhone's name (since 0.9.1) and ID, and IP / MAC addresses replaced, and sends nothing: you attach it to an issue yourself.
 
 **Not logged**: what you type, clipboard contents, notification text, photos. The log holds sizes, kinds
 and timings.

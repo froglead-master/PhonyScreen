@@ -10,6 +10,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 - **Wi-Fi access is ticked only when it's on**: it was ticked even when the iPhone hadn't taken it. You can check again, or go on with the cable for now
 - **"Couldn't connect" names that problem too**, and doesn't try again by itself then, because each try could make the iPhone ask
 - **The setup guide** has steps for a pairing that couldn't be saved. Nobody has confirmed them on an affected PC yet
+- **"Report an issue" left your iPhone's name in the log**: setup wrote it there, and the report didn't take it out. PhonyScreen no longer logs it, and reports take it out of older lines too. A report made with an earlier version can still hold it (often your first name): look for "setup: phone done" and "setup: notify done" in its log before you share it
 
 ## 0.9.0 (2026-12-25)
 

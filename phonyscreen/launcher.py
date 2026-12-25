@@ -1028,6 +1028,7 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
             if f.kind == "gone":
                 return False, "No iPhone on the USB cable yet."
             raise StepProblem(setupproblem.phone(f)) from f
+        logger.info("setup: the iPhone has iOS %s", ver)  # never its name: the log goes into reports for public issues
         if int(ver.split(".")[0]) < 27:
             raise SetupError(f"This iPhone has iOS {ver}. PhonyScreen needs iOS 27 or later: update the iPhone "
                              "in Settings › General › Software Update, then start setup again.")
