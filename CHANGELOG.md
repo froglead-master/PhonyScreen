@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **A VPN, proxy or firewall that blocks the connection is named**: some of them, such as v2rayN in TUN mode, block IPv6 for every other program, and PhonyScreen's connection to the iPhone uses it, also over USB ([#393](https://github.com/froglead-master/PhonyScreen/issues/393)). The window said "Something went wrong". Now it says that Windows blocked the connection, **Get help** opens [what to change](docs/SETUP.md#a-vpn-or-proxy-blocks-the-connection), and PhonyScreen connects by itself once nothing blocks it any more
+- **More connection errors say what to do**: six network errors that said "Something went wrong" now say that your iPhone stopped answering
 - **Starting PhonyScreen again shows its open window**: if it's already open, behind another window or hidden in the tray, the Start menu, the taskbar and the desktop icon now bring that window to the front, with Windows Hello as usual. Until now a second start closed the open one, locked the iPhone and connected again. If the open one hangs or has had no connection for half a minute, or if it's another version, the new one still takes its place
 - **Start when you log in** leaves a PhonyScreen alone that you've opened yourself in the meantime
 - **A PhonyScreen that runs as administrator closes properly** when another one takes its place. It was ended by force after 10 seconds

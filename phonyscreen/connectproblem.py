@@ -54,6 +54,9 @@ USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and ta
                      short="Unlock the iPhone, and tap Trust if it asks.")
 NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.",
                     short="Unlock the iPhone and keep it close, or plug it in.")
+BLOCKED = Problem("Windows blocked the connection to your iPhone. A VPN, proxy or firewall on this PC can cause this. "
+                  "Get help shows what to change.", "a-vpn-or-proxy-blocks-the-connection",
+                  short="Blocked by a VPN, proxy or firewall?")  # (0.9.2, #393: only from tunnelblock.connect)
 SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.",
                   short="Restart the PC, or install PhonyScreen again.")
 OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.",
@@ -87,6 +90,7 @@ _BY_CLASS = {
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
     "TunnelServiceError": SERVICE,
+    "TunnelBlockedError": BLOCKED,  # (never by its number alone: a file or the service's pipe gives the same ones)
     "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)
 }
 # by the start of our own messages (launcher.py)
@@ -97,7 +101,9 @@ _BY_TEXT = (
     ("the USB tunnel failed", USB_TUNNEL),
     ("no tunnel after", NO_ANSWER),
 )
-_NETWORK_WINERRORS = {121, 10050, 10051, 10053, 10054, 10060, 10061, 10065}  # timeouts, refused, unreachable
+# timeouts, refused, unreachable, dropped. Connections that Windows finishes later (asyncio's) have numbers of their own: 64 (gone),
+# 121, 1231 / 1232 (unreachable), 1236 (aborted) (0.9.2: 64, 1231, 1232, 1236, 10052 and 10064 said "Something went wrong")
+_NETWORK_WINERRORS = {64, 121, 1231, 1232, 1236, 10050, 10051, 10052, 10053, 10054, 10060, 10061, 10064, 10065}
 
 
 def _chain(e: BaseException) -> list[BaseException]:
