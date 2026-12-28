@@ -237,7 +237,8 @@ def test_connects_by_itself_once_the_vpn_is_off(monkeypatch, first):
         until(lambda: "error" in box and cp.explain(box["error"]) is cp.BLOCKED)
         n = len(tries)
         until(lambda: len(tries) >= n + 3)  # it keeps trying
-        assert "retry_now" not in box and box["status"] == "Couldn't connect: " + cp.BLOCKED.text
+        until(lambda: box["status"] == "Couldn't connect: " + cp.BLOCKED.text)  # (between two tries; during one: "Starting video...")
+        assert "retry_now" not in box and mirror.stuck_problem(box) is cp.BLOCKED  # (the card stays through a try)
         blocked.clear()  # the VPN is off, or lets IPv6 through
         until(lambda: box.get("mirror") is not None)
         assert "error" not in box and "reconnecting" not in box and len(runs) == (1 if first else 2)
