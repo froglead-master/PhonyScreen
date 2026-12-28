@@ -188,6 +188,8 @@ too. One of the two is enough.
 
 Settings in the VPN such as "direct" or "bypass" for PhonyScreen don't help here, because the block comes first.
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Notifications and calls
 
 Optional: the iPhone's notifications and calls on this PC, also while PhonyScreen is hidden in the tray.

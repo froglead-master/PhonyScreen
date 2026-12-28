@@ -2497,6 +2497,10 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   "Run as administrator" over an ordinary copy. Starts by the updater never ask. A start with Windows does nothing while a copy
   is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built 2026-12-25 in two parts: the
   question and the way to the front first, tried by the owner from the Start menu and with an administrator window, then the rest.
+- [x] **A VPN or proxy that blocks the connection is named (0.9.2)** (#393, owner 2026-12-28): v2rayN's TUN mode blocks IPv6 for every other
+  program, and the tunnel uses only IPv6. The card says that Windows blocked the connection, only when the connection to the tunnel's own
+  address is refused (10013 or 5; the real number isn't confirmed yet, so the log has it whatever it is). It keeps trying by itself. The
+  guide's section came first, on 28 December. Not planned: a tunnel inside PhonyScreen as a way around it (frame rate).
 - [ ] **The log says when a shortcut is pressed (0.9.2, small)** (owner 2026-12-28): when Win + Shift + I or Win + Shift + K arrives and what
   PhonyScreen did: shown, brought to the front, hidden, not hidden because Windows Hello is asking, the keyboard went to the cards, or no
   card was there. While trying the second start, a check of Win + Shift + I failed, and the log couldn't tell a press that never came from a
