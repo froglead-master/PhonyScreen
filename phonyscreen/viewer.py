@@ -273,7 +273,7 @@ DEFAULT_SETTINGS = {
     # iPhone notifications and calls over Bluetooth (v0.4; notify.py, Settings > Notifications)
     "notify": True, "notify_calls": True, "notify_text": True, "notify_sound": False,
     "notify_front": "show",  # while the window is in front: "show" / "hide" (the mirror shows them too)
-    "notify_as": "cards",  # messages: PhonyScreen's cards, or "windows" = Windows' own notifications (0.9.0; calls stay cards)
+    "notify_as": "cards",  # messages: PhonyScreen's cards, or "windows" = Windows' own notifications (0.9.0; calls too since 0.9.2)
     "notify_corner": "top",  # the cards: top right (owner 2026-12-10) or bottom right (v0.6 R16)
     "notify_clear_phone": False,  # dismissing one here clears it on the phone
     "notify_list": True,  # a silent copy of each in Windows' notification list (owner 2026-12-10)
@@ -1131,6 +1131,11 @@ def main(
 
         return toasts.Toaster(lambda key, action: notify_post("toast", (key, action)))
 
+    def make_call_toaster() -> Any:  # calls as Windows' notifications (calltoasts.py)
+        from phonyscreen import calltoasts
+
+        return calltoasts.CallToaster(lambda tag, what, at: notify_post("call", (tag, what, at)))
+
     from phonyscreen import appicons
 
     # the apps' icons on disk (polish pass, 2026-12-11), fetched over the mirror's connection
@@ -1168,11 +1173,12 @@ def main(
         open_window=lambda: pygame.event.post(pygame.event.Event(TRAY_EVENT, action="show")),
         save_apps=lambda apps: update_config(notify_apps=apps),
         ask_app_name=lambda app_id: link.ask_app_name(app_id) if link is not None else None,
-        toaster_factory=make_toaster, icons=app_icons, open_app=open_from_notification)
+        toaster_factory=make_toaster, calls_factory=make_call_toaster, icons=app_icons, open_app=open_from_notification)
     if sys.platform == "win32" and not os.environ.get("PHONYSCREEN_NO_ANCS"):
         try:
             link = ancsmod.AncsLink(lambda kind, value: notify_post("link", (kind, value)))
             link.start()
+            center.start_calls()  # (on its own thread; clears calls a crash left in Windows' list)
         except Exception:  # noqa: BLE001 - the mirror works without it
             logger.exception("notifications over Bluetooth didn't start")
             link = None
@@ -1236,6 +1242,8 @@ def main(
                                    quiet=notifymod.windows_busy() if k == "note" else "")
                 elif kind == "toast":  # a click on a copy in Windows' list
                     center.press(*value)
+                elif kind == "call":  # Windows about a call's notification
+                    center.call_event(*value)
                 elif kind == "icon":  # an app's icon has arrived (appicons.py)
                     center.icon_ready(value)
                 elif kind == "cards":
@@ -4536,6 +4544,8 @@ def main(
 
     if getattr(tray, "door", None) is not None:
         tray.door.leaving = True
+    with contextlib.suppress(Exception):
+        center.end_calls()  # out of Windows' list now: what follows can take seconds, and its buttons would do nothing
     m_last = box.get("mirror")
     if m_last is not None and m_last.recorder is not None:
         rec, m_last.recorder = m_last.recorder, None
@@ -4577,7 +4587,8 @@ def main(
     if drop_target is not None:
         drop_target.stop()
     with contextlib.suppress(Exception):
-        center.clear()  # a ringing call's notification shouldn't outlive PhonyScreen
+        center.clear()
+        center.stop_calls()
     if box.get("cards_win") is not None:
         box["cards_win"].stop()
     if link is not None:

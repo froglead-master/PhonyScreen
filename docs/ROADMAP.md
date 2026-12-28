@@ -2505,9 +2505,15 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   PhonyScreen did: shown, brought to the front, hidden, not hidden because Windows Hello is asking, the keyboard went to the cards, or no
   card was there. While trying the second start, a check of Win + Shift + I failed, and the log couldn't tell a press that never came from a
   bug: a hide or show has a line, but not what caused it.
-- [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
-  Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
-  Not Disturb, and as administrator.
+- [x] **Calls as Windows' notifications too (0.9.2)** (owner 2026-12-25 and 28), when "Windows' notifications" is chosen; cards stay the
+  default. Two tries by hand with made-up calls came first. The whole call stays in Windows' notifications, from ringing to Hang Up:
+  - Every change is a new notification under a new name, and its buttons do nothing for the first second. The way that should flicker
+    less ("pendingUpdate") is out: every click arrived as a click on the notification itself, and the ringing call came back.
+  - If Windows takes a call away by itself within a second (Do Not Disturb without calls: 40 ms), its card shows and Windows isn't
+    asked again for that call; later, it's shown once more, then the card. Without this rule one call was shown 298 times in 11 s.
+  - x or Hide during the call: quietly into Windows' list, with Hang Up. x while it rings: in the list until it stops ringing.
+  - Out of the list when the call ends, is answered on the iPhone, Bluetooth drops or PhonyScreen quits; after a crash, at the next start.
+  - Open: Windows' notification program can hang (once, after about 80 made-up calls) and still report each one as shown.
 - [ ] **Setup goes back to PhonyScreen when it's closed (0.9.2),** if it was opened from the "Couldn't connect" card. Today
   PhonyScreen ends with it.
 - [ ] **Apps that are also on the PC notify twice (0.9.2),** WhatsApp for example. Findings first: could PhonyScreen notice that
