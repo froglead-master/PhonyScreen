@@ -67,4 +67,4 @@ PhonyScreen is free and stays that way. If it saves you time, you can support it
 
 ## License
 
-GPL-3.0-or-later (see [LICENSE](LICENSE)), as required by pymobiledevice3. Contributions welcome.
+GPL-3.0-or-later (see [LICENSE](LICENSE)), as required by pymobiledevice3. I'm not accepting pull requests right now, but bug reports and ideas are very welcome in Issues.
