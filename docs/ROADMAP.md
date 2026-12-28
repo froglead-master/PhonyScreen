@@ -2501,6 +2501,10 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   program, and the tunnel uses only IPv6. The card says that Windows blocked the connection, only when the connection to the tunnel's own
   address is refused (10013 or 5; the real number isn't confirmed yet, so the log has it whatever it is). It keeps trying by itself. The
   guide's section came first, on 28 December. Not planned: a tunnel inside PhonyScreen as a way around it (frame rate).
+- [ ] **The log says when a shortcut is pressed (0.9.2, small)** (owner 2026-12-28): when Win + Shift + I or Win + Shift + K arrives and what
+  PhonyScreen did: shown, brought to the front, hidden, not hidden because Windows Hello is asking, the keyboard went to the cards, or no
+  card was there. While trying the second start, a check of Win + Shift + I failed, and the log couldn't tell a press that never came from a
+  bug: a hide or show has a line, but not what caused it.
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.
