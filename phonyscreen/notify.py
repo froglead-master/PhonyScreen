@@ -16,7 +16,8 @@ one; Show less folds them back. × or a swipe on a folded stack clears all of it
 
 Calls: an incoming call (ANCS category 1) shows the caller with Answer / Decline; once answered, iOS sends an
 ongoing call (category 12) whose negative action hangs up. The call itself stays on the iPhone (or its
-AirPods). A missed call shows once (iOS sends the missed-call list again in bursts of new uids).
+AirPods). With "Windows' notifications" chosen, Windows shows them instead, by the rules in ``calltoasts.py``: a call is
+either a card or Windows', never both (``cards``). A missed call shows once (iOS sends the missed-call list again in bursts of new uids).
 
 Text stays in memory; nothing here is logged but kinds and counts.
 """
@@ -32,7 +33,7 @@ from typing import Any, Callable, Optional
 
 import pygame
 
-from phonyscreen import ancs, cardlook
+from phonyscreen import ancs, calltoasts, cardlook
 from phonyscreen.cardlook import CARD_GAP, CARD_MARGIN, CARD_W
 
 logger = logging.getLogger(__name__)
@@ -171,6 +172,7 @@ class NotificationCenter:
                  open_window: Callable[[], None] = lambda: None, save_apps: Callable[[dict], None] = lambda a: None,
                  ask_app_name: Callable[[str], None] = lambda a: None,
                  toaster_factory: Optional[Callable[[], Any]] = None,
+                 calls_factory: Optional[Callable[[], Any]] = None,
                  play_sound: Optional[Callable[[], None]] = None,
                  icons: Any = None, open_app: Callable[[str], None] = lambda app_id: None) -> None:
         self.settings = settings
@@ -181,6 +183,8 @@ class NotificationCenter:
         self.ask_app_name = ask_app_name
         self._toaster_factory = toaster_factory
         self._toaster: Any = None
+        self._calls_factory = calls_factory  # calltoasts.CallToaster: calls as Windows' notifications (0.9.2)
+        self.windows_calls: Optional[calltoasts.WindowsCalls] = None
         self._listed: dict[str, str] = {}  # keys with a copy in Windows' list (-> app id), oldest first
         self._banners: dict[str, int] = {}  # those shown as Windows' notifications (-> the Bluetooth connection they came over)
         self._connection = 0  # counts the Bluetooth connections: an iPhone's numbers (uid) only hold for one
@@ -210,8 +214,37 @@ class NotificationCenter:
         return self._toaster
 
     def as_windows(self) -> bool:
-        """Messages show as Windows' own notifications (setting ``notify_as``, 0.9.0); calls are cards either way."""
+        """Messages (setting ``notify_as``, 0.9.0) and calls (0.9.2) show as Windows' own notifications."""
         return self.settings.get("notify_as", "cards") == "windows"
+
+    # -- calls as Windows' notifications ------------------------------------------------------------
+    def start_calls(self) -> Any:
+        """Ready for calls; what a crash left in Windows' list goes, whatever the setting is now."""
+        if self.windows_calls is None and self._calls_factory is not None:
+            self.windows_calls = calltoasts.WindowsCalls(self._calls_factory(), self.press, lambda: setattr(self, "changed", True))
+            self.windows_calls.toaster.start()
+        return self.windows_calls
+
+    def _show_call(self, it: Item, old: Optional[Item]) -> None:
+        """A new or changed call: a card, or Windows'. One that has a card already keeps it."""
+        self._show(it)
+        ours = self.windows_calls if old is not None else (self.start_calls() if self.as_windows() else None)
+        if ours is not None and (old is None or ours.holds(it.key)):
+            ours.put(it.key, it.title, it.kind, it.started)
+
+    def call_event(self, tag: str, what: str, at: float) -> None:
+        """What Windows reports about a call's notification."""
+        if self.windows_calls is not None:
+            self.windows_calls.event(tag, what, at)
+
+    def end_calls(self) -> None:
+        """PhonyScreen quits: its calls leave the screen and Windows' list first (closing the connection takes seconds)."""
+        for it in self.calls():
+            self._drop(it.key)
+
+    def stop_calls(self) -> None:
+        if self.windows_calls is not None:
+            self.windows_calls.toaster.stop()
 
     def windows_off(self) -> bool:
         """Messages are to show as Windows' notifications, but PhonyScreen's are turned off in Windows."""
@@ -295,6 +328,8 @@ class NotificationCenter:
             for key, it in list(self.items.items()):
                 if it.uid == value and it.kind == "ringing" and it.ended is None:
                     it.ended, self.changed = time.monotonic(), True  # answered on the iPhone? (``tick`` drops it)
+                    if self.windows_calls is not None:  # (Windows' one goes at once, the running call is a new one)
+                        self.windows_calls.stopped(key)
                 elif it.uid == value and it.kind != "ringing":
                     self._drop(key)
             self._unlist(str(value))
@@ -376,7 +411,7 @@ class NotificationCenter:
                       category=n.category,
                       started=old.started if old is not None and old.kind == "call" else time.time(),
                       folded=old is not None and old.folded)
-        self._show(it)
+        self._show_call(it, old)
 
     def calls(self) -> list[Item]:
         return [it for it in self.items.values() if it.kind in ("ringing", "call")]
@@ -424,8 +459,11 @@ class NotificationCenter:
                 self.play_sound()
 
     def _drop(self, key: str) -> None:
-        if self.items.pop(key, None) is not None:
+        it = self.items.pop(key, None)
+        if it is not None:
             self.changed = True
+            if it.kind != "note" and self.windows_calls is not None:
+                self.windows_calls.take(key)
 
     def icon_ready(self, app_id: str) -> None:
         """An app's icon has just arrived: the cards and the copies of its notes on screen get it."""
@@ -511,6 +549,10 @@ class NotificationCenter:
                 self._drop(key)
             self._unlist(key)
             return
+        if action in ("dismissed", "went") and self.windows_calls is not None:
+            self.windows_calls.moved()
+        if action == "went":  # one of Windows' notifications whose time was over: it's in the list
+            return
         if action == "dismissed":  # one of Windows' notifications, put away by hand: as a card's ×
             came_over = self._banners.pop(key, None)
             self._listed.pop(key, None)
@@ -538,7 +580,7 @@ class NotificationCenter:
             logger.info("notifications: %s pressed", action)
             if it.test:
                 if action == "answer":
-                    self._show(Item(key=key, kind="call", title=it.title, started=time.time(), test=True))
+                    self._show_call(Item(key=key, kind="call", title=it.title, started=time.time(), test=True), it)
                 else:
                     self._drop(key)
                 return
@@ -571,7 +613,11 @@ class NotificationCenter:
         ages = tuple(cardlook.ago(now - it.at) for it in self.items.values() if it.kind == "note")
         if ages != self._ages:
             self._ages, self.changed = ages, True
-        if any(it.kind == "call" for it in self.items.values()):
+        if self.windows_calls is not None:
+            if not self.as_windows():  # the setting was changed during a call
+                self.windows_calls.all_to_cards("the setting")
+            self.windows_calls.tick(now, time.time())
+        if any(it.kind == "call" for it in self.cards()):
             sec = int(time.time())
             if sec != getattr(self, "_last_sec", None):
                 self._last_sec = sec
@@ -584,7 +630,9 @@ class NotificationCenter:
         return changed
 
     def cards(self) -> list[Item]:
-        return list(self.items.values())
+        """What shows as a card: all but the calls Windows shows."""
+        w = self.windows_calls
+        return [it for it in self.items.values() if it.kind == "note" or w is None or not w.holds(it.key)]
 
     # -- About > Developer: try the cards without a phone -------------------------------------------
     def test_note(self) -> None:
@@ -602,8 +650,10 @@ class NotificationCenter:
         self._show(it)
 
     def test_call(self) -> None:
-        self._show(Item(key=CALL_KEY, kind="ringing", title="Sam Example",
-                        started=time.time(), test=True))
+        for it in self.calls():  # (the last one may be put away: a new one shows)
+            if it.test:
+                self._drop(it.key)
+        self._show_call(Item(key=self._call_key(), kind="ringing", title="Sam Example", started=time.time(), test=True), None)
 
     def clear(self) -> None:
         for key in list(self.items):

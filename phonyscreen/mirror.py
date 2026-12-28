@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, clipnote, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing, pacing
+from phonyscreen import capture, clipnote, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing, pacing, tunnelblock
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -2012,7 +2012,7 @@ async def ensure_disk_image(rsd: Any, addr: tuple[str, int], link: Any) -> Any:
     with contextlib.suppress(Exception):
         await rsd.close()
     fresh = RemoteServiceDiscoveryService(addr)
-    await asyncio.wait_for(fresh.connect(), 30.0)
+    await tunnelblock.connect(fresh, 30.0)
     return fresh
 
 
@@ -2127,7 +2127,7 @@ def run_backend(
         if addr is not None:
             # A tunnel started by hand, e.g. `lockdown start-tunnel --mobdev2-host <phone IP>` (Wi-Fi).
             rsd = RemoteServiceDiscoveryService(addr)
-            await asyncio.wait_for(rsd.connect(), 30.0)
+            await tunnelblock.connect(rsd, 30.0)
             if link is not None and hasattr(link, "mount"):
                 rsd = await ensure_disk_image(rsd, addr, link)
             return rsd, rsd.close, check

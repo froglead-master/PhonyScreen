@@ -16,11 +16,14 @@ import ipaddress
 import logging
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
+from phonyscreen.tunnelblock import refused
+
 logger = logging.getLogger("phonyscreen.discovery")
 
 LOCKDOWN_PORT = 62078
 PROBE_TIMEOUT = 0.8
 MAX_PARALLEL = 128
+_blocked: list[str] = []  # addresses Windows didn't let the running scan try (a VPN or firewall): counted for the log, 0.9.2
 
 
 def local_subnets() -> list[ipaddress.IPv4Network]:
@@ -45,7 +48,9 @@ def local_subnets() -> list[ipaddress.IPv4Network]:
 async def port_open(host: str, port: int = LOCKDOWN_PORT, timeout: float = PROBE_TIMEOUT) -> bool:
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
-    except (OSError, asyncio.TimeoutError):
+    except (OSError, asyncio.TimeoutError) as e:
+        if refused(e) is not None:
+            _blocked.append(host)
         return False
     writer.close()
     with contextlib.suppress(Exception):
@@ -93,7 +98,11 @@ async def find_phone_async(udid: Optional[str], last_ip: Optional[str],
         hosts.extend(str(h) for h in net.hosts())
     hosts = [h for h in dict.fromkeys(hosts) if h != last_ip or knocked]
     logger.info("scanning %d addresses for the iPhone", len(hosts))
-    for host in await responders(hosts):
+    _blocked.clear()
+    answered = await responders(hosts)
+    if _blocked:  # (looks like "nobody there" otherwise; the card stays the search's own)
+        logger.warning("scanning for the iPhone: %d addresses, %d blocked by Windows", len(hosts), len(_blocked))
+    for host in answered:
         found = await is_my_phone(host, udid)
         if found:
             return host, found

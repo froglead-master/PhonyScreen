@@ -16,9 +16,9 @@ permissions:
 # The newest published release, whose update to this build is tested. Moved after each release, with the arguments its
 # updater passes (docs/RELEASING.md, "After publishing"; tests/test_install.py fails once it's a release behind).
 env:
-  NEWEST_RELEASE: "0.9.0"
-  NEWEST_SETUP_SHA256: 269b38f166ae1d4ad0a2acb7e1bbd5249cca2255aaa69f69269fbf97c9adbce7
-  NEWEST_SETUP_ARM64_SHA256: c4e836e6240fbda57761e4e58e32c2d2b31816a6df81310e13a7c637678724a6
+  NEWEST_RELEASE: "0.9.1"
+  NEWEST_SETUP_SHA256: b487df1dd1004e0ffbc15c88202ea624ce75cc3884697e067a9d1bf6dc296268
+  NEWEST_SETUP_ARM64_SHA256: 8c42dc789acbe1442b92448e6726bdbe1540907591184682555607c9634fe1d9
 
 jobs:
   windows:

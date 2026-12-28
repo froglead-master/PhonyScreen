@@ -168,6 +168,28 @@ zip copy adds it each time it starts.
 - **You dismissed a Windows Firewall prompt:** that creates rules that block PhonyScreen; PhonyScreen
   removes them each time it starts. If the picture still doesn't come, restart PhonyScreen.
 
+## A VPN or proxy blocks the connection
+
+PhonyScreen reaches your iPhone through its own small network adapter on this PC, over IPv6, also with the USB cable. Some
+VPNs and proxies block IPv6 for every program while they're on, and some firewalls can too. From 0.9.2 on, PhonyScreen says
+that Windows blocked the connection; before that, it says "Something went wrong".
+
+To find out: turn the VPN or proxy off for a moment. If PhonyScreen connects by itself, that was it. Then look in its
+settings for one of these:
+
+- **IPv6:** turn on IPv6 for the VPN or proxy, if it has such a setting.
+- **Strict routing, or a kill switch:** turning it off can let some traffic or DNS requests bypass the VPN. Turn it back on
+  if it doesn't help.
+
+**v2rayN in TUN mode:** in its Tun Mode settings, turn on **Enable IPv6 Address**. Turning off **Strict Route** instead works
+too. One of the two is enough.
+
+**A firewall program:** allow outgoing connections for PhonyScreen.
+
+Settings in the VPN such as "direct" or "bypass" for PhonyScreen don't help here, because the block comes first.
+
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## Notifications and calls
 
 Optional: the iPhone's notifications and calls on this PC, also while PhonyScreen is hidden in the tray.

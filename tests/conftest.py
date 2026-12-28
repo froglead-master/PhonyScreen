@@ -6,6 +6,7 @@ import os
 os.environ.setdefault("PHONYSCREEN_NO_TRAY", "1")
 # Nor the Bluetooth link to a real iPhone's notifications (test_notify.py uses fakes)
 os.environ.setdefault("PHONYSCREEN_NO_ANCS", "1")
+os.environ.setdefault("PHONYSCREEN_NO_CALL_TOASTS", "1")  # calls never in this PC's real notifications (calltoasts.py)
 # Nor a watch on Windows locking (test_lock_session.py drives it)
 os.environ.setdefault("PHONYSCREEN_NO_SESSION", "1")
 # SDL's dummy sound driver (plays nothing, runs at the real pace). GitHub's runners have no sound device:
