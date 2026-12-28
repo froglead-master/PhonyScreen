@@ -4,6 +4,8 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **Win + Shift + I and Win + Shift + K work after a second start**: if you started PhonyScreen while it was still open, for example from the Start menu while it was in the tray, the new window closed the old one, but both shortcuts did nothing until the next start ([#381](https://github.com/froglead-master/PhonyScreen/issues/381)). The new one now takes them over as soon as the old one is gone. The same goes for another program that uses one of them: PhonyScreen gets it once that program lets go
+
 ## 0.9.1 (2026-12-28)
 
 - **Setup says what's really wrong**: most errors looked like waiting. If your iPhone trusts the PC but Apple's service can't save the pairing, setup stayed at "Trust this computer" for good and the iPhone asked again and again ([#383](https://github.com/froglead-master/PhonyScreen/issues/383)). Now every step says what happened and what to do, with the error's number or name, and setup no longer keeps asking the iPhone

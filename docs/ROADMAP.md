@@ -2485,8 +2485,11 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   renames the one old file as a backup (administrator rights once) and pairs again. Nothing is deleted, and if the new
   pairing doesn't come, the old file goes back. Deleting and saving again through Apple's service doesn't help when the
   service may not replace the file (tried with made-up files: the same 183).
-- [ ] **The shortcuts work after a second start (0.9.2)** (known issue #381): a new copy asks Windows for Win + Shift + I and
-  Win + Shift + K while the old one still has them, and doesn't ask again.
+- [x] **The shortcuts work after a second start (0.9.2)** (known issue #381): a new copy asks Windows for Win + Shift + I and
+  Win + Shift + K while the old one still has them, and didn't ask again. Findings (2026-12-25): it happened at every start with
+  another copy open (4 of 4 in the owner's log, 3 of 3 tried; 76 of 76 other starts got them), the same copy hidden in the tray
+  included. Now it asks again every 0.5 s until it has them (5 of 5 real starts, within 0.5 s of the old one's end), and every
+  30 s if another program keeps one.
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.
