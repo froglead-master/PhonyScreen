@@ -2497,6 +2497,10 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   "Run as administrator" over an ordinary copy. Starts by the updater never ask. A start with Windows does nothing while a copy
   is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built 2026-12-25 in two parts: the
   question and the way to the front first, tried by the owner from the Start menu and with an administrator window, then the rest.
+- [ ] **The log says when a shortcut is pressed (0.9.2, small)** (owner 2026-12-28): when Win + Shift + I or Win + Shift + K arrives and what
+  PhonyScreen did: shown, brought to the front, hidden, not hidden because Windows Hello is asking, the keyboard went to the cards, or no
+  card was there. While trying the second start, a check of Win + Shift + I failed, and the log couldn't tell a press that never came from a
+  bug: a hide or show has a line, but not what caused it.
 - [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
   Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
   Not Disturb, and as administrator.
