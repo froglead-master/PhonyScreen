@@ -52,7 +52,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from phonyscreen import __version__, signing
+from phonyscreen import __version__, secondstart, signing
 from phonyscreen import install as install_mod
 
 logger = logging.getLogger(__name__)
@@ -542,6 +542,7 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
                  start_timeout: float = START_TIMEOUT) -> str:
     """The helper's work (runs from the staging folder, as the new version): "done" or "rolled_back"."""
     state = state_file(install)
+    own = dict(os.environ, **{secondstart.BY_UPDATER: "1"})  # these starts open a window, whatever is open: we wait for it below
     write_state(state, phase="ready", version=version, previous=previous)
     logger.info("update helper %s: waiting for PhonyScreen %s (pid %d) to close", version, previous, wait_pid)
     end = time.monotonic() + 120
@@ -574,12 +575,12 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
             with _suppress():
                 _rename(old, install)
         write_state(state, phase="failed", version=version, previous=previous, reason=f"couldn't replace the files: {e}")
-        start(install / EXE, restart_args, dict(os.environ))
+        start(install / EXE, restart_args, own)
         return "failed"
     marker = install.with_name(f"{install.name}.update-started")
     with _suppress():
         marker.unlink()
-    env = dict(os.environ, **{MARKER_ENV: str(marker)})
+    env = dict(own, **{MARKER_ENV: str(marker)})
     logger.info("update helper: files replaced; starting PhonyScreen %s", version)
     proc = start(install / EXE, restart_args, env)
     end = time.monotonic() + start_timeout
@@ -609,7 +610,7 @@ def apply_update(install: Path, app: Path, version: str, previous: str, wait_pid
         write_state(state, phase="rollback_failed", version=version, previous=previous, reason=reason)
         return "rollback_failed"
     write_state(state, phase="rolled_back", version=version, previous=previous, reason=reason)
-    start(install / EXE, restart_args, {k: v for k, v in os.environ.items() if k != MARKER_ENV})
+    start(install / EXE, restart_args, {k: v for k, v in own.items() if k != MARKER_ENV})
     return "rolled_back"
 
 

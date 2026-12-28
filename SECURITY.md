@@ -45,6 +45,10 @@ notifications ("social", "health"), never who or what; and a photo's file name (
   same way on Windows (no clipboard history, no cloud clipboard).
 - **Least privilege**: the installed window runs as you; only the tunnel service has admin rights, and its
   pipe takes two fixed requests. Start at login only for a copy in Program Files.
+- **A second start** asks the open PhonyScreen with one of three fixed numbers: its version and state, show the window (as a
+  click on the tray icon does, Windows Hello included), or close. No text, path or command is taken. If PhonyScreen runs as
+  administrator, this is the one message it lets through from programs without those rights; Windows itself also lets clicks on
+  the tray icon through.
 - **Releases are built on GitHub** from this repository, by its workflow only.
 
 ## Known flaws in the parts we use

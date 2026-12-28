@@ -481,6 +481,7 @@ class LeanMirror(vs.VncStreamServer):
     """pymobiledevice3's stream server with the VNC side replaced by a local window."""
 
     restart_t = 0.0  # when the stream was last restarted (any reason)
+    status_since = 0.0  # when ``status`` became what it is: "Starting video..." may begin hours after the window opened (secondstart.py)
     camera_paused = False  # the phone's camera is on: streams stopped until it is off again (_camera_loop)
     tray_paused = False  # hidden in the tray with "Pause while hidden" on: streams stopped until it is shown
     idle_paused = False  # nothing used PhonyScreen for a while (v0.7 R14): streams stopped until a click
@@ -1452,6 +1453,17 @@ class LeanMirror(vs.VncStreamServer):
             if self.stop_event is not None:
                 self.stop_event.set()
 
+    @property
+    def status(self) -> str:
+        """What the window says instead of the picture ("": nothing)."""
+        return self.__dict__.get("_status", "")
+
+    @status.setter
+    def status(self, text: str) -> None:
+        if text != self.status:
+            self.status_since = time.perf_counter()
+        self.__dict__["_status"] = text
+
     async def _health_loop(self) -> None:
         """Notice a dead tunnel or connection, which otherwise looks like a long stream pause (the
         watchdog then retries forever on the same dead tunnel, as on 2026-12-01: WinError 121 on every
@@ -2234,8 +2246,9 @@ def run_backend(
                 state["muted"] = mirror._phone_muted
                 if box.pop("relink", None) and mirror.lost is None and not box.get("quit"):
                     mirror.lost = "only the USB cable from now on"  # (closed properly: the iPhone's speaker is on again)
+                if getattr(mirror, "frame_seq", 0) > 0 or getattr(mirror, "_streams_stopped", False):
+                    box.pop("reconnect_since", None)  # it showed pictures (or was paused, none was to come): a later drop counts from then
                 if getattr(mirror, "frame_seq", 0) > 0:
-                    box.pop("reconnect_since", None)  # it showed pictures: a later drop counts from then
                     if hasattr(link, "mark_ok"):
                         link.mark_ok()  # it worked: the next connection needn't mount the disk image again
                 await settle(close(), 5.0)

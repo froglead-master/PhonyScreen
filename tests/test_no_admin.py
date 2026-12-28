@@ -127,6 +127,16 @@ def test_start_at_login_is_a_run_entry_without_admin(run_key, monkeypatch, tmp_p
     other = tmp_path / "old" / "PhonyScreen.exe"
     autostart._set_run(other)
     assert autostart.sync() is True and autostart.registered_run() == str(exe)  # pointed at this copy
+    # until 0.9.1 the entry had no --login: such a start would close or show a window that's open already
+    monkeypatch.setattr(autostart, "run_command", lambda exe, new=autostart.run_command: f'"{exe}"')
+    autostart._set_run(exe)
+    monkeypatch.undo()
+    monkeypatch.setattr(autostart, "RUN_KEY", run_key)
+    assert autostart._run_entry() == f'"{exe}"' and autostart.registered_run() == str(exe)
+    monkeypatch.setenv("ProgramFiles", str(pf))
+    monkeypatch.setattr(autostart, "use_run_entry", lambda: True)
+    monkeypatch.setattr(autostart, "app_exe", lambda: exe)
+    assert autostart.sync() is True and autostart._run_entry() == f'"{exe}" --login'
 
 
 def test_a_window_without_admin_offers_no_copy_in_program_files(monkeypatch, tmp_path):

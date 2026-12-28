@@ -636,6 +636,7 @@ class Tunnels:
         if usb_only(cfg):
             self._cable.set()
         self.waiting_cable = False  # it's on and no iPhone is on the cable: the window says so
+        self.waited_until = 0.0  # (perf_counter) until when it said so: connecting begins there
 
     def stop(self) -> None:
         """The window has closed: a search under way ends now, and opens nothing any more. Until 0.9.0 it went on for up to
@@ -844,7 +845,7 @@ class Tunnels:
                 self._still_wanted()
                 devs = usb_phones()
                 if devs:
-                    self.waiting_cable = False
+                    self.waited_until, self.waiting_cable = time.perf_counter(), False
                     return self._open_usb(devs[0])
                 if not self.waiting_cable and time.time() >= shown_from:
                     self.waiting_cable = True
@@ -853,7 +854,8 @@ class Tunnels:
                 self._wake.clear()
             return None
         finally:
-            self.waiting_cable = False
+            if self.waiting_cable:  # (the switch was turned off, or the window closed)
+                self.waited_until, self.waiting_cable = time.perf_counter(), False
 
     def _open_any(self) -> tuple[str, int]:
         cfg = self.cfg
@@ -1310,6 +1312,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         _ls.setup(verbose=False, role="tunnel-service")
         if argv[1:2] == ["install"]:
             ensure_firewall_rule()  # the installer runs it as admin: the window then needs no rights for it
+            if getattr(sys, "frozen", False):
+                from phonyscreen import secondstart
+
+                secondstart.mark_installed()  # the setup starts PhonyScreen next: that start asks no open copy
         return tunnelsvc.main(argv[1:], lambda args: pmd3_cmd(*args), pmd3_wait_cmd)
     if argv[:1] == ["close"]:  # the uninstaller: close a running PhonyScreen first
         from phonyscreen import logsetup as _ls
@@ -1320,6 +1326,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen.devdrive import main as devdrive_main
 
         return devdrive_main(argv[1:])
+    from phonyscreen import secondstart
+
+    if argv in ([], [secondstart.LOGIN]):  # before anything heavy is loaded, and before Windows' administrator question
+        from phonyscreen import logsetup as _ls
+
+        _ls.setup(verbose=False, role="launcher")
+        way = secondstart.Way(False, secondstart.why_not(argv))
+        if not way.why:
+            try:
+                way = secondstart.show_open_copy(login=bool(argv))
+            except Exception as e:  # noqa: BLE001 - never without a window because of a question
+                logger.exception("second start")
+                way = secondstart.Way(False, f"asking failed: {type(e).__name__}")
+        logger.info("second start: %s", f"no new window ({way.why})" if way.shown else f"a new window ({way.why})")
+        if way.shown:
+            return 0
+        if argv:  # (nothing after this knows it, a restart by the updater included)
+            argv, sys.argv = [], sys.argv[:1]
     from phonyscreen import lockdowntls
 
     lockdowntls.install()  # over the network, only the paired iPhone (its certificate) is talked to

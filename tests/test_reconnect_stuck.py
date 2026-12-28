@@ -105,6 +105,9 @@ def run_backend(monkeypatch, box, link, mirrors):
                 return
             while not box.get("quit"):  # the second one stays up until the window closes
                 await asyncio.sleep(0.02)
+                if getattr(self, "drop", False):
+                    self.lost = "the phone stopped answering (no answer within 5 s)"
+                    return
 
     monkeypatch.setattr(mirror, "RemoteServiceDiscoveryService", Rsd)
     monkeypatch.setattr(mirror, "LeanMirror", FakeMirror)
@@ -138,6 +141,26 @@ def test_back_within_30_s_shows_nothing(monkeypatch):
         box["quit"] = True
         t.join(5)
     assert "reconnect_since" not in box  # the new connection showed pictures: a later drop counts afresh
+
+
+def test_a_drop_after_a_long_pause_counts_from_that_drop(monkeypatch):
+    """Reconnected while paused in the tray, so without a picture, and hours later it drops again: the time since the first drop
+    showed "Couldn't reconnect" at once, and a second start took over (2026-12-25)."""
+    monkeypatch.setattr(mirror, "RECONNECT_DELAYS", (0.05,))
+    box, link, mirrors, seen = {"status": ""}, Link(), [], []
+    link.back.set()
+    t = run_backend(monkeypatch, box, link, mirrors)
+    try:
+        watch(box, lambda: len(mirrors) == 2 and box.get("mirror") is mirrors[1], seen)
+        box["reconnect_since"] -= 3600  # an hour goes by, paused
+        mirrors[1].frame_seq, mirrors[1]._streams_stopped = 0, True
+        link.back.clear()
+        mirrors[1].drop = True
+        watch(box, lambda: "reconnecting" in box, seen)
+        assert time.perf_counter() - box["reconnect_since"] < 5 and not any(seen)
+    finally:
+        box["quit"] = True
+        t.join(5)
 
 
 def test_failing_for_30_s_shows_why_try_again_and_back(monkeypatch):

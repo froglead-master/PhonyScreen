@@ -21,6 +21,8 @@ import time
 from ctypes import wintypes as wt
 from typing import Any, Callable, Optional
 
+from phonyscreen import secondstart
+
 logger = logging.getLogger("phonyscreen.tray")
 
 WM_CLOSE = 0x0010
@@ -244,6 +246,7 @@ class Tray:
         self.ok = False  # the icon is there
         self.hotkey_ok: Optional[bool] = None  # None: not known yet, False: another program has it
         self.cards_key_ok: Optional[bool] = None
+        self.door: Any = None  # secondstart.Door: a new start asks this copy through our window
         self._keys_t0: Optional[float] = None  # when a shortcut was first found taken
         self.hwnd: Optional[int] = None
         self._ready = threading.Event()
@@ -433,6 +436,8 @@ class Tray:
 
         def proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
             try:
+                if self.door is not None and self.door.message and msg == self.door.message:
+                    return self.door.answer(wparam)
                 if msg == WM_APP_TRAY:
                     if lparam == WM_LBUTTONUP:  # the taskbar has the foreground now: the viewer decides
                         self.on_event("click")
@@ -489,13 +494,15 @@ class Tray:
         self._proc = WNDPROC(proc)  # keep a reference: Windows calls it
         try:
             hinst = kernel32.GetModuleHandleW(None)
-            wc = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName="PhonyScreenTray")
+            wc = WNDCLASSW(lpfnWndProc=self._proc, hInstance=hinst, lpszClassName=secondstart.TRAY_CLASS)
             user32.RegisterClassW(ctypes.byref(wc))
             # a hidden top-level window (not message-only): the popup menu needs one to close properly
-            self.hwnd = user32.CreateWindowExW(0, "PhonyScreenTray", "PhonyScreen tray", 0, 0, 0, 0, 0,
+            self.hwnd = user32.CreateWindowExW(0, secondstart.TRAY_CLASS, "PhonyScreen tray", 0, 0, 0, 0, 0,
                                                None, None, hinst, None)
             if not self.hwnd:
                 raise OSError(f"CreateWindowEx failed ({ctypes.get_last_error()})")
+            if self.door is not None:
+                self.door.open(self.hwnd)
             size = self._size = max(16, user32.GetSystemMetrics(49))  # SM_CXSMICON at the system's scaling
             png = icon_png(size)
             buf = ctypes.create_string_buffer(png, len(png))
@@ -513,4 +520,4 @@ class Tray:
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
-        user32.UnregisterClassW("PhonyScreenTray", hinst)  # it calls this tray's procedure: another one in this process needs its own
+        user32.UnregisterClassW(secondstart.TRAY_CLASS, hinst)  # it calls this tray's procedure: another one in this process needs its own

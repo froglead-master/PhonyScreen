@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Optional
 from xml.sax.saxutils import escape
 
+from phonyscreen.secondstart import LOGIN
+
 logger = logging.getLogger("phonyscreen.autostart")
 
 TASK = "PhonyScreen"
@@ -44,11 +46,11 @@ def use_run_entry() -> bool:
 
 
 def run_command(exe: Path) -> str:
-    return f'"{exe}"'
+    return f'"{exe}" {LOGIN}'  # a PhonyScreen that's open already is left alone (0.9.2: Windows may be minutes late)
 
 
-def registered_run() -> Optional[str]:
-    """The exe the Run entry starts, or None when there is none."""
+def _run_entry() -> Optional[str]:
+    """The Run entry as it is, or None when there is none."""
     import winreg
 
     try:
@@ -56,7 +58,15 @@ def registered_run() -> Optional[str]:
             value, _kind = winreg.QueryValueEx(k, RUN_VALUE)
     except OSError:
         return None
-    return str(value).strip().strip('"')
+    return str(value).strip()
+
+
+def registered_run() -> Optional[str]:
+    """The exe the Run entry starts, or None when there is none."""
+    entry = _run_entry()
+    if entry is None:
+        return None
+    return entry[1:].split('"', 1)[0] if entry.startswith('"') else entry
 
 
 def _set_run(exe: Optional[Path]) -> Optional[str]:
@@ -157,7 +167,7 @@ def task_xml(exe: Path, user: str) -> str:
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>4</Priority>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{e(str(exe))}</Command><WorkingDirectory>{e(str(exe.parent))}</WorkingDirectory></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{e(str(exe))}</Command><Arguments>{LOGIN}</Arguments><WorkingDirectory>{e(str(exe.parent))}</WorkingDirectory></Exec></Actions>
 </Task>"""
 
 
@@ -232,7 +242,7 @@ def sync(previous: bool = False) -> bool:
                 logger.info("start with Windows: was on (a task before v0.4): now a Run entry")
                 return _set_run(exe) is None
             return False
-        if exe is not None and os.path.normcase(cmd) != os.path.normcase(str(exe)):
+        if exe is not None and os.path.normcase(_run_entry() or "") != os.path.normcase(run_command(exe)):  # (0.9.1's had no --login)
             if unavailable_reason(exe) is None:  # only a copy in Program Files takes the entry over (as the task)
                 _set_run(exe)
         return True
