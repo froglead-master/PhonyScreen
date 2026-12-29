@@ -63,7 +63,7 @@ Use 64-bit (x64) Python 3.13, also on Windows on Arm. How it works: [docs/FINDIN
 
 ## Support
 
-PhonyScreen is free and stays that way. If it saves you time, you can support it through [GitHub Sponsors](https://github.com/sponsors/froglead-master). Entirely optional; it unlocks nothing.
+PhonyScreen is free and open source. If it saves you time, you can support it through [GitHub Sponsors](https://github.com/sponsors/froglead-master). Entirely optional; it unlocks nothing.
 
 ## License
 
