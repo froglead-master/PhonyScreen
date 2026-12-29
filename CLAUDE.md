@@ -155,6 +155,7 @@ Formerly named PhonePane (old repo froglead-master/PhonePane, renamed 2026-11-23
 ## Workflow (owner's standing rules)
 - One branch + PR per item (docs/ROADMAP.md order), then switch the folder back to `main` and pull once it merged, so the owner tests the latest. When a PR merges (owner 2026-12-14, docs/GITHUB.md "When a PR merges"): docs / tests / roadmap only -> auto-merge (merge commit) as soon as it's open; anything else (app code, installer, tools, workflows, requirements) is a behaviour PR: auto-merge only once it has been looked at (the owner tried it on their PC, or its diff was reviewed in the owner's review chat and came back clean; a status summary doesn't count), and only one behaviour PR open at a time.
 - Keeping the repo tidy (owner 2026-12-11): docs/GITHUB.md. Read it before opening a PR or a release: branch names, PR titles, a CHANGELOG.md line for user-facing changes, nothing pushed after auto-merge is on, no personal paths or scratch files in the repo, release titles `PhonyScreen X.Y.Z`.
+- Wording (owner 2026-12-29): PhonyScreen is "free and open source"; never "always free", "stays free" or similar in the README, the app, release notes or docs.
 - Releases and the signing key: docs/RELEASING.md. Never read, print or commit the secret key (`PHONYSCREEN_SIGNING_KEY`, or any file holding it); the public key is `updater.PUBLIC_KEY`.
 
 ## Developing on this PC
