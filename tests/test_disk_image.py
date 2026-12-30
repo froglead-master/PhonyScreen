@@ -352,6 +352,10 @@ def test_the_window_says_it_too():
     p = connectproblem.explain(diskimage.ImageNotDownloadedError("HTTP 404"))
     assert "couldn't be downloaded" in p.text and "couldn't be downloaded" in p.short
     assert not p.setup and "estart" not in p.text + p.short and "404" not in p.text
+    pygame.init()
+    style.reset()
+    s = pygame.Surface((420, 1000), pygame.SRCALPHA)
+    assert list(viewer.draw_connecting(s, 40, 420, 912, "", True, 0.0, problem=p, retry_in=5.0)) == ["retry", "help"]
 
 
 def test_the_window_says_when_apple_couldnt_be_reached():

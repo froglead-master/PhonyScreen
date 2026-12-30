@@ -51,7 +51,7 @@ DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB
                      "developer-disk-image", setup=True,
                      short="Plug the iPhone in with USB, then open setup.")
 IMAGE_DOWNLOAD = Problem("A file from Apple that the picture needs couldn't be downloaded. Check this PC's internet connection.",
-                         "developer-disk-image",
+                         "developer-disk-image", no_setup=True,
                          short="Apple's file couldn't be downloaded. Check the internet.")  # (0.9.2: and no copy is on this PC)
 APPLE_SIGNS = Problem("Apple couldn't be reached to get your iPhone ready. Check this PC's internet connection.",
                       "developer-disk-image", no_setup=True,
