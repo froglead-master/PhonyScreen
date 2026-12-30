@@ -1085,7 +1085,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     time, its start-up plus the handshake), disk image checked ~10.5 s (**~2 s**, even when it's mounted), sound
     ~12 s, picture ~13 s (the old log had no exact line for it: 0-2 s after the sound). USB (few samples): ~12-18 s,
     the disk image check before the tunnel (~2-5 s), the tunnel ~3-6 s. An asleep iPhone: 20-65 s, waiting for it
-    to answer on Wi-Fi ("Unlock it"). Cold (after an iPhone restart: the disk image is really mounted): not in the
+    to answer on Wi-Fi ("Unlock it"). Cold (after an iOS update: the disk image is really mounted): not in the
     log apart from setup.
   - Measured with the new log line (owner, 2026-12-13, run from source in an admin terminal, so the window
     comes up later than the installed copy's ~1.5 s): Wi-Fi 17.9 s (window 6.2, found 9.6, connected 15.7,
@@ -1098,8 +1098,8 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     line per start: "time to picture: 12.9 s over Wi-Fi (window 1.5 s, found 3.4 s, connected 10.6 s, picture
     12.9 s)", counted from the process start, so real starts measure themselves from now on.
   - Targets (to be met by the follow-ups, owner's OK first): Wi-Fi with the iPhone awake **8 s** (from ~13), USB
-    **6 s** (from ~12-18), after an iPhone restart at most 10 s more. Where the time can come from: the disk image
-    check skipped while the iPhone hasn't restarted since it was mounted (~2 s); the tunnel helper started as soon
+    **6 s** (from ~12-18), after an iOS update at most 10 s more. Where the time can come from: the disk image
+    check skipped while the iPhone hasn't been updated since it was mounted (~2 s); the tunnel helper started as soon
     as the window opens, or kept warm by the Tunnel service (~2-4 s); the video started without waiting for the
     first battery and screen reads (to check).
   - Faster starts, first round (branch `faster-start`): the disk image asked in-process (MobileImageMounter's

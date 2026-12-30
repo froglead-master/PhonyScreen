@@ -25,7 +25,7 @@ from pymobiledevice3.remote.core_device.hid_service import TouchscreenContact
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.tunneld.api import get_tunneld_devices
 
-from phonyscreen import capture, clipnote, connectproblem, damaged, dropfile, logsetup, models, phoneclip, sizing, pacing, tunnelblock
+from phonyscreen import capture, clipnote, connectproblem, damaged, diskimage, dropfile, logsetup, models, phoneclip, sizing, pacing, tunnelblock
 from phonyscreen import gesturelab as lab
 from phonyscreen import touch as tc
 from phonyscreen.inputs import HOME_BUTTON, TypedWord
@@ -2007,8 +2007,17 @@ async def ensure_disk_image(rsd: Any, addr: tuple[str, int], link: Any) -> Any:
         logger.info("developer disk image: mounted (asked in %.2f s)", time.perf_counter() - t0)
         return rsd
     logger.info("developer disk image: %s", "not mounted" if mounted is False else "unknown")
-    if not await asyncio.to_thread(link.mount, addr, mounted is False):
-        return rsd  # (not mounted again: the last connection had video)
+    try:
+        if not await asyncio.to_thread(link.mount, addr, mounted is False):
+            return rsd  # (not mounted again: the last connection had video)
+    except diskimage.ImageNotAddedError as e:  # no internet: only a problem if the image really isn't there
+        try:
+            there = await asyncio.wait_for(disk_image_mounted(rsd), 10.0)
+        except Exception:  # noqa: BLE001 - then what the helper said counts
+            there = False
+        if not there:
+            raise
+        logger.info("developer disk image: mounted after all (%s)", e)
     with contextlib.suppress(Exception):
         await rsd.close()
     fresh = RemoteServiceDiscoveryService(addr)

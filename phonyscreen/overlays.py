@@ -501,7 +501,9 @@ def draw_connecting(screen: pygame.Surface, y0: int, w: int, h: int, status: str
     name = style.text("PhonyScreen", max(round(17 * ui), h // 32), style.ON_DARK, "semibold")
     if failed:
         problem = problem or connectproblem.UNKNOWN
-        keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry", "setup"]
+        keys = ["download"] if problem.download else ["setup", "retry"] if problem.setup else ["retry"]
+        if not problem.setup and not problem.download and not problem.no_setup:
+            keys.append("setup")
         hits, top = _failure_card(screen, y0, w, h, ui, CONNECT_FAILED_TITLE, problem, retry_in, keys + ["help"], mouse,
                                   pressed, keep, searching, level, below)
         size, gap = round(44 * ui), round(10 * ui)
