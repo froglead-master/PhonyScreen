@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from phonyscreen import __version__, connectproblem, damaged
+from phonyscreen import __version__, connectproblem, damaged, diskimage
 from phonyscreen.config import load_config, save_config, update_config
 
 logger = logging.getLogger("phonyscreen.launcher")
@@ -397,6 +397,8 @@ def mount_developer_image(*rsd_args: str) -> None:
         say("Developer disk image ready.")
     elif damaged.in_output(output) and damaged.confirms(_error_line(output)):
         raise damaged.FilesDamagedError(f"the mount helper didn't start ({_error_line(output)})")
+    elif (why := diskimage.not_downloaded(output)) is not None:  # (it only downloads once it knows that none is mounted)
+        raise diskimage.ImageNotDownloadedError(why)
     else:
         say(f"Mount reported a problem (continuing anyway): {_error_line(output)}")
 
@@ -1268,6 +1270,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from phonyscreen import lockdowntls
 
         lockdowntls.install()  # the phone's certificate check patches this build's pymobiledevice3
+        diskimage.install()  # and so does the disk image's saved copy
         sdl_library()  # the sound output (audio.SdlOutput: SDL2.dll's audio through ctypes; Arm64 build)
 
         av.codec.CodecContext.create("hevc", "r")
@@ -1354,6 +1357,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         if tunnelsteps.wants(argv[1:]):  # a tunnel helper says each step and its timing (a hang shows where)
             tunnelsteps.install_quietly(argv[1:])
+        if diskimage.wants(argv[1:]):  # a good copy of the developer disk image on this PC is used (0.9.2)
+            diskimage.install_quietly()
         sys.argv = ["pymobiledevice3", *argv[1:]]
         return int(pmd3_main() or 0)
     if argv[:1] == ["pmd3-wait"]:  # a tunnel helper started ahead of time (standby.py): load, then wait

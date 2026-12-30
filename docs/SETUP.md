@@ -143,8 +143,14 @@ If the iPhone is still restarting from Developer Mode, this step waits: once it'
 restarted iPhone needs one unlock before the PC may talk to it). A restart in the middle of it is
 noticed and it starts over by itself; no need to unplug the cable.
 
-- **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
-  again**.
+PhonyScreen downloads the file once (about 20 MB, from GitHub) and keeps it on the PC. Apple signs it for your
+iPhone each time it's added, so the PC needs the internet for a moment after an iPhone restart too.
+
+- **"Apple's file couldn't be downloaded":** the PC has no copy yet and couldn't get one. Check its
+  internet connection. On a company network, a firewall may block `raw.githubusercontent.com`.
+- **"Apple couldn't be reached":** the file is on the PC, but Apple's signature is missing. Check the
+  internet connection; a firewall may block `gs.apple.com`.
+- **Not ticked:** keep the iPhone unlocked and click **Check again**.
 
 Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 

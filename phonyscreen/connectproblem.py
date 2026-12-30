@@ -49,6 +49,9 @@ DEV_MODE = Problem("Developer Mode is off on your iPhone. Open setup to turn it 
 DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB and open setup.",
                      "developer-disk-image", setup=True,
                      short="Plug the iPhone in with USB, then open setup.")
+IMAGE_DOWNLOAD = Problem("A file from Apple that the picture needs couldn't be downloaded. Check this PC's internet connection.",
+                         "developer-disk-image",
+                         short="Apple's file couldn't be downloaded. Check the internet.")  # (0.9.2: and no copy is on this PC)
 USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and tap Trust if it asks.",
                      "trust-this-computer",
                      short="Unlock the iPhone, and tap Trust if it asks.")
@@ -89,6 +92,7 @@ _BY_CLASS = {
     "UserDeniedPairingError": NOT_TRUSTED, "InvalidHostIDError": NOT_TRUSTED, "NotPairedError": NOT_TRUSTED,
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
+    "ImageNotDownloadedError": IMAGE_DOWNLOAD,
     "TunnelServiceError": SERVICE,
     "TunnelBlockedError": BLOCKED,  # (never by its number alone: a file or the service's pipe gives the same ones)
     "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
+from phonyscreen import diskimage
 from phonyscreen.pairing import Failed
 
 AGAIN = ("again", "Check again")
@@ -96,7 +97,8 @@ def wifi(f: Failed) -> Problem:
                    f.code, "Couldn't be turned on", "Tries again by itself.", (("skip", "Go on with the cable"), AGAIN))
 
 
-_DOWNLOAD = re.compile(r"HTTPS?ConnectionPool|Max retries|getaddrinfo|NameResolution|ConnectTimeout|ReadTimeout|SSLError|ProxyError|"
+_DOWNLOAD = re.compile(r"githubusercontent\.com|DeveloperDiskImageException|GithubRateLimitExceeded")
+_NETWORK = re.compile(r"HTTPS?ConnectionPool|Max retries|getaddrinfo|NameResolution|ConnectTimeout|ReadTimeout|SSLError|ProxyError|"
                        r"HTTPError|URLError|ClientConnector|requests\.exceptions|Failed to resolve")
 _REFUSED = re.compile(r"The device (failed|refused)")
 _NAME = re.compile(r"\b([A-Z][A-Za-z]+(?:Error|Exception|Timeout))\b")
@@ -114,10 +116,16 @@ def image_code(output: str) -> str:
 def image(output: str) -> Problem:
     """Adding the developer disk image failed (a helper's output)."""
     code = image_code(output)
-    if _DOWNLOAD.search(output):
-        return Problem("The download didn't work", "PhonyScreen gets Apple's developer disk image from the internet, once.",
-                       ("Check this PC's internet connection.", "On a company network, a firewall may block github.com or apple.com."),
-                       code, "No download", "Tries again by itself.")
+    why = diskimage.not_downloaded(output)
+    if why is not None or _DOWNLOAD.search(output):
+        return Problem("Apple's file couldn't be downloaded",
+                       "PhonyScreen gets Apple's developer disk image from the internet, once. It isn't on this PC yet.",
+                       ("Check this PC's internet connection.", "On a company network, a firewall may block githubusercontent.com.",
+                        "Still the same? The guide shows how to send us a report."), why or code, "No download", "Tries again by itself.")
+    if _NETWORK.search(output):  # (the image is here: what's left on the internet is Apple's signature)
+        return Problem("Apple couldn't be reached", "The image is on this PC, but Apple signs it for your iPhone each time it's added.",
+                       ("Check this PC's internet connection.", "On a company network, a firewall may block apple.com."),
+                       code, "Apple not reached", "Tries again by itself.")
     report = ("Restart the iPhone, unlock it and leave the cable in.", "Still the same? The guide shows how to send us a report.")
     if _REFUSED.search(output):
         return Problem("The iPhone didn't take the image", "The developer disk image is on this PC, but the iPhone refused it.", report, code,
