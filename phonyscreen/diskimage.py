@@ -15,6 +15,9 @@ when GitHub couldn't be reached, with a good copy on the disk.
   which stays as it is when ``main`` moves on
 
 Apple still signs the image for the iPhone each time it's added (gs.apple.com): that needs the internet with any copy.
+That request gets time limits too, and says when it failed (``_ask_apple``). ``failure`` reads both from a helper's
+output, for setup and for the window alike.
+
 pymobiledevice3 is pinned and patched at run time, like lockdowntls.py."""
 
 from __future__ import annotations
@@ -33,23 +36,52 @@ logger = logging.getLogger("pymobiledevice3.phonyscreen.diskimage")  # (pymobile
 COMMAND = "mounter"
 CONNECT_SECONDS, READ_SECONDS = 8.0, 30.0  # pymobiledevice3's own download waited for ever
 REFRESH_SECONDS = 45.0  # for a newer build, while a complete older one is here (setup gives the whole step 150 s)
-NOT_DOWNLOADED = "the developer disk image couldn't be downloaded"  # the helper's error line; why, in brackets
-_WHY = re.compile(re.escape(NOT_DOWNLOADED) + r" \(([^)\r\n]{1,60})\)")
 
 
-class ImageNotDownloadedError(RuntimeError):
-    """There's no usable copy on this PC and the download failed. ``why`` is a class name or an HTTP number, never an
-    error's text."""
+class ImageNotAddedError(RuntimeError):
+    """The image couldn't be added because something on the internet couldn't be had. ``SAYS`` is the helper's error line;
+    ``why``, in brackets after it, is a class name or an HTTP number, never an error's text."""
+
+    SAYS = ""
 
     def __init__(self, why: str) -> None:
-        super().__init__(f"{NOT_DOWNLOADED} ({why})")
+        super().__init__(f"{self.SAYS} ({why})")
         self.why = why
 
 
-def not_downloaded(output: str) -> Optional[str]:
-    """Why, if a mount helper's output says that the download failed."""
-    m = _WHY.search(output)
-    return m[1] if m else None
+class ImageNotDownloadedError(ImageNotAddedError):
+    """There's no usable copy on this PC and the download failed."""
+
+    SAYS = "the developer disk image couldn't be downloaded"
+
+
+class ImageNotSignedError(ImageNotAddedError):
+    """The image is on this PC, but Apple's signature for it couldn't be had."""
+
+    SAYS = "Apple's signature for the developer disk image couldn't be fetched"
+
+
+# errors without our words: pymobiledevice3's other image (before iOS 27) has its own download
+_DOWNLOAD = re.compile(r"githubusercontent\.com|DeveloperDiskImageException|GithubRateLimitExceeded")
+_NETWORK = re.compile(r"HTTPS?ConnectionPool|Max retries|getaddrinfo|NameResolution|ConnectTimeout|ReadTimeout|SSLError|ProxyError|"
+                      r"HTTPError|URLError|ClientConnector|requests\.exceptions|Failed to resolve")
+_NAME = re.compile(r"\b([A-Z][A-Za-z]+(?:Error|Exception|Timeout))\b")
+
+
+def failure(output: str) -> Optional[ImageNotAddedError]:
+    """What a mount helper's output says couldn't be had from the internet, if that's why it failed. The one check for
+    setup (setupproblem.image) and the window (launcher.mount_developer_image), so they can't disagree."""
+    for cls in (ImageNotDownloadedError, ImageNotSignedError):
+        m = re.search(re.escape(cls.SAYS) + r" \(([^)\r\n]{1,60})\)", output)
+        if m:
+            return cls(m[1])
+    names = _NAME.findall(output)
+    why = names[-1] if names else "Unknown error"
+    if _DOWNLOAD.search(output):
+        return ImageNotDownloadedError(why)
+    if _NETWORK.search(output):  # (the image is here: what's left on the internet is Apple's signature)
+        return ImageNotSignedError(why)
+    return None
 
 
 def wants(command: list[str]) -> bool:
@@ -152,10 +184,32 @@ def fetch(folder: Path, expected: str) -> Path:
     return folder
 
 
+def _ask_apple(url: str, **kwargs: Any) -> Any:
+    """pymobiledevice3's request for the signature (``requests.post``)."""
+    import requests
+
+    try:
+        answer = requests.post(url, timeout=(CONNECT_SECONDS, READ_SECONDS), **kwargs)
+    except Exception as e:  # noqa: BLE001 - no network, blocked, too slow
+        raise ImageNotSignedError(type(e).__name__) from e
+    if b"MESSAGE=" not in answer.content:  # (Apple's answers have it, a refusal too: this is a hotel's sign-in page)
+        raise ImageNotSignedError(f"HTTP {answer.status_code}")
+    return answer
+
+
 def install() -> None:
+    from types import SimpleNamespace
+
     from pymobiledevice3.common import get_home_folder
     from pymobiledevice3.exceptions import PyMobileDevice3Exception
+    from pymobiledevice3.restore import tss
     from pymobiledevice3.services import cryptexd
+
+    def post(url: str, **kwargs: Any) -> Any:
+        try:
+            return _ask_apple(url, **kwargs)
+        except ImageNotSignedError as e:
+            raise PyMobileDevice3Exception(str(e)) from e
 
     def fetch_cryptex_ddi() -> Any:
         try:
@@ -164,6 +218,7 @@ def install() -> None:
             raise PyMobileDevice3Exception(str(e)) from e  # (its CLI says these in one line)
 
     cryptexd.fetch_cryptex_ddi = fetch_cryptex_ddi
+    tss.requests = SimpleNamespace(post=post)  # (all it uses of requests)
 
 
 def install_quietly() -> None:

@@ -397,8 +397,8 @@ def mount_developer_image(*rsd_args: str) -> None:
         say("Developer disk image ready.")
     elif damaged.in_output(output) and damaged.confirms(_error_line(output)):
         raise damaged.FilesDamagedError(f"the mount helper didn't start ({_error_line(output)})")
-    elif (why := diskimage.not_downloaded(output)) is not None:  # (it only downloads once it knows that none is mounted)
-        raise diskimage.ImageNotDownloadedError(why)
+    elif (failure := diskimage.failure(output)) is not None:  # (the same check as setup's)
+        raise failure
     else:
         say(f"Mount reported a problem (continuing anyway): {_error_line(output)}")
 

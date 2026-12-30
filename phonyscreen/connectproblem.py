@@ -24,6 +24,7 @@ class Problem:
     download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
     short: str = ""  # the same for a narrow phone (mini mode): what to do, in a few words (0.9.0)
     calm: bool = False  # nothing went wrong: a plug instead of the orange mark, no blue button, "It connects by itself."
+    no_setup: bool = False  # setup can't help: no "Open setup" on "Couldn't connect" (0.9.2)
     hold: bool = False  # no tries by themselves: each one can make the iPhone ask again (0.9.1; Try again still tries)
 
 
@@ -52,6 +53,9 @@ DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB
 IMAGE_DOWNLOAD = Problem("A file from Apple that the picture needs couldn't be downloaded. Check this PC's internet connection.",
                          "developer-disk-image",
                          short="Apple's file couldn't be downloaded. Check the internet.")  # (0.9.2: and no copy is on this PC)
+APPLE_SIGNS = Problem("Apple couldn't be reached to get your iPhone ready. Check this PC's internet connection.",
+                      "developer-disk-image", no_setup=True,
+                      short="Apple couldn't be reached. Check the internet.")  # (0.9.2: it signs the image each time it's added)
 USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and tap Trust if it asks.",
                      "trust-this-computer",
                      short="Unlock the iPhone, and tap Trust if it asks.")
@@ -92,7 +96,7 @@ _BY_CLASS = {
     "UserDeniedPairingError": NOT_TRUSTED, "InvalidHostIDError": NOT_TRUSTED, "NotPairedError": NOT_TRUSTED,
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
-    "ImageNotDownloadedError": IMAGE_DOWNLOAD,
+    "ImageNotDownloadedError": IMAGE_DOWNLOAD, "ImageNotSignedError": APPLE_SIGNS,
     "TunnelServiceError": SERVICE,
     "TunnelBlockedError": BLOCKED,  # (never by its number alone: a file or the service's pipe gives the same ones)
     "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)
