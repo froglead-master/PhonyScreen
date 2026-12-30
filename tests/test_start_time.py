@@ -18,7 +18,7 @@ def test_messages_map_to_three_steps():
     assert starttime.step_of("Looking for your iPhone...") == 0
     assert starttime.step_of("Waiting for your iPhone on Wi-Fi. Unlock it (or plug it in with USB)...") == 0
     assert starttime.step_of("Opening a Wi-Fi tunnel to 192.168.1.5...") == 1
-    assert starttime.step_of("Mounting the developer disk image (needed after every phone restart)...") == 1
+    assert starttime.step_of("Mounting the developer disk image (needed after an iOS update)...") == 1
     assert starttime.step_of("Starting video...") == 2
     assert starttime.step_of("Something else") is None
     # under the steps only what asks something of the user

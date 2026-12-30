@@ -137,14 +137,14 @@ Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** 
 
 Nothing to do but keep the iPhone unlocked and the cable in. PhonyScreen downloads Apple's developer
 disk image and adds it to the iPhone: it's what lets the iPhone share its screen. This takes up to a
-minute. After every iPhone restart it happens again by itself when PhonyScreen connects.
+minute. After an iOS update it happens again by itself when PhonyScreen connects.
 
 If the iPhone is still restarting from Developer Mode, this step waits: once it's back, unlock it (a
 restarted iPhone needs one unlock before the PC may talk to it). A restart in the middle of it is
 noticed and it starts over by itself; no need to unplug the cable.
 
 PhonyScreen downloads the file once (about 20 MB, from GitHub) and keeps it on the PC. Apple signs it for your
-iPhone each time it's added, so the PC needs the internet for a moment after an iPhone restart too.
+iPhone each time it's added, so the PC needs the internet for a moment after an iOS update too.
 
 - **"Apple's file couldn't be downloaded":** the PC has no copy yet and couldn't get one. Check its
   internet connection. On a company network, a firewall may block `raw.githubusercontent.com`.

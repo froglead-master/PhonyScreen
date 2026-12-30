@@ -1,9 +1,10 @@
 """Apple's developer disk image: the copy saved on this PC is used, and downloaded only when it has to be (0.9.2).
 
-Every iPhone restart needs the image added again. pymobiledevice3 11.61.1 keeps a copy in
+The image stays on the iPhone over a restart; after an iOS update it has to be added again (seen on the owner's iPhone,
+December 2026: gone after 27.3 -> 27.3.1, still there after a restart). pymobiledevice3 11.61.1 keeps a copy in
 ``~/.pymobiledevice3/Xcode_iOS_DDI_Cryptex``, but used it only if its build was exactly the one it was made for
 (27B52), and downloaded from the ``main`` branch of github.com/doronz88/DeveloperDiskImage. That branch has had 27C47
-since 2026-12-20: whoever set up after that downloaded ~20 MB again after every iPhone restart, and got no picture
+since 2026-12-20: whoever set up after that downloaded ~20 MB again after an iOS update, and got no picture
 when GitHub couldn't be reached, with a good copy on the disk.
 
 ``install`` (in the ``pmd3 mounter`` helper, the only process that adds the image) replaces ``fetch_cryptex_ddi``:

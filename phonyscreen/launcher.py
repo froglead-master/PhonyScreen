@@ -390,7 +390,7 @@ def _error_line(output: str) -> str:
 
 
 def mount_developer_image(*rsd_args: str) -> None:
-    say("Mounting the developer disk image (needed after every phone restart)...")
+    say("Mounting the developer disk image (needed after an iOS update)...")
     res = run_pmd3("mounter", "auto-mount", *rsd_args, timeout=300)
     output = res.stdout + res.stderr
     if res.returncode == 0 or "already mounted" in output.lower():
@@ -629,7 +629,7 @@ class Tunnels:
         self._takeover_error: Optional[BaseException] = None
         self.opens = 0
         self._dead: Optional[str] = None  # set from the helper's own output ("Disconnected from tunnel")
-        self.mount_ok = False  # the last connection had video: the disk image is mounted (until a reboot)
+        self.mount_ok = False  # the last connection had video: the disk image is mounted (until an iOS update)
         self._skip_mount = False
         self._wake = threading.Event()  # Try again on "Couldn't reconnect" while the Wi-Fi search runs (#240)
         self._stop = threading.Event()  # the window has closed (``stop``)

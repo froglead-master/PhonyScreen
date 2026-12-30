@@ -98,7 +98,7 @@ def default_steps() -> list[Step]:
              ["Nothing to do here but keep the iPhone unlocked and the cable in. Still restarting from Developer "
               "Mode? Unlock it once it's back: this step waits for it.",
               "PhonyScreen downloads Apple's developer disk image and adds it to the iPhone: it lets the iPhone "
-              "share its screen. This takes up to a minute. After every iPhone restart PhonyScreen does it "
+              "share its screen. This takes up to a minute. After an iOS update PhonyScreen does it "
               "again by itself."], guide="developer-disk-image"),
         Step("wifi", "Wi-Fi access", "Wi-Fi access",
              ["Nothing to do here: PhonyScreen asks the iPhone to accept connections over Wi-Fi.",
