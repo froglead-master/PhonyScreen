@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sqlite3
+import struct
 import threading
 from pathlib import Path
 
@@ -135,18 +136,18 @@ class FakeAfc:
         self.handles.pop(h, None)
 
 
-def run_scan(files: dict[str, bytes]) -> photos.Library:
+def run_scan(files: dict[str, bytes], *more: FakeAfc) -> photos.Library:
+    """One scan of ``files``, then one more per iPhone in ``more``, with the same list."""
     loop = asyncio.new_event_loop()
     t = threading.Thread(target=loop.run_forever, daemon=True)
     t.start()
     lib = photos.Library(lambda: (loop, object()))
-    afc = FakeAfc(files)
+    for afc in (files if isinstance(files, FakeAfc) else FakeAfc(files), *more):
+        async def get(afc=afc):
+            return afc
 
-    async def get():
-        return afc
-
-    lib.afc = get
-    asyncio.run_coroutine_threadsafe(lib._scan_now(), loop).result(60)
+        lib.afc = get
+        asyncio.run_coroutine_threadsafe(lib._scan_now(), loop).result(60)
     loop.call_soon_threadsafe(loop.stop)
     return lib
 
@@ -170,3 +171,170 @@ def test_library_leaves_out_hidden_and_deleted(tmp_path: Path) -> None:
 def test_library_without_the_database_says_so() -> None:
     lib = run_scan({"/DCIM/100APPLE/IMG_0001.HEIC": b"x"})
     assert not lib.flags_ok and [it.name for it in lib.items] == ["IMG_0001.HEIC"]
+
+
+# -- the library's write-ahead log: read completely or not at all (0.9.2) -----------------------------------------------
+WAL = photos.DB_PATH + "-wal"
+
+
+def plain_checksum(data: bytes, s0: int, s1: int, big: bool) -> tuple[int, int]:
+    """SQLite's rule, word by word."""
+    words = struct.unpack((">%dI" if big else "<%dI") % (len(data) // 4), data)
+    for k in range(0, len(words), 2):
+        s0 = (s0 + words[k] + s1) & 0xFFFFFFFF
+        s1 = (s1 + words[k + 1] + s0) & 0xFFFFFFFF
+    return s0, s1
+
+
+@pytest.mark.parametrize("size", [8, 24, 512, 4096, 65536])
+def test_the_log_checksum_is_sqlites(size: int) -> None:
+    for data in (os.urandom(size), b"\xff" * size, bytes(size)):
+        for big in (False, True):
+            for s0, s1 in ((0, 0), (0xFFFFFFFF, 0xFFFFFFFF), (123456789, 3987654321)):
+                assert photosdb.checksum(data, s0, s1, big) == plain_checksum(data, s0, s1, big)
+
+
+class LogAfc(FakeAfc):
+    """An iPhone whose library's log can't be read properly: ``how``, for the first ``times`` tries."""
+
+    def __init__(self, files, how="whole", times=99):
+        super().__init__(files)
+        self.how, self.times, self.tries = how, times, 0
+
+    def bad(self, how: str) -> bool:
+        return self.how == how and self.tries <= self.times
+
+    async def stat(self, path):
+        if path == WAL:
+            self.tries += 1
+            if self.bad("no answer about it"):
+                raise TimeoutError
+        return await super().stat(path)
+
+    async def fopen(self, path, mode="r"):
+        if path == WAL and self.bad("can't be opened"):
+            raise OSError("made up")
+        return await super().fopen(path, mode)
+
+    async def pread(self, h, n, o):
+        got = await super().pread(h, n, o)
+        if self.handles[h] != WAL:
+            return got
+        if self.bad("fails"):
+            raise ConnectionError("made up")
+        if self.bad("times out"):
+            raise asyncio.TimeoutError
+        half = len(self.files[WAL]) // 2
+        if self.bad("comes short"):
+            return got[:max(0, half - o)]
+        if self.bad("fails half way") and o + n > half:
+            raise ConnectionError("made up")
+        if self.bad("starts over") and n == 32:  # (read once more at the end: another header)
+            return bytes(32)
+        return got
+
+
+@pytest.fixture(scope="module")
+def library(tmp_path_factory):
+    """120 photos. In the main file: 50 and 100 hidden, 77 deleted. Only in the log: 7 hidden, 500 taken a moment ago."""
+    db = tmp_path_factory.mktemp("lib") / "Photos.sqlite"
+    con = make_db(db, 120)
+    con.execute("UPDATE ZASSET SET ZHIDDEN = 1 WHERE Z_PK = 7")
+    con.execute("INSERT INTO ZASSET (ZHIDDEN, ZTRASHEDSTATE, ZDIRECTORY, ZFILENAME) VALUES (0, 0, 'DCIM/100APPLE', 'IMG_0500.HEIC')")
+    files = {f"/DCIM/100APPLE/IMG_{i:04d}.HEIC": b"x" for i in [*range(1, 121), 500]}
+    files["/DCIM/100APPLE/IMG_9000.MOV"] = b"left over"  # the library doesn't know it
+    files[photos.DB_PATH] = db.read_bytes()
+    files[WAL] = Path(str(db) + "-wal").read_bytes()
+    con.close()
+    return files
+
+
+def shown(lib: photos.Library) -> set[int]:
+    return {int(i.name[4:8]) for i in lib.items}
+
+
+ALL = {*range(1, 121), 500} - {50, 77, 100}
+FAILS = ["no answer about it", "can't be opened", "fails", "times out", "comes short", "fails half way", "starts over"]
+
+
+@pytest.mark.parametrize("how", FAILS)
+def test_a_log_that_cant_be_read_hides_what_it_can_and_warns(library, how: str, caplog) -> None:
+    afc = LogAfc(library, how)
+    lib = run_scan(afc)
+    assert not lib.flags_ok and afc.tries == 2  # the panel warns
+    assert not shown(lib) & {50, 77, 100}  # what the main file marks stays hidden
+    assert {500, 9000} <= shown(lib) and ALL - {7} <= shown(lib)  # files it doesn't know show: one of them is the new photo
+    assert "couldn't be read whole" in caplog.text and "IMG_" not in caplog.text and "DCIM" not in caplog.text
+
+
+@pytest.mark.parametrize("how", FAILS)
+def test_the_second_try_counts(library, how: str) -> None:
+    lib = run_scan(LogAfc(library, how, times=1))
+    assert lib.flags_ok and shown(lib) == ALL - {7}
+
+
+@pytest.mark.parametrize("how", FAILS)
+def test_what_an_earlier_scan_hid_stays_hidden(library, how: str) -> None:
+    """Photo 7 is hidden only in the log. Read once, it stays hidden although the log can't be read any more."""
+    lib = run_scan(LogAfc(library), LogAfc(library, how))
+    assert not lib.flags_ok and 7 not in shown(lib) and {500, 9000} <= shown(lib)
+
+
+def test_a_good_scan_after_a_bad_one_is_exact_again(library) -> None:
+    again = dict(library)
+    lib = run_scan(LogAfc(library), LogAfc(library, "fails"), LogAfc(again))
+    assert lib.flags_ok and shown(lib) == ALL - {7}
+    # shown again on the iPhone: no old mark stays behind
+    del again[WAL]
+    lib = run_scan(LogAfc(library), LogAfc(library, "fails"), LogAfc(again))
+    assert lib.flags_ok and 7 in shown(lib)
+
+
+@pytest.mark.parametrize("log", [None, b""])
+def test_no_log_or_an_empty_one_is_normal(library, log, caplog) -> None:
+    files = {k: v for k, v in library.items() if k != WAL}
+    if log is not None:
+        files[WAL] = log
+    lib = run_scan(files)
+    assert lib.flags_ok and not lib.flagged & {"/DCIM/100APPLE/IMG_0007"} and "couldn't be read" not in caplog.text
+
+
+def test_a_long_log_is_read_in_parts(library, monkeypatch) -> None:
+    monkeypatch.setattr(photos, "WAL_PART", 1000)
+    lib = run_scan(LogAfc(library))
+    assert lib.flags_ok and shown(lib) == ALL - {7}
+
+
+def test_a_log_over_the_limit_counts_as_not_read(library, monkeypatch) -> None:
+    assert photos.WAL_MAX == 256 << 20
+    monkeypatch.setattr(photos, "WAL_MAX", len(library[WAL]) - 1)
+    afc = LogAfc(library)
+    lib = run_scan(afc)
+    assert not lib.flags_ok and afc.tries == 1 and not shown(lib) & {50, 77, 100} and 500 in shown(lib)
+    monkeypatch.setattr(photos, "WAL_MAX", len(library[WAL]))
+    assert run_scan(LogAfc(library)).flags_ok
+
+
+def test_a_log_that_grows_while_its_read_is_fine(library) -> None:
+    class Growing(LogAfc):
+        async def fopen(self, path, mode="r"):
+            if path == WAL:
+                self.files = {**self.files, WAL: self.files[WAL] + b"more"}
+            return await super().fopen(path, mode)
+
+    lib = run_scan(Growing(library))
+    assert lib.flags_ok and shown(lib) == ALL - {7}
+
+
+def test_part_of_a_log_still_hides(library) -> None:
+    """Hidden in the log's first half, the rest never comes: it stays hidden, and so does what the main file marks."""
+    afc = LogAfc({**library, WAL: library[WAL] * 2}, "comes short")  # (the half that comes is the whole real log)
+    lib = run_scan(afc)
+    assert not lib.flags_ok and not shown(lib) & {7, 50, 77, 100}
+
+
+def test_the_warning_goes_once_the_library_is_read_again(library) -> None:
+    lib = run_scan(LogAfc(library, "fails"))
+    was = lib.version
+    lib._take_flags((lib.flagged, lib.assets, True))
+    assert lib.flags_ok and lib.version > was  # (the panel draws by the version)

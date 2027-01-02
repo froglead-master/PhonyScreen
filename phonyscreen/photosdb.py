@@ -13,9 +13,12 @@ databases made with sqlite3.
 
 from __future__ import annotations
 
+import functools
 import logging
 import struct
 from typing import Callable, Iterable, Optional
+
+import numpy as np
 
 log = logging.getLogger("phonyscreen.photosdb")
 
@@ -39,6 +42,27 @@ def _varint(b: bytes, i: int) -> tuple[int, int]:
     raise DbError("bad varint")
 
 
+@functools.lru_cache(maxsize=8)
+def _weights(pairs: int) -> tuple[tuple[int, int], tuple[int, int], np.ndarray, np.ndarray]:
+    """SQLite's log checksum goes over the words in pairs (x, y): s0 += x + s1, then s1 += y + s0, modulo 2^32. So after
+    ``pairs`` of them each sum is a fixed mix of the two before and all the words: that mix."""
+    a, b, c, d = 1, 0, 0, 1  # how the sums before the last k pairs go into (s0, s1)
+    w0, w1 = [], []
+    for _ in range(pairs):  # from the last pair to the first
+        w0 += [b, a + b]  # y goes into s1 alone, x into both
+        w1 += [d, c + d]
+        a, b, c, d = (a + b) & 0xFFFFFFFF, (a + 2 * b) & 0xFFFFFFFF, (c + d) & 0xFFFFFFFF, (c + 2 * d) & 0xFFFFFFFF
+    low = [np.array([v & 0xFFFFFFFF for v in reversed(w)], dtype=np.uint32) for w in (w0, w1)]
+    return (a, b), (c, d), low[0], low[1]
+
+
+def checksum(data: bytes, s0: int, s1: int, big: bool) -> tuple[int, int]:
+    """In numpy since the log may be up to 256 MB long (0.9.2): word by word in Python that takes the window's time."""
+    words = np.frombuffer(data, dtype=">u4" if big else "<u4").astype(np.uint32)
+    (a, b), (c, d), w0, w1 = _weights(len(words) // 2)
+    return ((a * s0 + b * s1 + int(np.dot(w0, words))) & 0xFFFFFFFF, (c * s0 + d * s1 + int(np.dot(w1, words))) & 0xFFFFFFFF)
+
+
 def _wal_pages(wal: bytes, page_size: int) -> dict[int, bytes]:
     """The newest committed copy of each page in a write-ahead log (checksums and salts checked)."""
     if len(wal) < 32:
@@ -46,17 +70,8 @@ def _wal_pages(wal: bytes, page_size: int) -> dict[int, bytes]:
     magic, _ver, psize, _ckpt, salt1, salt2, c1, c2 = struct.unpack(">IIIIIIII", wal[:32])
     if magic not in (0x377F0682, 0x377F0683) or psize != page_size:
         return {}
-    big = magic & 1
-
-    def checksum(data: bytes, s0: int, s1: int) -> tuple[int, int]:
-        fmt = ">%dI" if big else "<%dI"
-        words = struct.unpack(fmt % (len(data) // 4), data)
-        for k in range(0, len(words), 2):
-            s0 = (s0 + words[k] + s1) & 0xFFFFFFFF
-            s1 = (s1 + words[k + 1] + s0) & 0xFFFFFFFF
-        return s0, s1
-
-    s0, s1 = checksum(wal[:24], 0, 0)
+    big = bool(magic & 1)
+    s0, s1 = checksum(wal[:24], 0, 0, big)
     if (s0, s1) != (c1, c2):
         return {}
     pages: dict[int, bytes] = {}
@@ -66,9 +81,9 @@ def _wal_pages(wal: bytes, page_size: int) -> dict[int, bytes]:
         pgno, commit, fs1, fs2, fc1, fc2 = struct.unpack(">IIIIII", wal[off:off + 24])
         if (fs1, fs2) != (salt1, salt2):
             break
-        s0, s1 = checksum(wal[off:off + 8], s0, s1)
+        s0, s1 = checksum(wal[off:off + 8], s0, s1, big)
         data = wal[off + 24:off + 24 + page_size]
-        s0, s1 = checksum(data, s0, s1)
+        s0, s1 = checksum(data, s0, s1, big)
         if (s0, s1) != (fc1, fc2):
             break
         pending[pgno] = data
