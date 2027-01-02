@@ -60,8 +60,11 @@ The `release` job's last step, "Attach to release", publishes with `softprops/ac
 released: no pull request and no push to `main` runs that step. If it fails (owner 2027-01-02):
 
 **Three rules.** Claude only looks, and shows the owner the state, before anything is done. Nothing is uploaded, changed,
-deleted or published without the owner's yes. Nothing is built or signed again: no "Re-run jobs" (the `release` job would
-sign again), no new tag, no `tools/sign_release.py`.
+deleted or published without the owner's yes. Nothing is built again and the tag isn't moved: no "Re-run all jobs", no new
+tag, no `tools/sign_release.py` by hand. "Re-run failed jobs" for the `release` job alone is allowed (owner 2027-01-02): it signs
+the same four files of the same run, with the same result, and waits for the owner's approval again.
+
+The job keeps the 12 signed files for 7 days before it publishes, as the run's artifact `signed-release-N` (N = the attempt).
 
 **1. Look** (this changes nothing):
 
@@ -80,21 +83,22 @@ sign again), no new tag, no `tools/sign_release.py`.
   curl.exe -s -o NUL -w "%{http_code}" https://api.github.com/repos/froglead-master/PhonyScreen/releases/tags/vX.Y.Z
   ```
 
-- Are the files this run's own? Download the run's four builds and what the release has, each into a new, empty folder:
+- Are the files this run's own? Download the 12 files the run kept (they come in a folder `attempt-N`) and what the release
+  has, each into a new, empty folder:
 
   ```powershell
-  gh run download RUN_ID --repo froglead-master/PhonyScreen --pattern "PhonyScreen-*" --dir run-files
+  gh run download RUN_ID --repo froglead-master/PhonyScreen --name signed-release-1 --dir run-files
   ```
 
   ```powershell
   gh release download vX.Y.Z --repo froglead-master/PhonyScreen --dir release-files
   ```
 
-  Each of the four has the same SHA-256 (`Get-FileHash`) in both folders and in its `.sha256`, and its signature is good.
-  From the project folder, on the tag's commit, once per file:
+  Each file the release has is the same in both folders (`Get-FileHash`), each of the four builds has the SHA-256 in its
+  `.sha256`, and the signatures of the kept files are good. From the project folder, on the tag's commit, once per file:
 
   ```powershell
-  .venv\Scripts\python -c "import sys, pathlib; from phonyscreen import updater; p = pathlib.Path(sys.argv[1]); updater.verify_release(p.read_bytes(), pathlib.Path(sys.argv[1] + '.minisig').read_text(), sys.argv[2], file=p.name); print('signature ok', p.name)" release-files\PhonyScreen-Setup-arm64.exe X.Y.Z
+  .venv\Scripts\python -c "import sys, pathlib; from phonyscreen import updater; p = pathlib.Path(sys.argv[1]); updater.verify_release(p.read_bytes(), pathlib.Path(sys.argv[1] + '.minisig').read_text(), sys.argv[2], file=p.name); print('signature ok', p.name)" run-files\attempt-1\PhonyScreen-Setup-arm64.exe X.Y.Z
   ```
 
 **2. Show the owner:** the error, a release, a draft or nothing, which of the 12 files are there and which are missing or
@@ -102,26 +106,44 @@ broken, whether the public can see it, whether the files match, and which case b
 
 **3. Finish it, on the owner's yes:**
 
-- **A draft with all 12, all matching:** publish it, then look again as above (200, 12 files).
+- **The first choice after a one-time failure** (GitHub didn't answer, an upload broke off) **while nothing is public:** re-run
+  the failed job. First make sure that `release` is the only job that failed: `--failed` runs every failed job again.
 
   ```powershell
-  gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --verify-tag --draft=false --latest
+  gh run view RUN_ID --repo froglead-master/PhonyScreen --json jobs --jq '.jobs[] | .name + \": \" + .conclusion'
   ```
-
-- **One of the four builds is missing, its `.minisig` and `.sha256` are there:** upload the run's own file, never with
-  `--clobber`. Then check as in 1, show the owner, and publish on their yes. A broken upload of the same name has to be deleted
-  first, which needs a yes of its own.
 
   ```powershell
-  gh release upload vX.Y.Z run-files\PhonyScreen-Setup\PhonyScreen-Setup.exe --repo froglead-master/PhonyScreen
+  gh run rerun RUN_ID --failed --repo froglead-master/PhonyScreen
   ```
 
-- **A `.minisig` or a `.sha256` is missing, or there's no release at all:** this can't be finished by hand. Those eight files
-  are made in the `release` job and aren't kept as artifacts, so what wasn't uploaded went with GitHub's machine. Publish
-  nothing, tell the owner, and let them decide how to go on.
-- **It's public but not complete:** say that first, people can download it already. The owner decides whether it goes back to
-  a draft (`gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --draft=true`) until it's complete.
-- **It's public, with all 12, all matching:** the step failed after its work was done. Nothing to repair.
+  The owner approves it again (Actions › the run › Review deployments). It goes on with a draft that's already there and
+  publishes by itself at the end. Then look again as in 1: 200, 12 files.
+- **It failed again:** by hand, with the kept files.
+  - There's a draft: upload what's missing from `run-files\attempt-N`, never with `--clobber`. A broken upload of the same name
+    has to be deleted first, which needs a yes of its own.
+
+    ```powershell
+    gh release upload vX.Y.Z run-files\attempt-1\PhonyScreen-Setup.exe.minisig --repo froglead-master/PhonyScreen
+    ```
+
+  - There's none: make a draft with all 12.
+
+    ```powershell
+    gh release create vX.Y.Z (Get-ChildItem run-files\attempt-1 -File).FullName --repo froglead-master/PhonyScreen --verify-tag --draft --generate-notes --title "PhonyScreen X.Y.Z"
+    ```
+
+  - Look again as in 1 and show the owner. A draft with all 12, all matching, is published on their yes:
+
+    ```powershell
+    gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --verify-tag --draft=false --latest
+    ```
+
+- **It's public but not complete:** say that first, people can download it already. No re-run: the step would replace files
+  people may be downloading. The owner decides whether it goes back to a draft
+  (`gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --draft=true`) until it's complete.
+- **It's public, with all 12, all matching:** the step failed after its work was done. Nothing to repair, and no re-run.
+- **The step before, "Keep the signed files", failed:** nothing was published yet. Re-run the failed job, as above.
 
 Then go on with "Publishing a release", step 4.
 
