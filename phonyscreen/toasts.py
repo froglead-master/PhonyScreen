@@ -1,10 +1,11 @@
 """The iPhone's notifications in Windows' own: a silent copy of each in Windows' list (v0.4), or, since 0.9.0, the whole
-notification with its banner (Settings › Notifications › Show messages as: Windows' notifications, ``add(banner=True)``).
+notification with its banner (Settings › Notifications › Show messages and calls as: Windows' notifications, ``add(banner=True)``).
 
 What pops up is PhonyScreen's own card (``notify.py``, owner 2026-12-10: "more unique"); a card goes away
 after a few seconds, so each one also goes into Windows' list (Win+N) without a banner of its own
 (``suppress_popup``) and without a sound, and stays there like Windows' own (owner 2026-12-10: "add the copy").
-Calls don't: a ringing call in the list is of no use, and a missed one comes as its own notification.
+Calls don't: a ringing call in the list is of no use, and a missed one comes as its own notification. Shown as Windows'
+notifications they have rules and a thread of their own (0.9.2: ``calltoasts.py``).
 
 An unpackaged app shows toasts under an AppUserModelID registered in the user's registry
 (HKCU\\Software\\Classes\\AppUserModelId\\<id>: name and icon), so they appear as "PhonyScreen" in the
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 AUMID = "Froglead.PhonyScreen"  # the same id the dev runs give the window (viewer); the setup's shortcut later
 GROUP = "iphone"
+CALLS = "calls"  # the calls' own group (calltoasts.py): a new start clears what a crash left there
 KEEP = 50  # toasts kept referenced (their Activated events need the object alive)
 
 
@@ -124,9 +126,8 @@ class Toaster:
             toast.add_activated(activated)
             if banner:
                 def dismissed(_s: Any, args: Any) -> None:
-                    with contextlib.suppress(Exception):
-                        if int(args.reason) == 0:  # by hand (1 = taken away by us, 2 = its time was over: it stays in the list)
-                            self.on_action(tag, "dismissed")
+                    with contextlib.suppress(Exception):  # 0 = by hand (1 = taken away by us, 2 = its time was over: it stays in the list)
+                        self.on_action(tag, "dismissed" if int(args.reason) == 0 else "went")  # (went: a call above it moves down)
 
                 toast.add_dismissed(dismissed)
             toast.add_failed(lambda _s, a: logger.warning("toasts: Windows didn't take one (%s)", a.error_code))
