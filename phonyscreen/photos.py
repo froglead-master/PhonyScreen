@@ -11,7 +11,8 @@ under ``/DCIM/1xxAPPLE``: the originals, as the Photos app keeps them on the pho
 - photos in the Hidden album and in Recently Deleted are here like any other: only the Photos library's database
   says so. ``photosdb`` reads those flags from it, and the panel leaves them out (owner 2026-12-10). Nothing is
   shown until the flags are known; if they can't be read, ``flags_ok`` is False and the panel says hidden photos
-  may show.
+  may show. The library's write-ahead log counts as read only when all of it came (0.9.2: a photo hidden a minute ago is
+  only in there). Without it, what the main file or an earlier scan marks stays hidden, and every other file shows.
 
 ``Library`` is used from the window thread: it runs its phone work on the mirror's event loop (the
 mirror can be replaced on a reconnect: ``provider`` returns the current (loop, rsd) or None) and
@@ -40,7 +41,8 @@ log = logging.getLogger("phonyscreen.photos")
 
 DCIM = "/DCIM"
 DB_PATH = "/PhotoData/Photos.sqlite"  # the Photos library's database (hidden / recently deleted flags)
-WAL_MAX = 64 << 20  # its write-ahead log is read whole (7.5 MB on the owner's phone)
+WAL_MAX = 256 << 20  # its write-ahead log is read whole (7.5 MB on the owner's phone); a longer one counts as not read
+WAL_PART = 4 << 20  # read in parts of this size, so a slow connection isn't taken for a dead one
 PICTURE_EXT = {"heic", "heif", "jpg", "jpeg", "png", "gif", "tif", "tiff", "dng", "webp"}
 VIDEO_EXT = {"mov", "mp4", "m4v", "hevc"}
 SIDE_EXT = {"aae", "xmp", "plist"}
@@ -182,7 +184,7 @@ class Library:
         self._known: dict[str, tuple[str, int, float]] = {}  # path -> (path, size, taken), from earlier scans
         self.flagged: set[str] = set()  # stems (photosdb.stem_key) of hidden and recently deleted items
         self.assets: Optional[set[str]] = None  # stems of every library asset (None: not known, show every file)
-        self.flags_ok = True
+        self.flags_ok = True  # the library was read completely, its log included
         self._db_cache: dict[int, bytes] = {}  # Photos.sqlite pages, while the main file is unchanged
         self._db_key: Any = None
         # test hook: only items taken after this unix time (phone tests show only the photos the test took)
@@ -227,25 +229,57 @@ class Library:
         born = st.get("st_birthtime") or st.get("st_mtime")
         return p, int(st["st_size"]), born.timestamp() if born else 0.0
 
-    async def _read_flags(self) -> set[str]:
-        """Stems of the camera-roll files the Photos app hides or has in Recently Deleted (~3 s over Wi-Fi the
-        first time, then the log and changed pages only)."""
+    async def _read_log(self) -> tuple[bytes, bool]:
+        """(the library's write-ahead log, is that all of it). No log, or an empty one, is normal: everything is in the main
+        file then. One more try when it fails, comes short, or iOS started it over from the top while it was read."""
+        from pymobiledevice3.exceptions import AfcFileNotFoundError
+
+        path, best, why = DB_PATH + "-wal", b"", ""
+        for _ in range(2):
+            got = bytearray()
+            try:
+                afc = await self.afc()
+                size = int((await asyncio.wait_for(afc.stat(path), OP_TIMEOUT))["st_size"])
+                if size == 0:
+                    return b"", True
+                if size > WAL_MAX:
+                    why = "too long"
+                    break
+                h = await asyncio.wait_for(afc.fopen(path, "r"), OP_TIMEOUT)
+                try:
+                    while len(got) < size:  # (what iOS adds meanwhile isn't needed)
+                        part = await asyncio.wait_for(afc.pread(h, min(WAL_PART, size - len(got)), len(got)), OP_TIMEOUT)
+                        if not part:
+                            break
+                        got += part
+                    again = await asyncio.wait_for(afc.pread(h, 32, 0), OP_TIMEOUT)
+                finally:
+                    with contextlib.suppress(Exception):
+                        await afc.fclose(h)
+                if len(got) == size and again == got[:32]:
+                    return bytes(got), True
+                why = "it came short" if len(got) != size else "it was started over meanwhile"
+            except (AfcFileNotFoundError, FileNotFoundError):
+                return b"", True
+            except Exception as e:  # noqa: BLE001 - tried again, then the panel says hidden photos may show
+                why = type(e).__name__
+            best = max(best, bytes(got), key=len)
+        log.warning("photos: the library's log couldn't be read whole (%s): photos hidden just now may show", why)
+        return best, False
+
+    async def _read_flags(self) -> tuple[set[str], set[str], bool]:
+        """(stems of the camera-roll files the Photos app hides or has in Recently Deleted, stems of every asset, was all
+        of it read). ~3 s over Wi-Fi the first time, then the log and changed pages only."""
         from phonyscreen import photosdb
 
-        afc = await self.afc()
         t0 = time.perf_counter()
+        # the log first: what iOS moves from it into the main file meanwhile is in both then, never in neither
+        wal, whole = await self._read_log()
+        afc = await self.afc()
         st = await asyncio.wait_for(afc.stat(DB_PATH), OP_TIMEOUT)
         key = (st.get("st_size"), str(st.get("st_mtime")))
         if key != self._db_key:
             self._db_cache, self._db_key = {}, key
-        wal = b""
-        with contextlib.suppress(Exception):
-            hw = await asyncio.wait_for(afc.fopen(DB_PATH + "-wal", "r"), OP_TIMEOUT)
-            try:
-                wal = await asyncio.wait_for(afc.pread(hw, WAL_MAX, 0), OP_TIMEOUT * 3)
-            finally:
-                with contextlib.suppress(Exception):
-                    await afc.fclose(hw)
         h = await asyncio.wait_for(afc.fopen(DB_PATH, "r"), OP_TIMEOUT)
         loop = asyncio.get_running_loop()
         sem = asyncio.Semaphore(STAT_PARALLEL)
@@ -262,14 +296,17 @@ class Library:
 
         try:
             hidden, trashed, assets, db = await asyncio.to_thread(photosdb.read_library, read_many, wal, self._db_cache)
+            if wal and not whole:  # a part can also say "shown again": hidden in the main file alone stays hidden too
+                h2, t2, a2, db = await asyncio.to_thread(photosdb.read_library, read_many, b"", self._db_cache)
+                hidden, trashed, assets = hidden | h2, trashed | t2, assets | a2
         finally:
             with contextlib.suppress(Exception):
                 await afc.fclose(h)
         # (never how many: the log goes into reports. Hidden and deleted ones are told by the difference to the list too)
         log.info("photos: %s in %.1f s", photosdb.summary(db), time.perf_counter() - t0)
-        return photosdb.flagged_stems(hidden, trashed), {photosdb.stem_key(a) for a in assets}
+        return photosdb.flagged_stems(hidden, trashed), {photosdb.stem_key(a) for a in assets}, whole
 
-    async def _flags_or_none(self) -> Optional[tuple[set[str], set[str]]]:
+    async def _flags_or_none(self) -> Optional[tuple[set[str], set[str], bool]]:
         try:
             return await self._read_flags()
         except Exception as e:  # noqa: BLE001 - the panel says hidden photos may show
@@ -277,9 +314,10 @@ class Library:
             return None
 
     def _visible(self, files: Iterable[tuple[str, int, float]]) -> list[tuple[str, int, float]]:
-        """Files the Photos app shows: not hidden or recently deleted, and part of the library at all."""
+        """Files the Photos app shows: not hidden or recently deleted, and part of the library at all. That last part only
+        when the library was read completely: a photo taken a moment ago is missing in the rest."""
         return [f for f in files if not is_flagged(f[0], self.flagged)
-                and (self.assets is None or is_flagged(f[0], self.assets))]
+                and (self.assets is None or not self.flags_ok or is_flagged(f[0], self.assets))]
 
     async def _scan_now(self) -> None:
         """List the camera roll folder by folder, newest folder first, showing each as it comes; files
@@ -332,13 +370,14 @@ class Library:
         log.info("photos: %d items from %d files in %.1f s (%d asked about)", len(items), len(known),
                  time.perf_counter() - t0, asked)
 
-    def _take_flags(self, got: Optional[tuple[set[str], set[str]]]) -> None:
-        if got is None:
-            if self.flags_ok:
-                self.version += 1
-            self.flags_ok = False  # keep what an earlier scan knew
-        else:
-            (self.flagged, self.assets), self.flags_ok = got, True
+    def _take_flags(self, got: Optional[tuple[set[str], set[str], bool]]) -> None:
+        ok = got is not None and got[2]
+        if ok != self.flags_ok:
+            self.version += 1  # (the panel's warning comes or goes)
+        self.flags_ok = ok
+        if got is not None:  # (None: what an earlier scan knew stays)
+            # when in doubt, hide more: not read completely, what an earlier scan marked stays hidden as well
+            self.flagged, self.assets = (got[0] if ok else got[0] | self.flagged), got[1]
 
     # ---- from the window thread
     def run(self, coro: Any) -> concurrent.futures.Future:
