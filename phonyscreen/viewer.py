@@ -3423,7 +3423,7 @@ def main(
                         show_from_tray()
                     else:
                         hide_to_tray()
-                        did = "hidden" if window_hidden else "not hidden: Windows Hello is asking"
+                        did = "hidden" if window_hidden else "not hidden"  # (the line before says why)
                     logger.info("shortcut Win + Shift + I: %s", did)
                 redraw = True
             elif ev.type == NEWFRAME:
