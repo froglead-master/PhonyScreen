@@ -73,6 +73,9 @@ class FakeToaster:
         self.shown: dict[str, str] = {}
         self.removed: list[str] = []
 
+    def turned_off(self):
+        return False
+
     def add(self, tag, xml, banner=False):
         if self.ok:
             self.shown[tag] = xml
