@@ -22,7 +22,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
 
-from phonyscreen import __version__, config, logwords
+from phonyscreen import TEST_BUILD, __version__, config, logwords
 
 FORMAT = "%(asctime)s [%(process)d] %(levelname)s %(name)s: %(message)s"
 MAX_BYTES = 4_000_000
@@ -126,8 +126,8 @@ def setup(verbose: bool = False, role: str = "") -> Path:
         faulthandler.enable(_state["crash"])
     log = logging.getLogger("phonyscreen")
     log.info(
-        "==== PhonyScreen %s %s(pid %d, parent %d, %s, user %s, %s) argv=%s",
-        __version__, f"{role} " if role else "", os.getpid(), os.getppid(),
+        "==== PhonyScreen %s [%s] %s(pid %d, parent %d, %s, user %s, %s) argv=%s",
+        __version__, TEST_BUILD, f"{role} " if role else "", os.getpid(), os.getppid(),
         "admin" if _is_admin() else "not admin", os.environ.get("USERNAME") or os.environ.get("USER", "?"),
         "frozen" if getattr(sys, "frozen", False) else f"python {sys.version.split()[0]}", sys.argv[1:],
     )
