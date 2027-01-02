@@ -78,6 +78,10 @@ def test_ci_updates_from_the_newest_published_release():
         assert f"v$env:NEWEST_RELEASE/{name}" in yml and f"-ne $env:{v})" in yml
         assert f"-Setup .\\{name} -Part from-newest -Old .\\old-newest.exe -OldVersion $env:NEWEST_RELEASE" in yml
         assert f"-Setup .\\{name} -Part from-081 -Old .\\old-081.exe" in yml  # 0.8.1's stays
+        for key, step in ((f"{name}-0.8.1", "old-081"), (f"{name}-${{{{ env.NEWEST_RELEASE }}}}", "old-newest")):
+            assert yml.count(f"          key: {key}\n") == 1  # GitHub counts each download: only when it isn't in the cache
+            assert yml.count(f"        if: steps.{step}.outputs.cache-hit != 'true'\n") == 2  # (one in each job)
+    assert yml.count("releases/download/") == 4
 
 
 def test_ci_runs_the_setup_the_way_the_updater_does():

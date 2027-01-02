@@ -229,6 +229,9 @@ exists; the 0.7.3 pass left the tray dot for "when the next release is out"):
   gh release view --repo froglead-master/PhonyScreen --json tagName,assets --jq '.tagName, (.assets[] | select(.name | endswith(".exe")) | .name + " " + .digest)'
   ```
 
+  The builds keep both old setups in the Actions cache, by version (GitHub counts each download of a release's file). So a
+  new version is downloaded until a run on `main` has passed with it, and again after a week without builds.
+
   If `updater.SETUP_ARGS` changed in this release, `$newest` in `tools/ci_setup_smoke.ps1` too. A PR of its own.
   Forgotten, `tests/test_install.py` fails in the next version-bump PR.
 
