@@ -740,12 +740,20 @@ def run_as_service(command: Callable[[list[str]], list[str]],
                 server.stop.set()
         return 0
 
+    def tidy() -> None:
+        """The setup an update downloaded: only administrators can delete it, and the window has no such rights."""
+        from phonyscreen import install as install_mod
+
+        while not install_mod.remove_setup_dir(install_mod.SETUP_KEPT):
+            time.sleep(30.0)
+
     def main(_argc: int, _argv: Any) -> None:
         state["handle"] = w.RegisterServiceCtrlHandlerExW(SERVICE_NAME, state["handler"], None)
         report(SERVICE_RUNNING, accept=0x1 | 0x4)  # STOP | SHUTDOWN
         try:
             from phonyscreen.instances import KillOnCloseJob
 
+            threading.Thread(target=tidy, name="tidy", daemon=True).start()
             server = state["server"] = PipeServer(command, job=KillOnCloseJob(), wait_command=wait_command)
             server.serve()
         except Exception:  # noqa: BLE001

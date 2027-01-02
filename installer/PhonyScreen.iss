@@ -123,6 +123,7 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{app}.previous"
 Type: filesandordirs; Name: "{app}.new"
 Type: filesandordirs; Name: "{app}.failed"
+Type: filesandordirs; Name: "{app}.setup"
 Type: files; Name: "{app}.update.json"
 Type: files; Name: "{app}.update-started"
 

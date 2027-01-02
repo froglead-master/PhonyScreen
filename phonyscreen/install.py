@@ -16,6 +16,7 @@ import logging
 import os
 import shutil
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -143,9 +144,23 @@ def setup_dir() -> Optional[Path]:
     return root / "PhonyScreen.setup" if root is not None else None
 
 
-def remove_setup_dir() -> None:
-    """The installed copy's first start: the setup that installed it is no longer needed."""
+SETUP_KEPT = 120.0  # s: a setup written this recently may be about to run (a running one can't be deleted anyway)
+
+
+def remove_setup_dir(kept: float = 0.0) -> bool:
+    """The setup that installed this copy is no longer needed (~60 MB). True: nothing is there any more. Needs administrator
+    rights: since 0.4 the window runs without them, so the Tunnel service does it (0.9.2; until then it stayed for good,
+    and the log said "removed" at every start)."""
     d = setup_dir()
-    if d is not None and d.is_dir():
+    try:
+        if d is None or not d.is_dir():
+            return True
+        if any(time.time() - f.stat().st_mtime < kept for f in d.iterdir()):
+            return False
         shutil.rmtree(d, ignore_errors=True)
-        logger.info("install: removed %s", d)
+        if d.is_dir():
+            return False
+    except OSError:
+        return False
+    logger.info("install: removed the downloaded setup (%s)", d)
+    return True
