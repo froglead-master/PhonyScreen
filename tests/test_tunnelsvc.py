@@ -312,6 +312,25 @@ def test_the_setup_tries_quietly_after_try_again_too():
     assert 'Press $d[0] 4 "Try again"' in smoke
 
 
+def test_a_silent_setup_never_asks():
+    """0.9.2: "winget upgrade" runs the setup where nobody may see a question. Only PhonyScreen's own updater (/LAUNCH=1)
+    and a setup run by hand ask; any other silent one ends after its quiet tries, with nothing changed."""
+    from pathlib import Path
+
+    from phonyscreen import damaged
+
+    root = Path(__file__).resolve().parent.parent
+    iss = (root / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    assert "Result := WizardSilent and not LaunchAfterSilentInstall;" in iss
+    prep = iss[iss.index("function PrepareToInstall"):iss.index("procedure CurUninstallStepChanged")]
+    quiet = prep.index("if NobodyToAsk then\n      begin")
+    assert quiet < prep.index("TaskDialogMsgBox(") and "Exit;" in prep[quiet:prep.index("TaskDialogMsgBox(")]
+    assert prep.count("Result := CantInstall(") == 3  # (its own message would wait for OK)
+    assert "'close --setup', '', SW_HIDE, ewNoWait" in iss and "close" in damaged.HELPERS  # no unseen message holds it
+    build = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    assert build.count("-Part winget -Old .\\old-newest.exe") == 2
+
+
 def test_a_file_in_use_asks_to_try_again_also_in_an_update():
     """An update runs the setup without a wizard; with its messages suppressed, a file in use ended it without a word."""
     from phonyscreen import updater
