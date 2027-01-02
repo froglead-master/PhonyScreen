@@ -796,6 +796,7 @@ class CardWindow:
         def take_keys(hwnd: int) -> None:
             """The keyboard comes here (allowed: our hotkey was the last key pressed)."""
             if self._keys or not self._stack.cards:
+                logger.info("cards: %s", "they have the keyboard already" if self._keys else "no card is there for the keyboard")
                 return
             back = u.GetForegroundWindow()
             u.SetForegroundWindow(hwnd)
@@ -803,6 +804,7 @@ class CardWindow:
                 logger.info("cards: Windows didn't give them the keyboard")
                 return
             u.SetFocus(hwnd)
+            logger.info("cards: the keyboard is here")
             self._back, self._keys, self._opening = back, True, -1e9
             self._stack.focus_first()
             if not self._told["on"]:

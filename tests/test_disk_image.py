@@ -332,6 +332,29 @@ def test_what_a_real_helper_says_is_told(github, tmp_path, monkeypatch, copy, ti
     assert connectproblem.explain(e.value) == window
 
 
+@pytest.mark.parametrize("copy, line", [(True, "27C47, the copy on this PC"), (False, f"{EXPECTED}, downloaded")])
+def test_the_log_says_which_image_was_added(github, tmp_path, monkeypatch, caplog, copy, line):
+    """0.9.2: while trying #401 the log couldn't tell which copy was used. From a real helper's output, in setup and in the window."""
+    caplog.set_level("INFO")
+    github.apple = b"STATUS=0&MESSAGE=SUCCESS&REQUEST_STRING=" + plistlib.dumps({"Cryptex1,Ticket": b"ticket"})
+    if copy:
+        save(tmp_path / "Xcode_iOS_DDI_Cryptex", image("27C47"))
+    code = HELPER.format(root=str(Path(__file__).parent.parent), url=github.url, home=str(tmp_path), apple=github.apple_url)
+    monkeypatch.setattr(launcher, "pmd3_cmd", lambda *a: [sys.executable, "-c", code])
+    outcome, out = launcher.mount_watched(lambda: True, poll=0.2)
+    assert outcome == "ok" and caplog.text.count(f"developer disk image added: {line}") == 1
+    monkeypatch.setattr(launcher, "run_pmd3", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", out))
+    launcher.mount_developer_image("--rsd", "::1", "1")
+    assert caplog.text.count(f"developer disk image added: {line}") == 2
+
+
+def test_a_download_that_failed_isnt_the_image_used():
+    out = ("INFO downloading the developer disk image (27B52)\nWARNING using the saved developer disk image (26A10): "
+           "no newer one (HTTP 404)\n")
+    assert diskimage.used(out) == "26A10, the copy on this PC"
+    assert diskimage.used("already mounted") == ""
+
+
 # -- the words --------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("output", [
     "2026 pymobiledevice3.__main__[1] ERROR the developer disk image couldn't be downloaded (ConnectionError)",

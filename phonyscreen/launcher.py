@@ -395,6 +395,8 @@ def mount_developer_image(*rsd_args: str) -> None:
     output = res.stdout + res.stderr
     if res.returncode == 0 or "already mounted" in output.lower():
         say("Developer disk image ready.")
+        if image := diskimage.used(output):
+            logger.info("developer disk image added: %s", image)
     elif damaged.in_output(output) and damaged.confirms(_error_line(output)):
         raise damaged.FilesDamagedError(f"the mount helper didn't start ({_error_line(output)})")
     elif (failure := diskimage.failure(output)) is not None:  # (the same check as setup's)
@@ -439,7 +441,10 @@ def mount_watched(still_there: Callable[[], bool], timeout: float = MOUNT_TIMEOU
     text = "".join(out)
     if outcome:
         return outcome, text
-    return ("ok" if proc.returncode == 0 or "already mounted" in text.lower() else "failed"), text
+    ok = proc.returncode == 0 or "already mounted" in text.lower()
+    if ok and (image := diskimage.used(text)):
+        logger.info("developer disk image added: %s", image)
+    return "ok" if ok else "failed", text
 
 
 # -- connection modes -----------------------------------------------------------
