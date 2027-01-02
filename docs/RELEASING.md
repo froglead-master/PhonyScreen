@@ -12,6 +12,10 @@
      and write its result into the version-bump PR. No tag without it.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
    (Actions › the run › Review deployments): nothing is signed or published before that.
+   - **0.9.2: two steps of that job run for the first time** (owner 2027-01-02): "Keep the signed files" with its upload, and
+     "Attach to release" with the new `action-gh-release` 3.1.1. Once the owner has approved the job, Claude watches both and tells
+     them the result of each: is the artifact `signed-release-1` there with all 12 files, and is the release public with all 12
+     ([how to look](#if-the-publish-step-fails))? Take this note out after 0.9.2.
 3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
    Setup on the runner; a silent install, start and uninstall are smoke-tested), checks that the tag
    matches `__version__`, signs them (`tools/sign_release.py`, in its `release` job, once the x64 and the
