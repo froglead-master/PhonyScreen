@@ -238,10 +238,11 @@ def note_from(attrs: dict[int, str], uid: int, category: int, flags: int, event:
 
 def wanted(event: int, flags: int, category: int) -> bool:
     """Whether a Notification Source event is worth asking about: new ones, changes, and a call that is
-    already ringing or under way when we connect (other pre-existing ones were there before)."""
+    already ringing or under way when we connect (other pre-existing ones were there before). Missed calls that were there
+    before too: iOS sends them again with the next one, as new ones, and ``notify`` has to know them then (0.9.2)."""
     if event == REMOVED:
         return False
-    return not (flags & F_PREEXISTING) or category in CALLS
+    return not (flags & F_PREEXISTING) or category in CALLS or category == MISSED_CALL
 
 
 # -- the link ------------------------------------------------------------------------------------------
