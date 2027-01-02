@@ -2,7 +2,9 @@
 phonyscreen/install.py, and what the updater does for an installed copy and for a zip copy moving over."""
 
 import hashlib
+import os
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -227,3 +229,36 @@ def test_about_offers_the_install_only_to_a_zip_copy():
     assert ("button", "install_app") in [(r.kind, r.key) for r in zip_rows]
     assert not any(r.key == "install_app" for r in panel.page_rows("About", info))
 
+
+# -- the setup an update downloaded (0.9.2) -------------------------------------------------------------------------------
+@pytest.fixture
+def old_setup(tmp_path, monkeypatch):
+    d = tmp_path / "PhonyScreen.setup"
+    d.mkdir()
+    (d / install.SETUP_ASSET).write_bytes(b"MZ setup")
+    monkeypatch.setattr(install, "setup_dir", lambda: d)
+    return d
+
+
+def test_the_downloaded_setup_goes(old_setup, caplog):
+    caplog.set_level("INFO")
+    assert not install.remove_setup_dir(install.SETUP_KEPT) and old_setup.is_dir()  # just written: it may be about to run
+    was = time.time() - install.SETUP_KEPT - 1
+    os.utime(old_setup / install.SETUP_ASSET, (was, was))
+    assert install.remove_setup_dir(install.SETUP_KEPT) and not old_setup.exists()
+    assert caplog.text.count("removed the downloaded setup") == 1
+    assert install.remove_setup_dir() and caplog.text.count("removed") == 1  # nothing there: nothing said
+
+
+def test_the_log_doesnt_say_removed_when_it_stays(old_setup, monkeypatch, caplog):
+    """The window has no rights there: until 0.9.2 it said "removed" at every start, and 61 MB stayed."""
+    caplog.set_level("INFO")
+    monkeypatch.setattr(install.shutil, "rmtree", lambda d, ignore_errors=False: None)
+    assert not install.remove_setup_dir() and "removed" not in caplog.text
+
+
+def test_the_tunnel_service_and_the_uninstaller_remove_it():
+    svc = (ROOT / "phonyscreen" / "tunnelsvc.py").read_text(encoding="utf-8")
+    assert "install_mod.remove_setup_dir(install_mod.SETUP_KEPT)" in svc and 'name="tidy"' in svc
+    iss = (ROOT / "installer" / "PhonyScreen.iss").read_text(encoding="utf-8")
+    assert 'Name: "{app}.setup"' in iss[iss.index("[UninstallDelete]"):iss.index("[Code]")]

@@ -4,6 +4,7 @@ What changed in each release, in short. Each version's full notes are on its [re
 
 ## Unreleased
 
+- **An update no longer leaves its setup behind**: about 60 MB stayed in `C:\Program Files\PhonyScreen.setup` after an update inside PhonyScreen. What's there from earlier updates goes, too
 - **Dragging an icon out of the dock no longer goes Home**: a press near the bottom of the screen that rests first, as for a long press, isn't taken for a swipe up any more ([#379](https://github.com/froglead-master/PhonyScreen/issues/379))
 - **Small things**: the app search's words stay in their box in mini mode ([#380](https://github.com/froglead-master/PhonyScreen/issues/380)), a theme change fades from its start, and the iPhone's corners follow the real ones more closely
 - **Calls as Windows' notifications**: with Settings › Notifications › Show messages and calls as › **Windows' notifications**, a call now comes as one too, from ringing (**Decline**, **Answer**) to the end (the running time, **Hang Up**, **Hide**). × or **Hide** during a call puts it into Windows' list (Win + N), still with Hang Up. For its first second the buttons do nothing, so a double click on Answer can't hang up. A call that Windows doesn't show, for example with Do Not Disturb on and its switch for calls off, comes as PhonyScreen's card instead, never both. Cards stay the default

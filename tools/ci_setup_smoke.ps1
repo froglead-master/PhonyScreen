@@ -48,6 +48,9 @@ if ($Part -eq "install") {
     $sd = (& sc.exe sdshow PhonyScreenTunnel) -join ""
     if ($sd -notmatch "\(A;;[A-Z]*RP[A-Z]*;;;IU\)") { throw "signed-in users can't start the service: $sd" }
     if (-not (Get-NetFirewallRule -DisplayName PhonyScreen -ErrorAction SilentlyContinue)) { throw "no firewall rule" }
+    # a setup an earlier update left there: the service removes it, as the window has no rights to (0.9.2)
+    $left = New-Item -ItemType Directory "$app.setup"
+    Set-Content "$left\PhonyScreen-Setup.exe" "not a program"; (Get-Item "$left\PhonyScreen-Setup.exe").LastWriteTime = (Get-Date).AddMinutes(-5)
     Start-Service PhonyScreenTunnel
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream(".", "PhonyScreen.Tunnel", [System.IO.Pipes.PipeDirection]::InOut)
     $pipe.Connect(10000)
@@ -60,6 +63,7 @@ if ($Part -eq "install") {
     if ($answer -notmatch "refused") { throw "the service didn't refuse a bad request: $answer" }
     for ($i = 0; $i -lt 60 -and (Get-Service PhonyScreenTunnel).Status -ne "Stopped"; $i++) { Start-Sleep -Milliseconds 500 }
     if ((Get-Service PhonyScreenTunnel).Status -ne "Stopped") { throw "the service didn't stop by itself when idle" }
+    if (Test-Path $left) { throw "the setup of an earlier update is still there" }
     # an update: the same setup again over the installed copy, the service running (0.8.0's first hand pass stopped
     # with "The specified service has been marked for deletion": the service was deleted and created again at once)
     Start-Service PhonyScreenTunnel
