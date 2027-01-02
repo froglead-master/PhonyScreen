@@ -467,6 +467,25 @@ jobs:
             python tools/sign_release.py "$f" "$TAG" || { echo "signing $f failed: not publishing an unsigned release"; exit 1; }
           done
 
+      # If the next step fails, the release can be finished by hand with these (docs/RELEASING.md, "If the publish
+      # step fails"). In a folder per attempt: a re-run downloads every artifact of the run into one folder, and
+      # these must not land on the builds there.
+      - name: Keep the signed files for a week (version tags only)
+        run: |
+          set -e
+          mkdir -p "kept/attempt-$GITHUB_RUN_ATTEMPT"
+          for f in PhonyScreen-windows.zip PhonyScreen-Setup.exe PhonyScreen-windows-arm64.zip PhonyScreen-Setup-arm64.exe; do
+            cp "$f" "$f.minisig" "$f.sha256" "kept/attempt-$GITHUB_RUN_ATTEMPT/"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: signed-release-${{ github.run_attempt }}
+          path: kept
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Attach to release (version tags only)
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3
         with:
