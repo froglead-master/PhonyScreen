@@ -286,7 +286,7 @@ class SystemSwipe:
         self.active: dict[Any, tc.HomeSwipe] = {}
 
     def start(self, key: Any, y: float, h: float, t: float) -> None:
-        s = tc.HomeSwipe(after_rest=True)
+        s = tc.HomeSwipe()
         s.down(h - 1, h, t)  # from the bottom edge of the screen
         s.move(y, t)
         self.active[key] = s
