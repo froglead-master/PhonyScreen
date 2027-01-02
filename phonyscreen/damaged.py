@@ -156,8 +156,9 @@ def offer_setup() -> bool:
     return answer != 0
 
 
-# PhonyScreen.exe's own helper processes (and the checks the build runs): nobody sees a message box of theirs
-HELPERS = ("pmd3", "pmd3-wait", "tunnel-service", "selftest")
+# PhonyScreen.exe's own helper processes, what the setup starts hidden (close), and the checks the build runs: nobody
+# sees a message box of theirs
+HELPERS = ("pmd3", "pmd3-wait", "tunnel-service", "close", "selftest")
 
 
 def stopped(argv: list[str]) -> bool:

@@ -12,6 +12,8 @@
 ; /SUPPRESSMSGBOXES: a file in use then ended the update without a word)
 ; waits for a running PhonyScreen to close (closing it after ~10 s), installs, and starts the installed copy.
 ; Run by hand it closes a running PhonyScreen itself, as the uninstaller does.
+; Any other silent use (winget: /SP- /SILENT or /VERYSILENT, /SUPPRESSMSGBOXES /NORESTART) may have nobody in front of it:
+; it never asks. With a file in use it ends after its quiet tries: exit code 7, nothing changed (0.9.2).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -133,6 +135,33 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:LAUNCH|0}') = '1');
 end;
 
+function NobodyToAsk: Boolean;
+{ A silent setup that PhonyScreen itself didn't start (winget, a company's software distribution, a script). }
+begin
+  Result := WizardSilent and not LaunchAfterSilentInstall;
+end;
+
+procedure ExitProcess(Code: Cardinal);
+  external 'ExitProcess@kernel32.dll stdcall';
+
+function CantInstall(Why: String): String;
+{ PrepareToInstall's answer when it can't go on. Inno Setup then ends with exit code 7 and says why in a message, which
+  waits for OK unless /SUPPRESSMSGBOXES was passed. With nobody to ask and without that switch: ended here, same code. }
+var
+  I: Integer;
+begin
+  Log('Nothing was installed: ' + Why);
+  Result := Why;
+  if NobodyToAsk then
+  begin
+    for I := 1 to ParamCount do
+      if CompareText(ParamStr(I), '/SUPPRESSMSGBOXES') = 0 then
+        Exit;
+    DelTree(ExpandConstant('{tmp}'), True, True, True);
+    ExitProcess(7);
+  end;
+end;
+
 function RunningFromApp: Integer;
 { How many processes run PhonyScreen.exe from the install folder: the window, the Tunnel service and its helpers.
   Asked through WMI (the setup runs as admin: it sees every process's path); unknown = 0. }
@@ -228,10 +257,11 @@ begin
     it (CloseApplications=no; 0.8.0's hand pass: "DeleteFile failed; code 5. Access is denied." on PhonyScreen.exe). }
   Exe := ExpandConstant('{app}\PhonyScreen.exe');
   if (CheckForMutexes(ViewerMutex) or (RunningFromApp > 0)) and FileExists(Exe) then
-    Exec(Exe, 'close --setup', '', SW_HIDE, ewWaitUntilTerminated, Code);  { (any of ours: the first-run checklist too) }
-  { Gone, all of it: the window, the service and its helpers. }
+    Exec(Exe, 'close --setup', '', SW_HIDE, ewNoWait, Code);  { (any of ours: the first-run checklist too) }
+  { Gone, all of it: the window, the service, its helpers and the "close" just started. Not longer than a minute: in a
+    damaged copy "close" can stand at an error message nobody sees. }
   I := 0;
-  while (RunningFromApp > 0) and (I < 60) do
+  while ((RunningFromApp > 0) or CheckForMutexes(ViewerMutex)) and (I < 120) do
   begin
     Sleep(500);
     I := I + 1;
@@ -241,7 +271,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  I: Integer;
+  I, Tries: Integer;
   Exe, InUse: String;
   WasOpen: Boolean;
 begin
@@ -251,25 +281,36 @@ begin
   WasOpen := LaunchAfterSilentInstall or CheckForMutexes(ViewerMutex);
   if not CloseOurs(True) then
   begin
-    Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
+    Result := CantInstall('PhonyScreen is still running. Quit it from its tray icon, then run the setup again.');
     Exit;
   end;
   { Every file of the install folder must be free before anything is deleted: [InstallDelete] removes _internal
     first, and nothing puts back what was deleted (2026-12-20, docs/ROADMAP.md 10f: a file in use left 6 of 2,341
     files and a copy that couldn't start). A scanner lets go within moments: a few quiet tries, then the question;
-    the same after each Try again (2026-12-22, CI: PhonyScreen.exe locked 0.13 s after it, asked at once again). }
+    the same after each Try again (2026-12-22, CI: PhonyScreen.exe locked 0.13 s after it, asked at once again).
+    With nobody to ask: a few more tries, as there's no Try again, then the end with nothing changed. }
+  Tries := 5;
+  if NobodyToAsk then
+    Tries := 15;
   I := 0;
   repeat
     InUse := FirstInUse(ExpandConstant('{app}'));
     if InUse = '' then
       Break;
     I := I + 1;
-    if I < 5 then
+    if I < Tries then
     begin
       Log('In use, a quiet try in a second: ' + InUse);
       Sleep(1000);
     end else begin
       Log('In use by another program: ' + InUse);
+      if NobodyToAsk then
+      begin
+        if WasOpen then
+          StartAgain(Exe);
+        Result := CantInstall('A PhonyScreen file is in use by another program: ' + InUse + '. Nothing was changed.');
+        Exit;
+      end;
       { (shown even with /SUPPRESSMSGBOXES, which 0.8.1's updater passes: unanswered, nothing is changed) }
       if TaskDialogMsgBox('A PhonyScreen file is in use by another program',
            InUse + #13#10#13#10 + 'Nothing has been changed yet. Close that program, then try again.',
@@ -283,7 +324,7 @@ begin
       end;
       if not CloseOurs(False) then
       begin
-        Result := 'PhonyScreen is still running. Quit it from its tray icon, then run the setup again.';
+        Result := CantInstall('PhonyScreen is still running. Quit it from its tray icon, then run the setup again.');
         Exit;
       end;
       I := 0;  { (the quiet tries again before the next question) }

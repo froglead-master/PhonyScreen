@@ -5,9 +5,9 @@
 # (2026-12-19, docs/ROADMAP.md 10d).
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
-    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall", "from-081", "from-newest")][string]$Part,
-    [string]$Old,  # from-081, from-newest: that version's published setup
-    [string]$OldVersion  # from-newest: which version it is
+    [Parameter(Mandatory = $true)][ValidateSet("install", "checklist", "checklist-setup", "window", "tray", "in-use", "damaged", "uninstall", "from-081", "from-newest", "winget")][string]$Part,
+    [string]$Old,  # from-081, from-newest, winget: that version's published setup
+    [string]$OldVersion  # from-newest, winget: which version it is
 )
 $ErrorActionPreference = "Stop"
 $app = Join-Path $env:ProgramFiles "PhonyScreen"
@@ -300,6 +300,48 @@ if ($Part -eq "from-081") { Test-UpdateFrom "0.8.1" "from-081" $old081 -cancelFi
 if ($Part -eq "from-newest") {
     if (-not $OldVersion) { throw "-OldVersion: the newest release's version" }
     Test-UpdateFrom $OldVersion "from-newest" $newest
+}
+
+if ($Part -eq "winget") {
+    # the newest release upgraded by this setup the way "winget upgrade" runs it (0.9.2): with one of its files in use it
+    # asks nobody, ends by itself with exit code 7 and leaves the old copy whole and working. The switches: winget-cli's
+    # ManifestCommon.cpp, Inno's SilentWithProgress and Silent (Start-Setup adds /NORESTART and /LOG)
+    $ways = @(
+        @("winget-upgrade", @("/SP-", "/SILENT", "/SUPPRESSMSGBOXES"), $true),
+        @("winget-upgrade-silent", @("/SP-", "/VERYSILENT", "/SUPPRESSMSGBOXES"), $false),
+        @("silent-messages-on", @("/SILENT"), $false)  # a script that forgot /SUPPRESSMSGBOXES
+    )
+    $p = Start-Process $Old -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\winget-install.log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or (Installed-Version) -ne $OldVersion) { throw "$OldVersion didn't install: $($p.ExitCode), '$(Installed-Version)'" }
+    $was = (Get-FileHash $exe).Hash
+    foreach ($way in $ways) {
+        $log, $switches, $open = $way
+        if ($open) { Open-Window }
+        $held = [IO.File]::Open((Join-Path $app "LICENSE"), "Open", "Read", "None")
+        $began = Get-Date
+        try {
+            $p = Start-Setup $log $switches
+            $code = Wait-Setup $p $log { param($wins)
+                $d = Find-Dialog $wins "."
+                if ($d) { $p.Kill(); throw "a silent setup shows a message and waits: $($d[1])" }
+            }
+        } finally { $held.Dispose() }
+        Write-Host "$log`: a file in use, exit code $code after $([int]((Get-Date) - $began).TotalSeconds) s"
+        if ($code -ne 7) { throw "exit code $code, not 7" }
+        Assert-Whole "$log with a file in use"
+        if ((Installed-Version) -ne $OldVersion -or (Get-FileHash $exe).Hash -ne $was) { throw "$OldVersion isn't the installed one any more: '$(Installed-Version)'" }
+        if ((Get-ItemProperty $key).DisplayVersion -ne $OldVersion) { throw "Windows lists $((Get-ItemProperty $key).DisplayVersion)" }
+        if ($open) { Assert-StartedAgain "$log ended" }  # (it was open before)
+        Start-Service PhonyScreenTunnel; Stop-Service PhonyScreenTunnel  # the connection's service still works
+    }
+    $code = Run-Setup "winget-upgrade-free" @("/SP-", "/SILENT", "/SUPPRESSMSGBOXES")
+    if ($code -ne 0) { Get-Content "$logs\winget-upgrade-free.log" -Tail 40; throw "the upgrade with no file in use failed: $code" }
+    $want = (Get-Content (Join-Path $PWD "dist\PhonyScreen\_internal\phonyscreen-version.txt")) -join ""
+    if ((Installed-Version) -ne $want -or (Get-FileHash $exe).Hash -ne (Get-FileHash "dist\PhonyScreen\PhonyScreen.exe").Hash) { throw "after the upgrade: '$(Installed-Version)', not this build ($want)" }
+    Assert-Whole "the upgrade"
+    Write-Host "upgraded the way winget does it: $OldVersion -> $want"
+    Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/LOG=$logs\winget-uninstall.log`"" -Wait
+    for ($i = 0; $i -lt 120 -and ((Test-Path $key) -or (Test-Path $app)); $i++) { Start-Sleep -Milliseconds 500 }
 }
 
 if ($Part -eq "damaged") {
