@@ -118,3 +118,32 @@ def test_held_before_lift_values():
     assert tc.held_before_lift([(0.0, 1000.0)], H) == 0.0
     still = [(0.0, 1000.0), (0.5, 1000.0)]  # no events in between: still for 0.5 s
     assert tc.held_before_lift(still, H) == pytest.approx(0.5)
+
+
+# -- a press that rests first (0.9.2) ---------------------------------------------------------------------------------------
+def rested(rest, *, hold=0.0, jitter=0.0, y=970.0):
+    """A press in the dock that rests, goes up a third of the screen in 0.25 s, maybe slows down, and lets go."""
+    h, t = 1000.0, 5.0
+    s = tc.HomeSwipe()
+    s.down(y, h, t)
+    for k in range(int(rest * 60) if jitter else 0):  # a finger trembles; a still pointer says nothing
+        s.move(y + jitter * (-1) ** k, t + k / 60)
+    t += rest
+    for k in range(1, 16):
+        s.move(y - 330 * k / 15, t + 0.25 * k / 15)
+    t += 0.25 + hold
+    return s.up(y - 330, t)
+
+
+@pytest.mark.parametrize("how", [{}, {"jitter": 3.0}, {"jitter": 3.0, "y": 955.0}])
+def test_a_press_that_rests_first_is_no_home_swipe(how):
+    """An icon in the dock, held and then dragged up: until 0.9.2 it also went Home or opened the App Switcher."""
+    for rest in (0.55, 0.8, 1.2, 3.0):
+        assert rested(rest, **how) is None and rested(rest, hold=0.6, **how) is None, rest
+    for rest in (0.0, 0.1, 0.3):  # a real swipe may hesitate
+        assert rested(rest, **how) == "home" and rested(rest, hold=0.6, **how) == "switcher", rest
+
+
+def test_on_the_home_bar_and_below_the_screen_a_rest_changes_nothing():
+    for y in (985.0, 999.0):  # (a finger near the edge is snapped to it; a press on the frame below starts there)
+        assert rested(0.8, y=y) == "home" and rested(0.8, y=y, hold=0.6) == "switcher"

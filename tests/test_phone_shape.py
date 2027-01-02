@@ -55,7 +55,8 @@ def test_the_curvature_never_jumps_and_the_middle_keeps_the_radius():
 
 
 def test_it_lies_on_apples_published_points():
-    """PaintCode's reading of UIBezierPath(roundedRect:cornerRadius:), 2013, in radii."""
+    """PaintCode's reading of UIBezierPath(roundedRect:cornerRadius:), 2013, in radii. Close to them only: the iPhone's own
+    corners, measured twice in 2026 (docs/FINDINGS.md #12), ease in a little longer, and since 0.9.2 so do ours."""
     def cubic(p, n=200):
         t = np.linspace(0, 1, n)[:, None]
         a, b, c, d = (np.array(q, float) for q in p)
@@ -66,7 +67,8 @@ def test_it_lies_on_apples_published_points():
     ours = phoneshape.corner(1.0)
     fine = np.vstack([ours[:-1] + (ours[1:] - ours[:-1]) * f for f in np.linspace(0, 1, 12)])
     away = np.sqrt(((fine[None] - apple[:, None]) ** 2).sum(2)).min(1)
-    assert away.max() < 0.0045  # 0.4 px at Large and 150 %
+    assert away.max() < 0.006  # 0.55 px at Large and 150 %
+    assert (phoneshape.REACH, phoneshape.ARC_FROM) == (1.8, 37.0)  # as measured
 
 
 @pytest.mark.parametrize("radius, out", [(31.0, 12), (46.6, 12), (93.0, 20), (27.3, 12)])
@@ -178,7 +180,7 @@ def test_the_lines_are_whole_pixels_and_the_same_on_every_side(monkeypatch, ui):
 @windows_only
 @pytest.mark.parametrize("disp", [(302, 656), (603, 1311), (265, 576), (656, 302)])
 def test_clicks_in_the_corners_land_as_before(monkeypatch, disp):
-    """Ours is every pixel the circle's shape had, but for the edge's own: never more than about a pixel along the curve."""
+    """Ours is every pixel the circle's shape had, but for the edge's own: never more than a pixel or two along the curve."""
     s = Screen(monkeypatch, disp, 1.5, LIGHT)
     f, d = s.lay.frame, max(8, int(2 * (placement.screen_radius(*disp) + s.b)))
     s.gdi.CreateRoundRectRgn.restype = ctypes.c_void_p
@@ -189,7 +191,7 @@ def test_clicks_in_the_corners_land_as_before(monkeypatch, disp):
     edge = phoneshape.corner(radius, float(s.b)) + s.b
     for x, y in lost:
         away = np.sqrt(((edge - np.array([x - f.x + 0.5, y - f.y + 0.5])) ** 2).sum(1)).min()
-        assert away <= 2.0, (x, y, away)
+        assert away <= 2.5, (x, y, away)  # (2.0 until 0.9.2: the longer easing lies further from a circle)
     for x, y in ((f.x + s.b + int(radius * 0.32), f.y + s.b + int(radius * 0.32)), (f.centerx, f.y), (f.x, f.centery)):
         assert s.inside(x, y)  # the screen's corner, the frame's top and side
 

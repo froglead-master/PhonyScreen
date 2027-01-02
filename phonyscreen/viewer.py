@@ -769,6 +769,11 @@ def main(
         else:
             theme_change["shadow_at"] = None
             win_shadow.update(lay, screen_radius(*disp), style.theme)
+
+    def theme_drawn() -> None:
+        """The panel is drawn in the new theme and its fade begins now: the shadow's hairline changes half-way through it."""
+        if theme_change["shadow_at"] is not None:
+            theme_change["shadow_at"] = time.perf_counter() + uianim.THEME_FADE / 2
     bar_press = {"name": None, "fade": uianim.Fade(enabled=minimize.animations_enabled)}  # the button held down
 
     def bar_levels(t: float) -> tuple[dict, tuple]:
@@ -2112,7 +2117,8 @@ def main(
                 new = surf.subsurface(lay.panel).copy()
                 if theme_change["photos"] and old_surf is not None and old_surf.get_size() == new.get_size():
                     photo_fade.start(old_surf, new, [new.get_rect()], now, uianim.THEME_FADE,
-                                     under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"])
+                                     under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"], wait=True)
+                    theme_drawn()
                 elif (old_key is not None and old_surf is not None and old_surf.get_size() == new.get_size()
                       and old_key[0][2] != key[0][2] and old_key[0][8] == key[0][8]):
                     # another tab: its grid cross-fades (only below the tabs: their thumb glides by itself), laid on
@@ -4450,7 +4456,8 @@ def main(
                             start_fold_motion(fk, opening, new if opening else old_surf, fgeom, fend, now)
                 if theme_change["panel"] and old_surf is not None and old_surf.get_size() == new.get_size():
                     panel_fade.start(old_surf, new, [new.get_rect()], now, uianim.THEME_FADE,  # the whole panel
-                                     under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"])
+                                     under=style.THEMES["dark" if style.theme == "light" else "light"]["PANEL"], wait=True)
+                    theme_drawn()
                 elif old_key is not None and old_surf is not None and old_key[0] == pkey[0]:
                     was_pressed = old_key[1][1]
                     dur = (uianim.PRESS_IN if spanel.pressed_shown and spanel.pressed_shown != was_pressed

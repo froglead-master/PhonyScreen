@@ -17,9 +17,9 @@ def _record_fades(monkeypatch):
     starts = []
     real = uianim.CacheFade.start
 
-    def start(self, old, new, rects, now, duration, under=None):
+    def start(self, old, new, rects, now, duration, under=None, wait=False):
         starts.append(([pygame.Rect(r) for r in rects], duration, old.get_size(), new.get_size(), time.perf_counter()))
-        return real(self, old, new, rects, now, duration, under)
+        return real(self, old, new, rects, now, duration, under, wait)
 
     monkeypatch.setattr(uianim.CacheFade, "start", start)
     return starts
@@ -185,3 +185,25 @@ def test_a_fade_carries_on_when_the_panel_is_redrawn_for_something_else():
     cf.compose(again, 0.06)
     assert tuple(again.get_at((40, 30)))[:3] == tuple(shown.get_at((40, 30)))[:3]  # no jump
     assert cf.active(0.2) and not cf.active(uianim.THEME_FADE + 0.001)  # the time it had left, no more
+
+
+def test_a_waiting_fade_counts_from_the_next_frame():
+    """Drawing all of Settings in the other theme takes 80-160 ms of the fade's 220: until 0.9.2 mostly its end showed."""
+    old, new = pygame.Surface((8, 8)), pygame.Surface((8, 8))
+    old.fill((0, 0, 0)), new.fill((200, 200, 200))
+    f = uianim.CacheFade()
+
+    def shown(now):
+        dst = new.copy()
+        f.compose(dst, now)
+        return dst.get_at((4, 4))[0]
+
+    f.start(old, new, [new.get_rect()], 10.0, 0.22, under=(0, 0, 0), wait=True)
+    assert shown(10.0) < 5  # the frame that took so long: still the old theme
+    assert shown(10.15) < 5  # the next one is where it begins
+    assert 20 < shown(10.15 + 0.11) < 180 and f.active(10.15 + 0.21)
+    assert shown(10.15 + 0.23) == 200 and not f.active(10.15 + 0.23)
+    f.start(old, new, [new.get_rect()], 20.0, 0.22, wait=True)
+    assert f.active(20.5) and not f.active(21.1)  # never drawn (hidden): it doesn't wait for ever
+    f.start(old, new, [new.get_rect()], 30.0, 0.22)
+    assert not f.active(30.23)  # without it as before

@@ -24,8 +24,8 @@ from typing import Any
 import numpy as np
 import pygame
 
-REACH = 1.6  # radii from the corner to where the side is straight again
-ARC_FROM = 34.0  # degrees of turn where the easing curve hands over to the arc (and back, as many before the other side)
+REACH = 1.8  # radii from the corner to where the side is straight again
+ARC_FROM = 37.0  # degrees of turn where the easing curve hands over to the arc (and back, as many before the other side)
 WHOLE = 0.998  # a pixel this much inside counts as wholly inside
 SMOOTH = 8  # into how many thin rows each pixel is cut to see how much of it lies inside
 
