@@ -13,6 +13,9 @@ owner and to every Claude Code session. How releases are built and signed is in 
 - **`windows-arm64` is a required check** (owner 2026-12-21: #291 auto-merged with its Arm64 job red). Renaming that
   job, or `windows`, in `.github/workflows/build.yml` means updating the "Protect main" ruleset in the same change,
   or every PR waits for a check that never comes. A job GitHub lost blocks the merge: restart it.
+- **Pull request creation is "Collaborators only"** (Settings › General › Features › Pull requests; owner
+  2026-12-28): all of PhonyScreen's own code stays the owner's, so they can still relicense it later. For the same
+  reason, code pasted into an issue is never copied in: we write our own fix.
 - **Release tags** `v*`: only admins can create, move or delete them (ruleset "Release tags v*"). The `release` job
   waits for approval in the `release` environment.
 - **Wiki and Projects are off**: documentation lives in `docs/`, plans in `docs/ROADMAP.md`.
@@ -49,6 +52,8 @@ owner and to every Claude Code session. How releases are built and signed is in 
   - **One behaviour PR open at a time.** Each adds a line at the top of `CHANGELOG.md`'s "Unreleased", so two open
     at once conflict; the next one starts once the last has merged. (One changelog file per change was considered
     and left out for now: with one behaviour PR at a time there is little left for it to fix.)
+    Exception (owner 2026-12-29): the PR that updates the pinned GitHub Actions may be open beside another one; it adds
+    no changelog line.
   - Either way, CI must be green on both architectures.
 - After the merge: switch the folder back to `main` and pull, so the owner tests the latest.
 - **User-facing changes add a line to `CHANGELOG.md`** under "Unreleased", in the same PR: what the user notices,

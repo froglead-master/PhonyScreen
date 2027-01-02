@@ -295,7 +295,9 @@ def test_the_disk_image(phone, monkeypatch):
     check = launcher.setup_checks({})["image"]
     for text, title, code in (
             ("requests.exceptions.ConnectionError: HTTPSConnectionPool(host='raw.githubusercontent.com', port=443): Max retries exceeded",
-             "The download didn't work", "ConnectionError"),
+             "Apple's file couldn't be downloaded", "ConnectionError"),
+            ("requests.exceptions.ConnectionError: HTTPConnectionPool(host='gs.apple.com', port=80): Max retries exceeded",
+             "Apple couldn't be reached", "ConnectionError"),
             ("... ERROR The device failed to mount the Personalized image: {'Error': 'InternalError'}",
              "The iPhone didn't take the image", "MountImage: InternalError"),
             (f"... ERROR something about {UDID} at 192.168.1.20", "The image couldn't be added", "Unknown error")):
@@ -544,7 +546,8 @@ EVERY = {
     "locked": ("trust", sp.pairing(F("locked", "PasswordProtected"))), "silent": ("trust", sp.pairing(F("silent", "No answer within 40 seconds"))),
     "other": ("trust", sp.pairing(F("other", "FatalPairingError"))), "apple": ("apple", sp.apple(F("silent", "No answer within 30 seconds"))),
     "phone": ("phone", sp.phone(F("other", "ConnectionTerminatedError"))), "devmode": ("devmode", sp.developer_mode(F("other", "AmfiError"))),
-    "download": ("image", sp.image("requests.exceptions.ConnectionError: HTTPSConnectionPool")),
+    "download": ("image", sp.image("the developer disk image couldn't be downloaded (ConnectionError)")),
+    "signature": ("image", sp.image("requests.exceptions.ConnectionError: HTTPSConnectionPool")),
     "refused": ("image", sp.image("The device failed to mount: {'Error': 'InternalError'}")), "image": ("image", sp.image("")),
     "wifi": ("wifi", sp.wifi(F("other", "SetProhibited"))), "wifi-silent": ("wifi", sp.wifi(F("silent", "No answer within 30 seconds"))),
 }

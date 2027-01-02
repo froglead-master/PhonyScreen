@@ -12,6 +12,10 @@
      and write its result into the version-bump PR. No tag without it.
 2. Tag it: `git tag v0.1.1` then `git push origin v0.1.1`. Then approve the run's `release` job on GitHub
    (Actions › the run › Review deployments): nothing is signed or published before that.
+   - **0.9.2: two steps of that job run for the first time** (owner 2027-01-02): "Keep the signed files" with its upload, and
+     "Attach to release" with the new `action-gh-release` 3.1.1. Once the owner has approved the job, Claude watches both and tells
+     them the result of each: is the artifact `signed-release-1` there with all 12 files, and is the release public with all 12
+     ([how to look](#if-the-publish-step-fails))? Take this note out after 0.9.2.
 3. The **Build Windows app** workflow builds the zip and the setup (`installer/PhonyScreen.iss`, Inno
    Setup on the runner; a silent install, start and uninstall are smoke-tested), checks that the tag
    matches `__version__`, signs them (`tools/sign_release.py`, in its `release` job, once the x64 and the
@@ -26,6 +30,7 @@
    updates to those (`updater.release_from_json`; a release without them: the x64 files, which run
    emulated); an x64 PC never takes them. Each signature names its own file, and the updater checks the
    file under the name it chose. Keep the x64 names as they are: every older version looks for them.
+   If its last step fails: [If the publish step fails](#if-the-publish-step-fails).
 4. Edit the release notes on GitHub if you like. The first lines appear in the in-app update
    notice.
    - **Set the title to `PhonyScreen X.Y.Z`** (`gh release edit vX.Y.Z --title "PhonyScreen X.Y.Z"`): the workflow
@@ -51,6 +56,100 @@
 PhonyScreen checks `https://api.github.com/repos/froglead-master/PhonyScreen/releases/latest`
 about once a day (Settings › About). It ignores drafts, pre-releases and releases without a
 `.minisig`.
+
+### If the publish step fails
+
+The `release` job's last step, "Attach to release", publishes with `softprops/action-gh-release`. Its new version
+([#403](https://github.com/froglead-master/PhonyScreen/pull/403), 3.0.5 to 3.1.1) runs for the first time when **0.9.2** is
+released: no pull request and no push to `main` runs that step. If it fails (owner 2027-01-02):
+
+**Three rules.** Claude only looks, and shows the owner the state, before anything is done. Nothing is uploaded, changed,
+deleted or published without the owner's yes. Nothing is built again and the tag isn't moved: no "Re-run all jobs", no new
+tag, no `tools/sign_release.py` by hand. "Re-run failed jobs" for the `release` job alone is allowed (owner 2027-01-02): it signs
+the same four files of the same run, with the same result, and waits for the owner's approval again.
+
+The job keeps the 12 signed files for 7 days before it publishes, as the run's artifact `signed-release-N` (N = the attempt).
+
+**1. Look** (this changes nothing):
+
+- What the step said: `gh run view RUN_ID --repo froglead-master/PhonyScreen --log-failed`.
+- Is there a release or a draft for the tag, and which files does it have? There can be two entries, or none:
+
+  ```powershell
+  gh api "repos/froglead-master/PhonyScreen/releases?per_page=10" --jq '.[] | select(.tag_name == \"vX.Y.Z\") | \"id \(.id), draft \(.draft), \(.assets | length) files\", (.assets[] | \"  \(.name) \(.state) \(.size) \(.digest)\")'
+  ```
+
+  Complete = 12 files, each `uploaded`: `PhonyScreen-windows.zip`, `PhonyScreen-Setup.exe`, `PhonyScreen-windows-arm64.zip`
+  and `PhonyScreen-Setup-arm64.exe`, each with its `.minisig` and its `.sha256`. Any other state is a broken upload.
+- Can the public see it? Asked without signing in: 404 = no (none, or a draft), 200 = yes.
+
+  ```powershell
+  curl.exe -s -o NUL -w "%{http_code}" https://api.github.com/repos/froglead-master/PhonyScreen/releases/tags/vX.Y.Z
+  ```
+
+- Are the files this run's own? Download the 12 files the run kept (they come in a folder `attempt-N`) and what the release
+  has, each into a new, empty folder:
+
+  ```powershell
+  gh run download RUN_ID --repo froglead-master/PhonyScreen --name signed-release-1 --dir run-files
+  ```
+
+  ```powershell
+  gh release download vX.Y.Z --repo froglead-master/PhonyScreen --dir release-files
+  ```
+
+  Each file the release has is the same in both folders (`Get-FileHash`), each of the four builds has the SHA-256 in its
+  `.sha256`, and the signatures of the kept files are good. From the project folder, on the tag's commit, once per file:
+
+  ```powershell
+  .venv\Scripts\python -c "import sys, pathlib; from phonyscreen import updater; p = pathlib.Path(sys.argv[1]); updater.verify_release(p.read_bytes(), pathlib.Path(sys.argv[1] + '.minisig').read_text(), sys.argv[2], file=p.name); print('signature ok', p.name)" run-files\attempt-1\PhonyScreen-Setup-arm64.exe X.Y.Z
+  ```
+
+**2. Show the owner:** the error, a release, a draft or nothing, which of the 12 files are there and which are missing or
+broken, whether the public can see it, whether the files match, and which case below it is. Then wait.
+
+**3. Finish it, on the owner's yes:**
+
+- **The first choice after a one-time failure** (GitHub didn't answer, an upload broke off) **while nothing is public:** re-run
+  the failed job. First make sure that `release` is the only job that failed: `--failed` runs every failed job again.
+
+  ```powershell
+  gh run view RUN_ID --repo froglead-master/PhonyScreen --json jobs --jq '.jobs[] | .name + \": \" + .conclusion'
+  ```
+
+  ```powershell
+  gh run rerun RUN_ID --failed --repo froglead-master/PhonyScreen
+  ```
+
+  The owner approves it again (Actions › the run › Review deployments). It goes on with a draft that's already there and
+  publishes by itself at the end. Then look again as in 1: 200, 12 files.
+- **It failed again:** by hand, with the kept files.
+  - There's a draft: upload what's missing from `run-files\attempt-N`, never with `--clobber`. A broken upload of the same name
+    has to be deleted first, which needs a yes of its own.
+
+    ```powershell
+    gh release upload vX.Y.Z run-files\attempt-1\PhonyScreen-Setup.exe.minisig --repo froglead-master/PhonyScreen
+    ```
+
+  - There's none: make a draft with all 12.
+
+    ```powershell
+    gh release create vX.Y.Z (Get-ChildItem run-files\attempt-1 -File).FullName --repo froglead-master/PhonyScreen --verify-tag --draft --generate-notes --title "PhonyScreen X.Y.Z"
+    ```
+
+  - Look again as in 1 and show the owner. A draft with all 12, all matching, is published on their yes:
+
+    ```powershell
+    gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --verify-tag --draft=false --latest
+    ```
+
+- **It's public but not complete:** say that first, people can download it already. No re-run: the step would replace files
+  people may be downloading. The owner decides whether it goes back to a draft
+  (`gh release edit vX.Y.Z --repo froglead-master/PhonyScreen --draft=true`) until it's complete.
+- **It's public, with all 12, all matching:** the step failed after its work was done. Nothing to repair, and no re-run.
+- **The step before, "Keep the signed files", failed:** nothing was published yet. Re-run the failed job, as above.
+
+Then go on with "Publishing a release", step 4.
 
 ## The hand pass before a tag
 

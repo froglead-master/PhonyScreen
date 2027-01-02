@@ -139,14 +139,20 @@ Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** 
 
 Nothing to do but keep the iPhone unlocked and the cable in. PhonyScreen downloads Apple's developer
 disk image and adds it to the iPhone: it's what lets the iPhone share its screen. This takes up to a
-minute. After every iPhone restart it happens again by itself when PhonyScreen connects.
+minute. After an iOS update it happens again by itself when PhonyScreen connects.
 
 If the iPhone is still restarting from Developer Mode, this step waits: once it's back, unlock it (a
 restarted iPhone needs one unlock before the PC may talk to it). A restart in the middle of it is
 noticed and it starts over by itself; no need to unplug the cable.
 
-- **Not ticked:** check the PC's internet connection, keep the iPhone unlocked, and click **Check
-  again**.
+PhonyScreen downloads the file once (about 20 MB, from GitHub) and keeps it on the PC. Apple signs it for your
+iPhone each time it's added, so the PC needs the internet for a moment after an iOS update too.
+
+- **"Apple's file couldn't be downloaded":** the PC has no copy yet and couldn't get one. Check its
+  internet connection. On a company network, a firewall may block `raw.githubusercontent.com`.
+- **"Apple couldn't be reached":** the file is on the PC, but Apple's signature is missing. Check the
+  internet connection; a firewall may block `gs.apple.com`.
+- **Not ticked:** keep the iPhone unlocked and click **Check again**.
 
 Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 
@@ -169,6 +175,28 @@ zip copy adds it each time it starts.
 
 - **You dismissed a Windows Firewall prompt:** that creates rules that block PhonyScreen; PhonyScreen
   removes them each time it starts. If the picture still doesn't come, restart PhonyScreen.
+
+## A VPN or proxy blocks the connection
+
+PhonyScreen reaches your iPhone through its own small network adapter on this PC, over IPv6, also with the USB cable. Some
+VPNs and proxies block IPv6 for every program while they're on, and some firewalls can too. From 0.9.2 on, PhonyScreen says
+that Windows blocked the connection; before that, it says "Something went wrong".
+
+To find out: turn the VPN or proxy off for a moment. If PhonyScreen connects by itself, that was it. Then look in its
+settings for one of these:
+
+- **IPv6:** turn on IPv6 for the VPN or proxy, if it has such a setting.
+- **Strict routing, or a kill switch:** turning it off can let some traffic or DNS requests bypass the VPN. Turn it back on
+  if it doesn't help.
+
+**v2rayN in TUN mode:** in its Tun Mode settings, turn on **Enable IPv6 Address**. Turning off **Strict Route** instead works
+too. One of the two is enough.
+
+**A firewall program:** allow outgoing connections for PhonyScreen.
+
+Settings in the VPN such as "direct" or "bypass" for PhonyScreen don't help here, because the block comes first.
+
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
 
 ## Notifications and calls
 

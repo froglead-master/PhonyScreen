@@ -69,7 +69,7 @@ def test_every_button_is_inside_the_picture_with_room_around_its_words(pg, ui, r
             n += 1
             where = (name, w, h, ui)
             picture = pygame.Rect(0, 30, w, h)
-            assert len(hits) == (3 if p.download else 4 if p.setup else 3) - (0 if reconnect else p.setup or p.download), where
+            assert len(hits) == (3 if p.download else 4 if p.setup else 3) - (0 if reconnect else p.setup or p.download or p.no_setup), where
             for k, r in hits.items():
                 assert picture.contains(r), (where, k, r)
                 label = min(style.measure(t, max(1, round(13 * ui)), "semibold")

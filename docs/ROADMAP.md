@@ -1085,7 +1085,7 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     time, its start-up plus the handshake), disk image checked ~10.5 s (**~2 s**, even when it's mounted), sound
     ~12 s, picture ~13 s (the old log had no exact line for it: 0-2 s after the sound). USB (few samples): ~12-18 s,
     the disk image check before the tunnel (~2-5 s), the tunnel ~3-6 s. An asleep iPhone: 20-65 s, waiting for it
-    to answer on Wi-Fi ("Unlock it"). Cold (after an iPhone restart: the disk image is really mounted): not in the
+    to answer on Wi-Fi ("Unlock it"). Cold (after an iOS update: the disk image is really mounted): not in the
     log apart from setup.
   - Measured with the new log line (owner, 2026-12-13, run from source in an admin terminal, so the window
     comes up later than the installed copy's ~1.5 s): Wi-Fi 17.9 s (window 6.2, found 9.6, connected 15.7,
@@ -1098,8 +1098,8 @@ packet-to-screen time) against `main` just before. Splitting `main()` itself is 
     line per start: "time to picture: 12.9 s over Wi-Fi (window 1.5 s, found 3.4 s, connected 10.6 s, picture
     12.9 s)", counted from the process start, so real starts measure themselves from now on.
   - Targets (to be met by the follow-ups, owner's OK first): Wi-Fi with the iPhone awake **8 s** (from ~13), USB
-    **6 s** (from ~12-18), after an iPhone restart at most 10 s more. Where the time can come from: the disk image
-    check skipped while the iPhone hasn't restarted since it was mounted (~2 s); the tunnel helper started as soon
+    **6 s** (from ~12-18), after an iOS update at most 10 s more. Where the time can come from: the disk image
+    check skipped while the iPhone hasn't been updated since it was mounted (~2 s); the tunnel helper started as soon
     as the window opens, or kept warm by the Tunnel service (~2-4 s); the video started without waiting for the
     first battery and screen reads (to check).
   - Faster starts, first round (branch `faster-start`): the disk image asked in-process (MobileImageMounter's
@@ -2497,9 +2497,27 @@ Added 2026-12-25 (owner), the day 0.9.0 came out. The first item is 0.9.1 on its
   "Run as administrator" over an ordinary copy. Starts by the updater never ask. A start with Windows does nothing while a copy
   is open. An administrator copy is asked to close instead of being ended by force after 10 s. Built 2026-12-25 in two parts: the
   question and the way to the front first, tried by the owner from the Start menu and with an administrator window, then the rest.
-- [ ] **Calls as Windows' notifications too (0.9.2),** when "Windows' notifications" is chosen; cards stay the default for both.
-  Findings and pictures first: ringing with Answer and Decline, what's left for Hang Up during the call, a second call, Do
-  Not Disturb, and as administrator.
+- [x] **A VPN or proxy that blocks the connection is named (0.9.2)** (#393, owner 2026-12-28): v2rayN's TUN mode blocks IPv6 for every other
+  program, and the tunnel uses only IPv6. The card says that Windows blocked the connection, only when the connection to the tunnel's own
+  address is refused (10013 or 5; the real number isn't confirmed yet, so the log has it whatever it is). It keeps trying by itself. The
+  guide's section came first, on 28 December. Not planned: a tunnel inside PhonyScreen as a way around it (frame rate).
+- [ ] **The log says which disk image was used (0.9.2, small)** (owner 2026-12-30, after #401): one line when Apple's developer disk image is
+  added, with its build (27B52, 27C47) and whether it was the copy saved on the PC or a download, so a user's report shows it. The helper
+  that adds the image says this already, but its output only reaches the log when it fails. While trying #401 the log couldn't tell which
+  copy was used; the helper's connections and the version on the iPhone had to.
+- [ ] **The log says when a shortcut is pressed (0.9.2, small)** (owner 2026-12-28): when Win + Shift + I or Win + Shift + K arrives and what
+  PhonyScreen did: shown, brought to the front, hidden, not hidden because Windows Hello is asking, the keyboard went to the cards, or no
+  card was there. While trying the second start, a check of Win + Shift + I failed, and the log couldn't tell a press that never came from a
+  bug: a hide or show has a line, but not what caused it.
+- [x] **Calls as Windows' notifications too (0.9.2)** (owner 2026-12-25 and 28), when "Windows' notifications" is chosen; cards stay the
+  default. Two tries by hand with made-up calls came first. The whole call stays in Windows' notifications, from ringing to Hang Up:
+  - Every change is a new notification under a new name, and its buttons do nothing for the first second. The way that should flicker
+    less ("pendingUpdate") is out: every click arrived as a click on the notification itself, and the ringing call came back.
+  - If Windows takes a call away by itself within a second (Do Not Disturb without calls: 40 ms), its card shows and Windows isn't
+    asked again for that call; later, it's shown once more, then the card. Without this rule one call was shown 298 times in 11 s.
+  - x or Hide during the call: quietly into Windows' list, with Hang Up. x while it rings: in the list until it stops ringing.
+  - Out of the list when the call ends, is answered on the iPhone, Bluetooth drops or PhonyScreen quits; after a crash, at the next start.
+  - Open: Windows' notification program can hang (once, after about 80 made-up calls) and still report each one as shown.
 - [x] **Setup goes back to PhonyScreen when it's closed (0.9.2),** if it was opened from the "Couldn't connect" card. Until 0.9.1
   PhonyScreen ended with it. Only setup's own × goes back (owner 2026-12-25): Alt+F4, an installation and Windows shutting down end it, and
   so does the × in the very first setup. Afterwards PhonyScreen never makes the iPhone ask for Trust: "Couldn't connect" says what's

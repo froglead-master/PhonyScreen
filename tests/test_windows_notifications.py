@@ -1,4 +1,4 @@
-"""Messages as Windows' own notifications (0.9.0, Settings › Notifications › Show messages as); calls stay cards."""
+"""Messages as Windows' own notifications (0.9.0, Settings › Notifications › Show messages and calls as). Calls: test_call_notifications.py."""
 
 import sys
 import types
@@ -53,8 +53,8 @@ def test_a_message_is_one_windows_notification_and_no_card():
 
 
 @pytest.mark.parametrize("category", ancs.CALLS)
-def test_calls_stay_cards(category):
-    c, w, _ = center()
+def test_calls_are_cards_where_windows_takes_none(category):
+    c, w, _ = center()  # (no way to show a call there: ``calls_factory``)
     c.on_link("note", note(7, cat=category, app="com.apple.mobilephone"))
     assert len(c.calls()) == 1 and w.there == {}
 
@@ -166,7 +166,7 @@ def test_the_settings_rows():
     cards, windows, off = rows(notify_as="cards"), rows(notify_as="windows"), rows(notify_as="windows", notify_windows_off=True)
     for r in (cards, windows, off):
         assert [o[0] for o in next(x for x in r if x.key == "notify_as").options] == ["cards", "windows"]
-        assert any(x.key == "notify_corner" for x in r)  # calls are cards either way
+        assert any(x.key == "notify_corner" for x in r)  # a call Windows doesn't show is a card
     assert [any(x.key == "notify_list" for x in r) for r in (cards, windows, off)] == [True, False, False]
     assert [any(x.key == "notify_windows" for x in r) for r in (cards, windows, off)] == [False, False, True]
     assert any(x.hint == panel.NOTIFY_WINDOWS_OFF for x in off)
@@ -201,7 +201,7 @@ def test_what_windows_is_told(monkeypatch, banner, update, silent):
     if banner:
         for reason in (2, 1, 0):  # its time over, taken away by us, by hand
             made[0].on["dismissed"](None, types.SimpleNamespace(reason=reason))
-        assert said == [("5", "dismissed")]
+        assert said == [("5", "went"), ("5", "went"), ("5", "dismissed")]
     assert not t.turned_off()
     t._notifier.setting = 1
     assert t.turned_off()

@@ -24,6 +24,7 @@ class Problem:
     download: bool = False  # running the setup again is (our own files): "Open download page", and no more tries
     short: str = ""  # the same for a narrow phone (mini mode): what to do, in a few words (0.9.0)
     calm: bool = False  # nothing went wrong: a plug instead of the orange mark, no blue button, "It connects by itself."
+    no_setup: bool = False  # setup can't help: no "Open setup" on "Couldn't connect" (0.9.2)
     hold: bool = False  # no tries by themselves: each one can make the iPhone ask again (0.9.1; Try again still tries)
 
 
@@ -49,11 +50,20 @@ DEV_MODE = Problem("Developer Mode is off on your iPhone. Open setup to turn it 
 DISK_IMAGE = Problem("Your iPhone isn't ready for mirroring. Plug it in with USB and open setup.",
                      "developer-disk-image", setup=True,
                      short="Plug the iPhone in with USB, then open setup.")
+IMAGE_DOWNLOAD = Problem("A file from Apple that the picture needs couldn't be downloaded. Check this PC's internet connection.",
+                         "developer-disk-image", no_setup=True,
+                         short="Apple's file couldn't be downloaded. Check the internet.")  # (0.9.2: and no copy is on this PC)
+APPLE_SIGNS = Problem("Apple couldn't be reached to get your iPhone ready. Check this PC's internet connection.",
+                      "developer-disk-image", no_setup=True,
+                      short="Apple couldn't be reached. Check the internet.")  # (0.9.2: it signs the image each time it's added)
 USB_TUNNEL = Problem("The USB connection didn't start. Unlock your iPhone and tap Trust if it asks.",
                      "trust-this-computer",
                      short="Unlock the iPhone, and tap Trust if it asks.")
 NO_ANSWER = Problem("Your iPhone stopped answering. Unlock it and keep it close, or plug it in with USB.",
                     short="Unlock the iPhone and keep it close, or plug it in.")
+BLOCKED = Problem("Windows blocked the connection to your iPhone. A VPN, proxy or firewall on this PC can cause this. "
+                  "Get help shows what to change.", "a-vpn-or-proxy-blocks-the-connection",
+                  short="Blocked by a VPN, proxy or firewall?")  # (0.9.2, #393: only from tunnelblock.connect)
 SERVICE = Problem("PhonyScreen's connection service isn't working. Restart the PC, or install PhonyScreen again.",
                   short="Restart the PC, or install PhonyScreen again.")
 OTHER_COPY = Problem("Another PhonyScreen is still running. Close it, and this one connects by itself.",
@@ -100,7 +110,9 @@ _BY_CLASS = {
     "UserDeniedPairingError": NOT_TRUSTED, "InvalidHostIDError": NOT_TRUSTED, "NotPairedError": NOT_TRUSTED,
     "DeveloperModeIsNotEnabledError": DEV_MODE, "DeveloperModeError": DEV_MODE,
     "DeveloperDiskImageNotFoundError": DISK_IMAGE, "DeveloperDiskImageServiceError": DISK_IMAGE,
+    "ImageNotDownloadedError": IMAGE_DOWNLOAD, "ImageNotSignedError": APPLE_SIGNS,
     "TunnelServiceError": SERVICE,
+    "TunnelBlockedError": BLOCKED,  # (never by its number alone: a file or the service's pipe gives the same ones)
     "FilesDamagedError": DAMAGED,  # (an import error becomes one only if the file list agrees: damaged.confirms)
 }
 # by the start of our own messages (launcher.py)
@@ -111,7 +123,9 @@ _BY_TEXT = (
     ("the USB tunnel failed", USB_TUNNEL),
     ("no tunnel after", NO_ANSWER),
 )
-_NETWORK_WINERRORS = {121, 10050, 10051, 10053, 10054, 10060, 10061, 10065}  # timeouts, refused, unreachable
+# timeouts, refused, unreachable, dropped. Connections that Windows finishes later (asyncio's) have numbers of their own: 64 (gone),
+# 121, 1231 / 1232 (unreachable), 1236 (aborted) (0.9.2: 64, 1231, 1232, 1236, 10052 and 10064 said "Something went wrong")
+_NETWORK_WINERRORS = {64, 121, 1231, 1232, 1236, 10050, 10051, 10052, 10053, 10054, 10060, 10061, 10064, 10065}
 
 
 def _chain(e: BaseException) -> list[BaseException]:

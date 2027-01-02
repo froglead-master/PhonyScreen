@@ -63,8 +63,8 @@ Use 64-bit (x64) Python 3.13, also on Windows on Arm. How it works: [docs/FINDIN
 
 ## Support
 
-PhonyScreen is free and stays that way. If it saves you time, you can support it through [GitHub Sponsors](https://github.com/sponsors/froglead-master). Entirely optional; it unlocks nothing.
+PhonyScreen is free and open source. If it saves you time, you can support it through [GitHub Sponsors](https://github.com/sponsors/froglead-master). Entirely optional; it unlocks nothing.
 
 ## License
 
-GPL-3.0-or-later (see [LICENSE](LICENSE)), as required by pymobiledevice3. Contributions welcome.
+GPL-3.0-or-later (see [LICENSE](LICENSE)), as required by pymobiledevice3. I'm not accepting pull requests right now, but bug reports and ideas are very welcome in Issues.
