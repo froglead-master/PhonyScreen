@@ -464,9 +464,11 @@ class Tray:
                     self._take_keys(user32)
                     return 0
                 if msg == WM_HOTKEY and wparam == HOTKEY_ID:
+                    logger.info("shortcut %s pressed", HOTKEY_TEXT)
                     self.on_event("toggle")
                     return 0
                 if msg == WM_HOTKEY and wparam == CARDS_KEY_ID:
+                    logger.info("shortcut %s pressed", CARDS_KEY_TEXT)
                     self.on_event("cards")
                     return 0
                 if msg == taskbar_created and taskbar_created:

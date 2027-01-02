@@ -2772,8 +2772,9 @@ def main(
             tray_back["until"] = time.perf_counter() + TRAY_RESUME_AFTER  # then the phone's picture and sound
             apply_tray_pause()
 
-        def set_mini(on: bool) -> None:
-            """Mini mode on / off: a small phone, always on top, slim pill; each mode keeps its own position."""
+        def set_mini(on: bool, by: str) -> None:
+            """Mini mode on / off: a small phone, always on top, slim pill; each mode keeps its own position. ``by``: what
+            the user pressed, for the log."""
             nonlocal mini, settings_on, menu_on, normal_pos, mini_pos, place_mini
             if on == mini:
                 return
@@ -2798,7 +2799,7 @@ def main(
                     winwindow.move_window(hwnd, *normal_pos)
             bar.mini = mini
             end_resize()  # (its relayout keeps mini mode in its corner; the full size grows from its top-left)
-            logger.info("mini mode %s", "on" if mini else "off")
+            logger.info("mini mode %s (%s)", "on" if mini else "off", by)
             with contextlib.suppress(Exception):
                 update_config(mini=mini, **({"mini_pos": list(mini_pos)} if mini_pos else {}),
                               **({"window_pos": list(normal_pos)} if normal_pos else {}))
@@ -3008,7 +3009,7 @@ def main(
                 start_window_drag()  # returns when the mouse button is let go (Windows' move loop)
                 snap_after_drag()
             elif hit == "expand":
-                set_mini(False)
+                set_mini(False, "the bar")
             elif hit == "rotate":  # upright -> right -> left -> upright
                 set_turn(next_turn(rot_turn), "bar")
             elif hit == "volume":
@@ -3036,7 +3037,7 @@ def main(
             elif hit == "rotate":
                 set_turn(next_turn(rot_turn), "menu")
             elif hit == "mini":
-                set_mini(True)
+                set_mini(True, "the menu")
             elif hit == "screenshot":
                 take_screenshot()
             elif hit == "record":
@@ -3056,7 +3057,7 @@ def main(
             elif act == "record":
                 toggle_recording()
             elif act == "mini":
-                set_mini(not mini)
+                set_mini(not mini, "the keyboard")
             elif mirror is not None and act in SHORTCUT_EVENTS:
                 logger.info("shortcut -> %s", act)
                 for e in SHORTCUT_EVENTS[act]:
@@ -3389,12 +3390,12 @@ def main(
                 if action in ("quit", "close"):
                     running = False
                 elif action == "mini":
-                    set_mini(not mini)
+                    set_mini(not mini, "the tray menu")
                     show_from_tray()
                 elif action in ("settings", "update"):  # (the pill may have faded away: v0.7 R7, v0.7.3)
                     show_from_tray()
                     if mini:
-                        set_mini(False)
+                        set_mini(False, "Settings from the tray menu")
                     if not settings_on:
                         bar_action("settings")
                     if action == "update":  # where it installs
@@ -3407,14 +3408,23 @@ def main(
                         show_from_tray()
                 elif action == "cards":  # Win + Shift + K: the keyboard goes to the cards
                     if box.get("cards_win") is not None:
-                        box["cards_win"].focus()
+                        box["cards_win"].focus()  # (it logs what came of it)
+                    else:
+                        logger.info("shortcut Win + Shift + K: no card is there")
                 elif action == "hide":
                     if not window_hidden:
                         hide_to_tray()
-                elif action == "show" or (action == "toggle" and (window_hidden or not winwindow.is_shown(hwnd))):
+                elif action == "show":
                     show_from_tray()
-                elif action == "toggle":
-                    hide_to_tray()
+                elif action == "toggle":  # Win + Shift + I (its press is logged as it arrives: tray.py)
+                    if window_hidden or not winwindow.is_shown(hwnd):
+                        did = ("Windows Hello's question brought forward" if hello_up["on"] and not window_hidden
+                               else "shown" if window_hidden else "brought to the front")
+                        show_from_tray()
+                    else:
+                        hide_to_tray()
+                        did = "hidden" if window_hidden else "not hidden: Windows Hello is asking"
+                    logger.info("shortcut Win + Shift + I: %s", did)
                 redraw = True
             elif ev.type == NEWFRAME:
                 redraw = True

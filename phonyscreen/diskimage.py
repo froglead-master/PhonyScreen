@@ -85,6 +85,15 @@ def failure(output: str) -> Optional[ImageNotAddedError]:
     return None
 
 
+def used(output: str) -> str:
+    """Which image a helper that worked says it took, for the log: "27C47, the copy on this PC" or "27B52, downloaded"; "" if
+    it doesn't say (it was on the iPhone already, or an iOS before 27)."""
+    m = None
+    for m in re.finditer(r"(using the saved|downloading the) developer disk image \((\w{1,12})\)", output):
+        pass  # (the last one: a download that failed is followed by the copy it took instead)
+    return "" if m is None else f"{m[2]}, {'downloaded' if m[1].startswith('down') else 'the copy on this PC'}"
+
+
 def wants(command: list[str]) -> bool:
     """Whether a helper's command line can add the image."""
     return command[:1] == [COMMAND]

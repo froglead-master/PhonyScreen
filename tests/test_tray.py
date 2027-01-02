@@ -94,6 +94,33 @@ def test_close_button_hides_and_the_tray_brings_it_back(monkeypatch, tmp_path, f
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_the_log_says_what_a_shortcut_did_and_what_turned_mini_mode(monkeypatch, tmp_path, fake_tray, caplog):
+    """0.9.2: a try of Win + Shift + I failed, and "mini" had changed, and the log couldn't tell why."""
+    caplog.set_level("INFO")
+
+    def said(line):
+        wait_until(lambda: line in caplog.text, what=line)
+
+    def script(mirror):
+        t = FakeTray.instances[0]
+        t.on_event("toggle")
+        said("shortcut Win + Shift + I: hidden")
+        t.on_event("toggle")
+        said("shortcut Win + Shift + I: shown")
+        t.on_event("cards")
+        said("shortcut Win + Shift + K: no card is there")
+        t.on_event("mini")
+        said("mini mode on (the tray menu)")
+        t.on_event("settings")
+        said("mini mode off (Settings from the tray menu)")
+        for e in (pygame.KEYDOWN, pygame.KEYUP):
+            pygame.event.post(pygame.event.Event(e, key=pygame.K_F10, mod=0, unicode="", scancode=67))
+        said("mini mode on (the keyboard)")
+
+    run_window(monkeypatch, tmp_path, script)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 @pytest.mark.parametrize("button", ["settings", "photos"])
 def test_it_comes_back_from_the_tray_without_settings_or_photos(monkeypatch, tmp_path, fake_tray, button):
     """Owner 2026-12-14: the panel open before the window went to the tray shouldn't be open when it comes back."""

@@ -94,6 +94,8 @@ def test_the_new_copy_gets_the_shortcuts_once_the_earlier_one_is_gone(start, cap
         u.PostMessageW(t.hwnd, tray.WM_HOTKEY, kid, 0)
     wait_until(lambda: len(t.events) == 2, what="the shortcuts' events")
     assert t.events == ["toggle", "cards"]
+    for key in ("I", "K"):  # in the log as it arrives, whatever the window does with it (0.9.2)
+        assert caplog.text.count(f"shortcut Win + Shift + {key} pressed") == 1
 
 
 def test_another_program_keeps_one(start, monkeypatch, caplog):
