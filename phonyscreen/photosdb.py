@@ -6,7 +6,8 @@ it whole over Wi-Fi takes ~30 s, so this reads only what it needs, straight from
 header, the schema, and the pages of the asset table (``ZASSET``), with newer copies of pages taken from the
 write-ahead log (a photo hidden a minute ago is only there). Pages are fetched many at a time.
 
-Only four columns are read: the file name, its folder, the hidden flag and the trashed state. Nothing is
+Only five columns are read: the file name, its folder, the hidden flag, the trashed state and, where the library has
+it, whether Photos folds the picture away under its burst. Nothing is
 written to disk. ``read_flags(read)`` is pure apart from ``read(offset, size)`` calls, so tests run it on
 databases made with sqlite3.
 """
@@ -24,6 +25,7 @@ log = logging.getLogger("phonyscreen.photosdb")
 
 ReadMany = Callable[[list[tuple[int, int]]], list[bytes]]  # [(offset, size)] -> bytes each, fetched together
 COLUMNS = ("ZFILENAME", "ZDIRECTORY", "ZHIDDEN", "ZTRASHEDSTATE")
+VISIBILITY, LEFT_OUT = "ZVISIBILITYSTATE", 2  # 2: a burst's pictures that Photos folds under the one it shows
 
 
 class DbError(Exception):
@@ -275,17 +277,18 @@ def read_columns(read_many: ReadMany, columns: tuple[str, ...], wal: bytes = b""
 def read_library(read_many: ReadMany, wal: bytes = b"", cache: Optional[dict[int, bytes]] = None
                  ) -> tuple[set[str], set[str], set[str], Database]:
     """(hidden, trashed, every asset): camera-roll paths ("/DCIM/121APPLE/IMG_0001.HEIC"). A file that isn't an
-    asset at all (leftovers: 3 videos on the owner's phone) isn't shown by Photos either."""
-    rows, db = read_columns(read_many, COLUMNS, wal, cache)
+    asset at all (leftovers: 3 videos on the owner's phone) isn't shown by Photos either. A burst's other pictures count as
+    hidden (0.9.2: Photos shows one of them)."""
+    rows, db = read_columns(read_many, (*COLUMNS, VISIBILITY), wal, cache)
     hidden: set[str] = set()
     trashed: set[str] = set()
     assets: set[str] = set()
-    for name, folder, hid, trash in rows:
+    for name, folder, hid, trash, visibility in rows:
         if not name or not folder:
             continue
         path = "/" + str(folder).strip("/") + "/" + str(name)
         assets.add(path)
-        if hid:
+        if hid or visibility == LEFT_OUT:
             hidden.add(path)
         if trash:
             trashed.add(path)
