@@ -52,6 +52,8 @@ owner and to every Claude Code session. How releases are built and signed is in 
   - **One behaviour PR open at a time.** Each adds a line at the top of `CHANGELOG.md`'s "Unreleased", so two open
     at once conflict; the next one starts once the last has merged. (One changelog file per change was considered
     and left out for now: with one behaviour PR at a time there is little left for it to fix.)
+    Exception (owner 2026-12-29): the PR that updates the pinned GitHub Actions may be open beside another one; it adds
+    no changelog line.
   - Either way, CI must be green on both architectures.
 - After the merge: switch the folder back to `main` and pull, so the owner tests the latest.
 - **User-facing changes add a line to `CHANGELOG.md`** under "Unreleased", in the same PR: what the user notices,
