@@ -338,3 +338,29 @@ def test_the_warning_goes_once_the_library_is_read_again(library) -> None:
     was = lib.version
     lib._take_flags((lib.flagged, lib.assets, True))
     assert lib.flags_ok and lib.version > was  # (the panel draws by the version)
+
+
+def test_a_burst_shows_one_picture(tmp_path) -> None:
+    """Photos shows the picked one and folds the others away (ZVISIBILITYSTATE 2). Picked ones and any other state stay."""
+    db = tmp_path / "Photos.sqlite"
+    con = make_db(db, 20)
+    con.execute("ALTER TABLE ZASSET ADD COLUMN ZVISIBILITYSTATE INTEGER")
+    con.execute("UPDATE ZASSET SET ZVISIBILITYSTATE = 0")
+    con.execute("UPDATE ZASSET SET ZVISIBILITYSTATE = 2 WHERE Z_PK IN (4, 5, 7)")  # 6 is the one shown
+    con.execute("UPDATE ZASSET SET ZVISIBILITYSTATE = 1 WHERE Z_PK = 9")  # (not known to be folded away)
+    con.execute("UPDATE ZASSET SET ZVISIBILITYSTATE = NULL WHERE Z_PK = 10")
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    files = {f"/DCIM/100APPLE/IMG_{i:04d}.HEIC": b"x" for i in range(1, 21)}
+    files[photos.DB_PATH] = db.read_bytes()
+    lib = run_scan(files)
+    con.close()
+    assert lib.flags_ok and shown(lib) == set(range(1, 21)) - {4, 5, 7}
+
+
+def test_a_library_without_that_column_shows_all(tmp_path) -> None:
+    db = tmp_path / "Photos.sqlite"
+    make_db(db, 20).close()
+    files = {f"/DCIM/100APPLE/IMG_{i:04d}.HEIC": b"x" for i in range(1, 21)}
+    files[photos.DB_PATH] = db.read_bytes()
+    lib = run_scan(files)
+    assert lib.flags_ok and len(lib.items) == 20
