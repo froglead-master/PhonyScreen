@@ -158,5 +158,5 @@ def test_window_buttons(tmp_path, monkeypatch):
         assert viewer.main([]) == 0
     assert not errors
     assert opened == [cp.guide_url(cp.NOT_ON_USB)]
-    assert started == [viewer.setup_command()] and started[0][-1] == "setup"
+    assert started == [viewer.setup_command()] and started[0][-2:] == ["setup", "--back"]
     pygame.quit()

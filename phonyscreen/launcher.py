@@ -408,6 +408,9 @@ def mount_developer_image(*rsd_args: str) -> None:
 MOUNT_TIMEOUT = 150.0  # setup: one try at mounting the disk image (it takes up to a minute; then try again)
 
 
+LEAVING_SETUP = threading.Event()  # PhonyScreen opens again in setup's place: a mount under way ends (connecting does it anew)
+
+
 def mount_watched(still_there: Callable[[], bool], timeout: float = MOUNT_TIMEOUT,
                   poll: float = 3.0) -> tuple[str, str]:
     """Setup's `mounter auto-mount`, watched: ended when the iPhone leaves the cable (it restarts after
@@ -420,18 +423,20 @@ def mount_watched(still_there: Callable[[], bool], timeout: float = MOUNT_TIMEOU
     out: list[str] = []
     reader = threading.Thread(target=lambda: out.extend(proc.stdout or ()), name="mount-output", daemon=True)
     reader.start()
-    end = time.monotonic() + timeout
+    end, look = time.monotonic() + timeout, time.monotonic() + poll
     outcome = ""
     while True:
         try:
-            proc.wait(timeout=poll)
+            proc.wait(timeout=min(0.2, poll))
             break
         except subprocess.TimeoutExpired:
             pass
-        if time.monotonic() > end:
-            outcome = "timeout"
-        elif not still_there():
+        if LEAVING_SETUP.is_set():
             outcome = "gone"
+        elif time.monotonic() > end:
+            outcome = "timeout"
+        elif time.monotonic() >= look:
+            outcome, look = "" if still_there() else "gone", time.monotonic() + poll
         if outcome:
             with contextlib.suppress(Exception):
                 proc.kill()
@@ -644,6 +649,8 @@ class Tunnels:
             self._cable.set()
         self.waiting_cable = False  # it's on and no iPhone is on the cable: the window says so
         self.waited_until = 0.0  # (perf_counter) until when it said so: connecting begins there
+        self.after_setup = False  # setup was closed with something missing: the iPhone is never asked for Trust from here
+        self.not_saved: Any = None  # ... and why the pairing is missing, if setup saw Apple's service refuse it (pairing.Failed)
 
     def stop(self) -> None:
         """The window has closed: a search under way ends now, and opens nothing any more. Until 0.9.0 it went on for up to
@@ -938,7 +945,25 @@ class Tunnels:
                 logger.info("Try again: scanning for the iPhone now")
             self._wake.clear()
 
+    def _without_asking(self, udid: str) -> None:
+        """After setup was closed: go on only if the iPhone won't ask for Trust. Over the cable every helper pairs by itself; over
+        Wi-Fi none can."""
+        from phonyscreen import pairing
+
+        try:
+            pairing.can_connect(udid)
+        except pairing.Failed as f:
+            logger.info("after setup: not connecting, or the iPhone may ask for Trust: %s (%s)", f.kind, f.code)
+            if f.kind == "unpaired" and self.not_saved is not None:
+                problem = connectproblem.pairing_not_saved(self.not_saved.number)
+            else:
+                problem = {"unpaired": connectproblem.NOT_TRUSTED, "locked": connectproblem.LOCKED, "gone": connectproblem.NOT_ON_USB,
+                           "apple": connectproblem.APPLES, "service": connectproblem.APPLES}.get(f.kind, connectproblem.NO_ANSWER)
+            raise connectproblem.Said(problem) from f
+
     def _open_usb(self, device: dict) -> tuple[str, int]:
+        if self.after_setup:
+            self._without_asking(str(device.get("UniqueDeviceID") or device.get("Identifier") or ""))
         refused = remember_usb_phone(self.cfg, device)
         if refused:  # the tunnel would only make the iPhone ask once more
             raise RuntimeError(f"usbmuxd rejected the SavePairRecord request: Number {refused}")
@@ -977,11 +1002,11 @@ class Tunnels:
 
 # -- commands -----------------------------------------------------------------
 def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, asked: Callable[[], bool] = lambda: False,
-                 stopped: Callable[[], bool] = lambda: False) -> dict[str, Callable[[], tuple[bool, str]]]:
+                 stopped: Callable[[], bool] = lambda: False, not_saved: Callable[[Any], None] = lambda f: None) -> dict[str, Callable[[], tuple[bool, str]]]:
     """The real checks behind the setup window's steps (setupwin.py): each returns (done, detail), or raises
     ``setupproblem.StepProblem`` with what's wrong (0.9.1; until then most errors looked like waiting).
     ``status`` shows what a long check is doing (the window's status line), ``asked`` says whether Check again was
-    pressed, ``stopped`` whether the window closed."""
+    pressed, ``stopped`` whether the window closed; ``not_saved`` hears why a pairing couldn't be saved (None: it is)."""
     from phonyscreen import pairing, setupproblem
     from phonyscreen.setupproblem import StepProblem
     from phonyscreen.setupwin import SetupError
@@ -1065,9 +1090,11 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
             if f.kind == "gone":
                 return False, "Plug the iPhone in and unlock it."
             problem = setupproblem.pairing(f)
+            not_saved(f if f.kind in ("save", "kept") else None)
             if problem.hold:
                 state["held"] = {"problem": problem, "udid": udid, "plugged": plugged}
             raise StepProblem(problem) from f
+        not_saved(None)
         return True, "Trusted"
 
     def devmode() -> tuple[bool, str]:
@@ -1112,6 +1139,8 @@ def setup_checks(cfg: dict, status: Callable[[str], None] = lambda text: None, a
             if f.kind == "locked":
                 return False, "Unlock the iPhone. Just restarted? It needs one unlock first."
             raise StepProblem(setupproblem.phone(f)) from f
+        if stopped():  # (closed during the question above)
+            return False, ""
         status("Adding the developer disk image to the iPhone…")
         outcome, out = mount_watched(lambda: bool(usb_devices()))
         if outcome == "ok":
@@ -1211,21 +1240,44 @@ def _this_copy_installed() -> bool:
         return False
 
 
-def cmd_setup() -> int:
-    """The setup window; when it's done, PhonyScreen starts."""
+def cmd_setup(back: bool = False) -> int:
+    """The setup window; when it's done, PhonyScreen starts. ``back``: PhonyScreen was open before ("Open setup" on "Couldn't
+    connect"), so setup's own x goes back to it (0.9.2). Alt+F4, the installer and Windows shutting down end it."""
     from phonyscreen.setupwin import SetupFlow, SetupWindow
 
     cfg = load_config()
+    back = back and bool(cfg.get("udid"))
+    LEAVING_SETUP.clear()
     flow = SetupFlow({}, warnings=setup_warnings(), notes=setup_notes(), cable_only=usb_only(cfg))
-    flow.checks = setup_checks(cfg, status=flow.set_status, asked=flow.take_again, stopped=flow.stopped)
-    if not SetupWindow(flow, intro=not cfg.get("udid")).run():  # "Before you start" on a first setup
+    flow.checks = setup_checks(cfg, status=flow.set_status, asked=flow.take_again, stopped=flow.stopped,
+                               not_saved=lambda f: setattr(flow, "not_saved", f))
+    window = SetupWindow(flow, intro=not cfg.get("udid"))  # "Before you start" on a first setup
+    if not window.run():
+        if back and window.closed_by_x:
+            return _back_from_setup(flow)
         logger.info("setup closed before it was finished")
         return 1
     create_shortcuts()
     return cmd_connect(False, None, [])
 
 
-def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str]) -> int:
+def _back_from_setup(flow: Any) -> int:
+    """Setup was closed with its x: PhonyScreen again. What's still missing "Couldn't connect" says; the iPhone isn't asked for Trust."""
+    logger.info("setup closed: back to PhonyScreen")
+    LEAVING_SETUP.set()
+    flow.join(2.0)
+    from phonyscreen import secondstart
+
+    try:
+        way = secondstart.show_open_copy()  # started again from the Start menu meanwhile: that one
+    except Exception:  # noqa: BLE001 - never without a window because of a question
+        logger.exception("back from setup")
+        way = secondstart.Way(False, "asking failed")
+    logger.info("back from setup: %s (%s)", "the open window" if way.shown else "a new window", way.why)
+    return 0 if way.shown else cmd_connect(False, None, [], after_setup=flow)
+
+
+def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str], after_setup: Any = None) -> int:
     """Open the viewer window right away; connecting happens in the background with progress shown
     in the window (no console needed), and again whenever the connection is lost."""
     global _status_cb
@@ -1237,6 +1289,8 @@ def cmd_connect(force_usb: bool, wifi_ip: Optional[str], viewer_args: list[str])
         cfg["wifi_ip"] = wifi_ip
         save_config(cfg)
     tunnels = Tunnels(cfg, force_usb, wifi_ip)
+    if after_setup is not None:
+        tunnels.after_setup, tunnels.not_saved = True, after_setup.not_saved
     tunnels.start_early()  # connecting starts while the window loads (v0.7 R6)
 
     from phonyscreen import viewer
@@ -1392,6 +1446,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--usb", action="store_true", help="force USB")
     parser.add_argument("--wifi", metavar="IP", help="force Wi-Fi, trying this phone IP first")
     parser.add_argument("--version", action="version", version=f"PhonyScreen {__version__}")
+    parser.add_argument("--back", action="store_true", help=argparse.SUPPRESS)  # setup, opened from PhonyScreen (viewer.setup_command)
     args, viewer_args = parser.parse_known_args(argv)
 
     global USE_SERVICE
@@ -1417,7 +1472,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         first_run = args.command == "connect" and not load_config().get("udid") and not args.wifi
         if args.command == "setup" or first_run:
             firewall_rule_ready()
-            return cmd_setup()
+            return cmd_setup(back=True) if args.back else cmd_setup()
         if args.command == "gesturelab":  # dev: connect as usual and record a gesture session
             viewer_args = ["--lab", *viewer_args]
         return cmd_connect(args.usb, args.wifi, viewer_args)

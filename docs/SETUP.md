@@ -45,6 +45,8 @@ back: the step ticks off by itself.
 - **Installed but not ticked:** start Apple Devices, accept its terms if it asks, then click **Check
   again**.
 
+Still not connecting? In PhonyScreen, Settings › Help › **Report an issue** saves a log to send us ([how](#still-stuck)).
+
 ## iPhone connected
 
 Connect the iPhone with a USB cable and unlock it. The cable is only needed for this setup:
