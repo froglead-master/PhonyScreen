@@ -678,6 +678,8 @@ class WheelScroll:
 # -- the bottom-edge Home swipe ------------------------------------------------------------------------------
 HOME_SWIPE_EDGE = 0.05  # a lone finger starting in the bottom 5% of the screen ...
 HOME_SWIPE_DISTANCE = 0.10  # ... and going up at least 10% of it is a Home swipe
+HOME_REST, HOME_REST_MOVE = 0.5, 0.012  # s: a press that stayed within this share of the screen's height (~10 pt) for so
+# long was a long press (an icon in the dock, say): what it drags afterwards is no Home swipe (0.9.2)
 HOME_SWIPE_PAUSE = 0.3  # ... slowed down (a hold) this long before lifting: App Switcher; else Home
 HOME_HOLD_SPEED = 0.12  # slower than this (screen heights per second, ~105 pt/s on an iPhone 17) is a hold
 HOME_HOLD_WINDOW = 0.08  # speed measured over this much time (events come bunched, one per frame)
@@ -717,11 +719,13 @@ def held_before_lift(samples: list[tuple[float, float]], h: float, speed: Option
 class HomeSwipe:
     """iOS doesn't act on injected swipes up from the bottom edge, so recognise them here: up at
     least HOME_SWIPE_DISTANCE from the bottom HOME_SWIPE_EDGE, lifted while moving = Home, held
-    (slowed right down, see held_before_lift) for HOME_SWIPE_PAUSE before lifting = App Switcher."""
+    (slowed right down, see held_before_lift) for HOME_SWIPE_PAUSE before lifting = App Switcher. A press that
+    rested first isn't one, unless ``after_rest`` (on the frame below the screen nothing else can be meant)."""
 
     MAX_SAMPLES = 4000
 
-    def __init__(self) -> None:
+    def __init__(self, after_rest: bool = False) -> None:
+        self.after_rest = after_rest
         self.s: Optional[list] = None  # [start y, h, start t]
         self.samples: list[tuple[float, float]] = []
 
@@ -741,6 +745,11 @@ class HomeSwipe:
         s, self.s = self.s, None
         samples, self.samples = self.samples + [(t, y)], []
         if s is None or (s[0] - y) / s[1] < HOME_SWIPE_DISTANCE:
+            return None
+        # from the first move on, not from the press: a finger's is snapped to the screen's edge. A still pointer sends
+        # no moves at all, so the first one may come late and far away already
+        began = next((at for at, where in samples[2:] if abs(where - samples[1][1]) > HOME_REST_MOVE * s[1]), samples[1][0])
+        if began - s[2] >= HOME_REST and not self.after_rest:
             return None
         self.held = held_before_lift(samples, s[1])
         if self.held >= HOME_SWIPE_PAUSE:

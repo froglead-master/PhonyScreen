@@ -55,7 +55,8 @@ def test_the_curvature_never_jumps_and_the_middle_keeps_the_radius():
 
 
 def test_it_lies_on_apples_published_points():
-    """PaintCode's reading of UIBezierPath(roundedRect:cornerRadius:), 2013, in radii."""
+    """PaintCode's reading of UIBezierPath(roundedRect:cornerRadius:), 2013, in radii. Close to them only: the iPhone's own
+    corners, measured twice in 2026 (docs/FINDINGS.md #12), ease in a little longer, and since 0.9.2 so do ours."""
     def cubic(p, n=200):
         t = np.linspace(0, 1, n)[:, None]
         a, b, c, d = (np.array(q, float) for q in p)
@@ -66,7 +67,8 @@ def test_it_lies_on_apples_published_points():
     ours = phoneshape.corner(1.0)
     fine = np.vstack([ours[:-1] + (ours[1:] - ours[:-1]) * f for f in np.linspace(0, 1, 12)])
     away = np.sqrt(((fine[None] - apple[:, None]) ** 2).sum(2)).min(1)
-    assert away.max() < 0.0045  # 0.4 px at Large and 150 %
+    assert away.max() < 0.006  # 0.55 px at Large and 150 %
+    assert (phoneshape.REACH, phoneshape.ARC_FROM) == (1.8, 37.0)  # as measured
 
 
 @pytest.mark.parametrize("radius, out", [(31.0, 12), (46.6, 12), (93.0, 20), (27.3, 12)])

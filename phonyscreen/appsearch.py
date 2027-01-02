@@ -30,6 +30,7 @@ log = logging.getLogger("phonyscreen.appsearch")
 
 Provider = Callable[[], Optional[tuple[asyncio.AbstractEventLoop, Any]]]
 ROWS = 7  # matches shown at once
+HINTS = ("Open an app on the iPhone", "Open an app")  # the first one that fits (mini mode is narrow)
 RECENT = 5  # apps remembered as opened from here (config "recent_apps")
 OP_TIMEOUT = 20.0
 
@@ -323,7 +324,8 @@ class AppSearch:
             surf.blit(img, (tx, y + field_h // 2 - img.get_height() // 2))
             cx = tx + img.get_width() + p(1)
         else:
-            hint = style.text("Open an app on the iPhone", fs, style.ON_DARK_MUTED)
+            words = next((t for t in HINTS if style.measure(t, fs) <= w - p(52)), HINTS[-1])
+            hint = style.text(style.ellipsize(words, fs, w - p(52)), fs, style.ON_DARK_MUTED)
             surf.blit(hint, (tx, y + field_h // 2 - hint.get_height() // 2))
             cx = tx
         if int(time.monotonic() * 2) % 2 == 0:  # the caret
@@ -336,8 +338,12 @@ class AppSearch:
             state = lst.state if lst is not None else "idle"
             msg = status or ("Loading the iPhone's apps…" if state in ("idle", "loading") else
                              "Couldn't read the iPhone's apps" if state == "failed" else "No app matches")
-            img = style.text(msg, max(12, round(13 * ui)), style.ON_DARK_MUTED)
-            surf.blit(img, (tx, ry + row_h // 2 - img.get_height() // 2))
+            ms = max(12, round(13 * ui))
+            lines = [style.text(t, ms, style.ON_DARK_MUTED) for t in style.wrap(msg, ms, w - p(52))[:2]]  # (the row holds two)
+            ly = ry + (row_h - sum(i.get_height() for i in lines)) // 2
+            for img in lines:
+                surf.blit(img, (tx, ly))
+                ly += img.get_height()
             return wanted
         isz = p(30)
         for k, app in enumerate(shown):

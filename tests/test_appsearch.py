@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import types
+
 import pygame
+import pytest
 
 from phonyscreen import appsearch
 from phonyscreen.appsearch import App
@@ -55,3 +58,22 @@ def test_keys() -> None:
     box.type("zzz")
     box.results(APPS, [])
     assert box.key(pygame.K_RETURN) is None  # nothing to open
+
+
+@pytest.mark.parametrize("ui", [1.0, 1.25, 1.5, 2.25])
+@pytest.mark.parametrize("width", [138, 180, 240, 403])
+@pytest.mark.parametrize("state, status", [("idle", ""), ("failed", ""), ("ready", ""), ("ready", "Connect your iPhone to see its apps")])
+def test_the_words_stay_in_the_box(ui, width, state, status):
+    """Known issue #380: in mini mode the grey words ran past the box's right edge."""
+    pygame.display.init()
+    pygame.font.init()
+    w = round(width * ui)
+    surf = pygame.Surface((w + 400, round(700 * ui)))
+    surf.fill((200, 40, 40))
+    screen = pygame.Rect(0, 0, w, surf.get_height())
+    s = appsearch.AppSearch()
+    s.draw(surf, screen, ui, types.SimpleNamespace(apps=[], icons={}, state=state), [], status)
+    edge = w - round(12 * ui)  # the box's right edge
+    beside = pygame.surfarray.array3d(surf)[edge + 1:w]
+    assert (beside == beside[0, 0]).all()  # only the dimmed picture there
+    assert (pygame.surfarray.array3d(surf)[w:] == (200, 40, 40)).all()

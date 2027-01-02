@@ -189,9 +189,11 @@ class CacheFade:
         self._under: Optional[tuple] = None
         self._parts: list = []  # (rect, the old picture's part there): cut once, not at every frame
         self._t0, self._dur = 0.0, 0.0
+        self._waits = False  # the time counts from the first frame after the one that shows the start
 
     def active(self, now: float) -> bool:
-        return self.old is not None and now - self._t0 < self._dur
+        # (waiting: not for ever, a window that isn't drawn has no next frame)
+        return self.old is not None and now - self._t0 < (1.0 if self._waits else self._dur)
 
     @property
     def whole(self) -> bool:
@@ -208,17 +210,20 @@ class CacheFade:
             return
         self.start(old, new, [], now, 0.0)
 
-    def start(self, old, new, rects: list, now: float, duration: float, under: Optional[tuple] = None) -> None:
+    def start(self, old, new, rects: list, now: float, duration: float, under: Optional[tuple] = None,
+              wait: bool = False) -> None:
         """``old`` was shown, ``new`` replaces it; fade over ``rects`` (others: at once). ``under``: a colour to lay
         the old picture on, opaque (a whole panel fading, the theme's: an opaque picture blends ~3 times faster,
         0.8 ms against 2.4 ms a frame at 150 %; its see-through corners are outside the window's shape anyway).
         No rects while one plays (``carry_on``, or only a Photos tile's hover changed, which doesn't fade): that one
-        goes on over its own rects for the time it had left (``duration`` and ``under`` aren't used then)."""
+        goes on over its own rects for the time it had left (``duration`` and ``under`` aren't used then).
+        ``wait``: drawing ``new`` took long after ``now`` (all of Settings in another theme: 80-160 ms), so the time counts
+        from the next frame; else mostly the fade's end would show (until 0.9.2)."""
         import pygame
 
         playing = self.active(now)
         if not rects and playing:
-            duration, under = self._dur - (now - self._t0), self._under
+            duration, under, wait = self._dur if self._waits else self._dur - (now - self._t0), self._under, self._waits
         if not self.enabled() or duration <= 0 or not (rects or playing):
             self.old = None
             return
@@ -232,7 +237,7 @@ class CacheFade:
             flat.blit(shown, (0, 0))
             shown = flat.convert() if pygame.display.get_surface() is not None else flat
         self.opaque, self._under = under is not None, under
-        self.old, self._t0, self._dur = shown, now, duration
+        self.old, self._t0, self._dur, self._waits = shown, now, duration, wait
         self.rects = [pygame.Rect(r).clip(new.get_rect()) for r in rects if r]
         self.rects = [r for r in self.rects if r.w > 0 and r.h > 0]
         if self.whole:
@@ -248,6 +253,8 @@ class CacheFade:
         if not self.active(now):
             self.old = None
             return []
+        if self._waits and now > self._t0:
+            self._t0, self._waits = now, False
         alpha = round(255 * (1 - ease_in_level((now - self._t0) / self._dur)))  # (the new picture eased in)
         out = []
         for r, part in self._parts:
