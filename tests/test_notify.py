@@ -76,7 +76,7 @@ class FakeToaster:
     def turned_off(self):
         return False
 
-    def add(self, tag, xml, banner=False):
+    def add(self, tag, xml, banner=False, update=False):
         if self.ok:
             self.shown[tag] = xml
         return self.ok
