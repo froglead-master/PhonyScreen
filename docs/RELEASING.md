@@ -44,6 +44,9 @@
 5. **Known issues, in step with the release** (owner 2026-12-21, every release): the
    [`known issue`](https://github.com/froglead-master/PhonyScreen/issues?q=is%3Aopen+label%3A%22known+issue%22) issues
    and open requests are what users check before reporting.
+   **A version only once the fix is merged** (owner 2027-01-02): known issues, comments and release notes name the version
+   a fix comes in only when it's in `main`. Until then they say "a later version". (#305 promised big files in pieces
+   for 0.9.2, and then that moved.)
    1. **Before the tag:** list the open known issues (and requests) this release fixes, and give the release notes a
       **Fixed known issues** section linking each. None fixed: no section, and the version-bump PR says so.
    2. **In the version-bump PR,** for the owner to read: one comment per fixed issue: "Fixed in X.Y.Z: update from
