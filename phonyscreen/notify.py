@@ -17,7 +17,8 @@ one; Show less folds them back. × or a swipe on a folded stack clears all of it
 Calls: an incoming call (ANCS category 1) shows the caller with Answer / Decline; once answered, iOS sends an
 ongoing call (category 12) whose negative action hangs up. The call itself stays on the iPhone (or its
 AirPods). With "Windows' notifications" chosen, Windows shows them instead, by the rules in ``calltoasts.py``: a call is
-either a card or Windows', never both (``cards``). A missed call shows once (iOS sends the missed-call list again in bursts of new uids).
+either a card or Windows', never both (``cards``). A missed call shows once (iOS sends the missed-call list again in bursts of new uids),
+and not at all when it was declined here (iOS makes a missed call of it).
 
 Text stays in memory; nothing here is logged but kinds and counts.
 """
@@ -49,7 +50,8 @@ MAX_IN_STACK = 50  # notes a stack remembers (its count)
 # tab rows and Explorer's ~40) stay visible and clickable under the cards (owner 2026-12-10)
 CARD_TOP = 64
 MAX_LISTED = 200  # copies in Windows' list we remember (to take them out when the phone clears them)
-MISSED_MEMORY = 600.0  # a missed call with the same caller and time within this is the same one
+MISSED_KEPT = 500  # missed calls remembered by caller and time (10 minutes long until 0.9.2: later the next one brought an old one back)
+DECLINED_WITHIN = 10.0  # s: a caller's missed call this soon after Decline here is that call (measured: 0.3 s)
 CALL_KEY = "call"
 __all__ = ["CARD_GAP", "CARD_MARGIN", "CARD_W", "NotificationCenter"]  # (the cards' sizes: cardlook.py)
 # app names Apple's own apps report by bundle id; others come from the phone (Get App Attributes)
@@ -196,7 +198,8 @@ class NotificationCenter:
         self.status = "starting"
         self.hover: Optional[str] = None
         self.changed = True  # the cards need drawing again
-        self._missed: dict[tuple[str, str], float] = {}
+        self._missed: dict[tuple[str, str], None] = {}  # (caller, time) of every missed call seen, the oldest first
+        self._declined: dict[str, float] = {}  # caller -> when their call was declined here (until its missed call came)
         self._tests = 0
         self.counts: dict[str, int] = {}
         self.unfolded: set[str] = set()  # stacks the user opened up (each note its own card)
@@ -359,17 +362,12 @@ class NotificationCenter:
                 self._list(Item(key=str(n.uid), kind="note", title=title, text=text, app=app_label(n.app_id, self.apps),
                                 app_id=n.app_id, category=n.category, hidden=hidden), banner=str(n.uid) in self._banners, update=True)
             return
+        again = n.category == ancs.MISSED_CALL and self._missed_again(n)  # (first: it's remembered whatever becomes of it)
+        if n.preexisting and n.category == ancs.MISSED_CALL:
+            return  # asked about only to remember it
         why = ("off" if not self.settings.get("notify", True) else "already on the phone" if n.preexisting
                else "app switched off" if n.app_id and (self.apps.get(n.app_id) or {}).get("muted")
-               else "window in front" if front and self.settings.get("notify_front", "show") == "hide" else "")
-        if not why and n.category == ancs.MISSED_CALL:
-            key = (n.title, n.date)
-            now = time.time()
-            self._missed = {k: t for k, t in self._missed.items() if now - t < MISSED_MEMORY}
-            if key in self._missed:
-                why = "same missed call"
-            else:
-                self._missed[key] = now
+               else "window in front" if front and self.settings.get("notify_front", "show") == "hide" else again or "")
         if why:
             logger.info("notifications: %s not shown (%s)", cat, why)  # kinds only, never text
             return
@@ -385,6 +383,24 @@ class NotificationCenter:
             return
         logger.info("notifications: %s card%s", cat, " + list copy" if it.key in self._listed else "")
         self._show(it)
+
+    def _missed_again(self, n: ancs.Note) -> str:
+        """Why a missed call isn't news, or "". iOS sends its whole list again with each new one, under new uids."""
+        key = (n.title, n.date or f"{n.received // 600:.0f}")  # (no time from the iPhone: the same ten minutes)
+        known = key in self._missed
+        self._missed.pop(key, None)
+        self._missed[key] = None  # (the newest again)
+        while len(self._missed) > MISSED_KEPT:
+            del self._missed[next(iter(self._missed))]
+        if known:
+            return "same missed call"
+        if n.preexisting:
+            return ""
+        now = time.monotonic()
+        self._declined = {who: t for who, t in self._declined.items() if now - t < DECLINED_WITHIN}
+        if self._declined.pop(n.title, None) is not None:  # (once: the same caller's next call is another one)
+            return "declined on this PC"
+        return ""
 
     def _title_text(self, n: ancs.Note) -> tuple[str, str, bool]:
         """(title, text, is the text hidden)."""
@@ -403,7 +419,7 @@ class NotificationCenter:
         old = self._call_item(n)
         key = old.key if old is not None else self._call_key()
         if n.category == ancs.INCOMING_CALL:
-            it = Item(key=key, kind="ringing", title=n.title or "Unknown caller", uid=n.uid,
+            it = Item(key=key, kind="ringing", title=n.title or cardlook.UNKNOWN_CALLER, uid=n.uid,
                       category=n.category, started=old.started if old is not None else time.time(),
                       folded=old is not None and old.folded)
         else:  # an ongoing call: the time counts from when it was answered
@@ -584,6 +600,8 @@ class NotificationCenter:
                 else:
                     self._drop(key)
                 return
+            if action == "decline":
+                self._declined["" if it.title == cardlook.UNKNOWN_CALLER else it.title] = time.monotonic()
             if it.uid is not None:
                 self.perform(it.uid, action == "answer")
             if action != "answer":

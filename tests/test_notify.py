@@ -73,7 +73,10 @@ class FakeToaster:
         self.shown: dict[str, str] = {}
         self.removed: list[str] = []
 
-    def add(self, tag, xml):
+    def turned_off(self):
+        return False
+
+    def add(self, tag, xml, banner=False, update=False):
         if self.ok:
             self.shown[tag] = xml
         return self.ok
@@ -183,6 +186,112 @@ def test_missed_calls_show_once():
     c.on_link("note", note(2, cat=ancs.MISSED_CALL, date="20261210T180400", app="com.apple.mobilephone"))  # the burst
     assert "1" in c.items and "2" not in c.items
     assert c.items["1"].title == "Missed call" and c.items["1"].text == "Sam Example"
+
+
+def missed(uid, who="Sam Example", date="20270102T130344", flags=0):
+    return note(uid, cat=ancs.MISSED_CALL, title=who, date=date, app="com.apple.mobilephone", flags=flags)
+
+
+def rings(c, uid, who="Sam Example"):
+    c.on_link("note", note(uid, cat=ancs.INCOMING_CALL, title=who, app="com.apple.mobilephone"))
+
+
+def missed_shown(c, toaster):
+    """Everywhere on the PC: cards, and Windows' list or notifications."""
+    return {it.key for it in c.items.values() if it.category == ancs.MISSED_CALL} | {k for k in toaster.shown}
+
+
+def test_an_old_missed_call_is_never_announced_again(monkeypatch):
+    """iOS sends its whole list again with each new missed call. Until 0.9.2 one was forgotten after 10 minutes."""
+    c, toaster, *_ = make()
+    c.on_link("note", missed(1))
+    for h in range(1, 5):  # one more every hour, and the old ones with it under new uids
+        now = time.time() + 3600 * h
+        monkeypatch.setattr(notify.time, "time", lambda now=now: now)
+        for k in range(h):
+            c.on_link("note", missed(100 * h + k, date="20270102T130344" if k == 0 else f"20270102T{13 + k}0000"))
+        c.on_link("note", missed(100 * h + 50, date=f"20270102T{13 + h}0000"))
+        assert str(100 * h + 50) in missed_shown(c, toaster)
+    assert missed_shown(c, toaster) <= {"1", "150", "250", "350", "450"}
+
+
+@pytest.mark.parametrize("why", [{"notify": False}, {"notify_front": "hide"}])
+def test_a_missed_call_that_didnt_show_isnt_announced_later(why):
+    c, toaster, *_ = make(**why)
+    c.on_link("note", missed(1), front=True)
+    assert not missed_shown(c, toaster)
+    c.settings.update(notify=True, notify_front="show")
+    c.on_link("note", missed(2))  # with the next one
+    c.on_link("note", missed(3, "Robin Example", "20270102T140000"))
+    assert missed_shown(c, toaster) == {"3"}
+
+
+def test_missed_calls_from_before_we_connected_are_known():
+    """They come marked as old at the start, and as new ones with the next missed call."""
+    assert ancs.wanted(ancs.ADDED, ancs.F_PREEXISTING, ancs.MISSED_CALL)
+    c, toaster, *_ = make()
+    c.on_link("note", missed(1, flags=ancs.F_PREEXISTING))
+    assert not missed_shown(c, toaster)
+    c.on_link("note", missed(2))
+    c.on_link("note", missed(3, "Robin Example", "20270102T140000"))
+    assert missed_shown(c, toaster) == {"3"}
+
+
+def test_many_missed_calls_dont_pile_up():
+    c, *_ = make(notify=False)
+    for k in range(notify.MISSED_KEPT + 50):
+        c.on_link("note", missed(k, date=f"2027{k:011d}"))
+    assert len(c._missed) == notify.MISSED_KEPT
+
+
+@pytest.mark.parametrize("who", ["Sam Example", ""])
+@pytest.mark.parametrize("as_windows", [False, True])
+def test_a_call_declined_here_isnt_a_missed_call(who, as_windows):
+    """2 January 2027, a real call: 0.3 s after Decline iOS sent a missed call, twice."""
+    c, toaster, performed, *_ = make(notify_as="windows" if as_windows else "cards")
+    rings(c, 5, who)
+    c.press(notify.CALL_KEY, "decline")
+    assert performed == [(5, False)]
+    c.on_link("removed", 5)
+    c.on_link("note", missed(6, who))
+    c.on_link("note", missed(7, who))  # the burst
+    assert not missed_shown(c, toaster)
+    c.on_link("note", missed(8, "Robin Example", "20270102T140000"))  # and not with the next one either
+    c.on_link("note", missed(9, who))
+    assert missed_shown(c, toaster) == {"8"}
+
+
+def test_calls_not_declined_here_are_still_announced():
+    for how in ("rang out", "x", "someone else's", "called again", "much later"):
+        c, toaster, *_ = make()
+        rings(c, 5)
+        if how == "x":
+            c.press(notify.CALL_KEY, "close")
+        elif how != "rang out":
+            c.press(notify.CALL_KEY, "decline")
+        c.on_link("removed", 5)
+        if how == "someone else's":
+            c.on_link("note", missed(20, "Robin Example"))
+        elif how == "called again":  # declined once; the next time nobody was there
+            c.on_link("note", missed(6))
+            assert not missed_shown(c, toaster)
+            rings(c, 7)
+            c.on_link("removed", 7)
+            c.on_link("note", missed(8))
+            c.on_link("note", missed(20, date="20270102T130420"))
+        elif how == "much later":  # the declined one's own never came
+            c._declined = {who: t - notify.DECLINED_WITHIN for who, t in c._declined.items()}
+            c.on_link("note", missed(20))
+        else:
+            c.on_link("note", missed(20))
+        assert missed_shown(c, toaster) == {"20"}, how
+
+
+def test_a_declined_test_call_changes_nothing():
+    c, toaster, *_ = make()
+    c.test_call()
+    c.press(next(it.key for it in c.calls()), "decline")
+    assert not c._declined
 
 
 def test_call_answer_then_hang_up():
